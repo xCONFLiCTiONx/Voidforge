@@ -1,0 +1,377 @@
+using System;
+using System.Runtime.InteropServices;
+using ImGuiNET;
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+using OpenTK.Windowing.Common;
+using OpenTK.Windowing.Desktop;
+using OpenTK.Windowing.GraphicsLibraryFramework;
+using Voidforge.Audio;
+using Voidforge.Engine;
+using Voidforge.Model;
+using Voidforge.Render;
+using Voidforge.UI;
+
+namespace Voidforge;
+
+public sealed class VoidforgeWindow : GameWindow
+{
+    private readonly GameEngine _engine;
+    private readonly SpaceRenderer _renderer;
+    private readonly SoundEngine _sound;
+    private readonly GameHud _hud;
+    private ImGuiController? _imgui;
+
+    private bool _isDraggingCamera;
+    private bool _didOrbitDrag;
+    private Vector2 _lastMouse;
+    private Vector2 _mouseDownPos;
+    private Vector2 _rightDownPos;
+    private double _lastLeftClickTime;
+    private float _fpsSmoothed = 60f;
+    private string _gpuName = "GPU";
+    private FlightMode _prevFlightMode = FlightMode.Idle;
+    private int _prevExplosionCount;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    public VoidforgeWindow(GameWindowSettings gws, NativeWindowSettings nws, GameEngine engine)
+        : base(gws, nws)
+    {
+        _engine = engine;
+        _renderer = new SpaceRenderer();
+        _sound = new SoundEngine();
+        _hud = new GameHud(_engine, _sound);
+        _hud.ToggleFullscreenRequested += ToggleFullscreen;
+        _hud.ExitRequested += Close;
+        _hud.ZoomRequested += delta => _renderer.ZoomCamera(delta);
+        _hud.ResetCameraRequested += () => _renderer.ResetCamera();
+    }
+
+    protected override void OnLoad()
+    {
+        base.OnLoad();
+        ApplyDarkTitlebar();
+        VSync = _engine.State.Settings.VSync ? VSyncMode.On : VSyncMode.Off;
+        _gpuName = GL.GetString(StringName.Renderer) ?? "OpenGL 4.6 GPU";
+
+        _renderer.Initialize(FramebufferSize.X, FramebufferSize.Y, _engine.State.Settings.MsaaSamples);
+        _imgui = new ImGuiController(FramebufferSize.X, FramebufferSize.Y, _engine.State.Settings.HudScale);
+        _sound.Enabled = _engine.State.Settings.AudioEnabled;
+        _sound.MasterVolume = _engine.State.Settings.AudioVolume;
+        _sound.Initialize();
+    }
+
+    private unsafe void ApplyDarkTitlebar()
+    {
+        try
+        {
+            IntPtr hwnd = GLFW.GetWin32Window(WindowPtr);
+            if (hwnd == IntPtr.Zero) return;
+            int dark = 1;
+            DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+            int border = 0x00332C2C;
+            DwmSetWindowAttribute(hwnd, 34, ref border, sizeof(int));
+            int caption = 0x00181515;
+            DwmSetWindowAttribute(hwnd, 35, ref caption, sizeof(int));
+            int text = 0x00F5F4F4;
+            DwmSetWindowAttribute(hwnd, 36, ref text, sizeof(int));
+        }
+        catch { }
+    }
+
+    private void ToggleFullscreen()
+    {
+        if (WindowState == WindowState.Fullscreen)
+        {
+            WindowState = WindowState.Normal;
+            var cfg = _engine.State.Settings;
+            var mon = Monitors.GetPrimaryMonitor();
+            int maxW = Math.Max(880, mon.HorizontalResolution - 64);
+            int maxH = Math.Max(540, mon.VerticalResolution - 96);
+            int w = Math.Clamp(cfg.WindowWidth, 880, Math.Min(1120, maxW));
+            int h = Math.Clamp(cfg.WindowHeight, 540, Math.Min(640, maxH));
+            ClientSize = new Vector2i(w, h);
+            Location = new Vector2i(Math.Max(16, (mon.HorizontalResolution - w) / 2), Math.Max(32, (mon.VerticalResolution - h) / 2));
+            cfg.Fullscreen = false;
+            ApplyDarkTitlebar();
+        }
+        else
+        {
+            var cfg = _engine.State.Settings;
+            cfg.WindowLeft = Location.X;
+            cfg.WindowTop = Location.Y;
+            cfg.WindowWidth = ClientSize.X;
+            cfg.WindowHeight = ClientSize.Y;
+            WindowState = WindowState.Fullscreen;
+            cfg.Fullscreen = true;
+        }
+        _engine.SaveSettings();
+    }
+
+    protected override void OnFramebufferResize(FramebufferResizeEventArgs e)
+    {
+        base.OnFramebufferResize(e);
+        if (e.Width > 0 && e.Height > 0)
+        {
+            _renderer.Resize(e.Width, e.Height);
+            _imgui?.Resize(e.Width, e.Height);
+        }
+    }
+
+    protected override void OnUpdateFrame(FrameEventArgs args)
+    {
+        base.OnUpdateFrame(args);
+        float dt = (float)args.Time;
+        if (dt > 0.0001f) _fpsSmoothed = _fpsSmoothed * 0.92f + (1f / dt) * 0.08f;
+
+        _engine.Tick(dt);
+
+        // Trigger procedural OpenAL SFX on warp start & explosions
+        var s = _engine.State;
+        if (s.FlightMode != _prevFlightMode && (s.FlightMode == FlightMode.Warping || s.FlightMode == FlightMode.Jumping))
+            _sound.PlayWarp();
+        _prevFlightMode = s.FlightMode;
+
+        if (s.Explosions.Count > _prevExplosionCount)
+            _sound.PlayExplosion(0.92f + Random.Shared.NextSingle() * 0.2f);
+        _prevExplosionCount = s.Explosions.Count;
+
+        HandleCameraAndPicking();
+    }
+
+    private void HandleCameraAndPicking()
+    {
+        var io = ImGui.GetIO();
+        if (io.WantCaptureMouse)
+        {
+            _isDraggingCamera = false;
+            return;
+        }
+
+        var ms = MouseState;
+
+        if (ms.IsButtonPressed(MouseButton.Left))
+        {
+            _mouseDownPos = ms.Position;
+            _lastMouse = ms.Position;
+            _didOrbitDrag = false;
+        }
+        if (ms.IsButtonPressed(MouseButton.Right))
+        {
+            _rightDownPos = ms.Position;
+            _lastMouse = ms.Position;
+            _didOrbitDrag = false;
+        }
+
+        // Left-Drag, Right-Drag, or Middle-Drag on open space smoothly orbits camera 360° around ship!
+        bool leftHeld = ms.IsButtonDown(MouseButton.Left);
+        bool rightHeld = ms.IsButtonDown(MouseButton.Right);
+        bool midHeld = ms.IsButtonDown(MouseButton.Middle);
+
+        if (leftHeld || rightHeld || midHeld)
+        {
+            if (!_isDraggingCamera)
+            {
+                _isDraggingCamera = true;
+                _lastMouse = ms.Position;
+            }
+            else
+            {
+                var delta = ms.Position - _lastMouse;
+                _lastMouse = ms.Position;
+                bool movedEnough = midHeld
+                    || (leftHeld && Vector2.Distance(ms.Position, _mouseDownPos) > 5f)
+                    || (rightHeld && Vector2.Distance(ms.Position, _rightDownPos) > 5f);
+                if (movedEnough)
+                {
+                    _didOrbitDrag = true;
+                    _renderer.OrbitCamera(delta.X, delta.Y);
+                }
+            }
+        }
+        else
+        {
+            _isDraggingCamera = false;
+        }
+
+        // Smooth mouse wheel zoom in/out
+        if (ms.ScrollDelta.Y != 0f)
+            _renderer.ZoomCamera(ms.ScrollDelta.Y);
+
+        // Clean Left-Click (no drag) = select 3D entity; Double-Click entity = lock/interact; Double-Click space = reset camera
+        if (ms.IsButtonReleased(MouseButton.Left) && !_didOrbitDrag && Vector2.Distance(ms.Position, _mouseDownPos) <= 6f)
+        {
+            double now = GLFW.GetTime();
+            bool isDoubleClick = (now - _lastLeftClickTime) < 0.34;
+            _lastLeftClickTime = now;
+
+            var hit = _renderer.PickEntityAtScreen(ms.X, ms.Y, _engine.State);
+            if (hit != null)
+            {
+                _engine.SelectEntity(hit);
+                _sound.PlayClick(1.1f);
+                if (isDoubleClick)
+                {
+                    var ent = _engine.State.Entities.Find(e => e.Id == hit);
+                    if (ent != null)
+                    {
+                        if (ent.Type is EntityType.Station or EntityType.Stargate or EntityType.Wreck or EntityType.Stash or EntityType.SovBeacon or EntityType.MoonNode)
+                            _engine.InteractWithEntity(hit);
+                        else
+                        {
+                            if (!_engine.State.LockedEntityIds.Contains(hit))
+                                _engine.ToggleLockEntity(hit);
+                            _engine.SetFlightMode(FlightMode.Orbit);
+                        }
+                    }
+                }
+            }
+            else if (isDoubleClick)
+            {
+                _renderer.ResetCamera();
+                _sound.PlayClick(0.9f);
+            }
+        }
+
+        // Right-Click (no drag) on a 3D entity opens entity context menu; on empty space opens EVE Space Menu
+        if (ms.IsButtonReleased(MouseButton.Right) && !_didOrbitDrag && Vector2.Distance(ms.Position, _rightDownPos) <= 6f)
+        {
+            var hit = _renderer.PickEntityAtScreen(ms.X, ms.Y, _engine.State);
+            if (hit != null)
+            {
+                _engine.SelectEntity(hit);
+                _hud.OpenEntityContextMenu(hit);
+            }
+            else if (_engine.State.FlightMode != FlightMode.Docked && _engine.State.ActiveOverlay == ActiveOverlay.None)
+            {
+                _hud.OpenSpaceContextMenu();
+            }
+        }
+    }
+
+    protected override void OnKeyDown(KeyboardKeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Key == Keys.F11 || (e.Key == Keys.Enter && e.Alt))
+        {
+            ToggleFullscreen();
+            return;
+        }
+
+        var s = _engine.State;
+        if (e.Key == Keys.Escape)
+        {
+            if (s.ActiveOverlay != ActiveOverlay.None)
+                _engine.SetOverlay(ActiveOverlay.None);
+            else
+                _engine.SetOverlay(ActiveOverlay.Settings);
+            return;
+        }
+
+        if (ImGui.GetIO().WantCaptureKeyboard) return;
+
+        switch (e.Key)
+        {
+            case Keys.F1: _engine.ToggleModule(0); break;
+            case Keys.F2: _engine.ToggleModule(1); break;
+            case Keys.F3: _engine.ToggleModule(2); break;
+            case Keys.F4: _engine.ToggleModule(3); break;
+            case Keys.F5: _engine.ToggleModule(4); break;
+            case Keys.F6: _engine.ToggleModule(5); break;
+            case Keys.F7: _engine.ToggleModule(6); break;
+            case Keys.F8: _engine.ToggleModule(7); break;
+            case Keys.Space: _engine.SetFlightMode(FlightMode.Idle); break;
+            case Keys.W: _engine.SetFlightMode(FlightMode.Orbit); break;
+            case Keys.Q: _engine.SetFlightMode(FlightMode.Approach); break;
+            case Keys.D: _engine.ToggleDrones(); break;
+            case Keys.L: if (s.SelectedEntityId != null) _engine.ToggleLockEntity(s.SelectedEntityId); break;
+            case Keys.E: if (s.SelectedEntityId != null) _engine.InteractWithEntity(s.SelectedEntityId); break;
+            case Keys.S: _engine.TriggerSystemScan(); break;
+            case Keys.R: _renderer.ResetCamera(); break;
+            case Keys.M: _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.StarMap ? ActiveOverlay.None : ActiveOverlay.StarMap); break;
+            case Keys.K: _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Skills ? ActiveOverlay.None : ActiveOverlay.Skills); break;
+            case Keys.N: _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Moons ? ActiveOverlay.None : ActiveOverlay.Moons); break;
+            case Keys.C: _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Conquest ? ActiveOverlay.None : ActiveOverlay.Conquest); break;
+            case Keys.I: _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Cargo ? ActiveOverlay.None : ActiveOverlay.Cargo); break;
+            case Keys.G: if (s.FlightMode == FlightMode.Docked) _engine.SetOverlay(ActiveOverlay.Station); break;
+        }
+    }
+
+    protected override void OnRenderFrame(FrameEventArgs args)
+    {
+        base.OnRenderFrame(args);
+        float dt = (float)args.Time;
+
+        _renderer.Render(_engine.State, dt);
+
+        if (_imgui != null)
+        {
+            _imgui.Update(this, dt);
+            _hud.Draw(FramebufferSize.X, FramebufferSize.Y, _imgui.DpiScale, _renderer.ProjectedEntities, _fpsSmoothed, _gpuName);
+            _imgui.Render();
+        }
+
+        SwapBuffers();
+    }
+
+    protected override void OnUnload()
+    {
+        if (WindowState == WindowState.Normal)
+        {
+            var cfg = _engine.State.Settings;
+            cfg.WindowLeft = Location.X;
+            cfg.WindowTop = Location.Y;
+            cfg.WindowWidth = ClientSize.X;
+            cfg.WindowHeight = ClientSize.Y;
+        }
+        _engine.SaveNow();
+        _sound.Dispose();
+        _imgui?.Dispose();
+        _renderer.Dispose();
+        base.OnUnload();
+    }
+}
+
+public static class Program
+{
+    [STAThread]
+    public static void Main(string[] args)
+    {
+        AppDomain.CurrentDomain.UnhandledException += (_, ev) =>
+        {
+            try
+            {
+                string logDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Voidforge");
+                System.IO.Directory.CreateDirectory(logDir);
+                System.IO.File.AppendAllText(System.IO.Path.Combine(logDir, "crash.log"),
+                    $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {ev.ExceptionObject}\n\n");
+            }
+            catch { }
+        };
+
+        var engine = new GameEngine();
+        var cfg = engine.State.Settings;
+        var primary = Monitors.GetPrimaryMonitor();
+
+        bool startFullscreen = cfg.Fullscreen && !Array.Exists(args, a => a.Equals("--windowed", StringComparison.OrdinalIgnoreCase));
+        int winW = startFullscreen ? primary.HorizontalResolution : Math.Clamp(cfg.WindowWidth, 880, 1120);
+        int winH = startFullscreen ? primary.VerticalResolution : Math.Clamp(cfg.WindowHeight, 540, 640);
+
+        var nws = new NativeWindowSettings
+        {
+            Title = "Voidforge — Deep Space Sandbox",
+            ClientSize = new Vector2i(winW, winH),
+            WindowState = startFullscreen ? WindowState.Fullscreen : WindowState.Normal,
+            CurrentMonitor = primary.Handle,
+            APIVersion = new Version(4, 5),
+            Profile = ContextProfile.Core,
+            Flags = ContextFlags.ForwardCompatible,
+            NumberOfSamples = 4
+        };
+
+        using var window = new VoidforgeWindow(GameWindowSettings.Default, nws, engine);
+        window.Run();
+    }
+}

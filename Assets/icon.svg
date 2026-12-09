@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="46%" r="55%">
+      <stop offset="0%" stop-color="#2B1B0E"/>
+      <stop offset="55%" stop-color="#17171C"/>
+      <stop offset="100%" stop-color="#0E0E11"/>
+    </radialGradient>
+    <linearGradient id="orangeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FAAD3F"/>
+      <stop offset="55%" stop-color="#F38020"/>
+      <stop offset="100%" stop-color="#C8520A"/>
+    </linearGradient>
+    <linearGradient id="hullGrad" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#F4F4F5"/>
+      <stop offset="60%" stop-color="#A1A1AA"/>
+      <stop offset="100%" stop-color="#52525B"/>
+    </linearGradient>
+    <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFF7ED"/>
+      <stop offset="35%" stop-color="#FAAD3F"/>
+      <stop offset="75%" stop-color="#F38020"/>
+      <stop offset="100%" stop-color="#F38020" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Rounded dark space badge -->
+  <rect x="12" y="12" width="232" height="232" rx="48" fill="url(#bgGlow)" stroke="#2C2C33" stroke-width="6"/>
+  <rect x="20" y="20" width="216" height="216" rx="42" fill="none" stroke="#F38020" stroke-opacity="0.38" stroke-width="2.5"/>
+
+  <!-- Orbital ring -->
+  <ellipse cx="128" cy="134" rx="86" ry="30" transform="rotate(-22 128 134)" fill="none" stroke="url(#orangeGrad)" stroke-width="7" stroke-linecap="round" opacity="0.92"/>
+  <ellipse cx="128" cy="134" rx="86" ry="30" transform="rotate(-22 128 134)" fill="none" stroke="#FFF7ED" stroke-width="1.5" opacity="0.45"/>
+
+  <!-- Forged Core Glow -->
+  <circle cx="128" cy="132" r="44" fill="url(#coreGlow)" opacity="0.85"/>
+
+  <!-- Stylized Voidforge "V" / Starship Chevron -->
+  <polygon points="128,44 190,104 168,116 128,78 88,116 66,104" fill="url(#hullGrad)"/>
+  <polygon points="128,196 184,116 160,116 128,162 96,116 72,116" fill="url(#orangeGrad)"/>
+  <polygon points="128,170 146,124 128,136 110,124" fill="#FFF7ED"/>
+
+  <!-- Star glints -->
+  <circle cx="58" cy="64" r="3.5" fill="#FAAD3F"/>
+  <circle cx="198" cy="70" r="2.8" fill="#F4F4F5" opacity="0.85"/>
+  <circle cx="194" cy="190" r="3.2" fill="#F38020" opacity="0.9"/>
+  <circle cx="64" cy="186" r="2.5" fill="#A1A1AA" opacity="0.8"/>
+</svg>

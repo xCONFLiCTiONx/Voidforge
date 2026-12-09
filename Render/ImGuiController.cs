@@ -1,0 +1,262 @@
+using System;
+using System.IO;
+using System.Runtime.CompilerServices;
+using ImGuiNET;
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+using OpenTK.Windowing.Desktop;
+using OpenTK.Windowing.GraphicsLibraryFramework;
+
+namespace Voidforge.Render;
+
+public sealed class ImGuiController : IDisposable
+{
+    private int _vao, _vbo, _ebo, _shader, _fontTex;
+    private int _vboSize = 65536, _eboSize = 32768;
+    private int _width, _height;
+    private float _dpiScale = 1.0f;
+
+    private const string VertSrc = @"#version 450 core
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec2 aUv;
+layout(location = 2) in vec4 aCol;
+uniform mat4 uProj;
+out vec2 vUv;
+out vec4 vCol;
+void main() {
+    vUv = aUv;
+    vCol = aCol;
+    gl_Position = uProj * vec4(aPos, 0.0, 1.0);
+}";
+
+    private const string FragSrc = @"#version 450 core
+in vec2 vUv;
+in vec4 vCol;
+uniform sampler2D uTex;
+out vec4 FragColor;
+void main() {
+    FragColor = vCol * texture(uTex, vUv);
+}";
+
+    public ImGuiController(int width, int height, float hudScale = 1.0f)
+    {
+        _width = width;
+        _height = height;
+        // Scale crisply for 4K (3840x2160 -> ~1.65x UI scale) while staying sleek at 1080p
+        _dpiScale = Math.Clamp((height / 1080f) * hudScale, 0.85f, 2.2f);
+
+        ImGui.CreateContext();
+        var io = ImGui.GetIO();
+        io.BackendFlags |= ImGuiBackendFlags.RendererHasVtxOffset;
+
+        LoadFonts(io, _dpiScale);
+        ApplyVoidforgeTheme(_dpiScale);
+        CreateDeviceObjects();
+    }
+
+    private static void LoadFonts(ImGuiIOPtr io, float scale)
+    {
+        string segoe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "segoeui.ttf");
+        float pxSize = MathF.Round(17f * scale);
+        if (File.Exists(segoe))
+            io.Fonts.AddFontFromFileTTF(segoe, pxSize);
+        else
+            io.Fonts.AddFontDefault();
+        io.Fonts.Build();
+    }
+
+    public static void ApplyVoidforgeTheme(float scale)
+    {
+        var style = ImGui.GetStyle();
+        style.WindowRounding = 10f * scale;
+        style.ChildRounding = 8f * scale;
+        style.FrameRounding = 6f * scale;
+        style.PopupRounding = 8f * scale;
+        style.ScrollbarRounding = 6f * scale;
+        style.GrabRounding = 6f * scale;
+        style.TabRounding = 6f * scale;
+        style.WindowBorderSize = 1f;
+        style.FrameBorderSize = 1f;
+        style.WindowPadding = new System.Numerics.Vector2(12f * scale, 10f * scale);
+        style.FramePadding = new System.Numerics.Vector2(8f * scale, 5f * scale);
+        style.ItemSpacing = new System.Numerics.Vector2(8f * scale, 6f * scale);
+        style.ScrollbarSize = 10f * scale;
+
+        var c = style.Colors;
+        // Voidforge Dark Gray + Warm Orange Design System
+        c[(int)ImGuiCol.Text]                 = new(0.957f, 0.957f, 0.961f, 1.00f); // #F4F4F5
+        c[(int)ImGuiCol.TextDisabled]         = new(0.631f, 0.631f, 0.667f, 1.00f); // #A1A1AA
+        c[(int)ImGuiCol.WindowBg]             = new(0.071f, 0.071f, 0.078f, 0.90f); // #121214 glass
+        c[(int)ImGuiCol.ChildBg]              = new(0.102f, 0.102f, 0.118f, 0.86f); // #1A1A1E
+        c[(int)ImGuiCol.PopupBg]              = new(0.082f, 0.082f, 0.094f, 0.96f); // #151518
+        c[(int)ImGuiCol.Border]               = new(0.173f, 0.173f, 0.200f, 0.95f); // #2C2C33
+        c[(int)ImGuiCol.FrameBg]              = new(0.133f, 0.133f, 0.153f, 0.95f); // #222227
+        c[(int)ImGuiCol.FrameBgHovered]       = new(0.169f, 0.106f, 0.055f, 1.00f); // #2B1B0E
+        c[(int)ImGuiCol.FrameBgActive]        = new(0.953f, 0.502f, 0.125f, 0.45f); // #F38020
+        c[(int)ImGuiCol.TitleBg]              = new(0.082f, 0.082f, 0.094f, 1.00f);
+        c[(int)ImGuiCol.TitleBgActive]        = new(0.082f, 0.082f, 0.094f, 1.00f);
+        c[(int)ImGuiCol.Button]               = new(0.133f, 0.133f, 0.153f, 1.00f); // #222227
+        c[(int)ImGuiCol.ButtonHovered]        = new(0.953f, 0.502f, 0.125f, 0.85f); // #F38020
+        c[(int)ImGuiCol.ButtonActive]         = new(0.980f, 0.678f, 0.247f, 1.00f); // #FAAD3F
+        c[(int)ImGuiCol.Header]               = new(0.169f, 0.106f, 0.055f, 0.95f); // #2B1B0E
+        c[(int)ImGuiCol.HeaderHovered]        = new(0.953f, 0.502f, 0.125f, 0.55f);
+        c[(int)ImGuiCol.HeaderActive]         = new(0.953f, 0.502f, 0.125f, 0.85f);
+        c[(int)ImGuiCol.Tab]                  = new(0.102f, 0.102f, 0.118f, 1.00f);
+        c[(int)ImGuiCol.TabHovered]           = new(0.953f, 0.502f, 0.125f, 0.75f);
+        c[(int)ImGuiCol.TabSelected]          = new(0.953f, 0.502f, 0.125f, 1.00f);
+        c[(int)ImGuiCol.CheckMark]            = new(0.953f, 0.502f, 0.125f, 1.00f);
+        c[(int)ImGuiCol.SliderGrab]           = new(0.953f, 0.502f, 0.125f, 1.00f);
+        c[(int)ImGuiCol.SliderGrabActive]     = new(0.980f, 0.678f, 0.247f, 1.00f);
+        c[(int)ImGuiCol.PlotHistogram]        = new(0.953f, 0.502f, 0.125f, 1.00f);
+        c[(int)ImGuiCol.ScrollbarBg]          = new(0.071f, 0.071f, 0.078f, 0.70f);
+        c[(int)ImGuiCol.ScrollbarGrab]        = new(0.173f, 0.173f, 0.200f, 1.00f);
+        c[(int)ImGuiCol.ScrollbarGrabHovered] = new(0.322f, 0.322f, 0.357f, 1.00f);
+        c[(int)ImGuiCol.ScrollbarGrabActive]  = new(0.953f, 0.502f, 0.125f, 1.00f);
+        c[(int)ImGuiCol.Separator]            = new(0.173f, 0.173f, 0.200f, 0.90f);
+    }
+
+    public float DpiScale => _dpiScale;
+
+    public void Resize(int width, int height)
+    {
+        _width = Math.Max(1, width);
+        _height = Math.Max(1, height);
+    }
+
+    public void Update(GameWindow wnd, float dt)
+    {
+        var io = ImGui.GetIO();
+        io.DisplaySize = new System.Numerics.Vector2(_width, _height);
+        io.DisplayFramebufferScale = new System.Numerics.Vector2(1f, 1f);
+        io.DeltaTime = Math.Clamp(dt, 0.0001f, 0.1f);
+
+        var mouse = wnd.MouseState;
+        io.AddMousePosEvent(mouse.X, mouse.Y);
+        io.AddMouseButtonEvent(0, mouse.IsButtonDown(MouseButton.Left));
+        io.AddMouseButtonEvent(1, mouse.IsButtonDown(MouseButton.Right));
+        io.AddMouseButtonEvent(2, mouse.IsButtonDown(MouseButton.Middle));
+        if (mouse.ScrollDelta.Y != 0f || mouse.ScrollDelta.X != 0f)
+            io.AddMouseWheelEvent(mouse.ScrollDelta.X, mouse.ScrollDelta.Y);
+
+        ImGui.NewFrame();
+    }
+
+    public void Render()
+    {
+        ImGui.Render();
+        var drawData = ImGui.GetDrawData();
+        if (drawData.CmdListsCount == 0) return;
+
+        GL.Enable(EnableCap.Blend);
+        GL.BlendEquation(BlendEquationMode.FuncAdd);
+        GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+        GL.Disable(EnableCap.CullFace);
+        GL.Disable(EnableCap.DepthTest);
+        GL.Enable(EnableCap.ScissorTest);
+
+        GL.Viewport(0, 0, _width, _height);
+        var ortho = Matrix4.CreateOrthographicOffCenter(0f, _width, _height, 0f, -1f, 1f);
+        GL.UseProgram(_shader);
+        GL.UniformMatrix4(GL.GetUniformLocation(_shader, "uProj"), false, ref ortho);
+        GL.Uniform1(GL.GetUniformLocation(_shader, "uTex"), 0);
+        GL.BindVertexArray(_vao);
+
+        for (int n = 0; n < drawData.CmdListsCount; n++)
+        {
+            var cmdList = drawData.CmdLists[n];
+            int vtxBytes = cmdList.VtxBuffer.Size * Unsafe.SizeOf<ImDrawVert>();
+            int idxBytes = cmdList.IdxBuffer.Size * sizeof(ushort);
+
+            GL.BindBuffer(BufferTarget.ArrayBuffer, _vbo);
+            if (vtxBytes > _vboSize)
+            {
+                _vboSize = vtxBytes * 2;
+                GL.BufferData(BufferTarget.ArrayBuffer, _vboSize, IntPtr.Zero, BufferUsageHint.StreamDraw);
+            }
+            GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, vtxBytes, cmdList.VtxBuffer.Data);
+
+            GL.BindBuffer(BufferTarget.ElementArrayBuffer, _ebo);
+            if (idxBytes > _eboSize)
+            {
+                _eboSize = idxBytes * 2;
+                GL.BufferData(BufferTarget.ElementArrayBuffer, _eboSize, IntPtr.Zero, BufferUsageHint.StreamDraw);
+            }
+            GL.BufferSubData(BufferTarget.ElementArrayBuffer, IntPtr.Zero, idxBytes, cmdList.IdxBuffer.Data);
+
+            for (int c = 0; c < cmdList.CmdBuffer.Size; c++)
+            {
+                var pcmd = cmdList.CmdBuffer[c];
+                GL.ActiveTexture(TextureUnit.Texture0);
+                GL.BindTexture(TextureTarget.Texture2D, (int)pcmd.TextureId);
+                var clip = pcmd.ClipRect;
+                GL.Scissor((int)clip.X, _height - (int)clip.W, (int)(clip.Z - clip.X), (int)(clip.W - clip.Y));
+                GL.DrawElementsBaseVertex(
+                    PrimitiveType.Triangles,
+                    (int)pcmd.ElemCount,
+                    DrawElementsType.UnsignedShort,
+                    (IntPtr)(pcmd.IdxOffset * sizeof(ushort)),
+                    (int)pcmd.VtxOffset);
+            }
+        }
+
+        GL.Disable(EnableCap.ScissorTest);
+        GL.Enable(EnableCap.DepthTest);
+        GL.Disable(EnableCap.Blend);
+        GL.BindVertexArray(0);
+    }
+
+    private void CreateDeviceObjects()
+    {
+        int vs = GL.CreateShader(ShaderType.VertexShader);
+        GL.ShaderSource(vs, VertSrc);
+        GL.CompileShader(vs);
+        int fs = GL.CreateShader(ShaderType.FragmentShader);
+        GL.ShaderSource(fs, FragSrc);
+        GL.CompileShader(fs);
+        _shader = GL.CreateProgram();
+        GL.AttachShader(_shader, vs);
+        GL.AttachShader(_shader, fs);
+        GL.LinkProgram(_shader);
+        GL.DeleteShader(vs);
+        GL.DeleteShader(fs);
+
+        _vao = GL.GenVertexArray();
+        _vbo = GL.GenBuffer();
+        _ebo = GL.GenBuffer();
+
+        GL.BindVertexArray(_vao);
+        GL.BindBuffer(BufferTarget.ArrayBuffer, _vbo);
+        GL.BufferData(BufferTarget.ArrayBuffer, _vboSize, IntPtr.Zero, BufferUsageHint.StreamDraw);
+        GL.BindBuffer(BufferTarget.ElementArrayBuffer, _ebo);
+        GL.BufferData(BufferTarget.ElementArrayBuffer, _eboSize, IntPtr.Zero, BufferUsageHint.StreamDraw);
+
+        int stride = Unsafe.SizeOf<ImDrawVert>();
+        GL.EnableVertexAttribArray(0);
+        GL.VertexAttribPointer(0, 2, VertexAttribPointerType.Float, false, stride, 0);
+        GL.EnableVertexAttribArray(1);
+        GL.VertexAttribPointer(1, 2, VertexAttribPointerType.Float, false, stride, 8);
+        GL.EnableVertexAttribArray(2);
+        GL.VertexAttribPointer(2, 4, VertexAttribPointerType.UnsignedByte, true, stride, 16);
+        GL.BindVertexArray(0);
+
+        var io = ImGui.GetIO();
+        io.Fonts.GetTexDataAsRGBA32(out IntPtr pixels, out int w, out int h, out _);
+        _fontTex = GL.GenTexture();
+        GL.BindTexture(TextureTarget.Texture2D, _fontTex);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+        GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, w, h, 0, PixelFormat.Rgba, PixelType.UnsignedByte, pixels);
+        io.Fonts.SetTexID((IntPtr)_fontTex);
+        io.Fonts.ClearTexData();
+    }
+
+    public void Dispose()
+    {
+        GL.DeleteTexture(_fontTex);
+        GL.DeleteBuffer(_vbo);
+        GL.DeleteBuffer(_ebo);
+        GL.DeleteVertexArray(_vao);
+        GL.DeleteProgram(_shader);
+        ImGui.DestroyContext();
+    }
+}

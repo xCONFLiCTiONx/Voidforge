@@ -1,0 +1,555 @@
+namespace Voidforge.Render;
+
+public static class Shaders
+{
+    public const string FullscreenVert = @"#version 450 core
+out vec2 vUv;
+void main() {
+    vec2 pos = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    vUv = pos;
+    gl_Position = vec4(pos * 2.0 - 1.0, 0.0, 1.0);
+}";
+
+    // 4K Volumetric Deep-Space Skybox: 3D FBM Nebula + Galactic Dust Band + Multi-Tier Stars + Sun Corona + Anamorphic Flare
+    public const string SkyboxFrag = @"#version 450 core
+in vec2 vUv;
+out vec4 FragColor;
+
+uniform mat4 uInvViewProj;
+uniform vec3 uNebulaColor;
+uniform vec3 uSunDir;
+uniform float uTime;
+uniform float uWarpFactor;
+
+float hash31(vec3 p) {
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+
+float noise3(vec3 x) {
+    vec3 i = floor(x);
+    vec3 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
+            mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+        mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+            mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
+        f.z);
+}
+
+float fbm(vec3 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 6; i++) {
+        v += a * noise3(p);
+        p = p * 2.03 + vec3(13.7, -7.3, 5.1);
+        a *= 0.5;
+    }
+    return v;
+}
+
+vec3 starLayer(vec3 d, float scale, float threshold, float brightness) {
+    vec3 cell = floor(d * scale);
+    vec3 f = fract(d * scale) - 0.5;
+    float h = hash31(cell);
+    if (h < threshold) return vec3(0.0);
+    vec3 offset = vec3(hash31(cell + 11.3), hash31(cell + 27.1), hash31(cell + 53.7)) - 0.5;
+    float dist = length(f - offset * 0.65);
+    float core = smoothstep(0.16, 0.0, dist);
+    float tint = hash31(cell + 91.7);
+    vec3 col = mix(vec3(0.68, 0.84, 1.0), vec3(1.0, 0.82, 0.60), tint);
+    float twinkle = 0.86 + 0.14 * sin(uTime * (2.0 + tint * 4.0) + h * 60.0);
+    return col * core * core * brightness * twinkle;
+}
+
+void main() {
+    vec4 ndc = vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+    vec4 world = uInvViewProj * ndc;
+    vec3 dir = normalize(world.xyz / world.w);
+
+    vec3 col = vec3(0.006, 0.008, 0.014);
+
+    // Rich tilted Milky Way galactic band + multi-octave colorful nebulae
+    float galPlane = exp(-abs(dir.y * 0.80 + dir.x * 0.36 - dir.z * 0.24) * 4.8);
+    float n1 = fbm(dir * 2.3 + vec3(0.0, uTime * 0.003, 0.0));
+    float n2 = fbm(dir * 5.1 - vec3(uTime * 0.002, 0.0, 0.0));
+    float darkLane = smoothstep(0.42, 0.72, fbm(dir * 3.8 + vec3(4.1, 1.9, -2.3)));
+    float dust = smoothstep(0.32, 0.82, n1 * 0.65 + n2 * 0.35);
+
+    vec3 nebA = uNebulaColor * 1.55;
+    vec3 nebB = vec3(uNebulaColor.b * 0.95, uNebulaColor.r * 0.55 + 0.08, uNebulaColor.g * 1.15 + 0.14);
+    col += mix(nebB, nebA, n2) * dust * (0.28 + galPlane * 1.05) * (1.0 - darkLane * 0.45);
+    col += uNebulaColor * pow(max(0.0, n1 - 0.46), 2.0) * 1.55;
+
+    // 4-tier crisp starfield
+    col += starLayer(dir, 130.0, 0.986, 1.85);
+    col += starLayer(dir, 230.0, 0.990, 1.25);
+    col += starLayer(dir, 360.0, 0.993, 0.75);
+    col += starLayer(dir, 520.0, 0.995, 0.45);
+
+    // Volumetric Star / Sun + Animated Corona + Anamorphic Streak
+    vec3 sunD = normalize(uSunDir);
+    float sDot = max(dot(dir, sunD), 0.0);
+    float sunCore = smoothstep(0.9986, 0.9996, sDot);
+    float coronaNoise = 0.85 + 0.15 * fbm(dir * 18.0 + uTime * 0.25);
+    float sunHalo = pow(sDot, 52.0) * 1.45 * coronaNoise + pow(sDot, 9.0) * 0.26;
+    vec3 sunCol = mix(vec3(1.0, 0.52, 0.16), vec3(1.0, 0.96, 0.88), pow(sDot, 10.0));
+    col += sunCol * (sunCore * 7.5 + sunHalo);
+
+    vec3 rightAxis = normalize(cross(vec3(0.0, 1.0, 0.0), sunD));
+    float hAlign = abs(dot(dir, rightAxis));
+    float vAlign = abs(dot(dir, normalize(cross(sunD, rightAxis))));
+    float flare = exp(-vAlign * 105.0) * exp(-hAlign * 4.2) * smoothstep(0.45, 0.99, sDot);
+    col += vec3(1.0, 0.65, 0.28) * flare * 1.15;
+
+    if (uWarpFactor > 0.01) {
+        float tunnel = pow(1.0 - abs(dir.z), 2.4);
+        float streak = fbm(vec3(atan(dir.y, dir.x) * 7.0, dir.z * 2.0 - uTime * 11.0, 1.0));
+        col += vec3(0.24, 0.70, 1.0) * tunnel * streak * uWarpFactor * 2.6;
+    }
+
+    FragColor = vec4(col, 1.0);
+}";
+
+    public const string PbrVert = @"#version 450 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in float aMatId;
+
+uniform mat4 uModel;
+uniform mat4 uViewProj;
+
+out vec3 vWorldPos;
+out vec3 vNormal;
+out vec3 vLocalPos;
+out vec2 vUv;
+out float vMatId;
+
+void main() {
+    vec4 wp = uModel * vec4(aPos, 1.0);
+    vWorldPos = wp.xyz;
+    vNormal = normalize(mat3(transpose(inverse(uModel))) * aNormal);
+    vLocalPos = aPos;
+    vUv = aUv;
+    vMatId = aMatId;
+    gl_Position = uViewProj * wp;
+}";
+
+    // Full PBR Cook-Torrance Shader with Tri-Planar 1024x1024 Normal/RMA/Emissive Maps + 8 Dynamic Point Lights!
+    public const string PbrFrag = @"#version 450 core
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec3 vLocalPos;
+in vec2 vUv;
+in float vMatId;
+
+out vec4 FragColor;
+
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform vec3 uNebulaColor;
+uniform vec3 uBaseColor;
+uniform vec3 uAccentColor;
+uniform float uMetallic;
+uniform float uRoughness;
+uniform float uIsAsteroid;
+uniform float uHitFlash;
+uniform float uCloakAlpha;
+uniform float uTime;
+
+uniform sampler2D uAlbedoTex;
+uniform sampler2D uNormalTex;
+uniform sampler2D uRmaTex;
+uniform sampler2D uEmissiveTex;
+
+uniform int uLightCount;
+uniform vec4 uLightPosRadius[8];
+uniform vec4 uLightColorIntensity[8];
+
+const float PI = 3.14159265;
+
+float DistributionGGX(vec3 N, vec3 H, float roughness) {
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float NdotH = max(dot(N, H), 0.0);
+    float denom = (NdotH * NdotH * (a2 - 1.0) + 1.0);
+    return a2 / max(PI * denom * denom, 0.0001);
+}
+
+float GeometrySchlickGGX(float NdotV, float roughness) {
+    float r = roughness + 1.0;
+    float k = (r * r) / 8.0;
+    return NdotV / max(NdotV * (1.0 - k) + k, 0.0001);
+}
+
+float GeometrySmith(vec3 N, vec3 V, vec3 L, float roughness) {
+    return GeometrySchlickGGX(max(dot(N, V), 0.0), roughness) *
+           GeometrySchlickGGX(max(dot(N, L), 0.0), roughness);
+}
+
+vec3 FresnelSchlick(float cosTheta, vec3 F0) {
+    return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+// Tri-planar sampling so procedural 3D meshes never have UV stretching!
+vec3 sampleTriPlanar(sampler2D tex, vec3 p, vec3 blend, float scale) {
+    vec3 cx = texture(tex, p.zy * scale).rgb;
+    vec3 cy = texture(tex, p.xz * scale).rgb;
+    vec3 cz = texture(tex, p.xy * scale).rgb;
+    return cx * blend.x + cy * blend.y + cz * blend.z;
+}
+
+vec3 evalPbrLight(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo, float metallic, float roughness) {
+    vec3 H = normalize(V + L);
+    vec3 F0 = mix(vec3(0.04), albedo, metallic);
+    float NDF = DistributionGGX(N, H, roughness);
+    float G = GeometrySmith(N, V, L, roughness);
+    vec3 F = FresnelSchlick(max(dot(H, V), 0.0), F0);
+    vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+    float NdotL = max(dot(N, L), 0.0);
+    vec3 spec = (NDF * G * F) / max(4.0 * max(dot(N, V), 0.0) * NdotL, 0.001);
+    return (kD * albedo / PI + spec) * radiance * NdotL;
+}
+
+void main() {
+    vec3 Ngeom = normalize(vNormal);
+    vec3 blend = abs(Ngeom);
+    blend = pow(blend, vec3(4.0));
+    blend /= max(blend.x + blend.y + blend.z, 0.0001);
+
+    float uvScale = uIsAsteroid > 0.5 ? 0.55 : 0.42;
+    vec3 texAlbedo = sampleTriPlanar(uAlbedoTex, vLocalPos, blend, uvScale);
+    vec3 texRma    = sampleTriPlanar(uRmaTex, vLocalPos, blend, uvScale);
+    vec3 texNorm   = sampleTriPlanar(uNormalTex, vLocalPos, blend, uvScale) * 2.0 - 1.0;
+
+    // Perturb geometric normal with tri-planar normal map for razor-sharp armor seams & rock cracks
+    vec3 upVec = abs(Ngeom.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 T = normalize(cross(upVec, Ngeom));
+    vec3 B = cross(Ngeom, T);
+    float bumpStrength = uIsAsteroid > 0.5 ? 0.75 : 0.48;
+    vec3 N = normalize(Ngeom + (T * texNorm.x + B * texNorm.y) * bumpStrength);
+
+    vec3 V = normalize(uCamPos - vWorldPos);
+    vec3 Lsun = normalize(uSunDir);
+
+    vec3 albedo = uBaseColor * texAlbedo;
+    float roughness = clamp(mix(uRoughness, texRma.r, 0.72), 0.08, 0.96);
+    float metallic  = clamp(mix(uMetallic, texRma.g, 0.55), 0.0, 0.98);
+    float ao        = clamp(texRma.b, 0.25, 1.0);
+    vec3 emissive   = vec3(0.0);
+
+    if (uIsAsteroid > 0.5) {
+        metallic = 0.16;
+        float vein = max(texRma.g, vMatId > 3.5 ? 0.85 : 0.0);
+        if (vein > 0.12) {
+            albedo = mix(albedo, uAccentColor, vein);
+            metallic = mix(metallic, 0.72, vein);
+            roughness = mix(roughness, 0.18, vein);
+            float pulse = 1.25 + 0.35 * sin(uTime * 2.4 + vLocalPos.x * 3.0 + vLocalPos.z * 2.0);
+            emissive = uAccentColor * vein * pulse * 1.45;
+        }
+    } else {
+        vec3 texEm = sampleTriPlanar(uEmissiveTex, vLocalPos, blend, uvScale);
+        if (vMatId < 0.5) {
+            // Subtle illuminated hull viewports from emissive atlas
+            emissive += texEm * 1.15;
+        } else if (vMatId > 0.5 && vMatId < 1.5) {
+            // Dark structural armor trim
+            albedo *= 0.44;
+            metallic = min(0.96, metallic + 0.12);
+        } else if (vMatId > 1.5 && vMatId < 2.5) {
+            // Glowing cockpit canopies, nav strobes & accents
+            albedo = uAccentColor;
+            roughness = 0.12;
+            emissive = uAccentColor * 2.65;
+        } else if (vMatId > 2.5 && vMatId < 3.5) {
+            // Engine thruster exhaust core
+            albedo = vec3(1.0, 0.88, 0.65);
+            emissive = mix(uAccentColor, vec3(1.0, 0.94, 0.82), 0.55) * 5.2;
+        }
+    }
+
+    // 1. Direct Starlight
+    vec3 starRad = vec3(3.1, 2.65, 2.25);
+    vec3 Lo = evalPbrLight(N, V, Lsun, starRad, albedo, metallic, roughness);
+
+    // 2. Dynamic Point Lights (explosions, mining beams, engine glow!)
+    for (int i = 0; i < uLightCount; i++) {
+        vec3 lPos = uLightPosRadius[i].xyz;
+        float lRad = uLightPosRadius[i].w;
+        vec3 toL = lPos - vWorldPos;
+        float d = length(toL);
+        if (d < lRad) {
+            float atten = clamp(1.0 - d / lRad, 0.0, 1.0);
+            atten = atten * atten;
+            vec3 rad = uLightColorIntensity[i].rgb * uLightColorIntensity[i].w * atten;
+            Lo += evalPbrLight(N, V, toL / max(d, 0.001), rad, albedo, metallic, roughness);
+        }
+    }
+
+    // 3. Procedural Space IBL (Nebula Hemisphere + Metallic Environment Reflection + Rim Fresnel)
+    vec3 R = reflect(-V, N);
+    float envSpec = pow(max(dot(R, Lsun), 0.0), mix(48.0, 4.0, roughness)) * (0.4 + metallic * 0.9);
+    vec3 hemi = mix(uNebulaColor * 0.22, uNebulaColor * 0.78 + vec3(0.11), N.y * 0.5 + 0.5);
+    vec3 ambient = (albedo * hemi * 0.62 + uNebulaColor * envSpec * 0.8) * ao;
+    float rim = pow(1.0 - max(dot(N, V), 0.0), 3.2);
+    vec3 rimCol = mix(uNebulaColor * 1.5, vec3(1.0, 0.62, 0.25), 0.30) * rim * 0.62;
+
+    vec3 color = ambient + Lo + rimCol + emissive;
+    color += vec3(1.8, 0.58, 0.20) * uHitFlash;
+
+    float alpha = 1.0;
+    if (uCloakAlpha < 0.99) {
+        float scan = 0.6 + 0.4 * sin(vWorldPos.y * 12.0 + uTime * 8.0);
+        color = mix(color, vec3(0.25, 0.78, 1.0) * 1.8 * scan, 0.55);
+        alpha = uCloakAlpha;
+    }
+
+    FragColor = vec4(color, alpha);
+}";
+
+    // Planet Shader with 1024x512 Equirectangular Storm Texture + Cloud Normal Map + Atmospheric Scattering
+    public const string PlanetFrag = @"#version 450 core
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec3 vLocalPos;
+in vec2 vUv;
+in float vMatId;
+
+out vec4 FragColor;
+
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform vec3 uNebulaColor;
+uniform float uTime;
+uniform sampler2D uAlbedoTex;
+uniform sampler2D uNormalTex;
+
+void main() {
+    vec3 N = normalize(vNormal);
+    vec3 V = normalize(uCamPos - vWorldPos);
+    vec3 L = normalize(uSunDir);
+
+    vec2 uv = vec2(vUv.x + uTime * 0.002, vUv.y);
+    vec3 texCol = texture(uAlbedoTex, uv).rgb;
+    vec3 texN   = texture(uNormalTex, uv).rgb * 2.0 - 1.0;
+
+    vec3 upV = abs(N.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 T = normalize(cross(upV, N));
+    vec3 B = cross(N, T);
+    vec3 Np = normalize(N + (T * texN.x + B * texN.y) * 0.35);
+
+    vec3 surface = mix(texCol, texCol * (uNebulaColor * 1.4 + vec3(0.55)), 0.42);
+    float NdotL = max(dot(Np, L), 0.0);
+    float wrap = smoothstep(-0.16, 0.85, dot(Np, L));
+    float rim = pow(1.0 - max(dot(N, V), 0.0), 3.4);
+    vec3 atmo = mix(vec3(0.28, 0.66, 1.0), vec3(1.0, 0.62, 0.24), 0.35) * rim * (0.30 + 1.55 * NdotL);
+
+    vec3 color = surface * (0.03 + wrap * 1.85) + atmo;
+    FragColor = vec4(color, 1.0);
+}";
+
+    // Planetary Ring Shader with Cassini Gaps & Real Planet Sphere Shadow Casting!
+    public const string RingFrag = @"#version 450 core
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec3 vLocalPos;
+in vec2 vUv;
+in float vMatId;
+
+out vec4 FragColor;
+
+uniform vec3 uNebulaColor;
+uniform vec3 uSunDir;
+uniform vec3 uPlanetCenter;
+uniform float uPlanetRadius;
+
+void main() {
+    float r = vUv.x;
+    float bands = 0.52 + 0.48 * sin(r * 52.0) * cos(r * 21.0);
+    float cassini = smoothstep(0.025, 0.055, abs(r - 0.62)) * smoothstep(0.012, 0.028, abs(r - 0.34));
+    float edgeFade = smoothstep(0.0, 0.08, r) * smoothstep(1.0, 0.88, r);
+
+    // Ray-sphere shadow cast by the gas giant onto its own rings!
+    vec3 oc = vWorldPos - uPlanetCenter;
+    vec3 L = normalize(uSunDir);
+    float b = dot(oc, L);
+    float shadow = 1.0;
+    if (b < 0.0) {
+        float distSq = dot(oc, oc) - b * b;
+        float rSq = uPlanetRadius * uPlanetRadius;
+        shadow = smoothstep(rSq * 0.94, rSq * 1.06, distSq);
+    }
+
+    float alpha = bands * cassini * edgeFade * 0.68;
+    vec3 col = mix(vec3(0.72, 0.62, 0.50), uNebulaColor * 1.3 + vec3(0.42), 0.35) * (0.65 + 0.45 * bands);
+    col *= (0.08 + 0.92 * shadow);
+    FragColor = vec4(col, alpha);
+}";
+
+    public const string FxFrag = @"#version 450 core
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec3 vLocalPos;
+in vec2 vUv;
+in float vMatId;
+
+out vec4 FragColor;
+
+uniform vec3 uCamPos;
+uniform vec4 uFxColor;
+uniform float uTime;
+uniform float uMode;
+
+void main() {
+    vec3 N = normalize(vNormal);
+    vec3 V = normalize(uCamPos - vWorldPos);
+    float fresnel = pow(1.0 - abs(dot(N, V)), 2.4);
+
+    if (uMode < 0.5) {
+        vec2 p = vLocalPos.xz * 7.5 + vLocalPos.y * 5.0;
+        float hex = abs(sin(p.x * 3.0) * cos(p.y * 3.0));
+        float grid = smoothstep(0.76, 0.96, hex);
+        float pulse = 0.72 + 0.28 * sin(uTime * 3.5 + vLocalPos.y * 6.0);
+        float alpha = clamp((fresnel * 0.88 + grid * 0.30) * uFxColor.a * pulse, 0.0, 0.92);
+        FragColor = vec4(uFxColor.rgb * (1.5 + grid * 1.3), alpha);
+    } else if (uMode < 1.5) {
+        vec2 c = vUv - 0.5;
+        float d = length(c) * 2.0;
+        float ang = atan(c.y, c.x);
+        float swirl = sin(ang * 5.0 - uTime * 3.8 + d * 10.0) * 0.5 + 0.5;
+        float ripple = sin(d * 18.0 - uTime * 5.0) * 0.5 + 0.5;
+        float alpha = smoothstep(1.0, 0.15, d) * (0.45 + 0.45 * swirl);
+        vec3 col = mix(uFxColor.rgb, vec3(0.85, 0.95, 1.0), ripple * 0.45) * 2.3;
+        FragColor = vec4(col, alpha);
+    } else if (uMode < 2.5) {
+        float a = uFxColor.a * (0.45 + 0.55 * fresnel);
+        FragColor = vec4(uFxColor.rgb * 3.6, a);
+    } else {
+        float pulse = 0.82 + 0.18 * sin(vUv.y * 24.0 - uTime * 18.0);
+        FragColor = vec4(uFxColor.rgb * 2.8 * pulse, uFxColor.a);
+    }
+}";
+
+    public const string DustVert = @"#version 450 core
+layout(location = 0) in vec4 aPosSize;
+uniform mat4 uViewProj;
+uniform vec3 uShipPos;
+uniform float uWarpFactor;
+out float vAlpha;
+void main() {
+    vec3 rel = mod(aPosSize.xyz - uShipPos + 70.0, 140.0) - 70.0;
+    vec3 wp = uShipPos + rel;
+    float d = length(rel);
+    vAlpha = smoothstep(68.0, 18.0, d) * (0.38 + uWarpFactor * 0.62);
+    gl_Position = uViewProj * vec4(wp, 1.0);
+    gl_PointSize = clamp(aPosSize.w * (32.0 / max(gl_Position.w, 1.0)) * (1.0 + uWarpFactor * 2.5), 1.5, 10.0);
+}";
+
+    public const string DustFrag = @"#version 450 core
+in float vAlpha;
+out vec4 FragColor;
+uniform float uWarpFactor;
+void main() {
+    float d = length(gl_PointCoord - 0.5);
+    float a = smoothstep(0.5, 0.05, d) * vAlpha;
+    vec3 col = mix(vec3(0.75, 0.82, 0.95), vec3(0.45, 0.82, 1.0), uWarpFactor);
+    FragColor = vec4(col * 1.4, a);
+}";
+
+    // 3D GPU Particle Shader (Sparks, Engine Trails, Explosion Embers)
+    public const string ParticleVert = @"#version 450 core
+layout(location = 0) in vec4 aPosSize;
+layout(location = 1) in vec4 aColorAlpha;
+uniform mat4 uViewProj;
+out vec4 vCol;
+void main() {
+    vCol = aColorAlpha;
+    gl_Position = uViewProj * vec4(aPosSize.xyz, 1.0);
+    gl_PointSize = clamp(aPosSize.w * (95.0 / max(gl_Position.w, 0.5)), 2.0, 48.0);
+}";
+
+    public const string ParticleFrag = @"#version 450 core
+in vec4 vCol;
+out vec4 FragColor;
+void main() {
+    float d = length(gl_PointCoord - 0.5) * 2.0;
+    if (d > 1.0) discard;
+    float core = exp(-d * d * 4.5);
+    float halo = smoothstep(1.0, 0.0, d) * 0.55;
+    vec3 col = mix(vCol.rgb, vec3(1.0, 0.97, 0.90), core * 0.65) * (1.8 + core * 2.4);
+    FragColor = vec4(col, (core + halo) * vCol.a);
+}";
+
+    public const string BloomExtractFrag = @"#version 450 core
+in vec2 vUv;
+out vec4 FragColor;
+uniform sampler2D uSceneTex;
+uniform float uThreshold;
+void main() {
+    vec3 c = texture(uSceneTex, vUv).rgb;
+    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float soft = clamp((luma - uThreshold) / max(luma, 0.0001), 0.0, 1.0);
+    FragColor = vec4(c * soft, 1.0);
+}";
+
+    public const string BlurFrag = @"#version 450 core
+in vec2 vUv;
+out vec4 FragColor;
+uniform sampler2D uImage;
+uniform vec2 uDirection;
+void main() {
+    const float w[5] = float[](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
+    vec2 texel = 1.0 / vec2(textureSize(uImage, 0));
+    vec3 res = texture(uImage, vUv).rgb * w[0];
+    for (int i = 1; i < 5; i++) {
+        vec2 off = uDirection * texel * float(i) * 1.45;
+        res += texture(uImage, vUv + off).rgb * w[i];
+        res += texture(uImage, vUv - off).rgb * w[i];
+    }
+    FragColor = vec4(res, 1.0);
+}";
+
+    public const string CompositeFrag = @"#version 450 core
+in vec2 vUv;
+out vec4 FragColor;
+
+uniform sampler2D uSceneTex;
+uniform sampler2D uBloomTex;
+uniform float uBloomIntensity;
+uniform float uWarpFactor;
+
+vec3 ACESFilm(vec3 x) {
+    float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+void main() {
+    vec2 center = vUv - 0.5;
+    float dist = length(center);
+
+    vec3 scene;
+    if (uWarpFactor > 0.01) {
+        vec2 ca = center * uWarpFactor * 0.018;
+        scene.r = texture(uSceneTex, vUv + ca).r;
+        scene.g = texture(uSceneTex, vUv).g;
+        scene.b = texture(uSceneTex, vUv - ca).b;
+    } else {
+        scene = texture(uSceneTex, vUv).rgb;
+    }
+
+    vec3 bloom = texture(uBloomTex, vUv).rgb;
+    vec3 hdr = scene + bloom * uBloomIntensity;
+
+    vec3 mapped = ACESFilm(hdr * 1.08);
+    mapped = pow(mapped, vec3(1.0 / 2.2));
+
+    float vig = smoothstep(0.95, 0.34, dist);
+    mapped *= mix(0.78, 1.0, vig);
+
+    FragColor = vec4(mapped, 1.0);
+}";
+}

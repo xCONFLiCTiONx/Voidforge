@@ -1,0 +1,28 @@
+# Build outputs
+bin/
+obj/
+publish/
+out/
+
+# IDE / OS
+.vs/
+.vscode/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini
+
+# Local saves, logs, installers, secrets
+.env*
+settings.json
+save.json
+save.bak.json
+*.db
+*.log
+*.pow
+*.pfx
+*.key
+Backups/
+Downloads/
+Logs/
+*-Setup.exe

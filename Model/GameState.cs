@@ -1,0 +1,471 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Voidforge.Model;
+
+public enum EntityType
+{
+    Asteroid,
+    PirateRat,
+    Wreck,
+    Stash,
+    MoonNode,
+    SovBeacon,
+    Station,
+    Stargate,
+    SentryTurret,
+    WarpBubble
+}
+
+public enum FlightMode
+{
+    Docked,
+    Idle,
+    Approach,
+    Orbit,
+    KeepAtRange,
+    Aligning,
+    Warping,
+    Jumping
+}
+
+public enum WarpSiteType
+{
+    Station,
+    AsteroidBelt,
+    CombatAnomaly,
+    Moon,
+    StashSite,
+    SovConquest,
+    Stargate
+}
+
+public enum ActiveOverlay
+{
+    None,
+    Station,
+    StarMap,
+    Skills,
+    Moons,
+    Conquest,
+    Wealth,
+    Cargo,
+    Settings
+}
+
+public enum ContractType
+{
+    BountyHunt,
+    MiningQuota,
+    RelicRecovery
+}
+
+public sealed class AgentContract
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Description { get; set; } = "";
+    public ContractType Type { get; set; }
+    public int TargetAmount { get; set; } = 1;
+    public int CurrentAmount { get; set; }
+    public long RewardCr { get; set; }
+    public float StandingGain { get; set; } = 0.25f;
+    public bool Accepted { get; set; }
+    public bool Completed => CurrentAmount >= TargetAmount;
+}
+
+public sealed class WarpSite
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public WarpSiteType Type { get; set; }
+    public string Subtitle { get; set; } = "";
+    public float DistanceAu { get; set; }
+    public float SystemX { get; set; }
+    public float SystemZ { get; set; }
+    public string? TargetSystemId { get; set; }
+    public string? MoonId { get; set; }
+    public int DifficultyTier { get; set; } = 1;
+    public bool Discovered { get; set; } = true;
+}
+
+public sealed class SpaceEntity
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public EntityType Type { get; set; }
+    public float X { get; set; }
+    public float Y { get; set; }
+    public float Z { get; set; }
+    public float Radius { get; set; }
+    public OreType? OreType { get; set; }
+    public int RemainingUnits { get; set; }
+    public int MaxUnits { get; set; }
+    public float Shield { get; set; }
+    public float MaxShield { get; set; }
+    public float Armor { get; set; }
+    public float MaxArmor { get; set; }
+    public float Hull { get; set; }
+    public float MaxHull { get; set; }
+    public float Dps { get; set; }
+    public float AttackRangeKm { get; set; } = 16f;
+    public long BountyCr { get; set; }
+    public float SpeedMs { get; set; }
+    public Dictionary<LootItemType, int> LootItems { get; set; } = new();
+    public long LootCredits { get; set; }
+    public float CrackProgress { get; set; }
+    public string? MoonId { get; set; }
+    public string? TargetSystemId { get; set; }
+    public int ShipShapeId { get; set; } = 3;
+    public float Seed { get; set; }
+    public int ScramStrength { get; set; }
+    public float BubbleRadius { get; set; }
+    public float HitFlash { get; set; }
+}
+
+public sealed class FittedModuleState
+{
+    public int SlotIndex { get; set; }
+    public string ModuleId { get; set; } = "";
+    public bool Active { get; set; }
+    public float CycleProgress { get; set; }
+    public string? TargetEntityId { get; set; }
+}
+
+public sealed class ActiveBeamVfx
+{
+    public string Id { get; set; } = "";
+    public float FromX { get; set; }
+    public float FromY { get; set; }
+    public float FromZ { get; set; }
+    public float ToX { get; set; }
+    public float ToY { get; set; }
+    public float ToZ { get; set; }
+    public float R { get; set; }
+    public float G { get; set; }
+    public float B { get; set; }
+    public float Width { get; set; }
+    public bool IsMining { get; set; }
+    public float Ttl { get; set; }
+}
+
+public sealed class ExplosionVfx
+{
+    public float X { get; set; }
+    public float Y { get; set; }
+    public float Z { get; set; }
+    public float Radius { get; set; }
+    public float R { get; set; }
+    public float G { get; set; }
+    public float B { get; set; }
+    public float Age { get; set; }
+    public float MaxAge { get; set; }
+}
+
+public sealed class MoonExtractorState
+{
+    public string MoonId { get; set; } = "";
+    public string SystemId { get; set; } = "";
+    public string MoonName { get; set; } = "";
+    public MoonOreType OreType { get; set; }
+    public float Richness { get; set; }
+    public int Level { get; set; } = 1;
+    public int StoredUnits { get; set; }
+    public int MaxStorageUnits { get; set; } = 250;
+    public long LastTickMs { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+}
+
+public sealed class ConqueredSystemState
+{
+    public string SystemId { get; set; } = "";
+    public bool HasOutpost { get; set; }
+    public int OreUpgradeLevel { get; set; }
+    public int AnomalyUpgradeLevel { get; set; }
+    public int DefenseLevel { get; set; }
+    public long LastTaxMs { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+}
+
+public sealed class SkillTrainingState
+{
+    public SkillType Skill { get; set; }
+    public int TargetLevel { get; set; }
+    public long EndsAtMs { get; set; }
+}
+
+public sealed class ManufacturingJob
+{
+    public string Id { get; set; } = "";
+    public string RecipeId { get; set; } = "";
+    public int Quantity { get; set; } = 1;
+    public long StartedAtMs { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    public long EndsAtMs { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    public bool Completed { get; set; }
+}
+
+public sealed class OfflineProgressSummary
+{
+    public long ElapsedSeconds { get; set; }
+    public double MinedOreM3 { get; set; }
+    public string? MinedOreSummary { get; set; }
+    public int RatsRepelled { get; set; }
+    public long RatBountiesCr { get; set; }
+    public bool RetreatedToCitadel { get; set; }
+    public string? RetreatReason { get; set; }
+    public int MoonOreUnits { get; set; }
+    public int JobsCompleted { get; set; }
+    public List<string> SkillsCompleted { get; set; } = new();
+    public long SovTaxCr { get; set; }
+}
+
+public sealed class WealthStats
+{
+    public long LifetimeMiningCr { get; set; }
+    public long LifetimeRattingCr { get; set; }
+    public long LifetimeMoonCr { get; set; }
+    public long LifetimeStashCr { get; set; }
+    public long LifetimeConquestCr { get; set; }
+    public long LifetimeIndustryCr { get; set; }
+    public long SessionEarnedCr { get; set; }
+    public long SessionStartMs { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    public double TotalOreMinedM3 { get; set; }
+    public int TotalRatsDestroyed { get; set; }
+    public int TotalStashesCracked { get; set; }
+}
+
+public sealed class GameSettings
+{
+    public float HudScale { get; set; } = 1.0f;
+    public bool Fullscreen { get; set; } = true;
+    public bool VSync { get; set; } = true;
+    public bool BloomEnabled { get; set; } = true;
+    public float BloomIntensity { get; set; } = 0.72f;
+    public int MsaaSamples { get; set; } = 4;
+    public float RenderScale { get; set; } = 1.0f; // 1.0 = native 4K on RTX 3050
+    public bool AudioEnabled { get; set; } = true;
+    public float AudioVolume { get; set; } = 0.55f;
+    public bool AutoMineNext { get; set; } = true;
+    public float OrbitRangeKm { get; set; } = 10f;
+    public int WindowLeft { get; set; } = 120;
+    public int WindowTop { get; set; } = 80;
+    public int WindowWidth { get; set; } = 1120;
+    public int WindowHeight { get; set; } = 640;
+}
+
+public sealed class CombatLogEntry
+{
+    public long TimestampMs { get; set; }
+    public string Message { get; set; } = "";
+    public uint ColorHex { get; set; } = 0xFFF4F4F5;
+}
+
+public sealed class GameState
+{
+    public long Credits { get; set; } = 5_000L;
+    public string CurrentSystemId { get; set; } = "helios_prime";
+    public string HomeCitadelSystemId { get; set; } = "helios_prime";
+    public string CurrentSiteId { get; set; } = "station_helios_prime";
+    public string CurrentSiteName { get; set; } = "Helios Prime Keepstar";
+    public string ActiveShipId { get; set; } = "corvette_drifter";
+    public HashSet<string> OwnedShipIds { get; set; } = new() { "corvette_drifter" };
+    public List<string> OwnedModuleIds { get; set; } = new();
+    public Dictionary<string, List<string>> ShipFittings { get; set; } = new()
+    {
+        ["corvette_drifter"] = GameCatalog.ShipById["corvette_drifter"].DefaultModules.ToList()
+    };
+    public List<FittedModuleState> Modules { get; set; } = new();
+    public bool DronesDeployed { get; set; } = true;
+
+    // Live ship telemetry
+    public FlightMode FlightMode { get; set; } = FlightMode.Idle;
+    public float ShipX { get; set; }
+    public float ShipY { get; set; }
+    public float ShipZ { get; set; }
+    public float ShipYaw { get; set; }
+    public float ShipPitch { get; set; }
+    public float ShipRoll { get; set; }
+    public float ShipSpeedMs { get; set; }
+    public float Shield { get; set; } = 220f;
+    public float MaxShield { get; set; } = 220f;
+    public float Armor { get; set; } = 180f;
+    public float MaxArmor { get; set; } = 180f;
+    public float Hull { get; set; } = 160f;
+    public float MaxHull { get; set; } = 160f;
+    public float Capacitor { get; set; } = 140f;
+    public float MaxCapacitor { get; set; } = 140f;
+    public float ShieldHitFlash { get; set; }
+
+    // Warp & Autopilot
+    public float AlignProgress { get; set; }
+    public float WarpProgress { get; set; }
+    public float WarpDistanceTotalAu { get; set; }
+    public float WarpDistanceRemainingAu { get; set; }
+    public float WarpCurrentSpeedAu { get; set; }
+    public float WarpHeadingYaw { get; set; }
+    public float WarpElapsedSec { get; set; }
+    public float WarpTotalSec { get; set; }
+    public float WarpDepartureOffset { get; set; }
+    public float WarpArrivalOffset { get; set; }
+    public bool WarpDestinationLoaded { get; set; }
+    public float WarpLandingRangeKm { get; set; }
+    public string? WarpTargetSiteId { get; set; }
+    public string? WarpTargetSiteName { get; set; }
+    public float JumpProgress { get; set; }
+    public float JumpGateOffset { get; set; }
+    public string? JumpTargetSystemId { get; set; }
+    public string? JumpTargetSystemName { get; set; }
+    public bool AutoDockOnArrival { get; set; }
+    public List<string> AutopilotRoute { get; set; } = new();
+    public bool AutopilotActive { get; set; }
+    public float SitePlanetOffsetX { get; set; }
+    public float SitePlanetOffsetZ { get; set; }
+
+    // Safety, Cloak & Interdiction
+    public float GateCloakRemainingSec { get; set; }
+    public bool IsInCitadelTether { get; set; }
+    public int WarpScrambleStrength { get; set; }
+    public bool InWarpBubble { get; set; }
+    public string? DangerAlertText { get; set; }
+
+    // Targeting & Scanning
+    public string? SelectedEntityId { get; set; }
+    public List<string> LockedEntityIds { get; set; } = new();
+    public float ScanWaveProgress { get; set; } = -1f;
+
+    // Space contents
+    public List<WarpSite> WarpSites { get; set; } = new();
+    public List<SpaceEntity> Entities { get; set; } = new();
+    public List<ActiveBeamVfx> Beams { get; set; } = new();
+    public List<ExplosionVfx> Explosions { get; set; } = new();
+
+    // Inventory
+    public Dictionary<OreType, int> OreHold { get; set; } = new();
+    public Dictionary<MoonOreType, int> MoonHold { get; set; } = new();
+    public Dictionary<LootItemType, int> LootHold { get; set; } = new();
+    public Dictionary<OreType, int> HangarOres { get; set; } = new();
+    public Dictionary<MineralType, int> HangarMinerals { get; set; } = new();
+    public Dictionary<MoonOreType, int> HangarMoonOres { get; set; } = new();
+    public Dictionary<LootItemType, int> HangarLoot { get; set; } = new();
+
+    // Progression
+    public Dictionary<SkillType, int> SkillLevels { get; set; } =
+        Enum.GetValues<SkillType>().ToDictionary(s => s, _ => 1);
+    public List<SkillTrainingState> ActiveTrainings { get; set; } = new();
+    public List<ManufacturingJob> ManufacturingJobs { get; set; } = new();
+    public HashSet<string> ScannedMoonIds { get; set; } = new();
+    public Dictionary<string, MoonExtractorState> MoonExtractors { get; set; } = new();
+    public Dictionary<string, ConqueredSystemState> ConqueredSystems { get; set; } = new();
+    public List<AgentContract> Contracts { get; set; } = new();
+    public int CompletedContractsCount { get; set; }
+    public float AgentStanding { get; set; }
+
+    // Offline / AFK Field Persistence
+    public bool AfkMiningActive { get; set; }
+    public long LastActiveAtMs { get; set; }
+    public OfflineProgressSummary? OfflineSummary { get; set; }
+
+    // Wealth, Logs, UI
+    public WealthStats Wealth { get; set; } = new();
+    public GameSettings Settings { get; set; } = new();
+    public List<CombatLogEntry> Logs { get; set; } = new();
+    public ActiveOverlay ActiveOverlay { get; set; } = ActiveOverlay.None;
+    public string? StatusToast { get; set; }
+    public float StatusToastTtl { get; set; }
+    public long SaveUpdatedAtMs { get; set; }
+
+    public ShipDef ActiveShip => GameCatalog.ShipById.TryGetValue(ActiveShipId, out var s) ? s : GameCatalog.Ships[0];
+    public StarSystemDef CurrentSystem => GalaxyMap.SystemById.TryGetValue(CurrentSystemId, out var s) ? s : GalaxyMap.Systems[0];
+
+    public int MaxConcurrentSkillTrainings() =>
+        Math.Clamp(SkillLevels.GetValueOrDefault(SkillType.NeuralMultitasking, 1), 1, 5);
+
+    public int MaxManufacturingSlots() =>
+        Math.Clamp(SkillLevels.GetValueOrDefault(SkillType.Manufacturing, 1), 1, 5);
+
+    public double ManufacturingValueMultiplier() =>
+        1.0 + (SkillLevels.GetValueOrDefault(SkillType.Manufacturing, 1) - 1) * 0.10;
+
+    public double ManufacturingTimeMultiplier() =>
+        Math.Max(0.55, 1.0 - (SkillLevels.GetValueOrDefault(SkillType.Manufacturing, 1) - 1) * 0.10);
+
+    public float BeltAfkDefensePower()
+    {
+        if (!DronesDeployed || ActiveShip.DroneBandwidth <= 0) return 0f;
+        float droneSkill = 1f + (SkillLevels.GetValueOrDefault(SkillType.DroneOps, 1) - 1) * 0.10f;
+        float shieldSkill = 1f + (SkillLevels.GetValueOrDefault(SkillType.ShieldOps, 1) - 1) * 0.08f;
+        float armorSkill = 1f + (SkillLevels.GetValueOrDefault(SkillType.ArmorOps, 1) - 1) * 0.08f;
+        float droneDps = (26f * ActiveShip.DroneBandwidth * droneSkill) / 2.2f;
+        double repSustain = 0.0;
+        foreach (var m in Modules)
+        {
+            if (!GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d)) continue;
+            if (d.Category == ModuleCategory.ShieldBooster)
+                repSustain += (d.PowerValue * shieldSkill) / Math.Max(1f, d.CycleSeconds);
+            else if (d.Category == ModuleCategory.ArmorRepairer)
+                repSustain += (d.PowerValue * armorSkill) / Math.Max(1f, d.CycleSeconds);
+        }
+        float hullBuffer = (MaxShield + MaxArmor) / 260f;
+        return droneDps * 1.15f + (float)repSustain * 0.35f + hullBuffer;
+    }
+
+    public float BeltAfkThreatRequired(double? security = null)
+    {
+        double sec = security ?? CurrentSystem.Security;
+        int sovDef = ConqueredSystems.TryGetValue(CurrentSystemId, out var c) ? c.DefenseLevel : 0;
+        float b = sec >= 0.5 ? 20f : sec >= 0.1 ? 55f : sec >= -0.5 ? 130f : 220f;
+        return Math.Max(10f, b * (1f - sovDef * 0.15f));
+    }
+
+    public bool HasMiningModuleFitted() => Modules.Any(m =>
+        GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) &&
+        (d.Category == ModuleCategory.MiningLaser || d.Category == ModuleCategory.StripMiner));
+
+    public double OreHoldUsedM3()
+    {
+        double oreM3 = OreHold.Sum(kv => ResourceCatalog.Ore(kv.Key).VolumeM3 * kv.Value);
+        double moonM3 = MoonHold.Sum(kv => ResourceCatalog.MoonOre(kv.Key).VolumeM3 * kv.Value);
+        double lootM3 = LootHold.Values.Sum() * 2.0;
+        return oreM3 + moonM3 + lootM3;
+    }
+
+    public double OreHoldCapacityM3()
+    {
+        int lvl = SkillLevels.GetValueOrDefault(SkillType.OreCompression, 1);
+        return ActiveShip.OreHoldM3 * (1.0 + (lvl - 1) * 0.08);
+    }
+
+    public int PlayerWarpStability()
+    {
+        int modStab = Modules.Sum(m =>
+            GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.WarpStabilizer
+                ? (int)d.PowerValue : 0);
+        return ActiveShip.BaseWarpStability + modStab;
+    }
+
+    public long EstimateCargoValue()
+    {
+        double mult = CurrentSystem.MarketPriceMultiplier;
+        long oreVal = OreHold.Sum(kv => (long)(ResourceCatalog.Ore(kv.Key).BasePrice * kv.Value * mult));
+        long moonVal = MoonHold.Sum(kv => (long)(ResourceCatalog.MoonOre(kv.Key).BasePrice * kv.Value * mult));
+        long lootVal = LootHold.Sum(kv => (long)(ResourceCatalog.Loot(kv.Key).BasePrice * kv.Value * mult));
+        return oreVal + moonVal + lootVal;
+    }
+
+    public long EstimateHangarValue()
+    {
+        long oreVal = HangarOres.Sum(kv => ResourceCatalog.Ore(kv.Key).BasePrice * kv.Value);
+        long minVal = HangarMinerals.Sum(kv => ResourceCatalog.Mineral(kv.Key).BasePrice * kv.Value);
+        long moonVal = HangarMoonOres.Sum(kv => ResourceCatalog.MoonOre(kv.Key).BasePrice * kv.Value);
+        long lootVal = HangarLoot.Sum(kv => ResourceCatalog.Loot(kv.Key).BasePrice * kv.Value);
+        return oreVal + minVal + moonVal + lootVal;
+    }
+
+    public long EstimateNetWorth()
+    {
+        long shipsVal = OwnedShipIds.Sum(id => GameCatalog.ShipById.TryGetValue(id, out var s) ? s.Price : 0L);
+        long extractorsVal = MoonExtractors.Values.Sum(e => 500_000L * e.Level);
+        long sovVal = ConqueredSystems.Values.Sum(c =>
+            5_000_000L + (c.HasOutpost ? 12_000_000L : 0L) + (c.OreUpgradeLevel + c.AnomalyUpgradeLevel + c.DefenseLevel) * 4_000_000L);
+        return Credits + EstimateCargoValue() + EstimateHangarValue() + shipsVal + extractorsVal + sovVal;
+    }
+}

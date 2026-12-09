@@ -1,0 +1,1194 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using ImGuiNET;
+using Voidforge.Audio;
+using Voidforge.Engine;
+using Voidforge.Model;
+using Voidforge.Render;
+
+namespace Voidforge.UI;
+
+public sealed class GameHud
+{
+    private readonly GameEngine _engine;
+    private readonly SoundEngine _sound;
+    private int _overviewTab; // 0 = Space, 1 = Warp Sites
+    private int _stationTab;  // 0 = Hangar/Market, 1 = Shipyard, 2 = Fitting, 3 = Industry, 4 = Agent Contracts
+    private float _warpDistanceKm; // 0, 10, 30, 50 km
+    private string? _selectedMapSystemId;
+    private string? _contextEntityId;
+    private bool _openContextPopup;
+    private bool _openSpaceContextPopup;
+    private float _hudTime;
+
+    public event Action? ToggleFullscreenRequested;
+    public event Action? ExitRequested;
+    public event Action<float>? ZoomRequested;
+    public event Action? ResetCameraRequested;
+
+    public void OpenEntityContextMenu(string entityId)
+    {
+        _contextEntityId = entityId;
+        _openContextPopup = true;
+    }
+
+    public void OpenSpaceContextMenu()
+    {
+        _openSpaceContextPopup = true;
+    }
+
+    public GameHud(GameEngine engine, SoundEngine sound)
+    {
+        _engine = engine;
+        _sound = sound;
+    }
+
+    public void Draw(int width, int height, float scale, IReadOnlyList<ProjectedEntity> projected, float fps, string gpuName)
+    {
+        _hudTime += ImGui.GetIO().DeltaTime;
+        var s = _engine.State;
+
+        // 1. 3D-Projected Tactical Target Brackets
+        if (s.FlightMode != FlightMode.Docked && s.ActiveOverlay == ActiveOverlay.None)
+            DrawTacticalBrackets(s, projected, scale, _hudTime);
+
+        // 2. Top-Left System, Credits & NeoCom Bar
+        DrawTopLeftBar(s, scale, width, height, fps, gpuName);
+
+        // 3. Top-Center Status / Warp / Danger Banner
+        DrawTopCenterBanners(s, width, scale);
+
+        // 4. Locked Target Cards (EVE-style horizontal target strip)
+        if (s.FlightMode != FlightMode.Docked && s.ActiveOverlay == ActiveOverlay.None && s.LockedEntityIds.Count > 0)
+            DrawLockedTargetsBar(s, width, scale);
+
+        // 5. Right-Side Tactical Overview (Space Entities & Warp Sites)
+        if (s.ActiveOverlay == ActiveOverlay.None)
+            DrawOverviewPanel(s, width, height, scale);
+
+        // 6. Bottom-Center Ship Wheel + Bottom-Right Module Rack
+        if (s.FlightMode != FlightMode.Docked && s.ActiveOverlay == ActiveOverlay.None)
+        {
+            DrawShipWheel(s, width, height, scale);
+            DrawModuleRack(s, width, height, scale);
+        }
+
+        // 7. Bottom-Left Combat & Activity Log
+        if (s.ActiveOverlay == ActiveOverlay.None)
+            DrawCombatLog(s, height, scale);
+
+        // 8. Toast Notification
+        if (!string.IsNullOrEmpty(s.StatusToast))
+            DrawToast(s.StatusToast, width, height, scale);
+
+        // 9. Full-Screen Modals / Overlays
+        switch (s.ActiveOverlay)
+        {
+            case ActiveOverlay.Station:  DrawStationOverlay(s, width, height, scale); break;
+            case ActiveOverlay.StarMap:  DrawStarMapOverlay(s, width, height, scale); break;
+            case ActiveOverlay.Skills:   DrawSkillsOverlay(s, width, height, scale); break;
+            case ActiveOverlay.Moons:    DrawMoonsOverlay(s, width, height, scale); break;
+            case ActiveOverlay.Conquest: DrawConquestOverlay(s, width, height, scale); break;
+            case ActiveOverlay.Cargo:    DrawCargoOverlay(s, width, height, scale); break;
+            case ActiveOverlay.Wealth:   DrawWealthOverlay(s, width, height, scale); break;
+            case ActiveOverlay.Settings: DrawSettingsOverlay(s, width, height, scale); break;
+        }
+
+        // 10. Offline Progress Summary Modal
+        if (s.OfflineSummary != null)
+            DrawOfflineSummaryModal(s.OfflineSummary, width, height, scale);
+
+        // 11. Right-Click 3D Entity & Space Context Menus (100% Mouse EVE Tactical Control)
+        DrawEntityContextPopup(s);
+        DrawSpaceContextPopup(s);
+    }
+
+    private void DrawEntityContextPopup(GameState s)
+    {
+        if (_openContextPopup)
+        {
+            ImGui.OpenPopup("##EntityCtxMenu");
+            _openContextPopup = false;
+        }
+        if (ImGui.BeginPopup("##EntityCtxMenu"))
+        {
+            var e = s.Entities.FirstOrDefault(x => x.Id == _contextEntityId);
+            if (e != null)
+            {
+                bool locked = s.LockedEntityIds.Contains(e.Id);
+                UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), e.Name);
+                ImGui.Separator();
+                if (ImGui.MenuItem(locked ? "Unlock Target" : "Lock Target")) _engine.ToggleLockEntity(e.Id);
+                if (ImGui.MenuItem("Orbit")) { _engine.SelectEntity(e.Id); _engine.SetFlightMode(FlightMode.Orbit); }
+                if (ImGui.MenuItem("Approach")) { _engine.SelectEntity(e.Id); _engine.SetFlightMode(FlightMode.Approach); }
+                if (ImGui.MenuItem("Keep at Range")) { _engine.SelectEntity(e.Id); _engine.SetFlightMode(FlightMode.KeepAtRange); }
+                if (e.Type is EntityType.Station or EntityType.Stargate or EntityType.Wreck or EntityType.Stash or EntityType.SovBeacon or EntityType.MoonNode)
+                {
+                    string act = e.Type switch
+                    {
+                        EntityType.Station   => "Dock at Citadel",
+                        EntityType.Stargate  => "Jump Stargate",
+                        EntityType.Wreck     => "Loot Wreck",
+                        EntityType.Stash     => "Crack Relic Vault",
+                        EntityType.SovBeacon => "Claim Sovereignty",
+                        _                    => "Open Moon Menu"
+                    };
+                    if (ImGui.MenuItem(act)) _engine.InteractWithEntity(e.Id);
+                }
+            }
+            ImGui.EndPopup();
+        }
+    }
+
+    private void DrawSpaceContextPopup(GameState s)
+    {
+        if (_openSpaceContextPopup)
+        {
+            ImGui.OpenPopup("##SpaceCtxMenu");
+            _openSpaceContextPopup = false;
+        }
+        if (ImGui.BeginPopup("##SpaceCtxMenu"))
+        {
+            UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"{s.CurrentSystem.Name} — SPACE MENU");
+            ImGui.Separator();
+
+            if (ImGui.BeginMenu("Warp To (0 km)"))
+            {
+                foreach (var site in s.WarpSites.Where(w => w.Discovered && w.Id != s.CurrentSiteId).ToList())
+                {
+                    float au = _engine.GetSiteDistanceAu(s, site);
+                    if (ImGui.MenuItem($"{site.Name} ({au:0.1} AU)##w0_{site.Id}"))
+                        _engine.WarpToSite(site.Id, 0f);
+                }
+                ImGui.EndMenu();
+            }
+            if (ImGui.BeginMenu("Warp To (30 km)"))
+            {
+                foreach (var site in s.WarpSites.Where(w => w.Discovered && w.Id != s.CurrentSiteId).ToList())
+                {
+                    float au = _engine.GetSiteDistanceAu(s, site);
+                    if (ImGui.MenuItem($"{site.Name} ({au:0.1} AU)##w30_{site.Id}"))
+                        _engine.WarpToSite(site.Id, 30f);
+                }
+                ImGui.EndMenu();
+            }
+            ImGui.Separator();
+            if (ImGui.MenuItem("System Scan [S]")) _engine.TriggerSystemScan();
+            if (ImGui.MenuItem("Dock at Citadel")) _engine.DockAtCurrentStation();
+            if (ImGui.MenuItem("Stop Ship [Space]")) _engine.SetFlightMode(FlightMode.Idle);
+            if (ImGui.MenuItem("Reset Camera [R]")) ResetCameraRequested?.Invoke();
+            ImGui.EndPopup();
+        }
+    }
+
+    private static void DrawTacticalBrackets(GameState s, IReadOnlyList<ProjectedEntity> projected, float scale, float hudTime)
+    {
+        var dl = ImGui.GetBackgroundDrawList();
+        var entityMap = new Dictionary<string, SpaceEntity>(s.Entities.Count);
+        foreach (var ent in s.Entities)
+            entityMap[ent.Id] = ent;
+
+        foreach (var p in projected)
+        {
+            if (!p.Visible || !entityMap.TryGetValue(p.EntityId, out var e)) continue;
+            if (e.Type == EntityType.WarpBubble) continue;
+
+            bool isSelected = s.SelectedEntityId == e.Id;
+            bool isLocked = s.LockedEntityIds.Contains(e.Id);
+            uint col = e.Type switch
+            {
+                EntityType.PirateRat    => 0xFF4444EF, // ABGR red
+                EntityType.Station      => 0xFF5EC522, // green
+                EntityType.Stargate     => 0xFFF8BD38, // cyan
+                EntityType.Stash        => 0xFFFC84C0, // purple
+                EntityType.SovBeacon    => 0xFF3FADFA, // gold
+                EntityType.Asteroid     => isLocked ? 0xFF2080F3 : 0xFFAABBCC,
+                _                       => 0xFFAAAAAA
+            };
+
+            float r = (isSelected || isLocked ? 18f : 11f) * scale;
+            var c = new Vector2(p.ScreenX, p.ScreenY);
+
+            // Corner tactical brackets
+            float t = r * 0.45f;
+            float thick = (isSelected || isLocked ? 2.2f : 1.3f) * scale;
+            dl.AddLine(new Vector2(c.X - r, c.Y - r), new Vector2(c.X - r + t, c.Y - r), col, thick);
+            dl.AddLine(new Vector2(c.X - r, c.Y - r), new Vector2(c.X - r, c.Y - r + t), col, thick);
+            dl.AddLine(new Vector2(c.X + r, c.Y - r), new Vector2(c.X + r - t, c.Y - r), col, thick);
+            dl.AddLine(new Vector2(c.X + r, c.Y - r), new Vector2(c.X + r, c.Y - r + t), col, thick);
+            dl.AddLine(new Vector2(c.X - r, c.Y + r), new Vector2(c.X - r + t, c.Y + r), col, thick);
+            dl.AddLine(new Vector2(c.X - r, c.Y + r), new Vector2(c.X - r, c.Y + r - t), col, thick);
+            dl.AddLine(new Vector2(c.X + r, c.Y + r), new Vector2(c.X + r - t, c.Y + r), col, thick);
+            dl.AddLine(new Vector2(c.X + r, c.Y + r), new Vector2(c.X + r, c.Y + r - t), col, thick);
+
+            if (isLocked)
+            {
+                float rot = hudTime * 1.6f;
+                for (int k = 0; k < 4; k++)
+                {
+                    float a0 = rot + k * MathF.PI * 0.5f;
+                    dl.PathArcTo(c, r + 6f * scale, a0, a0 + 0.65f, 10);
+                    dl.PathStroke(0xEE2080F3, ImDrawFlags.None, 2.0f * scale);
+                }
+            }
+
+            if (isSelected || isLocked || e.Type is EntityType.PirateRat or EntityType.Station or EntityType.Stargate or EntityType.SovBeacon)
+            {
+                string label = $"{e.Name} [{p.DistanceKm:0.0} km]";
+                dl.AddText(new Vector2(c.X + r + 5f * scale, c.Y - 8f * scale), col, label);
+            }
+
+            if (e.Type == EntityType.PirateRat && e.MaxShield + e.MaxArmor + e.MaxHull > 0f)
+            {
+                float hpPct = (e.Shield + e.Armor + e.Hull) / (e.MaxShield + e.MaxArmor + e.MaxHull);
+                float bw = 42f * scale;
+                float bh = 4f * scale;
+                var b0 = new Vector2(c.X - bw * 0.5f, c.Y + r + 4f * scale);
+                dl.AddRectFilled(b0, new Vector2(b0.X + bw, b0.Y + bh), 0xCC121214);
+                dl.AddRectFilled(b0, new Vector2(b0.X + bw * Math.Clamp(hpPct, 0f, 1f), b0.Y + bh), 0xFF4444EF);
+            }
+        }
+    }
+
+    private void DrawLockedTargetsBar(GameState s, int width, float scale)
+    {
+        float panelW = 340f * scale;
+        float rightEdge = width - panelW - 26f * scale;
+        ImGui.SetNextWindowPos(new Vector2(rightEdge, 14f * scale), ImGuiCond.Always, new Vector2(1f, 0f));
+        ImGui.SetNextWindowBgAlpha(0.84f);
+        ImGui.Begin("##LockedTargets", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
+        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"LOCKED TARGETS ({s.LockedEntityIds.Count}/{s.ActiveShip.MaxTargets})");
+
+        foreach (var id in s.LockedEntityIds.ToList())
+        {
+            var e = s.Entities.FirstOrDefault(x => x.Id == id);
+            if (e == null) continue;
+            float d = GameEngine.Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z);
+            bool isSel = s.SelectedEntityId == e.Id;
+
+            if (ImGui.SmallButton($"X##ulk_{e.Id}"))
+                _engine.ToggleLockEntity(e.Id);
+            ImGui.SameLine();
+            var col = e.Type == EntityType.PirateRat
+                ? new Vector4(0.96f, 0.30f, 0.30f, 1f)
+                : isSel ? new Vector4(0.98f, 0.68f, 0.25f, 1f) : new Vector4(0.90f, 0.90f, 0.94f, 1f);
+            ImGui.PushStyleColor(ImGuiCol.Text, col);
+            if (ImGui.Selectable($"{e.Name} [{d:0.0} km]##lk_{e.Id}", isSel, ImGuiSelectableFlags.None, new Vector2(190f * scale, 0f)))
+                _engine.SelectEntity(e.Id);
+            ImGui.PopStyleColor();
+
+            if (e.Type == EntityType.PirateRat && e.MaxShield + e.MaxArmor + e.MaxHull > 0f)
+            {
+                float hp = (e.Shield + e.Armor + e.Hull) / (e.MaxShield + e.MaxArmor + e.MaxHull);
+                ImGui.ProgressBar(Math.Clamp(hp, 0f, 1f), new Vector2(210f * scale, 6f * scale), "");
+            }
+            else if (e.Type == EntityType.Asteroid && e.MaxUnits > 0)
+            {
+                float rem = e.RemainingUnits / (float)e.MaxUnits;
+                ImGui.ProgressBar(Math.Clamp(rem, 0f, 1f), new Vector2(210f * scale, 6f * scale), $"{e.RemainingUnits:N0} u");
+            }
+        }
+        ImGui.End();
+    }
+
+    private void DrawTopLeftBar(GameState s, float scale, int width, int height, float fps, string gpuName)
+    {
+        var sys = s.CurrentSystem;
+        ImGui.SetNextWindowPos(new Vector2(14f * scale, 14f * scale), ImGuiCond.Always);
+        ImGui.SetNextWindowBgAlpha(0.84f);
+        ImGui.Begin("##TopLeftHud", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
+
+        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), "VOIDFORGE");
+        ImGui.SameLine();
+        UiText($"|  {sys.Name}");
+        ImGui.SameLine();
+        var secCol = sys.SecurityBand switch
+        {
+            SecurityBand.HighSec => new Vector4(0.133f, 0.773f, 0.369f, 1f),
+            SecurityBand.LowSec  => new Vector4(0.980f, 0.678f, 0.247f, 1f),
+            _                    => new Vector4(0.937f, 0.267f, 0.267f, 1f)
+        };
+        UiTextColored(secCol, $"[{sys.SecurityBandLabel} {GameEngine.FormatSec(sys.Security)}]");
+        ImGui.SameLine();
+        UiTextDisabled($"({sys.Region})  |  {width}x{height} @ {fps:0} FPS");
+
+        UiTextColored(new Vector4(0.980f, 0.678f, 0.247f, 1f), $"{GameEngine.FormatCr(s.Credits)}");
+        ImGui.SameLine();
+        UiTextDisabled($"|  {s.ActiveShip.Name} ({s.ActiveShip.ClassLabel})  |  Hold: {s.OreHoldUsedM3():0.0}/{s.OreHoldCapacityM3():0} m3");
+
+        ImGui.Spacing();
+        if (ImGui.Button("MAP")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.StarMap ? ActiveOverlay.None : ActiveOverlay.StarMap); }
+        ImGui.SameLine();
+        if (ImGui.Button("SKILLS")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Skills ? ActiveOverlay.None : ActiveOverlay.Skills); }
+        ImGui.SameLine();
+        if (ImGui.Button("MOONS")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Moons ? ActiveOverlay.None : ActiveOverlay.Moons); }
+        ImGui.SameLine();
+        if (ImGui.Button("SOV")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Conquest ? ActiveOverlay.None : ActiveOverlay.Conquest); }
+        ImGui.SameLine();
+        if (ImGui.Button("CARGO")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Cargo ? ActiveOverlay.None : ActiveOverlay.Cargo); }
+        ImGui.SameLine();
+        if (ImGui.Button("WEALTH")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Wealth ? ActiveOverlay.None : ActiveOverlay.Wealth); }
+        ImGui.SameLine();
+        if (ImGui.Button("SCAN")) { _sound.PlayClick(1.2f); _engine.TriggerSystemScan(); }
+        ImGui.SameLine();
+        if (s.FlightMode == FlightMode.Docked)
+        {
+            if (OrangeButton("STATION")) { _sound.PlayClick(); _engine.SetOverlay(ActiveOverlay.Station); }
+        }
+        else
+        {
+            if (OrangeButton("DOCK CITADEL")) { _sound.PlayClick(); _engine.DockAtCurrentStation(); }
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("SETTINGS")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Settings ? ActiveOverlay.None : ActiveOverlay.Settings); }
+
+        if (s.AutopilotActive && s.AutopilotRoute.Count > 0)
+        {
+            ImGui.Separator();
+            string destName = GalaxyMap.SystemById.TryGetValue(s.AutopilotRoute[^1], out var d) ? d.Name : "";
+            UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"AUTOPILOT: {s.AutopilotRoute.Count} hop(s) -> {destName}");
+            ImGui.SameLine();
+            if (ImGui.SmallButton("CANCEL")) _engine.CancelAutopilot();
+        }
+
+        // Show active contract tracker pill if any contract is accepted
+        var activeContract = s.Contracts.FirstOrDefault(c => c.Accepted);
+        if (activeContract != null)
+        {
+            ImGui.Separator();
+            var cCol = activeContract.Completed ? new Vector4(0.133f, 0.773f, 0.369f, 1f) : new Vector4(0.98f, 0.68f, 0.25f, 1f);
+            string status = activeContract.Completed
+                ? $"CONTRACT READY: {activeContract.Title} (Claim at Citadel)"
+                : $"CONTRACT: {activeContract.Title} ({activeContract.CurrentAmount:N0}/{activeContract.TargetAmount:N0})";
+            UiTextColored(cCol, status);
+        }
+
+        ImGui.End();
+    }
+
+    private void DrawTopCenterBanners(GameState s, int width, float scale)
+    {
+        float cx = width * 0.5f;
+        float y = 14f * scale;
+
+        if (!string.IsNullOrEmpty(s.DangerAlertText))
+        {
+            ImGui.SetNextWindowPos(new Vector2(cx, y), ImGuiCond.Always, new Vector2(0.5f, 0f));
+            ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.32f, 0.06f, 0.08f, 0.94f));
+            ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.94f, 0.27f, 0.27f, 1f));
+            ImGui.Begin("##DangerBanner", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
+            UiTextColored(new Vector4(1f, 0.38f, 0.38f, 1f), s.DangerAlertText);
+            ImGui.End();
+            ImGui.PopStyleColor(2);
+            y += 42f * scale;
+        }
+
+        if (s.FlightMode is FlightMode.Aligning or FlightMode.Warping or FlightMode.Jumping)
+        {
+            ImGui.SetNextWindowPos(new Vector2(cx, y), ImGuiCond.Always, new Vector2(0.5f, 0f));
+            ImGui.SetNextWindowBgAlpha(0.88f);
+            ImGui.Begin("##WarpBanner", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
+            if (s.FlightMode == FlightMode.Aligning)
+            {
+                UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"ALIGNING -> {s.WarpTargetSiteName}");
+                ImGui.ProgressBar(s.AlignProgress, new Vector2(280f * scale, 14f * scale), $"{(int)(s.AlignProgress * 100)}%");
+                ImGui.SameLine();
+                if (ImGui.SmallButton("ABORT")) _engine.CancelWarp();
+            }
+            else if (s.FlightMode == FlightMode.Warping)
+            {
+                string phase = s.WarpDestinationLoaded ? "DECELERATING" : (s.WarpDepartureOffset < 650f ? "ACCELERATING" : "CRUISING");
+                UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f),
+                    $"WARP DRIVE ACTIVE [{phase}] -> {s.WarpTargetSiteName}  ({s.WarpDistanceRemainingAu:0.1} AU @ {s.WarpCurrentSpeedAu:0.2} AU/s)");
+                ImGui.ProgressBar(s.WarpProgress, new Vector2(360f * scale, 14f * scale), $"{(int)(s.WarpProgress * 100)}%");
+            }
+            else
+            {
+                UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"STARGATE JUMP -> {s.JumpTargetSystemName}");
+                ImGui.ProgressBar(s.JumpProgress, new Vector2(300f * scale, 14f * scale), "HYPERSPACE");
+            }
+            ImGui.End();
+            y += 66f * scale;
+        }
+
+        if (s.GateCloakRemainingSec > 0f || s.IsInCitadelTether)
+        {
+            ImGui.SetNextWindowPos(new Vector2(cx, y), ImGuiCond.Always, new Vector2(0.5f, 0f));
+            ImGui.SetNextWindowBgAlpha(0.84f);
+            ImGui.Begin("##SafetyPill", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
+            if (s.GateCloakRemainingSec > 0f)
+                UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"GATE CLOAK ACTIVE: {s.GateCloakRemainingSec:0.1}s");
+            if (s.IsInCitadelTether)
+                UiTextColored(new Vector4(0.133f, 0.773f, 0.369f, 1f), "CITADEL SAFE TETHER ACTIVE (+18%/s SHIELD/ARMOR/CAP)");
+            ImGui.End();
+        }
+    }
+
+    private void DrawOverviewPanel(GameState s, int width, int height, float scale)
+    {
+        float panelW = 340f * scale;
+        float panelH = Math.Min(height - 230f * scale, 540f * scale);
+        ImGui.SetNextWindowPos(new Vector2(width - panelW - 14f * scale, 14f * scale), ImGuiCond.Always);
+        ImGui.SetNextWindowSize(new Vector2(panelW, panelH), ImGuiCond.Always);
+        ImGui.SetNextWindowBgAlpha(0.86f);
+        ImGui.Begin("TACTICAL OVERVIEW", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoCollapse);
+
+        if (ImGui.BeginTabBar("##OverviewTabs"))
+        {
+            if (ImGui.BeginTabItem("SPACE")) { _overviewTab = 0; ImGui.EndTabItem(); }
+            if (ImGui.BeginTabItem("WARP SITES")) { _overviewTab = 1; ImGui.EndTabItem(); }
+            ImGui.EndTabBar();
+        }
+
+        if (_overviewTab == 0)
+        {
+            var sel = s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId);
+            if (sel != null)
+            {
+                bool locked = s.LockedEntityIds.Contains(sel.Id);
+                UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), sel.Name);
+                if (ImGui.SmallButton(locked ? "UNLOCK" : "LOCK")) { _sound.PlayClick(1.15f); _engine.ToggleLockEntity(sel.Id); }
+                ImGui.SameLine();
+                if (ImGui.SmallButton("ORBIT")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Orbit); }
+                ImGui.SameLine();
+                if (ImGui.SmallButton("APPR")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Approach); }
+                ImGui.SameLine();
+                if (ImGui.SmallButton("KEEP")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.KeepAtRange); }
+                if (sel.Type is EntityType.Station or EntityType.Stargate or EntityType.Wreck or EntityType.Stash or EntityType.SovBeacon or EntityType.MoonNode)
+                {
+                    ImGui.SameLine();
+                    string act = sel.Type switch
+                    {
+                        EntityType.Station   => "DOCK",
+                        EntityType.Stargate  => "JUMP",
+                        EntityType.Wreck     => "LOOT",
+                        EntityType.Stash     => "CRACK",
+                        EntityType.SovBeacon => "CLAIM",
+                        _                    => "OPEN"
+                    };
+                    if (OrangeSmallButton(act)) { _sound.PlayClick(1.2f); _engine.InteractWithEntity(sel.Id); }
+                }
+                ImGui.Separator();
+            }
+
+            ImGui.BeginChild("##SpaceList", Vector2.Zero, ImGuiChildFlags.None);
+            var sorted = s.Entities
+                .OrderBy(e => e.Type == EntityType.PirateRat ? 0 : e.Type == EntityType.Station || e.Type == EntityType.Stargate ? 1 : 2)
+                .ThenBy(e => GameEngine.Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z))
+                .ToList();
+            foreach (var e in sorted)
+            {
+                float d = GameEngine.Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z);
+                bool isSel = s.SelectedEntityId == e.Id;
+                bool isLock = s.LockedEntityIds.Contains(e.Id);
+                string prefix = isLock ? "[*] " : "";
+                string extra = e.Type == EntityType.Asteroid ? $" ({e.RemainingUnits})" : "";
+                var col = e.Type switch
+                {
+                    EntityType.PirateRat => new Vector4(0.96f, 0.30f, 0.30f, 1f),
+                    EntityType.Station   => new Vector4(0.20f, 0.85f, 0.45f, 1f),
+                    EntityType.Stargate  => new Vector4(0.25f, 0.78f, 1.0f, 1f),
+                    EntityType.Stash     => new Vector4(0.76f, 0.52f, 1.0f, 1f),
+                    EntityType.SovBeacon => new Vector4(0.98f, 0.68f, 0.25f, 1f),
+                    _                    => new Vector4(0.92f, 0.92f, 0.94f, 1f)
+                };
+                ImGui.PushStyleColor(ImGuiCol.Text, col);
+                if (ImGui.Selectable($"{prefix}{e.Name}{extra}  —  {d:0.0} km##{e.Id}", isSel))
+                    _engine.SelectEntity(e.Id);
+                if (ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+                    _engine.InteractWithEntity(e.Id);
+                ImGui.PopStyleColor();
+            }
+            ImGui.EndChild();
+        }
+        else
+        {
+            // EVE-style Warp-To Distance Selector (0 / 10 / 30 / 50 km)
+            UiTextDisabled("Warp Distance:");
+            float[] ranges = { 0f, 10f, 30f, 50f };
+            foreach (float r in ranges)
+            {
+                ImGui.SameLine();
+                bool active = MathF.Abs(_warpDistanceKm - r) < 0.1f;
+                if (active)
+                {
+                    if (OrangeSmallButton($"{r:0}km##wr{r:0}")) _warpDistanceKm = r;
+                }
+                else
+                {
+                    if (ImGui.SmallButton($"{r:0}km##wr{r:0}")) _warpDistanceKm = r;
+                }
+            }
+            ImGui.Separator();
+
+            ImGui.BeginChild("##WarpList", Vector2.Zero, ImGuiChildFlags.None);
+            foreach (var site in s.WarpSites.Where(w => w.Discovered).ToList())
+            {
+                bool here = site.Id == s.CurrentSiteId;
+                float au = _engine.GetSiteDistanceAu(s, site);
+                UiTextColored(here ? new Vector4(0.20f, 0.85f, 0.45f, 1f) : new Vector4(0.96f, 0.96f, 0.96f, 1f), site.Name);
+                UiTextDisabled(here ? $"{site.Subtitle}  •  ON GRID" : $"{site.Subtitle}  •  {au:0.1} AU");
+                if (!here)
+                {
+                    string lbl = _warpDistanceKm > 0.5f ? $"WARP ({_warpDistanceKm:0}km)##{site.Id}" : $"WARP##{site.Id}";
+                    if (OrangeSmallButton(lbl)) { _sound.PlayClick(1.1f); _engine.WarpToSite(site.Id, _warpDistanceKm); }
+                }
+                else
+                {
+                    UiTextColored(new Vector4(0.20f, 0.85f, 0.45f, 1f), "ON GRID");
+                }
+                ImGui.Separator();
+            }
+            ImGui.EndChild();
+        }
+
+        ImGui.End();
+    }
+
+    private void DrawShipWheel(GameState s, int width, int height, float scale)
+    {
+        float cx = width * 0.5f;
+        float cy = height - 92f * scale;
+        float rOuter = 66f * scale;
+        var dl = ImGui.GetForegroundDrawList();
+
+        dl.AddCircleFilled(new Vector2(cx, cy), rOuter + 6f * scale, 0xCC121214, 48);
+        dl.AddCircle(new Vector2(cx, cy), rOuter + 6f * scale, 0xFF332C2C, 48, 1.5f * scale);
+
+        void DrawArc(float radius, float pct, uint color, float thickness)
+        {
+            float a0 = MathF.PI * 0.78f;
+            float a1 = a0 + MathF.PI * 1.44f * Math.Clamp(pct, 0f, 1f);
+            dl.PathArcTo(new Vector2(cx, cy), radius, a0, a1, 36);
+            dl.PathStroke(color, ImDrawFlags.None, thickness);
+        }
+
+        DrawArc(rOuter - 4f * scale,  s.Shield / Math.Max(1f, s.MaxShield),     0xFFF8BD38, 6f * scale);
+        DrawArc(rOuter - 13f * scale, s.Armor / Math.Max(1f, s.MaxArmor),       0xFF3FADFA, 6f * scale);
+        DrawArc(rOuter - 22f * scale, s.Hull / Math.Max(1f, s.MaxHull),         0xFF4444EF, 6f * scale);
+
+        float capPct = Math.Clamp(s.Capacitor / Math.Max(1f, s.MaxCapacitor), 0f, 1f);
+        int litCells = (int)MathF.Round(capPct * 10f);
+        float capR = rOuter - 33f * scale;
+        for (int i = 0; i < 10; i++)
+        {
+            float a0 = MathF.PI * 0.80f + i * (MathF.PI * 1.40f / 10f) + 0.03f;
+            float a1 = MathF.PI * 0.80f + (i + 1) * (MathF.PI * 1.40f / 10f) - 0.03f;
+            dl.PathArcTo(new Vector2(cx, cy), capR, a0, a1, 6);
+            dl.PathStroke(i < litCells ? 0xFF2080F3 : 0x55332C2C, ImDrawFlags.None, 5.5f * scale);
+        }
+
+        string spd = s.FlightMode == FlightMode.Warping ? $"{s.WarpCurrentSpeedAu:0.1} AU/s" : $"{s.ShipSpeedMs:0} m/s";
+        var sz = ImGui.CalcTextSize(spd);
+        dl.AddText(new Vector2(cx - sz.X * 0.5f, cy - 8f * scale), 0xFFF5F4F4, spd);
+
+        ImGui.SetNextWindowPos(new Vector2(cx, height - 14f * scale), ImGuiCond.Always, new Vector2(0.5f, 1f));
+        ImGui.SetNextWindowBgAlpha(0.84f);
+        ImGui.Begin("##FlightBar", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
+        if (ImGui.SmallButton("STOP")) { _sound.PlayClick(0.85f); _engine.SetFlightMode(FlightMode.Idle); }
+        ImGui.SameLine();
+        if (ImGui.SmallButton("ORBIT")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Orbit); }
+        ImGui.SameLine();
+        if (ImGui.SmallButton("APPR")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Approach); }
+        ImGui.SameLine();
+        if (ImGui.SmallButton("KEEP")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.KeepAtRange); }
+        ImGui.SameLine();
+        if (ImGui.SmallButton(s.DronesDeployed ? $"DRN ON ({s.ActiveShip.DroneBandwidth})" : "DRN OFF"))
+        {
+            _sound.PlayClick(1.1f);
+            _engine.ToggleDrones();
+        }
+        ImGui.SameLine();
+        if (ImGui.SmallButton("Z-")) ZoomRequested?.Invoke(-1.5f);
+        ImGui.SameLine();
+        if (ImGui.SmallButton("Z+")) ZoomRequested?.Invoke(1.5f);
+        ImGui.SameLine();
+        if (ImGui.SmallButton("CAM")) { _sound.PlayClick(0.95f); ResetCameraRequested?.Invoke(); }
+        ImGui.End();
+    }
+
+    private void DrawModuleRack(GameState s, int width, int height, float scale)
+    {
+        ImGui.SetNextWindowPos(new Vector2(width - 14f * scale, height - 14f * scale), ImGuiCond.Always, new Vector2(1f, 1f));
+        ImGui.SetNextWindowBgAlpha(0.86f);
+        ImGui.Begin("##ModuleRack", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
+        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), "MODULE RACK");
+
+        int colIdx = 0;
+        foreach (var m in s.Modules.ToList())
+        {
+            if (!GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def)) continue;
+            if (colIdx > 0 && colIdx % 4 != 0) ImGui.SameLine();
+            colIdx++;
+
+            bool isActive = m.Active;
+            if (isActive)
+            {
+                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.85f, 0.42f, 0.08f, 0.95f));
+                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.06f, 0.06f, 0.08f, 1f));
+            }
+            string prog = isActive && def.CycleSeconds > 0 ? $" {(int)(m.CycleProgress * 100)}%" : "";
+            if (ImGui.Button($"{def.ShortName}{prog}##mod{m.SlotIndex}", new Vector2(88f * scale, 36f * scale)))
+            {
+                _sound.PlayClick(isActive ? 0.85f : 1.25f);
+                _engine.ToggleModule(m.SlotIndex);
+            }
+            if (ImGui.IsItemHovered())
+                UiTooltip($"{def.Name}\n{def.Description}");
+            if (isActive) ImGui.PopStyleColor(2);
+        }
+        ImGui.End();
+    }
+
+    private static void DrawCombatLog(GameState s, int height, float scale)
+    {
+        float w = 430f * scale;
+        float h = 158f * scale;
+        ImGui.SetNextWindowPos(new Vector2(14f * scale, height - h - 14f * scale), ImGuiCond.Always);
+        ImGui.SetNextWindowSize(new Vector2(w, h), ImGuiCond.Always);
+        ImGui.SetNextWindowBgAlpha(0.74f);
+        ImGui.Begin("##CombatLog", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove);
+        foreach (var entry in s.Logs.Take(10).ToList())
+        {
+            var col = HexToVec4(entry.ColorHex);
+            UiTextColoredWrapped(col, entry.Message);
+        }
+        ImGui.End();
+    }
+
+    private static void DrawToast(string msg, int width, int height, float scale)
+    {
+        ImGui.SetNextWindowPos(new Vector2(width * 0.5f, height - 190f * scale), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.169f, 0.106f, 0.055f, 0.95f));
+        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.953f, 0.502f, 0.125f, 1f));
+        ImGui.Begin("##Toast", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoInputs | ImGuiWindowFlags.NoMove);
+        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), msg);
+        ImGui.End();
+        ImGui.PopStyleColor(2);
+    }
+
+    // ===================== FULL OVERLAYS =====================
+
+    private void DrawStationOverlay(GameState s, int width, int height, float scale)
+    {
+        BeginCenteredModal($"CITADEL SERVICES — {s.CurrentSystem.StationName}", width, height, 0.82f, 0.82f);
+        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"Credits: {GameEngine.FormatCr(s.Credits)}  |  Regional Market: {s.CurrentSystem.MarketPriceMultiplier:0.00}x  |  Ship: {s.ActiveShip.Name}");
+        ImGui.SameLine();
+        if (OrangeButton("UNDOCK")) { _sound.PlayClick(1.1f); _engine.Undock(); }
+        ImGui.SameLine();
+        if (ImGui.Button("BIND HOME CLONE")) { _sound.PlayClick(); _engine.SetHomeCitadel(); }
+        ImGui.SameLine();
+        if (ImGui.Button("CLOSE")) { _sound.PlayClick(0.9f); _engine.SetOverlay(ActiveOverlay.None); }
+        ImGui.Separator();
+
+        if (ImGui.BeginTabBar("##StationTabs"))
+        {
+            if (ImGui.BeginTabItem("Hangar & Market")) { _stationTab = 0; ImGui.EndTabItem(); }
+            if (ImGui.BeginTabItem("Shipyard (13 Ships)")) { _stationTab = 1; ImGui.EndTabItem(); }
+            if (ImGui.BeginTabItem("Module Fitting (21 Modules)")) { _stationTab = 2; ImGui.EndTabItem(); }
+            if (ImGui.BeginTabItem("Industrial Manufacturing")) { _stationTab = 3; ImGui.EndTabItem(); }
+            if (ImGui.BeginTabItem("Agent Contracts")) { _stationTab = 4; ImGui.EndTabItem(); }
+            ImGui.EndTabBar();
+        }
+
+        if (_stationTab == 0)
+        {
+            if (OrangeButton("REFINE ALL ORES")) { _sound.PlayClick(1.1f); _engine.RefineAllOres(); }
+            ImGui.SameLine();
+            if (ImGui.Button($"SELL ALL HANGAR ({GameEngine.FormatCr((long)(s.EstimateHangarValue() * s.CurrentSystem.MarketPriceMultiplier))})"))
+            {
+                _sound.PlayClick(1.2f);
+                _engine.SellAllHangarItems();
+            }
+            ImGui.Separator();
+
+            ImGui.Columns(2, "##HangarCols", true);
+            UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "RAW ORES & MOON ORES");
+            foreach (var kv in s.HangarOres.ToList()) UiBulletText($"{ResourceCatalog.Ore(kv.Key).DisplayName}: {kv.Value:N0}");
+            foreach (var kv in s.HangarMoonOres.ToList()) UiBulletText($"{ResourceCatalog.MoonOre(kv.Key).DisplayName} (Moon): {kv.Value:N0}");
+            foreach (var kv in s.HangarLoot.ToList()) UiBulletText($"{ResourceCatalog.Loot(kv.Key).DisplayName}: {kv.Value:N0}");
+
+            ImGui.NextColumn();
+            UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), "REFINED MINERALS");
+            foreach (var m in ResourceCatalog.Minerals)
+            {
+                int qty = s.HangarMinerals.GetValueOrDefault(m.Type, 0);
+                if (qty > 0) UiBulletText($"{m.DisplayName}: {qty:N0}");
+            }
+            ImGui.Columns(1);
+        }
+        else if (_stationTab == 1)
+        {
+            ImGui.BeginChild("##ShipyardList");
+            foreach (var ship in GameCatalog.Ships)
+            {
+                bool owned = s.OwnedShipIds.Contains(ship.Id);
+                bool active = s.ActiveShipId == ship.Id;
+                UiTextColored(active ? new Vector4(0.20f, 0.85f, 0.45f, 1f) : new Vector4(0.98f, 0.68f, 0.25f, 1f),
+                    $"{ship.Name} [{ship.ClassLabel}] {(active ? "(ACTIVE)" : owned ? "(OWNED)" : "")}");
+                UiTextWrapped(ship.Description);
+                UiTextDisabled($"Shield {ship.MaxShield:N0} | Armor {ship.MaxArmor:N0} | Hold {ship.OreHoldM3:N0} m3 | Warp {ship.WarpSpeedAu:0.1} AU/s | Slots H:{ship.HighSlots} M:{ship.MidSlots} L:{ship.LowSlots} | Drones: {ship.DroneBandwidth}");
+                if (owned && !active)
+                {
+                    if (OrangeSmallButton($"BOARD##{ship.Id}")) { _sound.PlayClick(1.1f); _engine.SwitchShip(ship.Id); }
+                }
+                else if (!owned)
+                {
+                    if (OrangeSmallButton($"BUY ({GameEngine.FormatCr(ship.Price)})##{ship.Id}")) { _sound.PlayClick(1.2f); _engine.BuyShip(ship.Id); }
+                    if (ship.MineralBuildCost.Count > 0)
+                    {
+                        ImGui.SameLine();
+                        if (ImGui.SmallButton($"MANUFACTURE FROM MINERALS##{ship.Id}")) { _sound.PlayClick(1.1f); _engine.ManufactureShip(ship.Id); }
+                    }
+                }
+                ImGui.Separator();
+            }
+            ImGui.EndChild();
+        }
+        else if (_stationTab == 2)
+        {
+            var ship = s.ActiveShip;
+            int highUsed = s.Modules.Count(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Slot == ModuleSlotType.High);
+            int midUsed = s.Modules.Count(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Slot == ModuleSlotType.Mid);
+            int lowUsed = s.Modules.Count(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Slot == ModuleSlotType.Low);
+            double wpnDps = _engine.ComputeWeaponDps(s);
+            double drnDps = _engine.ComputeDroneDps(s);
+            double mineRate = _engine.ComputeMiningM3PerSec(s);
+            float ehp = s.MaxShield + s.MaxArmor + s.MaxHull;
+
+            UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f),
+                $"SLOTS: High {highUsed}/{ship.HighSlots}  |  Mid {midUsed}/{ship.MidSlots}  |  Low {lowUsed}/{ship.LowSlots}   ||   DPS: {wpnDps + drnDps:0.0} (Wpn {wpnDps:0.0} + Drn {drnDps:0.0})  |  Mining: {mineRate:0.1} m3/s  |  Total HP: {ehp:N0}  |  Warp: {ship.WarpSpeedAu:0.1} AU/s");
+
+            UiTextDisabled("Fitted Modules (click [X] to unfit):");
+            var modsSnap = s.Modules.ToList();
+            for (int i = 0; i < modsSnap.Count; i++)
+            {
+                var fm = modsSnap[i];
+                string lbl = GameCatalog.ModuleById.TryGetValue(fm.ModuleId, out var d) ? $"[{d.Slot}] {d.ShortName}" : fm.ModuleId;
+                if (i > 0) ImGui.SameLine();
+                if (ImGui.SmallButton($"X {lbl}##unfit_{fm.SlotIndex}"))
+                {
+                    _sound.PlayClick(0.85f);
+                    _engine.UnfitModule(fm.SlotIndex);
+                }
+            }
+
+            ImGui.Separator();
+            ImGui.BeginChild("##ModulesList");
+            foreach (var mod in GameCatalog.Modules)
+            {
+                UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"[{mod.Slot}] {mod.Name} ({mod.ShortName})");
+                ImGui.SameLine();
+                if (OrangeSmallButton($"BUY & FIT ({GameEngine.FormatCr(mod.Price)})##{mod.Id}"))
+                {
+                    _sound.PlayClick(1.15f);
+                    _engine.BuyAndFitModule(mod.Id);
+                }
+                UiTextDisabled(mod.Description);
+                ImGui.Separator();
+            }
+            ImGui.EndChild();
+        }
+        else if (_stationTab == 3)
+        {
+            int activeJobs = s.ManufacturingJobs.Count(j => !j.Completed);
+            int doneJobs = s.ManufacturingJobs.Count(j => j.Completed);
+            UiText($"Slots: {activeJobs}/{s.MaxManufacturingSlots()}  |  Completed: {doneJobs}");
+            if (doneJobs > 0)
+            {
+                ImGui.SameLine();
+                if (OrangeSmallButton("COLLECT ALL COMPLETED")) { _sound.PlayClick(1.2f); _engine.CollectAllCompletedManufacturingJobs(); }
+            }
+            ImGui.Separator();
+            ImGui.BeginChild("##IndustryList");
+            foreach (var rec in ResourceCatalog.Recipes)
+            {
+                long payout = (long)(rec.BaseSellPrice * s.ManufacturingValueMultiplier());
+                UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"[T{rec.Tier}] {rec.Name}  ->  Payout: {GameEngine.FormatCr(payout)}");
+                UiTextDisabled(rec.Description);
+                string mats = string.Join(", ", rec.MineralCosts.Select(kv => $"{ResourceCatalog.Mineral(kv.Key).DisplayName} x{kv.Value:N0}"));
+                UiTextDisabled($"Requires: {mats}");
+                if (OrangeSmallButton($"START JOB ({GameEngine.FormatDuration((long)(rec.BaseDurationSeconds * s.ManufacturingTimeMultiplier()))})##{rec.Id}"))
+                {
+                    _sound.PlayClick(1.1f);
+                    _engine.StartManufacturingJob(rec.Id);
+                }
+                ImGui.Separator();
+            }
+            ImGui.EndChild();
+        }
+        else
+        {
+            UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f),
+                $"AGENT STANDING: {s.AgentStanding:0.00}  |  COMPLETED CONTRACTS: {s.CompletedContractsCount}  (Higher standing boosts contract payouts!)");
+            ImGui.Separator();
+            ImGui.BeginChild("##ContractsList");
+            foreach (var c in s.Contracts.ToList())
+            {
+                UiTextColored(c.Completed ? new Vector4(0.20f, 0.85f, 0.45f, 1f) : new Vector4(0.98f, 0.68f, 0.25f, 1f),
+                    $"[{c.Type}] {c.Title}  —  Reward: {GameEngine.FormatCr(c.RewardCr)} (+{c.StandingGain:0.00} Standing)");
+                UiTextWrapped(c.Description);
+                if (c.Accepted)
+                {
+                    float pct = Math.Clamp(c.CurrentAmount / (float)Math.Max(1, c.TargetAmount), 0f, 1f);
+                    ImGui.ProgressBar(pct, new Vector2(280f * scale, 14f * scale), $"{c.CurrentAmount:N0} / {c.TargetAmount:N0}");
+                    if (c.Completed)
+                    {
+                        ImGui.SameLine();
+                        if (OrangeSmallButton($"CLAIM REWARD##{c.Id}")) { _sound.PlayClick(1.25f); _engine.ClaimContractReward(c.Id); }
+                    }
+                }
+                else
+                {
+                    if (OrangeSmallButton($"ACCEPT CONTRACT##{c.Id}")) { _sound.PlayClick(1.1f); _engine.AcceptContract(c.Id); }
+                }
+                ImGui.Separator();
+            }
+            ImGui.EndChild();
+        }
+
+        ImGui.End();
+    }
+
+    private void DrawStarMapOverlay(GameState s, int width, int height, float scale)
+    {
+        BeginCenteredModal("GALAXY STAR MAP — 23 SYSTEMS / 4 REGIONS", width, height, 0.84f, 0.82f);
+        if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
+        ImGui.SameLine();
+        UiTextDisabled("Click any system to inspect and plot an Autopilot Stargate route.");
+        ImGui.Separator();
+
+        var avail = ImGui.GetContentRegionAvail();
+        float mapH = Math.Max(120f, avail.Y - 90f * scale);
+        var origin = ImGui.GetCursorScreenPos();
+        var dl = ImGui.GetWindowDrawList();
+        dl.AddRectFilled(origin, new Vector2(origin.X + avail.X, origin.Y + mapH), 0xFF0E0E12, 8f);
+        dl.AddRect(origin, new Vector2(origin.X + avail.X, origin.Y + mapH), 0xFF332C2C, 8f);
+
+        Vector2 SysPos(StarSystemDef sys) => new(origin.X + 40f + sys.MapX * (avail.X - 80f), origin.Y + 35f + sys.MapY * (mapH - 70f));
+
+        var drawn = new HashSet<string>();
+        foreach (var sys in GalaxyMap.Systems)
+        {
+            var p1 = SysPos(sys);
+            foreach (var conn in sys.Connections)
+            {
+                string key = string.CompareOrdinal(sys.Id, conn) < 0 ? $"{sys.Id}-{conn}" : $"{conn}-{sys.Id}";
+                if (!drawn.Add(key) || !GalaxyMap.SystemById.TryGetValue(conn, out var other)) continue;
+                bool onRoute = s.AutopilotRoute.Contains(sys.Id) && s.AutopilotRoute.Contains(conn);
+                dl.AddLine(p1, SysPos(other), onRoute ? 0xFF2080F3 : 0x66556677, onRoute ? 3f * scale : 1.5f * scale);
+            }
+        }
+
+        var mouse = ImGui.GetMousePos();
+        foreach (var sys in GalaxyMap.Systems)
+        {
+            var p = SysPos(sys);
+            uint col = sys.SecurityBand switch
+            {
+                SecurityBand.HighSec => 0xFF5EC522,
+                SecurityBand.LowSec  => 0xFF3FADFA,
+                _                    => 0xFF4444EF
+            };
+            bool isCurrent = sys.Id == s.CurrentSystemId;
+            bool isSel = sys.Id == _selectedMapSystemId;
+            float rad = (isCurrent ? 10f : 7f) * scale;
+            dl.AddCircleFilled(p, rad, col, 20);
+            if (isCurrent) dl.AddCircle(p, rad + 5f * scale, 0xFFFFFFFF, 24, 2f * scale);
+            if (isSel) dl.AddCircle(p, rad + 4f * scale, 0xFF2080F3, 24, 2f * scale);
+            if (s.ConqueredSystems.ContainsKey(sys.Id)) dl.AddCircle(p, rad + 8f * scale, 0xFF3FADFA, 24, 1.5f * scale);
+            dl.AddText(new Vector2(p.X + rad + 4f, p.Y - 7f * scale), 0xFFE5E5EA, $"{sys.Name} ({GameEngine.FormatSec(sys.Security)})");
+
+            if (ImGui.IsWindowHovered() && Vector2.Distance(mouse, p) < 18f * scale && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+                _selectedMapSystemId = sys.Id;
+        }
+
+        ImGui.Dummy(new Vector2(avail.X, mapH + 6f));
+        var chosen = _selectedMapSystemId != null && GalaxyMap.SystemById.TryGetValue(_selectedMapSystemId, out var cs) ? cs : s.CurrentSystem;
+        var route = GalaxyMap.FindRoute(s.CurrentSystemId, chosen.Id);
+        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{chosen.Name} — {chosen.Region} [{chosen.SecurityBandLabel} {GameEngine.FormatSec(chosen.Security)}]");
+        UiTextDisabled($"Market: {chosen.MarketPriceMultiplier:0.00}x  |  Belts: {chosen.BeltCount}  |  Moons: {chosen.Moons.Count}  |  Ores: {string.Join(", ", chosen.AvailableOres().Select(o => ResourceCatalog.Ore(o).DisplayName))}");
+        if (chosen.Id != s.CurrentSystemId)
+        {
+            if (OrangeButton($"ENGAGE AUTOPILOT ({route.Count} JUMPS)"))
+            {
+                _sound.PlayClick(1.15f);
+                _engine.SetAutopilotDestination(chosen.Id);
+            }
+        }
+        ImGui.End();
+    }
+
+    private void DrawSkillsOverlay(GameState s, int width, int height, float scale)
+    {
+        BeginCenteredModal($"NEURAL SKILL TRAINING ({s.ActiveTrainings.Count}/{s.MaxConcurrentSkillTrainings()} SLOTS)", width, height, 0.72f, 0.78f);
+        if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
+        ImGui.Separator();
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        ImGui.BeginChild("##SkillsList");
+        foreach (var sk in ResourceCatalog.Skills)
+        {
+            int lvl = s.SkillLevels.GetValueOrDefault(sk.Type, 1);
+            var tr = s.ActiveTrainings.FirstOrDefault(t => t.Skill == sk.Type);
+            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{sk.DisplayName}  Lv.{lvl}/5  [{sk.Category}]");
+            ImGui.SameLine();
+            if (tr != null)
+            {
+                long rem = Math.Max(0, (tr.EndsAtMs - now) / 1000L);
+                UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"TRAINING Lv.{tr.TargetLevel} ({GameEngine.FormatDuration(rem)})");
+                ImGui.SameLine();
+                if (ImGui.SmallButton($"CANCEL##{sk.Type}")) _engine.CancelSkillTraining(sk.Type);
+            }
+            else if (lvl < 5)
+            {
+                long dur = sk.BaseTrainSeconds * lvl * lvl;
+                if (OrangeSmallButton($"TRAIN Lv.{lvl + 1} ({GameEngine.FormatDuration(dur)})##{sk.Type}"))
+                {
+                    _sound.PlayClick(1.1f);
+                    _engine.StartSkillTraining(sk.Type);
+                }
+            }
+            else
+            {
+                UiTextColored(new Vector4(0.20f, 0.85f, 0.45f, 1f), "MAXED");
+            }
+            UiTextDisabled($"{sk.Description} ({sk.BonusPerLevel})");
+            ImGui.Separator();
+        }
+        ImGui.EndChild();
+        ImGui.End();
+    }
+
+    private void DrawMoonsOverlay(GameState s, int width, int height, float scale)
+    {
+        BeginCenteredModal("MOON HARVESTING & PASSIVE EXTRACTORS", width, height, 0.70f, 0.75f);
+        if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
+        ImGui.SameLine();
+        UiTextDisabled($"Active Extractors: {s.MoonExtractors.Count}/{s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 1)}");
+        ImGui.Separator();
+
+        UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), $"MOONS IN {s.CurrentSystem.Name.ToUpperInvariant()}");
+        if (s.CurrentSystem.Moons.Count == 0)
+            UiTextDisabled("No harvestable moons in High-Sec. Travel to Low-Sec or Null-Sec and press SCAN [S].");
+        foreach (var moon in s.CurrentSystem.Moons)
+        {
+            bool scanned = s.ScannedMoonIds.Contains(moon.Id);
+            bool deployed = s.MoonExtractors.ContainsKey(moon.Id);
+            UiBulletText($"{moon.Name} — {(scanned ? $"{ResourceCatalog.MoonOre(moon.OreType).DisplayName} ({moon.Richness:0.00}x)" : "UNSCANNED (Press SCAN [S])")}");
+            if (scanned && !deployed)
+            {
+                ImGui.SameLine();
+                if (OrangeSmallButton($"DEPLOY EXTRACTOR (500K CR)##{moon.Id}")) _engine.DeployMoonExtractor(s.CurrentSystemId, moon);
+            }
+        }
+
+        ImGui.Separator();
+        UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), "ACTIVE EXTRACTORS");
+        foreach (var ext in s.MoonExtractors.Values.ToList())
+        {
+            UiText($"{ext.MoonName} [Lv.{ext.Level}] — {ResourceCatalog.MoonOre(ext.OreType).DisplayName}: {ext.StoredUnits}/{ext.MaxStorageUnits}");
+            ImGui.SameLine();
+            if (OrangeSmallButton($"COLLECT##{ext.MoonId}")) _engine.CollectMoonExtractor(ext.MoonId);
+            if (ext.Level < 5)
+            {
+                ImGui.SameLine();
+                if (ImGui.SmallButton($"UPGRADE ({GameEngine.FormatCr(500_000L * (ext.Level + 1))})##{ext.MoonId}")) _engine.UpgradeMoonExtractor(ext.MoonId);
+            }
+        }
+        ImGui.End();
+    }
+
+    private void DrawConquestOverlay(GameState s, int width, int height, float scale)
+    {
+        BeginCenteredModal("SOVEREIGNTY & SECTOR CONQUEST", width, height, 0.68f, 0.72f);
+        if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
+        ImGui.Separator();
+        if (s.ConqueredSystems.Count == 0)
+        {
+            UiTextWrapped("You hold no sovereign sectors yet. Warp to a Sovereignty Beacon in Low-Sec or Null-Sec, destroy its defenders, and claim it!");
+        }
+        foreach (var conq in s.ConqueredSystems.Values.ToList())
+        {
+            string name = GalaxyMap.SystemById.TryGetValue(conq.SystemId, out var sys) ? sys.Name : conq.SystemId;
+            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{name}  |  Outpost: {(conq.HasOutpost ? "YES" : "NO")}  |  Ore Lv.{conq.OreUpgradeLevel}/3  |  Anom Lv.{conq.AnomalyUpgradeLevel}/3  |  Def Lv.{conq.DefenseLevel}/3");
+            if (!conq.HasOutpost && OrangeSmallButton($"BUILD OUTPOST (12M)##{conq.SystemId}")) _engine.UpgradeConqueredSystem(conq.SystemId, "outpost");
+            ImGui.SameLine();
+            if (conq.OreUpgradeLevel < 3 && ImGui.SmallButton($"ORE ARRAY (4M)##{conq.SystemId}")) _engine.UpgradeConqueredSystem(conq.SystemId, "ore");
+            ImGui.SameLine();
+            if (conq.AnomalyUpgradeLevel < 3 && ImGui.SmallButton($"ANOM HUB (4M)##{conq.SystemId}")) _engine.UpgradeConqueredSystem(conq.SystemId, "anomaly");
+            ImGui.SameLine();
+            if (conq.DefenseLevel < 3 && ImGui.SmallButton($"DEF GRID (4M)##{conq.SystemId}")) _engine.UpgradeConqueredSystem(conq.SystemId, "defense");
+            ImGui.Separator();
+        }
+        ImGui.End();
+    }
+
+    private void DrawCargoOverlay(GameState s, int width, int height, float scale)
+    {
+        BeginCenteredModal("SHIP CARGO HOLD & STATION HANGAR", width, height, 0.62f, 0.68f);
+        if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
+        ImGui.Separator();
+        UiText($"Ship Ore Hold: {s.OreHoldUsedM3():0.0} / {s.OreHoldCapacityM3():0.0} m3  (Est. {GameEngine.FormatCr(s.EstimateCargoValue())})");
+        foreach (var kv in s.OreHold.ToList()) UiBulletText($"{ResourceCatalog.Ore(kv.Key).DisplayName}: {kv.Value:N0}");
+        foreach (var kv in s.MoonHold.ToList()) UiBulletText($"{ResourceCatalog.MoonOre(kv.Key).DisplayName}: {kv.Value:N0}");
+        foreach (var kv in s.LootHold.ToList()) UiBulletText($"{ResourceCatalog.Loot(kv.Key).DisplayName}: {kv.Value:N0}");
+        ImGui.End();
+    }
+
+    private void DrawWealthOverlay(GameState s, int width, int height, float scale)
+    {
+        BeginCenteredModal("COMMANDER TELEMETRY & NET WORTH", width, height, 0.56f, 0.62f);
+        if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
+        ImGui.Separator();
+        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"Estimated Net Worth: {GameEngine.FormatCr(s.EstimateNetWorth())}");
+        UiBulletText($"Liquid Credits: {GameEngine.FormatCr(s.Credits)}");
+        UiBulletText($"Lifetime Mining: {GameEngine.FormatCr(s.Wealth.LifetimeMiningCr)} ({s.Wealth.TotalOreMinedM3:N1} m3)");
+        UiBulletText($"Lifetime Ratting: {GameEngine.FormatCr(s.Wealth.LifetimeRattingCr)} ({s.Wealth.TotalRatsDestroyed:N0} pirates)");
+        UiBulletText($"Lifetime Moon Harvesting: {GameEngine.FormatCr(s.Wealth.LifetimeMoonCr)}");
+        UiBulletText($"Lifetime Exploration: {GameEngine.FormatCr(s.Wealth.LifetimeStashCr)} ({s.Wealth.TotalStashesCracked:N0} vaults)");
+        UiBulletText($"Lifetime Industry: {GameEngine.FormatCr(s.Wealth.LifetimeIndustryCr)}");
+        UiBulletText($"Lifetime Sovereignty Tax: {GameEngine.FormatCr(s.Wealth.LifetimeConquestCr)}");
+        UiBulletText($"Agent Standing: {s.AgentStanding:0.00} ({s.CompletedContractsCount} contracts)");
+        ImGui.End();
+    }
+
+    private void DrawSettingsOverlay(GameState s, int width, int height, float scale)
+    {
+        BeginCenteredModal("VOIDFORGE — PC GRAPHICS & LOCAL SAVE SETTINGS", width, height, 0.52f, 0.64f);
+        if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
+        ImGui.Separator();
+
+        UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "DISPLAY & GRAPHICS (RTX 3050 / 4K)");
+        if (OrangeButton(s.Settings.Fullscreen ? "SWITCH TO WINDOWED [F11]" : "SWITCH TO TRUE FULLSCREEN [F11]"))
+            ToggleFullscreenRequested?.Invoke();
+
+        bool bloom = s.Settings.BloomEnabled;
+        if (ImGui.Checkbox("HDR Multi-Pass Bloom & ACES Tone Mapping", ref bloom)) { s.Settings.BloomEnabled = bloom; _engine.SaveSettings(); }
+        float bloomInt = s.Settings.BloomIntensity;
+        if (ImGui.SliderFloat("Bloom Intensity", ref bloomInt, 0.1f, 1.4f)) { s.Settings.BloomIntensity = bloomInt; _engine.SaveSettings(); }
+        bool audioOn = s.Settings.AudioEnabled;
+        if (ImGui.Checkbox("Procedural Sci-Fi Audio (OpenAL)", ref audioOn)) { s.Settings.AudioEnabled = audioOn; _sound.Enabled = audioOn; _sound.MasterVolume = s.Settings.AudioVolume; _engine.SaveSettings(); }
+        float vol = s.Settings.AudioVolume;
+        if (ImGui.SliderFloat("Master Volume", ref vol, 0.0f, 1.0f)) { s.Settings.AudioVolume = vol; _sound.MasterVolume = vol; _engine.SaveSettings(); }
+        bool autoMine = s.Settings.AutoMineNext;
+        if (ImGui.Checkbox("Auto-Mine Next Asteroid When Depleted", ref autoMine)) { s.Settings.AutoMineNext = autoMine; _engine.SaveSettings(); }
+        float orbitKm = s.Settings.OrbitRangeKm;
+        if (ImGui.SliderFloat("Default Orbit Range (km)", ref orbitKm, 5f, 25f)) { s.Settings.OrbitRangeKm = orbitKm; _engine.SaveSettings(); }
+
+        ImGui.Separator();
+        UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), "100% LOCAL PC SAVE STORAGE");
+        UiTextWrapped($"Save File: {SaveManager.SavePath}");
+        UiTextDisabled("Zero cloud servers — all progress is saved directly to your PC.");
+        if (OrangeButton("SAVE PROGRESS NOW")) { _engine.SaveNow(); }
+        ImGui.SameLine();
+        if (ImGui.Button("EXIT TO DESKTOP")) { _engine.SaveNow(); ExitRequested?.Invoke(); }
+        ImGui.End();
+    }
+
+    private void DrawOfflineSummaryModal(OfflineProgressSummary sum, int width, int height, float scale)
+    {
+        BeginCenteredModal("OFFLINE OPERATIONS REPORT", width, height, 0.44f, 0.48f);
+        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"Elapsed Time Away: {GameEngine.FormatDuration(sum.ElapsedSeconds)}");
+        ImGui.Separator();
+        if (!string.IsNullOrEmpty(sum.MinedOreSummary)) UiBulletText($"AFK Mined: {sum.MinedOreSummary}");
+        if (sum.RatsRepelled > 0) UiBulletText($"Drones Repelled {sum.RatsRepelled} Pirate(s) (+{GameEngine.FormatCr(sum.RatBountiesCr)})");
+        if (sum.MoonOreUnits > 0) UiBulletText($"Moon Extractors Harvested: {sum.MoonOreUnits:N0} units");
+        if (sum.JobsCompleted > 0) UiBulletText($"Manufacturing Jobs Completed: {sum.JobsCompleted}");
+        if (sum.SovTaxCr > 0) UiBulletText($"Sovereignty Tax Collected: {GameEngine.FormatCr(sum.SovTaxCr)}");
+        foreach (var sk in sum.SkillsCompleted) UiBulletText($"Skill Completed: {sk}");
+        if (sum.RetreatedToCitadel) UiTextColored(new Vector4(0.96f, 0.35f, 0.35f, 1f), sum.RetreatReason ?? "Retreated to Citadel.");
+        ImGui.Spacing();
+        if (OrangeButton("ACKNOWLEDGE")) _engine.DismissOfflineSummary();
+        ImGui.End();
+    }
+
+    // ===================== CRASH-SAFE IMGUI TEXT HELPERS =====================
+    // Never pass unescaped strings to cimgui's printf-vararg functions (igText, igTextColored, etc.)
+    // because any "%s", "%S", "%p", "%e" in descriptions causes an immediate native access violation.
+
+    private static void UiText(string? text)
+    {
+        ImGui.TextUnformatted(text ?? "");
+    }
+
+    private static void UiTextColored(Vector4 col, string? text)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, col);
+        ImGui.TextUnformatted(text ?? "");
+        ImGui.PopStyleColor();
+    }
+
+    private static void UiTextDisabled(string? text)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
+        ImGui.TextUnformatted(text ?? "");
+        ImGui.PopStyleColor();
+    }
+
+    private static void UiTextWrapped(string? text)
+    {
+        ImGui.PushTextWrapPos(0f);
+        ImGui.TextUnformatted(text ?? "");
+        ImGui.PopTextWrapPos();
+    }
+
+    private static void UiTextColoredWrapped(Vector4 col, string? text)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, col);
+        ImGui.PushTextWrapPos(0f);
+        ImGui.TextUnformatted(text ?? "");
+        ImGui.PopTextWrapPos();
+        ImGui.PopStyleColor();
+    }
+
+    private static void UiBulletText(string? text)
+    {
+        ImGui.Bullet();
+        ImGui.SameLine();
+        ImGui.TextUnformatted(text ?? "");
+    }
+
+    private static void UiTooltip(string? text)
+    {
+        ImGui.BeginTooltip();
+        ImGui.PushTextWrapPos(360f);
+        ImGui.TextUnformatted(text ?? "");
+        ImGui.PopTextWrapPos();
+        ImGui.EndTooltip();
+    }
+
+    private static void BeginCenteredModal(string title, int width, int height, float wPct, float hPct)
+    {
+        ImGui.SetNextWindowPos(new Vector2(width * 0.5f, height * 0.5f), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
+        ImGui.SetNextWindowSize(new Vector2(width * wPct, height * hPct), ImGuiCond.Always);
+        ImGui.Begin(title, ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove);
+    }
+
+    private static bool OrangeButton(string label)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
+        bool clicked = ImGui.Button(label);
+        ImGui.PopStyleColor(3);
+        return clicked;
+    }
+
+    private static bool OrangeSmallButton(string label)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
+        bool clicked = ImGui.SmallButton(label);
+        ImGui.PopStyleColor(3);
+        return clicked;
+    }
+
+    private static Vector4 HexToVec4(uint argb) => new(
+        ((argb >> 16) & 0xFF) / 255f,
+        ((argb >> 8) & 0xFF) / 255f,
+        (argb & 0xFF) / 255f,
+        ((argb >> 24) & 0xFF) / 255f);
+}

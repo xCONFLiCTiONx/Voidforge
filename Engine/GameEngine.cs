@@ -1,0 +1,2589 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Voidforge.Model;
+
+namespace Voidforge.Engine;
+
+public sealed class GameEngine
+{
+    public const float UnitsPerKm = 1.0f;
+    private readonly SaveManager _saveManager = new();
+    private readonly Random _rng = new();
+    private readonly object _lock = new();
+
+    public GameState State { get; private set; }
+
+    private float _autoSaveTimer;
+    private float _droneFireTimer;
+    private float _ratFireTimer;
+    private float _sentryFireTimer;
+    private float _beltRatRespawnTimer = 28f;
+    private float _passiveTickTimer;
+    private bool _dirty;
+
+    public GameEngine()
+    {
+        var loaded = _saveManager.Load();
+        bool isFresh = loaded == null;
+        var baseState = loaded ?? new GameState
+        {
+            Credits = 5_000L,
+            CurrentSystemId = "helios_prime",
+            HomeCitadelSystemId = "helios_prime",
+            ActiveShipId = "corvette_drifter",
+            Settings = _saveManager.LoadSettings()
+        };
+
+        State = HydrateShipAndSystem(baseState, warpToBeltOnFreshStart: isFresh);
+        if (!isFresh)
+        {
+            ProcessOfflineProgress(State, isResumeFromOffline: true);
+        }
+        else
+        {
+            AppendLog("Welcome to Voidforge! Systems online in Helios Prime.", 0xFFFAAD3F);
+            AppendLog("Left-drag space to orbit camera, Scroll to zoom, Click/Right-click targets. 100% mouse playable!", 0xFF38BDF8);
+        }
+    }
+
+    private List<FittedModuleState> BuildInitialModules(List<string> fitting)
+    {
+        var list = new List<FittedModuleState>(fitting.Count);
+        for (int i = 0; i < fitting.Count; i++)
+        {
+            var id = fitting[i];
+            bool autoOn = GameCatalog.ModuleById.TryGetValue(id, out var d) &&
+                          (d.Category == ModuleCategory.ShieldBooster || d.Category == ModuleCategory.ArmorRepairer);
+            list.Add(new FittedModuleState
+            {
+                SlotIndex = i,
+                ModuleId = id,
+                Active = autoOn,
+                CycleProgress = 0f
+            });
+        }
+        return list;
+    }
+
+    private GameState HydrateShipAndSystem(GameState s, bool warpToBeltOnFreshStart)
+    {
+        var ship = s.ActiveShip;
+        if (!s.ShipFittings.TryGetValue(ship.Id, out var fitting) || fitting.Count == 0)
+        {
+            fitting = ship.DefaultModules.ToList();
+            s.ShipFittings[ship.Id] = fitting;
+        }
+        s.Modules = BuildInitialModules(fitting);
+
+        float shieldBonus = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.ShieldOps, 1) - 1) * 0.08f;
+        float armorBonus = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.ArmorOps, 1) - 1) * 0.08f;
+        float capBonus = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Capacitor, 1) - 1) * 0.08f;
+
+        s.MaxShield = ship.MaxShield * shieldBonus;
+        s.MaxArmor = ship.MaxArmor * armorBonus;
+        s.MaxHull = ship.MaxHull;
+        s.MaxCapacitor = ship.MaxCap * capBonus;
+        s.Shield = s.MaxShield;
+        s.Armor = s.MaxArmor;
+        s.Hull = s.MaxHull;
+        s.Capacitor = s.MaxCapacitor;
+
+        var sov = s.ConqueredSystems.GetValueOrDefault(s.CurrentSystemId);
+        s.WarpSites = GenerateSitesForSystem(s.CurrentSystem, sov);
+
+        WarpSite startSite;
+        if (warpToBeltOnFreshStart)
+        {
+            startSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.AsteroidBelt) ?? s.WarpSites[0];
+        }
+        else if (!string.IsNullOrWhiteSpace(s.CurrentSiteId))
+        {
+            startSite = s.WarpSites.FirstOrDefault(w => w.Id == s.CurrentSiteId)
+                        ?? s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station)
+                        ?? s.WarpSites[0];
+        }
+        else
+        {
+            startSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station) ?? s.WarpSites[0];
+        }
+
+        s.CurrentSiteId = startSite.Id;
+        s.CurrentSiteName = startSite.Name;
+        s.SitePlanetOffsetX = startSite.SystemX * 3.2f;
+        s.SitePlanetOffsetZ = startSite.SystemZ * 3.2f;
+        s.Entities = GenerateEntitiesForSite(s.CurrentSystem, startSite, sov);
+        EnsureContractsPopulated(s);
+
+        bool isStation = startSite.Type == WarpSiteType.Station;
+        bool isBelt = startSite.Type == WarpSiteType.AsteroidBelt;
+        bool restoredDocked = !warpToBeltOnFreshStart && s.FlightMode == FlightMode.Docked && isStation;
+
+        s.FlightMode = restoredDocked ? FlightMode.Docked : (isBelt ? FlightMode.Orbit : FlightMode.Idle);
+        s.ShipX = (!warpToBeltOnFreshStart && !isStation) ? Math.Clamp(s.ShipX, -24f, 24f) : 0f;
+        s.ShipY = (!warpToBeltOnFreshStart && !isStation) ? Math.Clamp(s.ShipY, -6f, 6f) : 0f;
+        s.ShipZ = (!warpToBeltOnFreshStart && !isStation) ? Math.Clamp(s.ShipZ, -24f, 24f) : (isStation ? 14f : 4.5f);
+        s.DronesDeployed = warpToBeltOnFreshStart ? ship.DroneBandwidth > 0 : (s.DronesDeployed && ship.DroneBandwidth > 0);
+        s.LockedEntityIds.Clear();
+
+        if (isBelt && !restoredDocked)
+        {
+            var nearestRock = s.Entities
+                .Where(e => e.Type == EntityType.Asteroid)
+                .OrderBy(e => Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z))
+                .FirstOrDefault();
+            if (nearestRock != null)
+            {
+                s.SelectedEntityId = nearestRock.Id;
+                s.LockedEntityIds.Add(nearestRock.Id);
+                foreach (var m in s.Modules)
+                {
+                    if (GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) &&
+                        (d.Category == ModuleCategory.MiningLaser || d.Category == ModuleCategory.StripMiner))
+                    {
+                        m.Active = true;
+                        m.TargetEntityId = nearestRock.Id;
+                    }
+                }
+            }
+        }
+
+        if (restoredDocked)
+            s.ActiveOverlay = ActiveOverlay.Station;
+
+        return s;
+    }
+
+    public void SaveNow()
+    {
+        lock (_lock)
+        {
+            State.AfkMiningActive = State.CurrentSiteId.StartsWith("belt_") &&
+                                    State.FlightMode != FlightMode.Docked &&
+                                    State.HasMiningModuleFitted();
+            _saveManager.Save(State);
+            _dirty = false;
+        }
+    }
+
+    public void SaveSettings()
+    {
+        lock (_lock)
+        {
+            _saveManager.SaveSettings(State.Settings);
+        }
+    }
+
+    public void DismissOfflineSummary()
+    {
+        lock (_lock) { State.OfflineSummary = null; }
+    }
+
+    private void ProcessOfflineProgress(GameState s, bool isResumeFromOffline)
+    {
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long elapsedSec = s.LastActiveAtMs > 0 ? Math.Clamp((now - s.LastActiveAtMs) / 1000L, 0L, 86_400L) : 0L;
+
+        int moonOreUnits = 0;
+        long sovTaxCr = 0L;
+        int jobsCompleted = 0;
+        var skillsDone = new List<string>();
+
+        // 1. Skills
+        for (int i = s.ActiveTrainings.Count - 1; i >= 0; i--)
+        {
+            var tr = s.ActiveTrainings[i];
+            if (now >= tr.EndsAtMs)
+            {
+                s.SkillLevels[tr.Skill] = Math.Clamp(tr.TargetLevel, 1, 5);
+                var info = ResourceCatalog.Skill(tr.Skill);
+                skillsDone.Add($"{info.DisplayName} Lv.{tr.TargetLevel}");
+                s.ActiveTrainings.RemoveAt(i);
+            }
+        }
+
+        // 2. Manufacturing jobs
+        foreach (var job in s.ManufacturingJobs)
+        {
+            if (!job.Completed && now >= job.EndsAtMs)
+            {
+                job.Completed = true;
+                jobsCompleted++;
+            }
+        }
+
+        // 3. Moon Extractors
+        float moonSkillMult = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 1) - 1) * 0.12f;
+        foreach (var ext in s.MoonExtractors.Values)
+        {
+            long dtSec = Math.Clamp((now - ext.LastTickMs) / 1000L, 0L, 86_400L);
+            if (dtSec >= 10)
+            {
+                double unitsPerMin = 1.6 * ext.Richness * (1.0 + (ext.Level - 1) * 0.45) * moonSkillMult;
+                int gained = (int)(unitsPerMin * (dtSec / 60.0));
+                if (gained > 0)
+                {
+                    int room = Math.Max(0, ext.MaxStorageUnits - ext.StoredUnits);
+                    int actual = Math.Min(room, gained);
+                    ext.StoredUnits += actual;
+                    moonOreUnits += actual;
+                    ext.LastTickMs = now;
+                }
+            }
+        }
+
+        // 4. Sovereignty taxes
+        double sovMult = 1.0 + (s.SkillLevels.GetValueOrDefault(SkillType.Sovereignty, 1) - 1) * 0.15;
+        foreach (var conq in s.ConqueredSystems.Values)
+        {
+            long dtSec = Math.Clamp((now - conq.LastTaxMs) / 1000L, 0L, 86_400L);
+            if (dtSec >= 30)
+            {
+                long basePerMin = 3_500L + (conq.HasOutpost ? 6_500L : 0L) +
+                                  (conq.OreUpgradeLevel + conq.AnomalyUpgradeLevel + conq.DefenseLevel) * 2_800L;
+                long earned = (long)(basePerMin * sovMult * (dtSec / 60.0));
+                if (earned > 0)
+                {
+                    s.Credits += earned;
+                    s.Wealth.LifetimeConquestCr += earned;
+                    s.Wealth.SessionEarnedCr += earned;
+                    sovTaxCr += earned;
+                    conq.LastTaxMs = now;
+                }
+            }
+        }
+
+        // 5. Offline AFK Belt Mining
+        double minedM3 = 0.0;
+        string? minedSummary = null;
+        int ratsRepelled = 0;
+        long ratBounties = 0L;
+        bool retreated = false;
+        string? retreatReason = null;
+
+        if (isResumeFromOffline && elapsedSec >= 30 && s.AfkMiningActive && s.HasMiningModuleFitted())
+        {
+            double capM3 = s.OreHoldCapacityM3();
+            double usedM3 = s.OreHoldUsedM3();
+            double freeM3 = Math.Max(0.0, capM3 - usedM3);
+
+            float defPower = s.BeltAfkDefensePower();
+            float reqThreat = s.BeltAfkThreatRequired();
+            if (defPower < reqThreat && s.CurrentSystem.Security < 0.5)
+            {
+                retreated = true;
+                retreatReason = $"Belt threat ({reqThreat:0}) exceeded AFK drone defense ({defPower:0}). Auto-warped to Citadel.";
+                DockAtStationInternal(s);
+            }
+            else if (freeM3 > 1.0)
+            {
+                double m3PerSec = ComputeMiningM3PerSec(s);
+                double targetM3 = Math.Min(freeM3, m3PerSec * elapsedSec * 0.85);
+                var ores = s.CurrentSystem.AvailableOres();
+                var primaryOre = ores[_rng.Next(ores.Count)];
+                var info = ResourceCatalog.Ore(primaryOre);
+                int units = (int)(targetM3 / Math.Max(0.05, info.VolumeM3));
+                if (units > 0)
+                {
+                    s.OreHold[primaryOre] = s.OreHold.GetValueOrDefault(primaryOre, 0) + units;
+                    minedM3 = units * info.VolumeM3;
+                    s.Wealth.TotalOreMinedM3 += minedM3;
+                    minedSummary = $"{units:N0} {info.DisplayName} ({minedM3:N1} m3)";
+                }
+                if (s.CurrentSystem.Security <= 0.7 && elapsedSec >= 90)
+                {
+                    ratsRepelled = (int)Math.Min(40, elapsedSec / 95L);
+                    long perRat = s.CurrentSystem.Security >= 0.5 ? 6_500L :
+                                  s.CurrentSystem.Security >= 0.1 ? 32_000L : 115_000L;
+                    ratBounties = ratsRepelled * perRat;
+                    s.Credits += ratBounties;
+                    s.Wealth.LifetimeRattingCr += ratBounties;
+                    s.Wealth.SessionEarnedCr += ratBounties;
+                    s.Wealth.TotalRatsDestroyed += ratsRepelled;
+                }
+            }
+        }
+
+        s.LastActiveAtMs = now;
+
+        if (isResumeFromOffline && elapsedSec >= 30 &&
+            (minedM3 > 0.1 || moonOreUnits > 0 || jobsCompleted > 0 || skillsDone.Count > 0 || sovTaxCr > 0 || retreated))
+        {
+            s.OfflineSummary = new OfflineProgressSummary
+            {
+                ElapsedSeconds = elapsedSec,
+                MinedOreM3 = minedM3,
+                MinedOreSummary = minedSummary,
+                RatsRepelled = ratsRepelled,
+                RatBountiesCr = ratBounties,
+                RetreatedToCitadel = retreated,
+                RetreatReason = retreatReason,
+                MoonOreUnits = moonOreUnits,
+                JobsCompleted = jobsCompleted,
+                SkillsCompleted = skillsDone,
+                SovTaxCr = sovTaxCr
+            };
+        }
+    }
+
+    public double ComputeMiningM3PerSec(GameState s)
+    {
+        float miningSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Mining, 1) - 1) * 0.10f;
+        float stripSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.StripMining, 1) - 1) * 0.12f;
+        float shipBonus = 1f + s.ActiveShip.MiningBonusPct / 100f;
+        float mluBonus = 1f + s.Modules.Sum(m =>
+            GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.MiningUpgrade
+                ? d.PowerValue : 0f);
+
+        double total = 0.0;
+        foreach (var m in s.Modules)
+        {
+            if (!GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d)) continue;
+            if (d.Category == ModuleCategory.MiningLaser)
+                total += (d.PowerValue * miningSkill * shipBonus * mluBonus) / Math.Max(1f, d.CycleSeconds);
+            else if (d.Category == ModuleCategory.StripMiner)
+                total += (d.PowerValue * stripSkill * shipBonus * mluBonus) / Math.Max(1f, d.CycleSeconds);
+        }
+        return total;
+    }
+
+    public double ComputeWeaponDps(GameState s)
+    {
+        float gunnerySkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Gunnery, 1) - 1) * 0.08f;
+        float dmgBonus = 1f + s.Modules.Sum(m =>
+            GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.WeaponUpgrade
+                ? d.PowerValue : 0f);
+        double total = 0.0;
+        foreach (var m in s.Modules)
+        {
+            if (!GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d)) continue;
+            if (d.Category is ModuleCategory.Turret or ModuleCategory.Missile)
+                total += (d.PowerValue * gunnerySkill * (1f + s.ActiveShip.CombatBonusPct / 100f) * dmgBonus) / Math.Max(0.5f, d.CycleSeconds);
+        }
+        return total;
+    }
+
+    public double ComputeDroneDps(GameState s)
+    {
+        if (s.ActiveShip.DroneBandwidth <= 0) return 0.0;
+        float droneSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.DroneOps, 1) - 1) * 0.10f;
+        return (26.0 * s.ActiveShip.DroneBandwidth * droneSkill) / 2.1;
+    }
+
+    public float GetSiteDistanceAu(GameState s, WarpSite site)
+    {
+        if (site.Id == s.CurrentSiteId) return 0f;
+        var cur = s.WarpSites.FirstOrDefault(w => w.Id == s.CurrentSiteId);
+        if (cur == null) return Math.Max(6.5f, site.DistanceAu);
+        float dx = site.SystemX - cur.SystemX;
+        float dz = site.SystemZ - cur.SystemZ;
+        float d = MathF.Sqrt(dx * dx + dz * dz);
+        return Math.Max(6.5f, d);
+    }
+
+    public void Tick(float dt)
+    {
+        dt = Math.Clamp(dt, 0.001f, 0.1f);
+        lock (_lock)
+        {
+            var s = State;
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+            if (s.StatusToastTtl > 0f)
+            {
+                s.StatusToastTtl -= dt;
+                if (s.StatusToastTtl <= 0f) s.StatusToast = null;
+            }
+
+            if (s.ShieldHitFlash > 0f) s.ShieldHitFlash = Math.Max(0f, s.ShieldHitFlash - dt * 2.4f);
+
+            // Passive timers (skills, manufacturing, moons, sov tax) every 1.0s
+            _passiveTickTimer += dt;
+            if (_passiveTickTimer >= 1.0f)
+            {
+                _passiveTickTimer = 0f;
+                ProcessOfflineProgress(s, isResumeFromOffline: false);
+            }
+
+            // Auto-save every 15s
+            _autoSaveTimer += dt;
+            if (_autoSaveTimer >= 15f && _dirty)
+            {
+                _autoSaveTimer = 0f;
+                _saveManager.Save(s);
+                _dirty = false;
+            }
+
+            // Update VFX lifetimes
+            for (int i = s.Beams.Count - 1; i >= 0; i--)
+            {
+                s.Beams[i].Ttl -= dt;
+                if (s.Beams[i].Ttl <= 0f) s.Beams.RemoveAt(i);
+            }
+            for (int i = s.Explosions.Count - 1; i >= 0; i--)
+            {
+                s.Explosions[i].Age += dt;
+                if (s.Explosions[i].Age >= s.Explosions[i].MaxAge) s.Explosions.RemoveAt(i);
+            }
+            foreach (var e in s.Entities)
+            {
+                if (e.HitFlash > 0f) e.HitFlash = Math.Max(0f, e.HitFlash - dt * 3.0f);
+            }
+
+            // Scan wave expansion
+            if (s.ScanWaveProgress >= 0f)
+            {
+                float scanSpeed = 0.52f * (1f + s.ActiveShip.ScanBonusPct / 100f) *
+                                  (1f + (s.SkillLevels.GetValueOrDefault(SkillType.Exploration, 1) - 1) * 0.12f);
+                s.ScanWaveProgress += dt * scanSpeed;
+                if (s.ScanWaveProgress >= 1f)
+                {
+                    s.ScanWaveProgress = -1f;
+                    RevealHiddenStashes(s);
+                }
+            }
+
+            if (s.FlightMode == FlightMode.Docked)
+            {
+                s.ShipSpeedMs = 0f;
+                s.Shield = s.MaxShield;
+                s.Armor = s.MaxArmor;
+                s.Hull = s.MaxHull;
+                s.Capacitor = s.MaxCapacitor;
+                s.IsInCitadelTether = false;
+                return;
+            }
+
+            // Gate cloak countdown
+            if (s.GateCloakRemainingSec > 0f)
+                s.GateCloakRemainingSec = Math.Max(0f, s.GateCloakRemainingSec - dt);
+
+            // Check Citadel Safe Tether (never active while warping/jumping)
+            var citadel = (s.FlightMode is FlightMode.Warping or FlightMode.Jumping)
+                ? null
+                : s.Entities.FirstOrDefault(e => e.Type == EntityType.Station);
+            s.IsInCitadelTether = citadel != null &&
+                                  Dist(s.ShipX, s.ShipY, s.ShipZ, citadel.X, citadel.Y, citadel.Z) <= citadel.Radius + 24f;
+
+            // Check Warp Bubbles & Scramblers (ignored once already in warp/jump)
+            if (s.FlightMode is FlightMode.Warping or FlightMode.Jumping)
+            {
+                s.InWarpBubble = false;
+                s.WarpScrambleStrength = 0;
+            }
+            else
+            {
+                s.InWarpBubble = s.Entities.Any(e => e.Type == EntityType.WarpBubble &&
+                    Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z) <= e.BubbleRadius);
+                s.WarpScrambleStrength = s.Entities
+                    .Where(e => e.Type == EntityType.PirateRat && e.ScramStrength > 0 &&
+                                Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z) <= e.AttackRangeKm + 4f)
+                    .Sum(e => e.ScramStrength);
+            }
+
+            bool warpBlocked = IsWarpDisrupted(s);
+            if (warpBlocked)
+            {
+                s.DangerAlertText = s.InWarpBubble
+                    ? "INTERDICTION BUBBLE ACTIVE — BURN OUT WITH AB/MWD OR CRASH GATE!"
+                    : $"WARP SCRAMBLED (STR {s.WarpScrambleStrength} vs STAB {s.PlayerWarpStability()}) — CLEAR TACKLERS!";
+                if (s.AutopilotActive)
+                {
+                    s.AutopilotActive = false;
+                    AppendLog("Autopilot disengaged: hostile interdiction detected!", 0xFFEF4444);
+                }
+            }
+            else
+            {
+                s.DangerAlertText = null;
+            }
+
+            // Passive capacitor & shield regeneration
+            float capSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Capacitor, 1) - 1) * 0.08f;
+            float capPerSec = (s.MaxCapacitor / Math.Max(10f, s.ActiveShip.CapRechargeSec)) * capSkill;
+            s.Capacitor = Math.Min(s.MaxCapacitor, s.Capacitor + capPerSec * dt);
+            s.Shield = Math.Min(s.MaxShield, s.Shield + s.MaxShield * 0.006f * dt);
+
+            if (s.IsInCitadelTether)
+            {
+                s.Shield = Math.Min(s.MaxShield, s.Shield + s.MaxShield * 0.18f * dt);
+                s.Armor = Math.Min(s.MaxArmor, s.Armor + s.MaxArmor * 0.18f * dt);
+                s.Capacitor = Math.Min(s.MaxCapacitor, s.Capacitor + s.MaxCapacitor * 0.18f * dt);
+            }
+
+            // Flight & Propulsion
+            TickFlight(s, dt, warpBlocked);
+
+            // Modules
+            TickModules(s, dt);
+
+            // Drones
+            TickDrones(s, dt);
+
+            // Pirate Rats & Sentry Turrets
+            TickNpcCombat(s, dt);
+
+            // Autopilot progression
+            TickAutopilot(s, warpBlocked);
+        }
+    }
+
+    private void TickFlight(GameState s, float dt, bool warpBlocked)
+    {
+        float speedMult = 1f;
+        foreach (var m in s.Modules)
+        {
+            if (!m.Active || !GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d)) continue;
+            if (d.Category == ModuleCategory.Afterburner || d.Category == ModuleCategory.Microwarpdrive)
+                speedMult += d.PowerValue;
+        }
+        float maxSpeedMs = s.ActiveShip.MaxSpeedMs * speedMult;
+        float worldSpeedScale = 0.024f; // visual world units per m/s
+
+        if (s.FlightMode == FlightMode.Jumping)
+        {
+            s.JumpProgress += dt / 3.2f;
+            s.ShipSpeedMs = Math.Min(maxSpeedMs * 3.5f, s.ShipSpeedMs + 750f * dt);
+            if (s.JumpProgress < 0.35f)
+            {
+                // Fly smoothly toward the stargate portal before entering hyperspace
+                var gate = s.Entities.FirstOrDefault(e => e.Type == EntityType.Stargate);
+                if (gate != null)
+                {
+                    float dx = gate.X - s.ShipX;
+                    float dz = gate.Z - s.ShipZ;
+                    s.ShipYaw = LerpAngle(s.ShipYaw, MathF.Atan2(dx, dz), dt * 5f);
+                }
+                s.ShipX += MathF.Sin(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
+                s.ShipZ += MathF.Cos(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
+            }
+            else
+            {
+                // Inside hyperspace tunnel: departure stargate recedes rapidly behind ship
+                s.JumpGateOffset += 900f * dt;
+            }
+            s.ShipRoll = Lerp(s.ShipRoll, 0f, dt * 4f);
+            if (s.JumpProgress >= 1f)
+                ArriveThroughStargate(s, s.JumpTargetSystemId);
+            return;
+        }
+
+        if (s.FlightMode == FlightMode.Aligning)
+        {
+            if (warpBlocked)
+            {
+                s.FlightMode = FlightMode.Idle;
+                s.AlignProgress = 0f;
+                ShowToast("Warp disrupted by hostile interdiction!");
+                return;
+            }
+            float prevAlignYaw = s.ShipYaw;
+            s.ShipYaw = LerpAngle(s.ShipYaw, s.WarpHeadingYaw, dt * 3.2f);
+            float alignYawDelta = NormalizeAngle(s.ShipYaw - prevAlignYaw);
+            s.ShipRoll = Lerp(s.ShipRoll, Math.Clamp(-alignYawDelta * 12f, -0.45f, 0.45f), dt * 5f);
+
+            s.AlignProgress += dt / Math.Max(1.4f, s.ActiveShip.AlignTimeSec);
+            s.ShipSpeedMs = Lerp(s.ShipSpeedMs, maxSpeedMs * 0.78f, dt * 2.2f);
+            s.ShipX += MathF.Sin(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
+            s.ShipZ += MathF.Cos(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
+            if (s.AlignProgress >= 1f)
+            {
+                s.FlightMode = FlightMode.Warping;
+                s.WarpProgress = 0f;
+                s.WarpElapsedSec = 0f;
+                s.WarpDepartureOffset = 0f;
+                s.WarpArrivalOffset = 0f;
+                s.WarpDestinationLoaded = false;
+                s.WarpCurrentSpeedAu = 0.05f;
+                s.ShipYaw = s.WarpHeadingYaw;
+                s.GateCloakRemainingSec = 0f;
+                AppendLog($"Warp drive active -> {s.WarpTargetSiteName} ({s.WarpDistanceTotalAu:0.1} AU)", 0xFF38BDF8);
+            }
+            return;
+        }
+
+        if (s.FlightMode == FlightMode.Warping)
+        {
+            s.WarpElapsedSec += dt;
+            float totalSec = Math.Max(4.8f, s.WarpTotalSec);
+            float t = Math.Clamp(s.WarpElapsedSec / totalSec, 0f, 1f);
+            s.WarpProgress = t;
+            s.ShipRoll = Lerp(s.ShipRoll, 0f, dt * 6f);
+
+            float accelFrac = Math.Min(0.35f, 2.0f / totalSec);
+            float decelStart = Math.Max(accelFrac + 0.15f, 1f - 2.3f / totalSec);
+            float cruiseAu = Math.Max(1.5f, s.ActiveShip.WarpSpeedAu);
+
+            if (t < accelFrac)
+            {
+                // Phase 1: Exponential warp acceleration — departure grid rockets behind the ship
+                float u = t / accelFrac;
+                float speedFrac = u * u * u;
+                s.WarpCurrentSpeedAu = Math.Max(0.04f, cruiseAu * speedFrac);
+                s.WarpDepartureOffset += (28f + speedFrac * 820f) * dt;
+            }
+            else if (t < decelStart)
+            {
+                // Phase 2: Full-speed hyperspace cruise — departure grid completely left behind
+                s.WarpCurrentSpeedAu = cruiseAu;
+                s.WarpDepartureOffset = 2500f;
+            }
+            else
+            {
+                // Phase 3: Smooth EVE deceleration — destination grid rushes in from ahead and brakes
+                var dest = s.WarpSites.FirstOrDefault(w => w.Id == s.WarpTargetSiteId);
+                if (!s.WarpDestinationLoaded)
+                {
+                    PreloadDestinationGrid(s, dest);
+                    s.WarpDestinationLoaded = true;
+                }
+                float u = Math.Clamp((t - decelStart) / Math.Max(0.05f, 1f - decelStart), 0f, 1f);
+                float inv = 1f - u;
+                float curve = inv * inv * inv;
+                s.WarpCurrentSpeedAu = Math.Max(0.02f, cruiseAu * curve);
+                s.WarpArrivalOffset = 520f * curve;
+            }
+
+            // Smoothly update remaining AU distance
+            s.WarpDistanceRemainingAu = Math.Max(0f, s.WarpDistanceTotalAu * (1f - t));
+            s.ShipSpeedMs = s.WarpCurrentSpeedAu * 1_495_978f;
+
+            if (t >= 1f)
+            {
+                var dest = s.WarpSites.FirstOrDefault(w => w.Id == s.WarpTargetSiteId);
+                CompleteWarpArrival(s, dest);
+            }
+            return;
+        }
+
+        var target = s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId);
+        float prevYaw = s.ShipYaw;
+
+        if ((s.FlightMode == FlightMode.Approach || s.FlightMode == FlightMode.Orbit || s.FlightMode == FlightMode.KeepAtRange) && target != null)
+        {
+            float dx = target.X - s.ShipX;
+            float dy = target.Y - s.ShipY;
+            float dz = target.Z - s.ShipZ;
+            float dist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+            float desiredDist = s.FlightMode == FlightMode.Approach
+                ? target.Radius + 2.5f
+                : Math.Max(target.Radius + 3.2f, s.Settings.OrbitRangeKm);
+
+            if (s.FlightMode == FlightMode.Orbit)
+            {
+                float radialErr = dist - desiredDist;
+                float tx = -dz / Math.Max(0.01f, dist);
+                float tz = dx / Math.Max(0.01f, dist);
+                float rx = dx / Math.Max(0.01f, dist);
+                float rz = dz / Math.Max(0.01f, dist);
+                float pull = Math.Clamp(radialErr * 0.25f, -0.7f, 0.7f);
+                float dirX = tx + rx * pull;
+                float dirZ = tz + rz * pull;
+                float targetYaw = MathF.Atan2(dirX, dirZ);
+                s.ShipYaw = LerpAngle(s.ShipYaw, targetYaw, dt * 2.6f);
+                s.ShipSpeedMs = Lerp(s.ShipSpeedMs, maxSpeedMs * 0.82f, dt * 2.0f);
+                s.ShipY = Lerp(s.ShipY, target.Y, dt * 0.7f);
+            }
+            else if (s.FlightMode == FlightMode.KeepAtRange && dist < desiredDist - 2.0f)
+            {
+                // Back off / kite away from target to maintain optimal range
+                float targetYaw = MathF.Atan2(-dx, -dz);
+                s.ShipYaw = LerpAngle(s.ShipYaw, targetYaw, dt * 3.0f);
+                s.ShipSpeedMs = Lerp(s.ShipSpeedMs, maxSpeedMs * 0.88f, dt * 2.2f);
+                s.ShipY = Lerp(s.ShipY, target.Y, dt * 0.7f);
+            }
+            else if (dist > desiredDist + 0.6f)
+            {
+                float targetYaw = MathF.Atan2(dx, dz);
+                s.ShipYaw = LerpAngle(s.ShipYaw, targetYaw, dt * 3.0f);
+                s.ShipSpeedMs = Lerp(s.ShipSpeedMs, maxSpeedMs, dt * 2.2f);
+                s.ShipY = Lerp(s.ShipY, target.Y, dt * 0.9f);
+            }
+            else
+            {
+                s.ShipSpeedMs = Lerp(s.ShipSpeedMs, 0f, dt * 3.0f);
+            }
+
+            s.ShipX += MathF.Sin(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
+            s.ShipZ += MathF.Cos(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
+            if (s.ShipSpeedMs > 15f) s.GateCloakRemainingSec = 0f;
+        }
+        else
+        {
+            s.ShipSpeedMs = Lerp(s.ShipSpeedMs, 0f, dt * 2.6f);
+            s.ShipX += MathF.Sin(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
+            s.ShipZ += MathF.Cos(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
+        }
+
+        // Smooth banking roll into turns for PC cinematic feel
+        float yawDelta = NormalizeAngle(s.ShipYaw - prevYaw);
+        float targetRoll = Math.Clamp(-yawDelta * 14f, -0.55f, 0.55f);
+        s.ShipRoll = Lerp(s.ShipRoll, targetRoll, dt * 5f);
+    }
+
+    private void TickModules(GameState s, float dt)
+    {
+        float miningSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Mining, 1) - 1) * 0.10f;
+        float stripSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.StripMining, 1) - 1) * 0.12f;
+        float gunnerySkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Gunnery, 1) - 1) * 0.08f;
+        float shieldSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.ShieldOps, 1) - 1) * 0.08f;
+        float armorSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.ArmorOps, 1) - 1) * 0.08f;
+
+        float mluBonus = 1f + s.Modules.Sum(m =>
+            GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.MiningUpgrade
+                ? d.PowerValue : 0f);
+        float dmgBonus = 1f + s.Modules.Sum(m =>
+            GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.WeaponUpgrade
+                ? d.PowerValue : 0f);
+
+        foreach (var m in s.Modules)
+        {
+            if (!m.Active || !GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def)) continue;
+            if (def.CycleSeconds <= 0f) continue;
+
+            // Continuous beam visual for active miners
+            if (def.Category == ModuleCategory.MiningLaser || def.Category == ModuleCategory.StripMiner)
+            {
+                var rock = ResolveTarget(s, m, EntityType.Asteroid);
+                if (rock == null || rock.RemainingUnits <= 0)
+                {
+                    if (s.Settings.AutoMineNext)
+                    {
+                        rock = s.Entities
+                            .Where(e => e.Type == EntityType.Asteroid && e.RemainingUnits > 0)
+                            .OrderBy(e => Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z))
+                            .FirstOrDefault();
+                        if (rock != null)
+                        {
+                            m.TargetEntityId = rock.Id;
+                            if (!s.LockedEntityIds.Contains(rock.Id) && s.LockedEntityIds.Count < s.ActiveShip.MaxTargets)
+                                s.LockedEntityIds.Add(rock.Id);
+                            s.SelectedEntityId = rock.Id;
+                        }
+                    }
+                    if (rock == null) { m.Active = false; m.CycleProgress = 0f; continue; }
+                }
+
+                float dRock = Dist(s.ShipX, s.ShipY, s.ShipZ, rock.X, rock.Y, rock.Z) - rock.Radius;
+                if (dRock > def.RangeKm + 4f)
+                {
+                    // Auto-approach if out of range
+                    if (s.SelectedEntityId == rock.Id && s.FlightMode == FlightMode.Idle)
+                        s.FlightMode = FlightMode.Orbit;
+                    continue;
+                }
+
+                // Refresh live mining beam
+                UpsertBeam(s, $"mine_{m.SlotIndex}", s.ShipX, s.ShipY, s.ShipZ, rock.X, rock.Y, rock.Z,
+                    def.Category == ModuleCategory.StripMiner ? 1.0f : 0.25f,
+                    def.Category == ModuleCategory.StripMiner ? 0.58f : 0.92f,
+                    def.Category == ModuleCategory.StripMiner ? 0.14f : 0.72f,
+                    def.Category == ModuleCategory.StripMiner ? 0.30f : 0.18f, true, 0.25f);
+            }
+
+            m.CycleProgress += dt / def.CycleSeconds;
+            if (m.CycleProgress < 1f) continue;
+            m.CycleProgress = 0f;
+
+            if (def.CapCost > 0f)
+            {
+                if (s.Capacitor < def.CapCost) continue;
+                s.Capacitor -= def.CapCost;
+            }
+
+            switch (def.Category)
+            {
+                case ModuleCategory.MiningLaser:
+                case ModuleCategory.StripMiner:
+                {
+                    var rock = ResolveTarget(s, m, EntityType.Asteroid);
+                    if (rock == null || rock.OreType == null) break;
+                    var oreInfo = ResourceCatalog.Ore(rock.OreType.Value);
+                    float sk = def.Category == ModuleCategory.StripMiner ? stripSkill : miningSkill;
+                    double m3Yield = def.PowerValue * sk * (1f + s.ActiveShip.MiningBonusPct / 100f) * mluBonus;
+                    double freeM3 = Math.Max(0.0, s.OreHoldCapacityM3() - s.OreHoldUsedM3());
+                    if (freeM3 < oreInfo.VolumeM3)
+                    {
+                        m.Active = false;
+                        ShowToast("Ore hold full! Dock at Citadel to store & refine.");
+                        AppendLog("Ore hold full — mining laser deactivated.", 0xFFFAAD3F);
+                        break;
+                    }
+                    int units = (int)Math.Min(rock.RemainingUnits, Math.Max(1, Math.Min(m3Yield, freeM3) / oreInfo.VolumeM3));
+                    rock.RemainingUnits -= units;
+                    s.OreHold[oreInfo.Type] = s.OreHold.GetValueOrDefault(oreInfo.Type, 0) + units;
+                    s.Wealth.TotalOreMinedM3 += units * oreInfo.VolumeM3;
+                    AdvanceContracts(s, ContractType.MiningQuota, Math.Max(1, (int)Math.Round(units * oreInfo.VolumeM3)));
+                    _dirty = true;
+
+                    if (rock.RemainingUnits <= 0)
+                    {
+                        s.Explosions.Add(new ExplosionVfx { X = rock.X, Y = rock.Y, Z = rock.Z, Radius = rock.Radius * 1.4f, R = oreInfo.R, G = oreInfo.G, B = oreInfo.B, MaxAge = 1.1f });
+                        s.Entities.Remove(rock);
+                        s.LockedEntityIds.Remove(rock.Id);
+                        AppendLog($"Asteroid depleted: {oreInfo.DisplayName} rock shattered.", 0xFFFAAD3F);
+                    }
+                    break;
+                }
+
+                case ModuleCategory.Turret:
+                case ModuleCategory.Missile:
+                {
+                    var rat = ResolveTarget(s, m, EntityType.PirateRat);
+                    if (rat == null) break;
+                    float dist = Dist(s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z);
+                    if (dist > def.RangeKm + 6f) break;
+
+                    float dmg = def.PowerValue * gunnerySkill * (1f + s.ActiveShip.CombatBonusPct / 100f) * dmgBonus;
+                    bool isMissile = def.Category == ModuleCategory.Missile;
+                    UpsertBeam(s, $"wpn_{m.SlotIndex}", s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z,
+                        isMissile ? 1.0f : 1.0f,
+                        isMissile ? 0.55f : 0.25f,
+                        isMissile ? 0.15f : 0.22f,
+                        isMissile ? 0.28f : 0.22f, false, 0.42f);
+                    ApplyDamageToRat(s, rat, dmg);
+                    break;
+                }
+
+                case ModuleCategory.ShieldBooster:
+                    if (s.Shield < s.MaxShield)
+                        s.Shield = Math.Min(s.MaxShield, s.Shield + def.PowerValue * shieldSkill);
+                    break;
+
+                case ModuleCategory.ArmorRepairer:
+                    if (s.Armor < s.MaxArmor)
+                        s.Armor = Math.Min(s.MaxArmor, s.Armor + def.PowerValue * armorSkill);
+                    break;
+
+                case ModuleCategory.CapBattery:
+                    s.Capacitor = Math.Min(s.MaxCapacitor, s.Capacitor + def.PowerValue);
+                    break;
+            }
+        }
+    }
+
+    private void TickDrones(GameState s, float dt)
+    {
+        if (!s.DronesDeployed || s.ActiveShip.DroneBandwidth <= 0) return;
+        if (s.FlightMode is FlightMode.Warping or FlightMode.Jumping) return;
+        _droneFireTimer += dt;
+        if (_droneFireTimer < 2.1f) return;
+        _droneFireTimer = 0f;
+
+        float droneSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.DroneOps, 1) - 1) * 0.10f;
+        int count = s.ActiveShip.DroneBandwidth;
+
+        // Priority 1: Defend against nearest Pirate Rat
+        var rat = s.Entities
+            .Where(e => e.Type == EntityType.PirateRat)
+            .OrderBy(e => Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z))
+            .FirstOrDefault();
+
+        if (rat != null && Dist(s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z) <= 38f)
+        {
+            float dmg = 26f * count * droneSkill;
+            UpsertBeam(s, "drone_atk", s.ShipX + 1.4f, s.ShipY + 0.8f, s.ShipZ, rat.X, rat.Y, rat.Z,
+                0.35f, 0.85f, 1.0f, 0.14f, false, 0.40f);
+            ApplyDamageToRat(s, rat, dmg);
+            return;
+        }
+
+        // Priority 2: Assist mining locked asteroid
+        var rock = s.Entities.FirstOrDefault(e => e.Type == EntityType.Asteroid && s.LockedEntityIds.Contains(e.Id));
+        if (rock != null && rock.OreType != null && Dist(s.ShipX, s.ShipY, s.ShipZ, rock.X, rock.Y, rock.Z) <= 28f)
+        {
+            var oreInfo = ResourceCatalog.Ore(rock.OreType.Value);
+            double freeM3 = Math.Max(0.0, s.OreHoldCapacityM3() - s.OreHoldUsedM3());
+            double yieldM3 = 3.2 * count * droneSkill;
+            if (freeM3 >= oreInfo.VolumeM3)
+            {
+                int units = (int)Math.Min(rock.RemainingUnits, Math.Max(1, Math.Min(yieldM3, freeM3) / oreInfo.VolumeM3));
+                rock.RemainingUnits -= units;
+                s.OreHold[oreInfo.Type] = s.OreHold.GetValueOrDefault(oreInfo.Type, 0) + units;
+                s.Wealth.TotalOreMinedM3 += units * oreInfo.VolumeM3;
+                UpsertBeam(s, "drone_mine", s.ShipX - 1.2f, s.ShipY + 0.7f, s.ShipZ, rock.X, rock.Y, rock.Z,
+                    0.22f, 0.95f, 0.65f, 0.12f, true, 0.55f);
+                _dirty = true;
+            }
+        }
+    }
+
+    private void TickNpcCombat(GameState s, float dt)
+    {
+        if (s.FlightMode is FlightMode.Warping or FlightMode.Jumping) return;
+
+        // Move pirate rats smoothly around player
+        foreach (var rat in s.Entities)
+        {
+            if (rat.Type != EntityType.PirateRat) continue;
+            float dx = s.ShipX - rat.X;
+            float dy = s.ShipY - rat.Y;
+            float dz = s.ShipZ - rat.Z;
+            float dist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+            float orbitDist = Math.Max(6f, rat.AttackRangeKm * 0.65f);
+            float spd = rat.SpeedMs * 0.018f;
+
+            if (dist > orbitDist + 2f)
+            {
+                rat.X += (dx / Math.Max(0.01f, dist)) * spd * dt;
+                rat.Y += (dy / Math.Max(0.01f, dist)) * spd * dt * 0.5f;
+                rat.Z += (dz / Math.Max(0.01f, dist)) * spd * dt;
+            }
+            else
+            {
+                float tx = -dz / Math.Max(0.01f, dist);
+                float tz = dx / Math.Max(0.01f, dist);
+                rat.X += tx * spd * 0.75f * dt;
+                rat.Z += tz * spd * 0.75f * dt;
+            }
+        }
+
+        // Pirate fire every 1.6s (unless player is cloaked or inside Citadel Safe Tether)
+        _ratFireTimer += dt;
+        if (_ratFireTimer >= 1.6f)
+        {
+            _ratFireTimer = 0f;
+            if (s.GateCloakRemainingSec <= 0f && !s.IsInCitadelTether &&
+                s.FlightMode != FlightMode.Warping && s.FlightMode != FlightMode.Jumping)
+            {
+                foreach (var rat in s.Entities)
+                {
+                    if (rat.Type != EntityType.PirateRat) continue;
+                    float dist = Dist(s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z);
+                    if (dist <= rat.AttackRangeKm + 6f)
+                    {
+                        float dmg = rat.Dps * 1.6f;
+                        UpsertBeam(s, $"rat_{rat.Id}", rat.X, rat.Y, rat.Z, s.ShipX, s.ShipY, s.ShipZ,
+                            1.0f, 0.22f, 0.22f, 0.16f, false, 0.35f);
+                        ApplyDamageToPlayer(s, dmg);
+                        if (s.FlightMode == FlightMode.Docked) return;
+                    }
+                }
+            }
+        }
+
+        // Citadel Defense Sentry Turrets protect players near Citadels
+        _sentryFireTimer += dt;
+        if (_sentryFireTimer >= 1.2f)
+        {
+            _sentryFireTimer = 0f;
+            var sentries = s.Entities.Where(e => e.Type == EntityType.SentryTurret).ToList();
+            var rats = s.Entities.Where(e => e.Type == EntityType.PirateRat).ToList();
+            if (sentries.Count > 0 && rats.Count > 0)
+            {
+                var targetRat = rats[0];
+                foreach (var turret in sentries)
+                {
+                    UpsertBeam(s, $"sentry_{turret.Id}", turret.X, turret.Y, turret.Z, targetRat.X, targetRat.Y, targetRat.Z,
+                        0.22f, 0.95f, 0.45f, 0.22f, false, 0.38f);
+                    ApplyDamageToRat(s, targetRat, 140f);
+                }
+            }
+        }
+
+        // Occasional pirate belt spawn in Low-Sec / Null-Sec belts
+        if (s.CurrentSiteId.StartsWith("belt_") && s.CurrentSystem.Security <= 0.7)
+        {
+            _beltRatRespawnTimer -= dt;
+            if (_beltRatRespawnTimer <= 0f)
+            {
+                _beltRatRespawnTimer = s.CurrentSystem.Security >= 0.5 ? 55f : 35f;
+                int existing = s.Entities.Count(e => e.Type == EntityType.PirateRat);
+                int maxBeltRats = s.CurrentSystem.Security >= 0.5 ? 1 : (s.CurrentSystem.Security >= 0.1 ? 2 : 3);
+                if (existing < maxBeltRats)
+                {
+                    float angle = (float)(_rng.NextDouble() * Math.PI * 2.0);
+                    float dist = 24f + (float)_rng.NextDouble() * 10f;
+                    var rat = CreatePirateRat(s.CurrentSystem, MathF.Cos(angle) * dist, ((float)_rng.NextDouble() - 0.5f) * 4f, MathF.Sin(angle) * dist, 1, false);
+                    s.Entities.Add(rat);
+                    AppendLog($"Hostile signature detected: {rat.Name} warped into belt!", 0xFFEF4444);
+                }
+            }
+        }
+    }
+
+    private void ApplyDamageToPlayer(GameState s, float dmg)
+    {
+        if (s.Shield > 0f)
+        {
+            s.ShieldHitFlash = 1.0f;
+            float absorbed = Math.Min(s.Shield, dmg);
+            s.Shield -= absorbed;
+            dmg -= absorbed;
+        }
+        if (dmg > 0f && s.Armor > 0f)
+        {
+            float absorbed = Math.Min(s.Armor, dmg);
+            s.Armor -= absorbed;
+            dmg -= absorbed;
+        }
+        if (dmg > 0f)
+        {
+            s.Hull = Math.Max(0f, s.Hull - dmg);
+            if (s.Hull <= 0f)
+                HandlePodEscape(s);
+        }
+    }
+
+    private void ApplyDamageToRat(GameState s, SpaceEntity rat, float dmg)
+    {
+        rat.HitFlash = 1.0f;
+        if (rat.Shield > 0f)
+        {
+            float a = Math.Min(rat.Shield, dmg);
+            rat.Shield -= a;
+            dmg -= a;
+        }
+        if (dmg > 0f && rat.Armor > 0f)
+        {
+            float a = Math.Min(rat.Armor, dmg);
+            rat.Armor -= a;
+            dmg -= a;
+        }
+        if (dmg > 0f)
+        {
+            rat.Hull = Math.Max(0f, rat.Hull - dmg);
+            if (rat.Hull <= 0f)
+            {
+                s.Explosions.Add(new ExplosionVfx { X = rat.X, Y = rat.Y, Z = rat.Z, Radius = rat.Radius * 2.6f, R = 1.0f, G = 0.52f, B = 0.14f, MaxAge = 1.35f });
+                s.Entities.Remove(rat);
+                s.LockedEntityIds.Remove(rat.Id);
+                if (s.SelectedEntityId == rat.Id) s.SelectedEntityId = null;
+
+                s.Credits += rat.BountyCr;
+                s.Wealth.LifetimeRattingCr += rat.BountyCr;
+                s.Wealth.SessionEarnedCr += rat.BountyCr;
+                s.Wealth.TotalRatsDestroyed++;
+                AdvanceContracts(s, ContractType.BountyHunt, 1);
+                AppendLog($"Destroyed {rat.Name} (+{FormatCr(rat.BountyCr)} bounty)", 0xFF22C55E);
+
+                // Spawn salvageable wreck
+                var loot = new Dictionary<LootItemType, int> { [LootItemType.SalvageAlloy] = 1 + _rng.Next(2) };
+                if (s.CurrentSystem.Security <= 0.4 && _rng.NextDouble() < 0.45)
+                    loot[LootItemType.OpticalCircuit] = 1;
+                if (s.CurrentSystem.Security <= 0.0 && _rng.NextDouble() < 0.30)
+                    loot[LootItemType.FactionDatacore] = 1;
+
+                s.Entities.Add(new SpaceEntity
+                {
+                    Id = $"wreck_{Guid.NewGuid():N}"[..14],
+                    Name = $"{rat.Name} Wreck",
+                    Type = EntityType.Wreck,
+                    X = rat.X, Y = rat.Y, Z = rat.Z,
+                    Radius = 1.2f,
+                    LootItems = loot,
+                    LootCredits = rat.BountyCr / 3
+                });
+                _dirty = true;
+            }
+        }
+    }
+
+    private void HandlePodEscape(GameState s)
+    {
+        s.Explosions.Add(new ExplosionVfx { X = s.ShipX, Y = s.ShipY, Z = s.ShipZ, Radius = 5f, R = 1f, G = 0.35f, B = 0.15f, MaxAge = 1.6f });
+        s.OreHold.Clear();
+        s.MoonHold.Clear();
+        s.LootHold.Clear();
+        s.CurrentSystemId = s.HomeCitadelSystemId;
+        var sov = s.ConqueredSystems.GetValueOrDefault(s.CurrentSystemId);
+        s.WarpSites = GenerateSitesForSystem(s.CurrentSystem, sov);
+        var station = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station) ?? s.WarpSites[0];
+        s.CurrentSiteId = station.Id;
+        s.CurrentSiteName = station.Name;
+        s.Entities = GenerateEntitiesForSite(s.CurrentSystem, station, sov);
+        DockAtStationInternal(s);
+        AppendLog($"SHIP DESTROYED! Emergency pod escaped to {s.CurrentSystem.Name} Home Citadel.", 0xFFEF4444);
+        ShowToast("Pod escaped to Home Citadel!");
+        _dirty = true;
+    }
+
+    private void TickAutopilot(GameState s, bool warpBlocked)
+    {
+        if (!s.AutopilotActive || s.AutopilotRoute.Count == 0 || warpBlocked) return;
+        if (s.FlightMode == FlightMode.Aligning || s.FlightMode == FlightMode.Warping || s.FlightMode == FlightMode.Jumping) return;
+
+        var nextSysId = s.AutopilotRoute[0];
+        var gateEntity = s.Entities.FirstOrDefault(e => e.Type == EntityType.Stargate && e.TargetSystemId == nextSysId);
+        if (gateEntity != null)
+        {
+            float d = Dist(s.ShipX, s.ShipY, s.ShipZ, gateEntity.X, gateEntity.Y, gateEntity.Z);
+            if (d <= gateEntity.Radius + 14f)
+            {
+                InitiateGateJump(s, nextSysId);
+            }
+            else
+            {
+                s.SelectedEntityId = gateEntity.Id;
+                s.FlightMode = FlightMode.Approach;
+            }
+        }
+        else
+        {
+            var gateSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Stargate && w.TargetSystemId == nextSysId);
+            if (gateSite != null)
+                WarpToSiteInternal(s, gateSite);
+            else
+                s.AutopilotActive = false;
+        }
+    }
+
+    // ===================== PUBLIC PLAYER ACTIONS =====================
+
+    public void SelectEntity(string? entityId)
+    {
+        lock (_lock) { State.SelectedEntityId = entityId; }
+    }
+
+    public void ToggleLockEntity(string entityId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.LockedEntityIds.Contains(entityId))
+            {
+                s.LockedEntityIds.Remove(entityId);
+            }
+            else
+            {
+                if (s.LockedEntityIds.Count >= s.ActiveShip.MaxTargets)
+                {
+                    ShowToast($"Max targets locked ({s.ActiveShip.MaxTargets}). Unlock one first.");
+                    return;
+                }
+                s.LockedEntityIds.Add(entityId);
+                s.SelectedEntityId = entityId;
+            }
+        }
+    }
+
+    public void SetFlightMode(FlightMode mode)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.FlightMode == FlightMode.Docked || s.FlightMode == FlightMode.Warping || s.FlightMode == FlightMode.Jumping)
+                return;
+            if (mode == FlightMode.Idle)
+            {
+                s.FlightMode = FlightMode.Idle;
+                s.AlignProgress = 0f;
+            }
+            else if (s.SelectedEntityId != null)
+            {
+                s.FlightMode = mode;
+            }
+            else
+            {
+                ShowToast("Select a target first.");
+            }
+        }
+    }
+
+    public void ToggleModule(int slotIndex)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.FlightMode == FlightMode.Docked) return;
+            var m = s.Modules.FirstOrDefault(x => x.SlotIndex == slotIndex);
+            if (m == null || !GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def)) return;
+            if (def.CycleSeconds <= 0f)
+            {
+                ShowToast($"{def.Name} is a passive upgrade.");
+                return;
+            }
+            if (m.Active)
+            {
+                m.Active = false;
+                m.CycleProgress = 0f;
+                return;
+            }
+
+            if (def.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.Turret or ModuleCategory.Missile)
+            {
+                var desiredType = (def.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner)
+                    ? EntityType.Asteroid : EntityType.PirateRat;
+                var target = ResolveTarget(s, m, desiredType);
+                if (target == null)
+                {
+                    ShowToast(desiredType == EntityType.Asteroid ? "Select or lock an asteroid first." : "Select or lock a hostile target first.");
+                    return;
+                }
+                m.TargetEntityId = target.Id;
+                if (!s.LockedEntityIds.Contains(target.Id) && s.LockedEntityIds.Count < s.ActiveShip.MaxTargets)
+                    s.LockedEntityIds.Add(target.Id);
+            }
+            m.Active = true;
+        }
+    }
+
+    public void ToggleDrones()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.ActiveShip.DroneBandwidth <= 0)
+            {
+                ShowToast("Current hull has no drone bay.");
+                return;
+            }
+            s.DronesDeployed = !s.DronesDeployed;
+            AppendLog(s.DronesDeployed ? $"Launched {s.ActiveShip.DroneBandwidth} combat/mining drones." : "Recalled drones to bay.", 0xFF38BDF8);
+        }
+    }
+
+    public void TriggerSystemScan()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.FlightMode == FlightMode.Docked || s.ScanWaveProgress >= 0f) return;
+            s.ScanWaveProgress = 0.01f;
+            AppendLog($"Scanning {s.CurrentSystem.Name} for hidden stashes & moons...", 0xFF38BDF8);
+        }
+    }
+
+    private void RevealHiddenStashes(GameState s)
+    {
+        int newStashes = 0;
+        foreach (var site in s.WarpSites)
+        {
+            if (!site.Discovered)
+            {
+                site.Discovered = true;
+                newStashes++;
+            }
+        }
+        int newMoons = 0;
+        foreach (var m in s.CurrentSystem.Moons)
+        {
+            if (s.ScannedMoonIds.Add(m.Id)) newMoons++;
+        }
+        if (newStashes > 0 || newMoons > 0)
+        {
+            AppendLog($"Scan complete: revealed {newStashes} hidden site(s), surveyed {newMoons} moon(s)!", 0xFF22C55E);
+            ShowToast($"Scan found {newStashes} stash(es), {newMoons} moon(s)!");
+            _dirty = true;
+        }
+        else
+        {
+            ShowToast("System scan complete — all signatures known.");
+        }
+    }
+
+    public void InteractWithEntity(string entityId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            var e = s.Entities.FirstOrDefault(x => x.Id == entityId);
+            if (e == null) return;
+            float dist = Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z);
+
+            switch (e.Type)
+            {
+                case EntityType.Station:
+                    if (dist <= e.Radius + 24f)
+                        DockAtStationInternal(s);
+                    else
+                    {
+                        s.SelectedEntityId = e.Id;
+                        s.FlightMode = FlightMode.Approach;
+                        ShowToast("Approaching Citadel to dock...");
+                    }
+                    break;
+
+                case EntityType.Stargate:
+                    if (e.TargetSystemId != null)
+                    {
+                        // Crashing a gate works even while scrambled or bubbled!
+                        if (dist <= e.Radius + 18f)
+                            InitiateGateJump(s, e.TargetSystemId);
+                        else
+                        {
+                            s.SelectedEntityId = e.Id;
+                            s.FlightMode = FlightMode.Approach;
+                            ShowToast("Approaching Stargate...");
+                        }
+                    }
+                    break;
+
+                case EntityType.Wreck:
+                    if (dist <= 16f)
+                    {
+                        foreach (var kv in e.LootItems)
+                            s.LootHold[kv.Key] = s.LootHold.GetValueOrDefault(kv.Key, 0) + kv.Value;
+                        if (e.LootCredits > 0)
+                        {
+                            s.Credits += e.LootCredits;
+                            s.Wealth.LifetimeRattingCr += e.LootCredits;
+                            s.Wealth.SessionEarnedCr += e.LootCredits;
+                        }
+                        s.Entities.Remove(e);
+                        AppendLog($"Salvaged {e.Name} (+{FormatCr(e.LootCredits)}).", 0xFF22C55E);
+                        _dirty = true;
+                    }
+                    else
+                    {
+                        s.SelectedEntityId = e.Id;
+                        s.FlightMode = FlightMode.Approach;
+                        ShowToast("Approaching wreck to salvage...");
+                    }
+                    break;
+
+                case EntityType.Stash:
+                    if (dist <= 18f)
+                    {
+                        bool hasAnalyzer = s.Modules.Any(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.StashAnalyzer);
+                        float step = hasAnalyzer ? 0.55f : 0.34f;
+                        e.CrackProgress = Math.Min(1f, e.CrackProgress + step);
+                        UpsertBeam(s, "crack_beam", s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z, 0.72f, 0.45f, 1.0f, 0.22f, true, 0.8f);
+                        if (e.CrackProgress >= 1f)
+                        {
+                            double mult = (1.0 + s.ActiveShip.ScanBonusPct / 100.0) *
+                                          (1.0 + (s.SkillLevels.GetValueOrDefault(SkillType.Exploration, 1) - 1) * 0.12);
+                            long cr = (long)((e.LootCredits > 0 ? e.LootCredits : 25_000L) * mult);
+                            s.Credits += cr;
+                            s.Wealth.LifetimeStashCr += cr;
+                            s.Wealth.SessionEarnedCr += cr;
+                            s.Wealth.TotalStashesCracked++;
+                            AdvanceContracts(s, ContractType.RelicRecovery, 1);
+                            foreach (var kv in e.LootItems)
+                                s.LootHold[kv.Key] = s.LootHold.GetValueOrDefault(kv.Key, 0) + kv.Value;
+                            s.Entities.Remove(e);
+                            AppendLog($"Cracked {e.Name}! Recovered {FormatCr(cr)} & rare salvage.", 0xFFC084FC);
+                            ShowToast($"Vault cracked! +{FormatCr(cr)}");
+                            _dirty = true;
+                        }
+                        else
+                        {
+                            ShowToast($"Decrypting vault: {(int)(e.CrackProgress * 100)}%");
+                        }
+                    }
+                    else
+                    {
+                        s.SelectedEntityId = e.Id;
+                        s.FlightMode = FlightMode.Approach;
+                        ShowToast("Approaching relic vault...");
+                    }
+                    break;
+
+                case EntityType.SovBeacon:
+                    if (s.Entities.Any(x => x.Type == EntityType.PirateRat))
+                    {
+                        ShowToast("Clear all hostile defenders before claiming Sovereignty!");
+                        return;
+                    }
+                    if (dist <= 22f)
+                    {
+                        bool hasEntosis = s.Modules.Any(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.EntosisLink);
+                        float sovSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Sovereignty, 1) - 1) * 0.15f;
+                        e.CrackProgress = Math.Min(1f, e.CrackProgress + (hasEntosis ? 0.50f : 0.25f) * sovSkill);
+                        UpsertBeam(s, "sov_beam", s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z, 0.96f, 0.50f, 0.12f, 0.28f, true, 0.9f);
+                        if (e.CrackProgress >= 1f)
+                        {
+                            if (!s.ConqueredSystems.ContainsKey(s.CurrentSystemId))
+                            {
+                                s.ConqueredSystems[s.CurrentSystemId] = new ConqueredSystemState { SystemId = s.CurrentSystemId };
+                                AppendLog($"SOVEREIGNTY CLAIMED: {s.CurrentSystem.Name} is now under your banner!", 0xFFFAAD3F);
+                                ShowToast($"Conquered {s.CurrentSystem.Name}!");
+                                _dirty = true;
+                            }
+                        }
+                        else
+                        {
+                            ShowToast($"Capturing Sovereignty Beacon: {(int)(e.CrackProgress * 100)}%");
+                        }
+                    }
+                    else
+                    {
+                        s.SelectedEntityId = e.Id;
+                        s.FlightMode = FlightMode.Approach;
+                    }
+                    break;
+
+                case EntityType.MoonNode:
+                    s.ActiveOverlay = ActiveOverlay.Moons;
+                    break;
+            }
+        }
+    }
+
+    public void WarpToSite(string siteId, float landingRangeKm = 0f)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            var site = s.WarpSites.FirstOrDefault(w => w.Id == siteId);
+            if (site == null) return;
+            WarpToSiteInternal(s, site, landingRangeKm);
+        }
+    }
+
+    private void WarpToSiteInternal(GameState s, WarpSite site, float landingRangeKm = 0f)
+    {
+        if (s.FlightMode == FlightMode.Docked)
+            UndockInternal(s);
+        if (s.FlightMode is FlightMode.Warping or FlightMode.Jumping)
+        {
+            ShowToast("Already in warp!");
+            return;
+        }
+        if (IsWarpDisrupted(s))
+        {
+            ShowToast("Cannot warp: interdiction active! Burn out or clear tacklers.");
+            return;
+        }
+        if (site.Id == s.CurrentSiteId)
+        {
+            ShowToast($"Already at {site.Name}.");
+            return;
+        }
+
+        float distAu = GetSiteDistanceAu(s, site);
+        var curSite = s.WarpSites.FirstOrDefault(w => w.Id == s.CurrentSiteId);
+        float dx = curSite != null ? (site.SystemX - curSite.SystemX) : site.SystemX;
+        float dz = curSite != null ? (site.SystemZ - curSite.SystemZ) : site.SystemZ;
+        if (MathF.Abs(dx) + MathF.Abs(dz) < 0.01f) { dx = 0.6f; dz = -0.8f; }
+        s.WarpHeadingYaw = MathF.Atan2(dx, dz);
+
+        float cruiseAu = Math.Max(1.5f, s.ActiveShip.WarpSpeedAu);
+        float cruiseSec = Math.Clamp(distAu / cruiseAu, 2.0f, 9.5f);
+        s.WarpTotalSec = 2.0f + cruiseSec + 2.3f; // realistic EVE 3-phase warp (accel + cruise + decel)
+
+        s.WarpTargetSiteId = site.Id;
+        s.WarpTargetSiteName = site.Name;
+        s.WarpDistanceTotalAu = distAu;
+        s.WarpDistanceRemainingAu = distAu;
+        s.WarpLandingRangeKm = Math.Clamp(landingRangeKm, 0f, 50f);
+        s.AlignProgress = 0f;
+        s.WarpProgress = 0f;
+        s.WarpElapsedSec = 0f;
+        s.WarpDepartureOffset = 0f;
+        s.WarpArrivalOffset = 0f;
+        s.WarpDestinationLoaded = false;
+        s.FlightMode = FlightMode.Aligning;
+        s.AutoDockOnArrival = site.Type == WarpSiteType.Station && landingRangeKm <= 0.1f;
+        s.LockedEntityIds.Clear();
+        s.Beams.Clear();
+        foreach (var m in s.Modules)
+        {
+            if (GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) &&
+                d.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.Turret or ModuleCategory.Missile)
+                m.Active = false;
+        }
+        string rangeLabel = landingRangeKm > 0.5f ? $" at {landingRangeKm:0} km" : "";
+        AppendLog($"Aligning to {site.Name}{rangeLabel} ({distAu:0.1} AU)...", 0xFF38BDF8);
+    }
+
+    public void CancelWarp()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.FlightMode == FlightMode.Aligning)
+            {
+                s.FlightMode = FlightMode.Idle;
+                s.AlignProgress = 0f;
+                ShowToast("Warp alignment aborted.");
+            }
+        }
+    }
+
+    private void PreloadDestinationGrid(GameState s, WarpSite? dest)
+    {
+        if (dest == null) return;
+        s.CurrentSiteId = dest.Id;
+        s.CurrentSiteName = dest.Name;
+        s.SitePlanetOffsetX = dest.SystemX * 3.2f;
+        s.SitePlanetOffsetZ = dest.SystemZ * 3.2f;
+
+        // Place ship on the arrival side of the destination grid, facing forward into the site
+        float baseZ = dest.Type == WarpSiteType.Station ? 16f : 5f;
+        s.ShipX = 0f;
+        s.ShipY = 0f;
+        s.ShipZ = baseZ + s.WarpLandingRangeKm;
+        s.ShipYaw = MathF.PI; // facing -Z toward the site center
+        s.WarpHeadingYaw = MathF.PI;
+        s.LockedEntityIds.Clear();
+        s.SelectedEntityId = null;
+        s.Beams.Clear();
+
+        var sov = s.ConqueredSystems.GetValueOrDefault(s.CurrentSystemId);
+        s.Entities = GenerateEntitiesForSite(s.CurrentSystem, dest, sov);
+    }
+
+    private void CompleteWarpArrival(GameState s, WarpSite? dest)
+    {
+        if (dest == null) { s.FlightMode = FlightMode.Idle; return; }
+        if (!s.WarpDestinationLoaded)
+            PreloadDestinationGrid(s, dest);
+
+        s.WarpProgress = 0f;
+        s.AlignProgress = 0f;
+        s.WarpElapsedSec = 0f;
+        s.WarpDepartureOffset = 0f;
+        s.WarpArrivalOffset = 0f;
+        s.WarpDestinationLoaded = false;
+        s.ShipSpeedMs = 45f;
+        s.FlightMode = FlightMode.Idle;
+
+        if (dest.Type == WarpSiteType.Station && s.AutoDockOnArrival)
+        {
+            s.AutoDockOnArrival = false;
+            DockAtStationInternal(s);
+        }
+        else
+        {
+            string rangeStr = s.WarpLandingRangeKm > 0.5f ? $" ({s.WarpLandingRangeKm:0} km)" : "";
+            AppendLog($"Arrived at {dest.Name}{rangeStr}.", 0xFFF4F4F5);
+        }
+        _dirty = true;
+    }
+
+    private void InitiateGateJump(GameState s, string targetSystemId)
+    {
+        if (!GalaxyMap.SystemById.TryGetValue(targetSystemId, out var targetSys)) return;
+        s.FlightMode = FlightMode.Jumping;
+        s.JumpProgress = 0f;
+        s.JumpGateOffset = 0f;
+        s.JumpTargetSystemId = targetSystemId;
+        s.JumpTargetSystemName = targetSys.Name;
+        s.LockedEntityIds.Clear();
+        s.Beams.Clear();
+        AppendLog($"Engaging Stargate jump to {targetSys.Name} ({FormatSec(targetSys.Security)})...", 0xFF38BDF8);
+    }
+
+    private void ArriveThroughStargate(GameState s, string? targetSystemId)
+    {
+        if (targetSystemId == null || !GalaxyMap.SystemById.TryGetValue(targetSystemId, out var sys))
+        {
+            s.FlightMode = FlightMode.Idle;
+            return;
+        }
+        string fromSystemId = s.CurrentSystemId;
+        s.CurrentSystemId = sys.Id;
+        s.JumpProgress = 0f;
+        s.JumpGateOffset = 0f;
+        s.FlightMode = FlightMode.Idle;
+        s.ShipSpeedMs = 0f;
+        s.GateCloakRemainingSec = 6.0f;
+
+        if (s.AutopilotRoute.Count > 0 && s.AutopilotRoute[0] == sys.Id)
+            s.AutopilotRoute.RemoveAt(0);
+        if (s.AutopilotRoute.Count == 0)
+            s.AutopilotActive = false;
+
+        var sov = s.ConqueredSystems.GetValueOrDefault(sys.Id);
+        s.WarpSites = GenerateSitesForSystem(sys, sov);
+        var entryGateSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Stargate && w.TargetSystemId == fromSystemId)
+                            ?? s.WarpSites[0];
+        s.CurrentSiteId = entryGateSite.Id;
+        s.CurrentSiteName = entryGateSite.Name;
+        s.SitePlanetOffsetX = entryGateSite.SystemX * 3.2f;
+        s.SitePlanetOffsetZ = entryGateSite.SystemZ * 3.2f;
+        s.ShipX = 0f; s.ShipY = 0f; s.ShipZ = 10f;
+        s.ShipYaw = 0f;
+        s.Entities = GenerateEntitiesForSite(sys, entryGateSite, sov);
+        s.SelectedEntityId = null;
+        s.LockedEntityIds.Clear();
+        EnsureContractsPopulated(s);
+
+        AppendLog($"Entered {sys.Name} [{sys.SecurityBandLabel} {FormatSec(sys.Security)}] — 6s Gate Cloak active.", sys.SecurityColorHex);
+        _dirty = true;
+    }
+
+    public void DockAtCurrentStation()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.FlightMode == FlightMode.Docked) { s.ActiveOverlay = ActiveOverlay.Station; return; }
+            var stationSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station);
+            if (stationSite == null) return;
+            if (s.CurrentSiteId == stationSite.Id)
+                DockAtStationInternal(s);
+            else
+                WarpToSiteInternal(s, stationSite);
+        }
+    }
+
+    private void DockAtStationInternal(GameState s)
+    {
+        s.FlightMode = FlightMode.Docked;
+        s.ShipSpeedMs = 0f;
+        s.Shield = s.MaxShield;
+        s.Armor = s.MaxArmor;
+        s.Hull = s.MaxHull;
+        s.Capacitor = s.MaxCapacitor;
+        s.LockedEntityIds.Clear();
+        s.Beams.Clear();
+        s.ActiveOverlay = ActiveOverlay.Station;
+
+        // Auto-transfer cargo hold to station hangar
+        int transferred = 0;
+        foreach (var kv in s.OreHold) { s.HangarOres[kv.Key] = s.HangarOres.GetValueOrDefault(kv.Key, 0) + kv.Value; transferred += kv.Value; }
+        foreach (var kv in s.MoonHold) { s.HangarMoonOres[kv.Key] = s.HangarMoonOres.GetValueOrDefault(kv.Key, 0) + kv.Value; transferred += kv.Value; }
+        foreach (var kv in s.LootHold) { s.HangarLoot[kv.Key] = s.HangarLoot.GetValueOrDefault(kv.Key, 0) + kv.Value; transferred += kv.Value; }
+        s.OreHold.Clear();
+        s.MoonHold.Clear();
+        s.LootHold.Clear();
+
+        AppendLog(transferred > 0
+            ? $"Docked at {s.CurrentSystem.StationName}. Stored {transferred:N0} items in Hangar."
+            : $"Docked at {s.CurrentSystem.StationName}. Ship repaired.", 0xFF22C55E);
+        _dirty = true;
+        _saveManager.Save(s);
+    }
+
+    public void Undock()
+    {
+        lock (_lock) { UndockInternal(State); }
+    }
+
+    private void UndockInternal(GameState s)
+    {
+        if (s.FlightMode != FlightMode.Docked) return;
+        s.FlightMode = FlightMode.Idle;
+        s.ActiveOverlay = ActiveOverlay.None;
+        s.ShipX = 0f; s.ShipY = 0f; s.ShipZ = 16f;
+        s.ShipSpeedMs = 40f;
+        AppendLog($"Undocked from {s.CurrentSystem.StationName}. Safe Tether active.", 0xFF38BDF8);
+    }
+
+    public void SetHomeCitadel()
+    {
+        lock (_lock)
+        {
+            State.HomeCitadelSystemId = State.CurrentSystemId;
+            ShowToast($"Home Clone bound to {State.CurrentSystem.StationName}");
+            _dirty = true;
+        }
+    }
+
+    public void SetAutopilotDestination(string targetSystemId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            var route = GalaxyMap.FindRoute(s.CurrentSystemId, targetSystemId);
+            s.AutopilotRoute = route;
+            s.AutopilotActive = route.Count > 0;
+            if (route.Count > 0)
+            {
+                if (s.FlightMode == FlightMode.Docked) UndockInternal(s);
+                s.ActiveOverlay = ActiveOverlay.None;
+                AppendLog($"Autopilot engaged: {route.Count} jump(s) to {GalaxyMap.SystemById[targetSystemId].Name}.", 0xFF38BDF8);
+            }
+        }
+    }
+
+    public void CancelAutopilot()
+    {
+        lock (_lock)
+        {
+            State.AutopilotActive = false;
+            State.AutopilotRoute.Clear();
+            ShowToast("Autopilot cancelled.");
+        }
+    }
+
+    public void RefineAllOres()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.HangarOres.Count == 0) { ShowToast("No raw ore in hangar to refine."); return; }
+            double eff = 0.62 + (s.SkillLevels.GetValueOrDefault(SkillType.Reprocessing, 1) - 1) * 0.04;
+            int batches = 0;
+            foreach (var kv in s.HangarOres.ToList())
+            {
+                var info = ResourceCatalog.Ore(kv.Key);
+                double factor = (kv.Value / 100.0) * eff;
+                foreach (var y in info.RefineYieldPer100)
+                {
+                    int gained = (int)(y.Value * factor);
+                    if (gained > 0)
+                        s.HangarMinerals[y.Key] = s.HangarMinerals.GetValueOrDefault(y.Key, 0) + gained;
+                }
+                batches += kv.Value;
+            }
+            s.HangarOres.Clear();
+            AppendLog($"Refined {batches:N0} units of ore at {eff * 100:0}% efficiency.", 0xFFFAAD3F);
+            ShowToast($"Refined {batches:N0} ore into minerals!");
+            _dirty = true;
+        }
+    }
+
+    public void SellAllHangarItems()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            double mult = s.CurrentSystem.MarketPriceMultiplier;
+            long oreCr = s.HangarOres.Sum(kv => (long)(ResourceCatalog.Ore(kv.Key).BasePrice * kv.Value * mult));
+            long minCr = s.HangarMinerals.Sum(kv => (long)(ResourceCatalog.Mineral(kv.Key).BasePrice * kv.Value * mult));
+            long moonCr = s.HangarMoonOres.Sum(kv => (long)(ResourceCatalog.MoonOre(kv.Key).BasePrice * kv.Value * mult));
+            long lootCr = s.HangarLoot.Sum(kv => (long)(ResourceCatalog.Loot(kv.Key).BasePrice * kv.Value * mult));
+            long total = oreCr + minCr + moonCr + lootCr;
+            if (total <= 0) { ShowToast("Hangar is empty."); return; }
+
+            s.Credits += total;
+            s.Wealth.LifetimeMiningCr += oreCr + minCr;
+            s.Wealth.LifetimeMoonCr += moonCr;
+            s.Wealth.LifetimeStashCr += lootCr;
+            s.Wealth.SessionEarnedCr += total;
+            s.HangarOres.Clear();
+            s.HangarMinerals.Clear();
+            s.HangarMoonOres.Clear();
+            s.HangarLoot.Clear();
+
+            AppendLog($"Sold hangar inventory at {mult:0.00}x regional rate for {FormatCr(total)}.", 0xFF22C55E);
+            ShowToast($"Sold all for {FormatCr(total)}!");
+            _dirty = true;
+        }
+    }
+
+    public void BuyShip(string shipId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!GameCatalog.ShipById.TryGetValue(shipId, out var ship)) return;
+            if (s.OwnedShipIds.Contains(shipId)) { SwitchShipInternal(s, shipId); return; }
+            if (s.Credits < ship.Price) { ShowToast($"Insufficient credits ({FormatCr(ship.Price)} needed)."); return; }
+            s.Credits -= ship.Price;
+            s.OwnedShipIds.Add(shipId);
+            s.ShipFittings[shipId] = ship.DefaultModules.ToList();
+            SwitchShipInternal(s, shipId);
+            AppendLog($"Purchased and boarded {ship.Name}!", 0xFFFAAD3F);
+            _dirty = true;
+        }
+    }
+
+    public void ManufactureShip(string shipId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!GameCatalog.ShipById.TryGetValue(shipId, out var ship) || ship.MineralBuildCost.Count == 0) return;
+            foreach (var kv in ship.MineralBuildCost)
+            {
+                if (s.HangarMinerals.GetValueOrDefault(kv.Key, 0) < kv.Value)
+                {
+                    ShowToast($"Not enough {ResourceCatalog.Mineral(kv.Key).DisplayName}.");
+                    return;
+                }
+            }
+            foreach (var kv in ship.MineralBuildCost)
+                s.HangarMinerals[kv.Key] -= kv.Value;
+            s.OwnedShipIds.Add(shipId);
+            s.ShipFittings[shipId] = ship.DefaultModules.ToList();
+            SwitchShipInternal(s, shipId);
+            AppendLog($"Manufactured {ship.Name} from refined minerals!", 0xFF22C55E);
+            _dirty = true;
+        }
+    }
+
+    public void SwitchShip(string shipId)
+    {
+        lock (_lock) { SwitchShipInternal(State, shipId); }
+    }
+
+    private void SwitchShipInternal(GameState s, string shipId)
+    {
+        if (!s.OwnedShipIds.Contains(shipId) || !GameCatalog.ShipById.TryGetValue(shipId, out var ship)) return;
+        s.ActiveShipId = shipId;
+        if (!s.ShipFittings.TryGetValue(shipId, out var fitting))
+        {
+            fitting = ship.DefaultModules.ToList();
+            s.ShipFittings[shipId] = fitting;
+        }
+        s.Modules = BuildInitialModules(fitting);
+        float shieldBonus = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.ShieldOps, 1) - 1) * 0.08f;
+        float armorBonus = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.ArmorOps, 1) - 1) * 0.08f;
+        float capBonus = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Capacitor, 1) - 1) * 0.08f;
+        s.MaxShield = ship.MaxShield * shieldBonus;
+        s.MaxArmor = ship.MaxArmor * armorBonus;
+        s.MaxHull = ship.MaxHull;
+        s.MaxCapacitor = ship.MaxCap * capBonus;
+        s.Shield = s.MaxShield;
+        s.Armor = s.MaxArmor;
+        s.Hull = s.MaxHull;
+        s.Capacitor = s.MaxCapacitor;
+        ShowToast($"Boarded {ship.Name}");
+        _dirty = true;
+    }
+
+    public void BuyAndFitModule(string moduleId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!GameCatalog.ModuleById.TryGetValue(moduleId, out var mod)) return;
+            if (mod.RequiresBarge && s.ActiveShip.ShipClass is not (ShipClass.MiningBarge or ShipClass.Exhumer))
+            {
+                ShowToast($"{mod.Name} requires a Mining Barge or Exhumer.");
+                return;
+            }
+            if (s.Credits < mod.Price) { ShowToast($"Need {FormatCr(mod.Price)}."); return; }
+
+            var fitting = s.ShipFittings.GetValueOrDefault(s.ActiveShipId)?.ToList() ?? s.ActiveShip.DefaultModules.ToList();
+            int maxForSlot = mod.Slot switch
+            {
+                ModuleSlotType.High => s.ActiveShip.HighSlots,
+                ModuleSlotType.Mid  => s.ActiveShip.MidSlots,
+                _                   => s.ActiveShip.LowSlots
+            };
+            var sameSlotIndices = new List<int>();
+            for (int i = 0; i < fitting.Count; i++)
+                if (GameCatalog.ModuleById.TryGetValue(fitting[i], out var existing) && existing.Slot == mod.Slot)
+                    sameSlotIndices.Add(i);
+
+            s.Credits -= mod.Price;
+            if (sameSlotIndices.Count < maxForSlot)
+                fitting.Add(moduleId);
+            else if (sameSlotIndices.Count > 0)
+                fitting[sameSlotIndices[^1]] = moduleId;
+
+            s.ShipFittings[s.ActiveShipId] = fitting;
+            s.Modules = BuildInitialModules(fitting);
+            ShowToast($"Fitted {mod.Name}");
+            _dirty = true;
+        }
+    }
+
+    public void UnfitModule(int slotIndex)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            var fitting = s.ShipFittings.GetValueOrDefault(s.ActiveShipId)?.ToList();
+            if (fitting == null || slotIndex < 0 || slotIndex >= fitting.Count) return;
+            string removedId = fitting[slotIndex];
+            fitting.RemoveAt(slotIndex);
+            s.ShipFittings[s.ActiveShipId] = fitting;
+            s.Modules = BuildInitialModules(fitting);
+            string name = GameCatalog.ModuleById.TryGetValue(removedId, out var d) ? d.Name : removedId;
+            ShowToast($"Unfitted {name}");
+            _dirty = true;
+        }
+    }
+
+    // ===================== AGENT CONTRACTS (SOLO EVE MISSIONS) =====================
+
+    private void EnsureContractsPopulated(GameState s)
+    {
+        if (s.Contracts.Count >= 3) return;
+        double secMult = Math.Max(1.0, 2.2 - s.CurrentSystem.Security) * s.CurrentSystem.MarketPriceMultiplier;
+        double standMult = 1.0 + Math.Min(2.0, s.AgentStanding * 0.15);
+
+        if (!s.Contracts.Any(c => c.Type == ContractType.MiningQuota))
+        {
+            int targetM3 = (int)(120 * Math.Max(1.0, s.OreHoldCapacityM3() / 400.0));
+            targetM3 = Math.Clamp(targetM3, 120, 25_000);
+            s.Contracts.Add(new AgentContract
+            {
+                Id = $"cnt_mine_{Guid.NewGuid():N}"[..14],
+                Title = "Ore Extraction Quota",
+                Description = $"Mine {targetM3:N0} m3 of asteroid ore in any belt.",
+                Type = ContractType.MiningQuota,
+                TargetAmount = targetM3,
+                RewardCr = (long)(28_000 * secMult * standMult * Math.Sqrt(targetM3 / 120.0)),
+                StandingGain = 0.25f
+            });
+        }
+        if (!s.Contracts.Any(c => c.Type == ContractType.BountyHunt))
+        {
+            int kills = s.CurrentSystem.Security >= 0.5 ? 3 : (s.CurrentSystem.Security >= 0.1 ? 5 : 8);
+            s.Contracts.Add(new AgentContract
+            {
+                Id = $"cnt_hunt_{Guid.NewGuid():N}"[..14],
+                Title = "Pirate Patrol Clearance",
+                Description = $"Destroy {kills} hostile pirate ships in belts or anomalies.",
+                Type = ContractType.BountyHunt,
+                TargetAmount = kills,
+                RewardCr = (long)(45_000 * kills * secMult * standMult),
+                StandingGain = 0.35f
+            });
+        }
+        if (!s.Contracts.Any(c => c.Type == ContractType.RelicRecovery))
+        {
+            s.Contracts.Add(new AgentContract
+            {
+                Id = $"cnt_relic_{Guid.NewGuid():N}"[..14],
+                Title = "Deep Space Relic Sweep",
+                Description = "Scan a system [S], warp to an Ancient Relic Vault, and crack 2 caches.",
+                Type = ContractType.RelicRecovery,
+                TargetAmount = 2,
+                RewardCr = (long)(95_000 * secMult * standMult),
+                StandingGain = 0.40f
+            });
+        }
+    }
+
+    private void AdvanceContracts(GameState s, ContractType type, int amount)
+    {
+        if (amount <= 0) return;
+        foreach (var c in s.Contracts)
+        {
+            if (!c.Accepted || c.Type != type || c.Completed) continue;
+            c.CurrentAmount = Math.Min(c.TargetAmount, c.CurrentAmount + amount);
+            if (c.Completed)
+            {
+                AppendLog($"Contract complete: {c.Title}! Claim {FormatCr(c.RewardCr)} at any Citadel.", 0xFF22C55E);
+                ShowToast($"Contract complete: {c.Title}!");
+            }
+        }
+    }
+
+    public void AcceptContract(string contractId)
+    {
+        lock (_lock)
+        {
+            var c = State.Contracts.FirstOrDefault(x => x.Id == contractId);
+            if (c == null || c.Accepted) return;
+            c.Accepted = true;
+            AppendLog($"Accepted Agent Contract: {c.Title} ({FormatCr(c.RewardCr)} reward).", 0xFF38BDF8);
+            ShowToast($"Contract accepted: {c.Title}");
+            _dirty = true;
+        }
+    }
+
+    public void ClaimContractReward(string contractId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            var c = s.Contracts.FirstOrDefault(x => x.Id == contractId && x.Accepted && x.Completed);
+            if (c == null) return;
+            s.Credits += c.RewardCr;
+            s.Wealth.SessionEarnedCr += c.RewardCr;
+            s.AgentStanding += c.StandingGain;
+            s.CompletedContractsCount++;
+            s.Contracts.Remove(c);
+            AppendLog($"Contract paid: +{FormatCr(c.RewardCr)} (+{c.StandingGain:0.00} Agent Standing).", 0xFF22C55E);
+            ShowToast($"Contract reward: +{FormatCr(c.RewardCr)}!");
+            EnsureContractsPopulated(s);
+            _dirty = true;
+        }
+    }
+
+    public void StartSkillTraining(SkillType skill)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            int curLvl = s.SkillLevels.GetValueOrDefault(skill, 1);
+            if (curLvl >= 5) { ShowToast("Skill already at max Level 5."); return; }
+            if (s.ActiveTrainings.Any(t => t.Skill == skill)) return;
+            if (s.ActiveTrainings.Count >= s.MaxConcurrentSkillTrainings())
+            {
+                ShowToast($"Max concurrent skill slots ({s.MaxConcurrentSkillTrainings()}) in use.");
+                return;
+            }
+            var info = ResourceCatalog.Skill(skill);
+            long durSec = info.BaseTrainSeconds * curLvl * curLvl;
+            long endsAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + durSec * 1000L;
+            s.ActiveTrainings.Add(new SkillTrainingState { Skill = skill, TargetLevel = curLvl + 1, EndsAtMs = endsAt });
+            AppendLog($"Training {info.DisplayName} Lv.{curLvl + 1} ({FormatDuration(durSec)}).", 0xFF38BDF8);
+            _dirty = true;
+        }
+    }
+
+    public void CancelSkillTraining(SkillType skill)
+    {
+        lock (_lock) { State.ActiveTrainings.RemoveAll(t => t.Skill == skill); _dirty = true; }
+    }
+
+    public void DeployMoonExtractor(string systemId, MoonDef moon)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            int maxExt = s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 1);
+            if (s.MoonExtractors.Count >= maxExt) { ShowToast($"Max Moon Extractors ({maxExt}) reached. Train Moon Harvesting."); return; }
+            if (s.MoonExtractors.ContainsKey(moon.Id)) return;
+            const long cost = 500_000L;
+            if (s.Credits < cost) { ShowToast($"Need {FormatCr(cost)} to deploy extractor."); return; }
+            s.Credits -= cost;
+            s.MoonExtractors[moon.Id] = new MoonExtractorState
+            {
+                MoonId = moon.Id,
+                SystemId = systemId,
+                MoonName = moon.Name,
+                OreType = moon.OreType,
+                Richness = moon.Richness,
+                Level = 1,
+                MaxStorageUnits = 250
+            };
+            AppendLog($"Deployed Moon Extractor on {moon.Name}.", 0xFF22C55E);
+            _dirty = true;
+        }
+    }
+
+    public void UpgradeMoonExtractor(string moonId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!s.MoonExtractors.TryGetValue(moonId, out var ext) || ext.Level >= 5) return;
+            long cost = 500_000L * (ext.Level + 1);
+            if (s.Credits < cost) { ShowToast($"Need {FormatCr(cost)}."); return; }
+            s.Credits -= cost;
+            ext.Level++;
+            ext.MaxStorageUnits = 250 * ext.Level;
+            ShowToast($"Upgraded {ext.MoonName} Extractor to Lv.{ext.Level}");
+            _dirty = true;
+        }
+    }
+
+    public void CollectMoonExtractor(string moonId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!s.MoonExtractors.TryGetValue(moonId, out var ext) || ext.StoredUnits <= 0) return;
+            s.HangarMoonOres[ext.OreType] = s.HangarMoonOres.GetValueOrDefault(ext.OreType, 0) + ext.StoredUnits;
+            int amt = ext.StoredUnits;
+            ext.StoredUnits = 0;
+            ShowToast($"Collected {amt:N0} {ResourceCatalog.MoonOre(ext.OreType).DisplayName} to Hangar.");
+            _dirty = true;
+        }
+    }
+
+    public void StartManufacturingJob(string recipeId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!ResourceCatalog.RecipeById.TryGetValue(recipeId, out var rec)) return;
+            if (s.ManufacturingJobs.Count(j => !j.Completed) >= s.MaxManufacturingSlots())
+            {
+                ShowToast($"All {s.MaxManufacturingSlots()} manufacturing slots busy.");
+                return;
+            }
+            foreach (var kv in rec.MineralCosts)
+                if (s.HangarMinerals.GetValueOrDefault(kv.Key, 0) < kv.Value)
+                { ShowToast($"Need more {ResourceCatalog.Mineral(kv.Key).DisplayName}."); return; }
+            foreach (var kv in rec.MoonOreCosts)
+                if (s.HangarMoonOres.GetValueOrDefault(kv.Key, 0) < kv.Value)
+                { ShowToast($"Need more {ResourceCatalog.MoonOre(kv.Key).DisplayName}."); return; }
+
+            foreach (var kv in rec.MineralCosts) s.HangarMinerals[kv.Key] -= kv.Value;
+            foreach (var kv in rec.MoonOreCosts) s.HangarMoonOres[kv.Key] -= kv.Value;
+
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            long durSec = Math.Max(20L, (long)(rec.BaseDurationSeconds * s.ManufacturingTimeMultiplier()));
+            s.ManufacturingJobs.Add(new ManufacturingJob
+            {
+                Id = Guid.NewGuid().ToString("N")[..10],
+                RecipeId = rec.Id,
+                Quantity = 1,
+                StartedAtMs = now,
+                EndsAtMs = now + durSec * 1000L
+            });
+            AppendLog($"Started manufacturing {rec.Name} ({FormatDuration(durSec)}).", 0xFFFAAD3F);
+            _dirty = true;
+        }
+    }
+
+    public void CollectAllCompletedManufacturingJobs()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            var done = s.ManufacturingJobs.Where(j => j.Completed).ToList();
+            if (done.Count == 0) return;
+            long total = 0L;
+            foreach (var j in done)
+            {
+                if (ResourceCatalog.RecipeById.TryGetValue(j.RecipeId, out var rec))
+                    total += (long)(rec.BaseSellPrice * j.Quantity * s.ManufacturingValueMultiplier());
+                s.ManufacturingJobs.Remove(j);
+            }
+            s.Credits += total;
+            s.Wealth.LifetimeIndustryCr += total;
+            s.Wealth.SessionEarnedCr += total;
+            ShowToast($"Collected {FormatCr(total)} from {done.Count} industry job(s)!");
+            _dirty = true;
+        }
+    }
+
+    public void UpgradeConqueredSystem(string systemId, string upgradeType)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!s.ConqueredSystems.TryGetValue(systemId, out var conq)) return;
+            long cost = upgradeType == "outpost" ? 12_000_000L : 4_000_000L;
+            if (s.Credits < cost) { ShowToast($"Need {FormatCr(cost)}."); return; }
+
+            switch (upgradeType)
+            {
+                case "outpost":
+                    if (conq.HasOutpost) return;
+                    conq.HasOutpost = true; break;
+                case "ore":
+                    if (conq.OreUpgradeLevel >= 3) return;
+                    conq.OreUpgradeLevel++; break;
+                case "anomaly":
+                    if (conq.AnomalyUpgradeLevel >= 3) return;
+                    conq.AnomalyUpgradeLevel++; break;
+                case "defense":
+                    if (conq.DefenseLevel >= 3) return;
+                    conq.DefenseLevel++; break;
+                default: return;
+            }
+            s.Credits -= cost;
+            ShowToast($"Constructed {upgradeType} upgrade!");
+            _dirty = true;
+        }
+    }
+
+    public void SetOverlay(ActiveOverlay overlay)
+    {
+        lock (_lock) { State.ActiveOverlay = overlay; }
+    }
+
+    // ===================== WORLD GENERATION =====================
+
+    private List<WarpSite> GenerateSitesForSystem(StarSystemDef sys, ConqueredSystemState? sov)
+    {
+        var sites = new List<WarpSite>();
+        float baseAngle = sys.SunAngleRad;
+
+        if (sys.HasStation)
+        {
+            float a = baseAngle + 0.35f;
+            float r = 9.2f;
+            sites.Add(new WarpSite
+            {
+                Id = $"station_{sys.Id}",
+                Name = sys.StationName ?? $"{sys.Name} Citadel",
+                Type = WarpSiteType.Station,
+                Subtitle = "Safe Tether & Full Station Services",
+                DistanceAu = r,
+                SystemX = MathF.Cos(a) * r,
+                SystemZ = MathF.Sin(a) * r
+            });
+        }
+
+        int belts = sys.BeltCount + (sov?.OreUpgradeLevel ?? 0);
+        var ores = sys.AvailableOres();
+        for (int i = 1; i <= belts; i++)
+        {
+            var oreSample = string.Join(", ", ores.Take(3).Select(o => ResourceCatalog.Ore(o).DisplayName));
+            float a = baseAngle + 1.35f + i * 0.62f;
+            float r = 11.5f + i * 2.8f;
+            sites.Add(new WarpSite
+            {
+                Id = $"belt_{sys.Id}_{i}",
+                Name = $"{sys.Name} Asteroid Belt {ToRoman(i)}",
+                Type = WarpSiteType.AsteroidBelt,
+                Subtitle = oreSample,
+                DistanceAu = r,
+                SystemX = MathF.Cos(a) * r,
+                SystemZ = MathF.Sin(a) * r
+            });
+        }
+
+        int anomCount = 2 + (sov?.AnomalyUpgradeLevel ?? 0);
+        for (int i = 1; i <= anomCount; i++)
+        {
+            float a = baseAngle - 0.85f - i * 0.58f;
+            float r = 14.0f + i * 3.6f;
+            sites.Add(new WarpSite
+            {
+                Id = $"anom_{sys.Id}_{i}",
+                Name = i == anomCount && sys.Security <= -0.6 ? "Abyssal Dreadnought Rally" : $"Pirate Anomaly {ToRoman(i)}",
+                Type = WarpSiteType.CombatAnomaly,
+                Subtitle = $"Hostile Fleet • Tier {Math.Clamp((int)Math.Round((1.2 - sys.Security) * 2.5), 1, 5)}",
+                DistanceAu = r,
+                SystemX = MathF.Cos(a) * r,
+                SystemZ = MathF.Sin(a) * r,
+                DifficultyTier = i
+            });
+        }
+
+        // Hidden Relic/Data Stash (discovered by System Scan)
+        {
+            float a = baseAngle + 3.1f;
+            float r = 19.5f;
+            sites.Add(new WarpSite
+            {
+                Id = $"stash_{sys.Id}_1",
+                Name = "Ancient Relic Vault",
+                Type = WarpSiteType.StashSite,
+                Subtitle = "Hidden Signal — Scan to Reveal",
+                DistanceAu = r,
+                SystemX = MathF.Cos(a) * r,
+                SystemZ = MathF.Sin(a) * r,
+                Discovered = false
+            });
+        }
+
+        int mIdx = 0;
+        foreach (var moon in sys.Moons)
+        {
+            mIdx++;
+            float a = baseAngle + 2.3f + mIdx * 0.45f;
+            float r = 21.0f + mIdx * 2.4f;
+            sites.Add(new WarpSite
+            {
+                Id = $"moon_{moon.Id}",
+                Name = moon.Name,
+                Type = WarpSiteType.Moon,
+                Subtitle = $"{ResourceCatalog.MoonOre(moon.OreType).DisplayName} ({moon.Richness:0.00}x)",
+                DistanceAu = r,
+                SystemX = MathF.Cos(a) * r,
+                SystemZ = MathF.Sin(a) * r,
+                MoonId = moon.Id
+            });
+        }
+
+        if (sys.IsConquerable)
+        {
+            float a = baseAngle - 2.2f;
+            float r = 24.5f;
+            sites.Add(new WarpSite
+            {
+                Id = $"sov_{sys.Id}",
+                Name = $"{sys.Name} Sovereignty Beacon",
+                Type = WarpSiteType.SovConquest,
+                Subtitle = sov != null ? "Controlled by You" : "Contested — Clear & Claim",
+                DistanceAu = r,
+                SystemX = MathF.Cos(a) * r,
+                SystemZ = MathF.Sin(a) * r
+            });
+        }
+
+        int gIdx = 0;
+        int totalGates = Math.Max(1, sys.Connections.Count);
+        foreach (var conn in sys.Connections)
+        {
+            if (!GalaxyMap.SystemById.TryGetValue(conn, out var dest)) continue;
+            gIdx++;
+            float a = baseAngle + (gIdx / (float)totalGates) * MathF.PI * 2f + 0.9f;
+            float r = 16.5f + gIdx * 3.2f;
+            sites.Add(new WarpSite
+            {
+                Id = $"gate_{sys.Id}_{conn}",
+                Name = $"Stargate -> {dest.Name}",
+                Type = WarpSiteType.Stargate,
+                Subtitle = $"{dest.Region} [{dest.SecurityBandLabel} {FormatSec(dest.Security)}]",
+                DistanceAu = r,
+                SystemX = MathF.Cos(a) * r,
+                SystemZ = MathF.Sin(a) * r,
+                TargetSystemId = conn
+            });
+        }
+
+        return sites;
+    }
+
+    private List<SpaceEntity> GenerateEntitiesForSite(StarSystemDef sys, WarpSite site, ConqueredSystemState? sov)
+    {
+        var list = new List<SpaceEntity>();
+        var r = new Random(site.Id.GetHashCode());
+
+        switch (site.Type)
+        {
+            case WarpSiteType.Station:
+                list.Add(new SpaceEntity
+                {
+                    Id = $"citadel_{sys.Id}",
+                    Name = site.Name,
+                    Type = EntityType.Station,
+                    X = 0f, Y = 0f, Z = -18f,
+                    Radius = 7.5f + sys.CitadelTier * 1.6f
+                });
+                for (int i = 0; i < 4; i++)
+                {
+                    float a = i * MathF.PI * 0.5f + 0.4f;
+                    list.Add(new SpaceEntity
+                    {
+                        Id = $"sentry_{i}",
+                        Name = $"Citadel Defense Sentry {i + 1}",
+                        Type = EntityType.SentryTurret,
+                        X = MathF.Cos(a) * 18f, Y = (i % 2 == 0 ? 3.5f : -3.5f), Z = -18f + MathF.Sin(a) * 18f,
+                        Radius = 1.4f
+                    });
+                }
+                break;
+
+            case WarpSiteType.AsteroidBelt:
+            {
+                var ores = sys.AvailableOres();
+                int count = 14 + sys.CitadelTier * 2;
+                for (int i = 0; i < count; i++)
+                {
+                    float arc = -MathF.PI * 0.72f + (i / (float)(count - 1)) * MathF.PI * 1.44f;
+                    float rad = 16f + (float)r.NextDouble() * 14f;
+                    var ore = ores[r.Next(ores.Count)];
+                    var oreInfo = ResourceCatalog.Ore(ore);
+                    int units = (int)((650 + r.Next(900)) / Math.Max(0.15, Math.Sqrt(oreInfo.VolumeM3)));
+                    list.Add(new SpaceEntity
+                    {
+                        Id = $"rock_{site.Id}_{i}",
+                        Name = $"{oreInfo.DisplayName} Asteroid",
+                        Type = EntityType.Asteroid,
+                        X = MathF.Cos(arc) * rad,
+                        Y = ((float)r.NextDouble() - 0.5f) * 6.5f,
+                        Z = MathF.Sin(arc) * rad - 8f,
+                        Radius = 1.6f + (float)r.NextDouble() * 1.9f,
+                        OreType = ore,
+                        RemainingUnits = units,
+                        MaxUnits = units,
+                        Seed = (float)(r.NextDouble() * 100.0)
+                    });
+                }
+                if (sys.Security <= 0.4)
+                {
+                    int rats = sys.Security <= 0.0 ? 2 : 1;
+                    for (int i = 0; i < rats; i++)
+                        list.Add(CreatePirateRat(sys, (i == 0 ? -16f : 16f), 2f, -20f, 1, false));
+                }
+                break;
+            }
+
+            case WarpSiteType.CombatAnomaly:
+            {
+                int count = 3 + site.DifficultyTier;
+                for (int i = 0; i < count; i++)
+                {
+                    float a = (i / (float)count) * MathF.PI * 2f;
+                    bool isBoss = i == 0 && site.DifficultyTier >= 2 && sys.Security <= -0.5;
+                    list.Add(CreatePirateRat(sys, MathF.Cos(a) * 18f, ((float)r.NextDouble() - 0.5f) * 5f, MathF.Sin(a) * 18f - 10f, site.DifficultyTier, isBoss));
+                }
+                break;
+            }
+
+            case WarpSiteType.StashSite:
+                for (int i = 0; i < 3; i++)
+                {
+                    var loot = new Dictionary<LootItemType, int>
+                    {
+                        [LootItemType.OpticalCircuit] = 1 + r.Next(2),
+                        [sys.Security <= 0.0 ? LootItemType.CovertChip : LootItemType.AncientCore] = 1
+                    };
+                    list.Add(new SpaceEntity
+                    {
+                        Id = $"vault_{i}",
+                        Name = i == 0 ? "Ancient Relic Vault" : $"Encrypted Data Cache {i}",
+                        Type = EntityType.Stash,
+                        X = (i - 1) * 11f, Y = (i == 1 ? 2.5f : -1.5f), Z = -14f,
+                        Radius = 1.8f,
+                        LootItems = loot,
+                        LootCredits = (long)(35_000L * sys.MarketPriceMultiplier * (2.2 - sys.Security))
+                    });
+                }
+                break;
+
+            case WarpSiteType.Moon:
+                list.Add(new SpaceEntity
+                {
+                    Id = $"moon_node_{site.MoonId}",
+                    Name = site.Name,
+                    Type = EntityType.MoonNode,
+                    X = 0f, Y = 0f, Z = -26f,
+                    Radius = 9.5f,
+                    MoonId = site.MoonId
+                });
+                break;
+
+            case WarpSiteType.SovConquest:
+                list.Add(new SpaceEntity
+                {
+                    Id = $"sov_beacon_{sys.Id}",
+                    Name = $"{sys.Name} Sovereignty Hub",
+                    Type = EntityType.SovBeacon,
+                    X = 0f, Y = 0f, Z = -16f,
+                    Radius = 3.8f,
+                    CrackProgress = sov != null ? 1f : 0f
+                });
+                if (sov == null)
+                {
+                    for (int i = 0; i < 4; i++)
+                    {
+                        float a = i * MathF.PI * 0.5f;
+                        list.Add(CreatePirateRat(sys, MathF.Cos(a) * 15f, 1.5f, -16f + MathF.Sin(a) * 15f, 2, i == 0));
+                    }
+                }
+                break;
+
+            case WarpSiteType.Stargate:
+                list.Add(new SpaceEntity
+                {
+                    Id = $"stargate_{site.TargetSystemId}",
+                    Name = site.Name,
+                    Type = EntityType.Stargate,
+                    X = 0f, Y = 0f, Z = -16f,
+                    Radius = 6.2f,
+                    TargetSystemId = site.TargetSystemId
+                });
+                // Low-Sec / Null-Sec Gatecamps & Interdiction Bubbles
+                if (sys.Security <= 0.3 && r.NextDouble() < (sys.Security <= 0.0 ? 0.55 : 0.30))
+                {
+                    int campers = sys.Security <= 0.0 ? 3 : 2;
+                    for (int i = 0; i < campers; i++)
+                    {
+                        var rat = CreatePirateRat(sys, (i - 1) * 10f, 1.2f, -4f, 2, false);
+                        rat.ScramStrength = i == 0 ? 2 : 0;
+                        rat.Name = i == 0 ? "Gatecamp Tackler" : rat.Name;
+                        list.Add(rat);
+                    }
+                    if (sys.Security <= 0.0)
+                    {
+                        list.Add(new SpaceEntity
+                        {
+                            Id = $"bubble_{sys.Id}",
+                            Name = "Interdiction Warp Bubble",
+                            Type = EntityType.WarpBubble,
+                            X = 0f, Y = 0f, Z = -6f,
+                            Radius = 15f,
+                            BubbleRadius = 15f
+                        });
+                    }
+                }
+                break;
+        }
+
+        return list;
+    }
+
+    private SpaceEntity CreatePirateRat(StarSystemDef sys, float x, float y, float z, int tier, bool isBoss)
+    {
+        float danger = Math.Max(0.4f, (float)(1.35 - sys.Security));
+        float mult = danger * (1f + (tier - 1) * 0.45f) * (isBoss ? 2.6f : 1f);
+        string name = isBoss
+            ? (sys.Security <= -0.6 ? "Abyssal Dreadnought" : "Syndicate Commander")
+            : (sys.Security >= 0.5 ? "Serpentis Scout" : sys.Security >= 0.1 ? "Cinder Raider" : "Obsidian Enforcer");
+
+        return new SpaceEntity
+        {
+            Id = $"rat_{Guid.NewGuid():N}"[..12],
+            Name = name,
+            Type = EntityType.PirateRat,
+            X = x, Y = y, Z = z,
+            Radius = isBoss ? 3.2f : 1.5f,
+            Shield = 180f * mult, MaxShield = 180f * mult,
+            Armor = 150f * mult, MaxArmor = 150f * mult,
+            Hull = 140f * mult, MaxHull = 140f * mult,
+            Dps = 12f * mult,
+            AttackRangeKm = isBoss ? 26f : 18f,
+            BountyCr = (long)(8_500L * mult * sys.MarketPriceMultiplier),
+            SpeedMs = isBoss ? 140f : 230f,
+            ShipShapeId = isBoss ? 5 : 3
+        };
+    }
+
+    // ===================== HELPERS =====================
+
+    private SpaceEntity? ResolveTarget(GameState s, FittedModuleState m, EntityType desiredType)
+    {
+        if (m.TargetEntityId != null)
+        {
+            var t = s.Entities.FirstOrDefault(e => e.Id == m.TargetEntityId && e.Type == desiredType);
+            if (t != null) return t;
+        }
+        foreach (var id in s.LockedEntityIds)
+        {
+            var t = s.Entities.FirstOrDefault(e => e.Id == id && e.Type == desiredType);
+            if (t != null) return t;
+        }
+        if (s.SelectedEntityId != null)
+        {
+            var t = s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId && e.Type == desiredType);
+            if (t != null) return t;
+        }
+        return null;
+    }
+
+    private static void UpsertBeam(GameState s, string id, float fx, float fy, float fz, float tx, float ty, float tz,
+        float r, float g, float b, float width, bool isMining, float ttl)
+    {
+        var existing = s.Beams.FirstOrDefault(x => x.Id == id);
+        if (existing != null)
+        {
+            existing.FromX = fx; existing.FromY = fy; existing.FromZ = fz;
+            existing.ToX = tx; existing.ToY = ty; existing.ToZ = tz;
+            existing.R = r; existing.G = g; existing.B = b;
+            existing.Width = width; existing.IsMining = isMining; existing.Ttl = ttl;
+        }
+        else
+        {
+            s.Beams.Add(new ActiveBeamVfx
+            {
+                Id = id, FromX = fx, FromY = fy, FromZ = fz, ToX = tx, ToY = ty, ToZ = tz,
+                R = r, G = g, B = b, Width = width, IsMining = isMining, Ttl = ttl
+            });
+        }
+    }
+
+    public bool IsWarpDisrupted(GameState s) =>
+        s.InWarpBubble || s.WarpScrambleStrength > s.PlayerWarpStability();
+
+    private void AppendLog(string msg, uint colorHex)
+    {
+        State.Logs.Insert(0, new CombatLogEntry
+        {
+            TimestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            Message = msg,
+            ColorHex = colorHex
+        });
+        if (State.Logs.Count > 60) State.Logs.RemoveRange(60, State.Logs.Count - 60);
+    }
+
+    private void ShowToast(string msg)
+    {
+        State.StatusToast = msg;
+        State.StatusToastTtl = 3.2f;
+    }
+
+    public static float Dist(float x1, float y1, float z1, float x2, float y2, float z2)
+    {
+        float dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
+        return MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    private static float Lerp(float a, float b, float t) => a + (b - a) * Math.Clamp(t, 0f, 1f);
+
+    private static float NormalizeAngle(float a)
+    {
+        while (a > MathF.PI) a -= MathF.PI * 2f;
+        while (a < -MathF.PI) a += MathF.PI * 2f;
+        return a;
+    }
+
+    private static float LerpAngle(float a, float b, float t) => a + NormalizeAngle(b - a) * Math.Clamp(t, 0f, 1f);
+
+    private static string ToRoman(int n) => n switch
+    {
+        1 => "I", 2 => "II", 3 => "III", 4 => "IV", 5 => "V",
+        6 => "VI", 7 => "VII", 8 => "VIII", 9 => "IX", 10 => "X",
+        _ => n.ToString()
+    };
+
+    public static string FormatCr(long amount) => amount switch
+    {
+        >= 1_000_000_000L => $"{amount / 1_000_000_000.0:0.00}B CR",
+        >= 1_000_000L     => $"{amount / 1_000_000.0:0.00}M CR",
+        >= 1_000L         => $"{amount / 1_000.0:0.0}K CR",
+        _                 => $"{amount:N0} CR"
+    };
+
+    public static string FormatSec(double sec)
+    {
+        string s = sec.ToString("+0.0;-0.0;0.0");
+        return s == "+0.0" ? "0.0" : s;
+    }
+
+    public static string FormatDuration(long seconds)
+    {
+        if (seconds < 60) return $"{seconds}s";
+        if (seconds < 3600) return $"{seconds / 60}m {seconds % 60}s";
+        return $"{seconds / 3600}h {(seconds % 3600) / 60}m";
+    }
+}

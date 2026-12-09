@@ -1,0 +1,869 @@
+using System;
+using System.Collections.Generic;
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+using Voidforge.Model;
+
+namespace Voidforge.Render;
+
+public sealed record ProjectedEntity(string EntityId, float ScreenX, float ScreenY, bool Visible, float DistanceKm);
+
+public sealed class SpaceRenderer : IDisposable
+{
+    private readonly struct GpuMesh
+    {
+        public readonly int Vao;
+        public readonly int Vbo;
+        public readonly int VertexCount;
+        public GpuMesh(int vao, int vbo, int count) { Vao = vao; Vbo = vbo; VertexCount = count; }
+    }
+
+    // Shaders
+    private int _skyboxProg, _pbrProg, _planetProg, _ringProg, _fxProg, _dustProg, _particleProg;
+    private int _bloomExtractProg, _blurProg, _compositeProg;
+
+    // Procedural 1K PBR Texture Maps + 3D Particle System & Dynamic Point Lights
+    private readonly ProceduralTextureSet _textures = new();
+    private readonly ParticleSystem _particles = new();
+
+    // Meshes
+    private readonly GpuMesh[] _shipMeshes = new GpuMesh[8];
+    private readonly GpuMesh[] _asteroidMeshes = new GpuMesh[8];
+    private GpuMesh _citadelMesh, _citadelRingMesh, _stargateMesh, _portalMesh;
+    private GpuMesh _sphereMesh, _ringDiskMesh, _sovMesh, _stashMesh, _wreckMesh, _sentryMesh, _droneMesh, _thrusterMesh;
+    private int _emptyVao, _dustVao, _dustVbo, _dustCount;
+    private int _beamVao, _beamVbo;
+    private readonly float[] _beamScratch = new float[12 * 9];
+
+    // HDR MSAA + Bloom FBOs
+    private int _msaaFbo, _msaaColorRbo, _msaaDepthRbo;
+    private int _hdrFbo, _hdrColorTex;
+    private readonly int[] _bloomFbo = new int[2];
+    private readonly int[] _bloomTex = new int[2];
+    private int _fbWidth, _fbHeight, _msaaSamples = 4;
+
+    // Smooth Damped Orbit Camera
+    public float CamYaw { get; set; } = 0.52f;
+    public float CamPitch { get; set; } = 0.30f;
+    public float CamDistance { get; set; } = 16.5f;
+    private float _targetYaw = 0.52f, _targetPitch = 0.30f, _targetDist = 16.5f;
+
+    private Matrix4 _view = Matrix4.Identity;
+    private Matrix4 _proj = Matrix4.Identity;
+    private Matrix4 _viewProj = Matrix4.Identity;
+    private Vector3 _camPos;
+    private float _time;
+
+    public List<ProjectedEntity> ProjectedEntities { get; } = new();
+
+    public void Initialize(int width, int height, int msaaSamples = 4)
+    {
+        _msaaSamples = Math.Clamp(msaaSamples, 1, 8);
+        GL.Enable(EnableCap.DepthTest);
+        GL.Enable(EnableCap.ProgramPointSize);
+        GL.Enable(EnableCap.Multisample);
+
+        _skyboxProg = CreateProgram(Shaders.FullscreenVert, Shaders.SkyboxFrag);
+        _pbrProg = CreateProgram(Shaders.PbrVert, Shaders.PbrFrag);
+        _planetProg = CreateProgram(Shaders.PbrVert, Shaders.PlanetFrag);
+        _ringProg = CreateProgram(Shaders.PbrVert, Shaders.RingFrag);
+        _fxProg = CreateProgram(Shaders.PbrVert, Shaders.FxFrag);
+        _dustProg = CreateProgram(Shaders.DustVert, Shaders.DustFrag);
+        _particleProg = CreateProgram(Shaders.ParticleVert, Shaders.ParticleFrag);
+        _bloomExtractProg = CreateProgram(Shaders.FullscreenVert, Shaders.BloomExtractFrag);
+        _blurProg = CreateProgram(Shaders.FullscreenVert, Shaders.BlurFrag);
+        _compositeProg = CreateProgram(Shaders.FullscreenVert, Shaders.CompositeFrag);
+
+        _textures.GenerateAll();
+        _particles.Initialize();
+
+        _emptyVao = GL.GenVertexArray();
+
+        for (int i = 0; i < 8; i++)
+        {
+            _shipMeshes[i] = UploadMesh(MeshFactory.CreateShipMesh(i));
+            _asteroidMeshes[i] = UploadMesh(MeshFactory.CreateAsteroidVariant(i));
+        }
+
+        _citadelMesh = UploadMesh(MeshFactory.CreateCitadelMesh());
+        _citadelRingMesh = UploadMesh(MeshFactory.CreateCitadelOuterRingMesh());
+        _stargateMesh = UploadMesh(MeshFactory.CreateStargateMesh());
+        _portalMesh = UploadMesh(MeshFactory.CreatePortalDiscMesh());
+        _sphereMesh = UploadMesh(MeshFactory.CreateSmoothSphereMesh(48, 72));
+        _ringDiskMesh = UploadMesh(MeshFactory.CreateRingDiskMesh());
+        _sovMesh = UploadMesh(MeshFactory.CreateSimpleStructureMesh("sov"));
+        _stashMesh = UploadMesh(MeshFactory.CreateSimpleStructureMesh("stash"));
+        _wreckMesh = UploadMesh(MeshFactory.CreateSimpleStructureMesh("wreck"));
+        _sentryMesh = UploadMesh(MeshFactory.CreateSimpleStructureMesh("sentry"));
+        _droneMesh = UploadMesh(MeshFactory.CreateSimpleStructureMesh("drone"));
+        _thrusterMesh = UploadMesh(MeshFactory.CreateSimpleStructureMesh("thruster"));
+
+        // Space dust VAO
+        var dust = MeshFactory.CreateSpaceDustPoints(1600);
+        _dustCount = dust.Length / 4;
+        _dustVao = GL.GenVertexArray();
+        _dustVbo = GL.GenBuffer();
+        GL.BindVertexArray(_dustVao);
+        GL.BindBuffer(BufferTarget.ArrayBuffer, _dustVbo);
+        GL.BufferData(BufferTarget.ArrayBuffer, dust.Length * sizeof(float), dust, BufferUsageHint.StaticDraw);
+        GL.EnableVertexAttribArray(0);
+        GL.VertexAttribPointer(0, 4, VertexAttribPointerType.Float, false, 4 * sizeof(float), 0);
+
+        // Dynamic Beam Quad VAO (2 crossed ribbons = 12 vertices, 9 floats each)
+        _beamVao = GL.GenVertexArray();
+        _beamVbo = GL.GenBuffer();
+        GL.BindVertexArray(_beamVao);
+        GL.BindBuffer(BufferTarget.ArrayBuffer, _beamVbo);
+        GL.BufferData(BufferTarget.ArrayBuffer, 12 * 9 * sizeof(float), IntPtr.Zero, BufferUsageHint.DynamicDraw);
+        SetupPbrVertexLayout();
+        GL.BindVertexArray(0);
+
+        Resize(width, height);
+    }
+
+    public void Resize(int width, int height)
+    {
+        width = Math.Max(64, width);
+        height = Math.Max(64, height);
+        if (width == _fbWidth && height == _fbHeight && _hdrFbo != 0) return;
+
+        ReleaseFbos();
+        _fbWidth = width;
+        _fbHeight = height;
+
+        // 1. 4x MSAA HDR FBO
+        _msaaFbo = GL.GenFramebuffer();
+        GL.BindFramebuffer(FramebufferTarget.Framebuffer, _msaaFbo);
+        _msaaColorRbo = GL.GenRenderbuffer();
+        GL.BindRenderbuffer(RenderbufferTarget.Renderbuffer, _msaaColorRbo);
+        GL.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, _msaaSamples, RenderbufferStorage.Rgba16f, width, height);
+        GL.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, RenderbufferTarget.Renderbuffer, _msaaColorRbo);
+
+        _msaaDepthRbo = GL.GenRenderbuffer();
+        GL.BindRenderbuffer(RenderbufferTarget.Renderbuffer, _msaaDepthRbo);
+        GL.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, _msaaSamples, RenderbufferStorage.Depth24Stencil8, width, height);
+        GL.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthStencilAttachment, RenderbufferTarget.Renderbuffer, _msaaDepthRbo);
+
+        // 2. Resolved HDR Texture FBO
+        _hdrFbo = GL.GenFramebuffer();
+        GL.BindFramebuffer(FramebufferTarget.Framebuffer, _hdrFbo);
+        _hdrColorTex = CreateHdrTex(width, height);
+        GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2D, _hdrColorTex, 0);
+
+        // 3. Half-Res Ping-Pong Bloom FBOs
+        int bw = Math.Max(32, width / 2);
+        int bh = Math.Max(32, height / 2);
+        for (int i = 0; i < 2; i++)
+        {
+            _bloomFbo[i] = GL.GenFramebuffer();
+            GL.BindFramebuffer(FramebufferTarget.Framebuffer, _bloomFbo[i]);
+            _bloomTex[i] = CreateHdrTex(bw, bh);
+            GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2D, _bloomTex[i], 0);
+        }
+
+        GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+    }
+
+    public void OrbitCamera(float deltaX, float deltaY)
+    {
+        _targetYaw -= deltaX * 0.0055f;
+        _targetPitch = Math.Clamp(_targetPitch + deltaY * 0.0050f, -1.45f, 1.45f);
+    }
+
+    public void ZoomCamera(float scrollDelta)
+    {
+        _targetDist = Math.Clamp(_targetDist * MathF.Pow(0.86f, scrollDelta), 4.5f, 85.0f);
+    }
+
+    public void ResetCamera()
+    {
+        _targetYaw = 0.52f;
+        _targetPitch = 0.30f;
+        _targetDist = 16.5f;
+    }
+
+    public string? PickEntityAtScreen(float mouseX, float mouseY, GameState s)
+    {
+        string? bestId = null;
+        float bestDistSq = 36f * 36f; // 36px generous pick radius
+        foreach (var p in ProjectedEntities)
+        {
+            if (!p.Visible) continue;
+            float dx = p.ScreenX - mouseX;
+            float dy = p.ScreenY - mouseY;
+            float d2 = dx * dx + dy * dy;
+            if (d2 < bestDistSq)
+            {
+                bestDistSq = d2;
+                bestId = p.EntityId;
+            }
+        }
+        return bestId;
+    }
+
+    public void Render(GameState s, float dt)
+    {
+        _time += dt;
+
+        // Smooth camera damping
+        float damp = 1f - MathF.Exp(-dt * 11f);
+        CamYaw += (_targetYaw - CamYaw) * damp;
+        CamPitch += (_targetPitch - CamPitch) * damp;
+        CamDistance += (_targetDist - CamDistance) * damp;
+
+        var shipPos = new Vector3(s.ShipX, s.ShipY, s.ShipZ);
+        float cp = MathF.Cos(CamPitch);
+        _camPos = shipPos + new Vector3(
+            MathF.Sin(CamYaw) * cp * CamDistance,
+            MathF.Sin(CamPitch) * CamDistance,
+            MathF.Cos(CamYaw) * cp * CamDistance);
+
+        float warpFactor = s.FlightMode switch
+        {
+            FlightMode.Warping => Math.Clamp(s.WarpCurrentSpeedAu / Math.Max(1.5f, s.ActiveShip.WarpSpeedAu), 0.12f, 1.0f),
+            FlightMode.Jumping => Math.Clamp(s.JumpProgress * 2.0f, 0.25f, 1.35f),
+            FlightMode.Aligning => s.AlignProgress * 0.28f,
+            _ => 0f
+        };
+
+        float fovDeg = 52f + warpFactor * 18f;
+        _view = Matrix4.LookAt(_camPos, shipPos, Vector3.UnitY);
+        _proj = Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(fovDeg), _fbWidth / (float)_fbHeight, 0.25f, 1400f);
+        _viewProj = _view * _proj;
+
+        var sys = s.CurrentSystem;
+        var nebulaCol = new Vector3(sys.NebulaR, sys.NebulaG, sys.NebulaB);
+        var sunDir = new Vector3(MathF.Cos(sys.SunAngleRad) * 0.85f, 0.38f, MathF.Sin(sys.SunAngleRad) * 0.85f).Normalized();
+
+        // Compute warp/jump world offset so departure assets rocket behind and destination assets rush in ahead
+        bool hideEntitiesInHyperspace = false;
+        var entityOffset = Vector3.Zero;
+        var shipFwd = new Vector3(MathF.Sin(s.ShipYaw), 0f, MathF.Cos(s.ShipYaw));
+        if (s.FlightMode == FlightMode.Warping)
+        {
+            if (!s.WarpDestinationLoaded)
+            {
+                if (s.WarpDepartureOffset > 650f)
+                    hideEntitiesInHyperspace = true;
+                else
+                    entityOffset = -shipFwd * s.WarpDepartureOffset;
+            }
+            else
+            {
+                entityOffset = shipFwd * s.WarpArrivalOffset;
+            }
+        }
+        else if (s.FlightMode == FlightMode.Jumping)
+        {
+            if (s.JumpGateOffset > 520f)
+                hideEntitiesInHyperspace = true;
+            else if (s.JumpGateOffset > 0.01f)
+                entityOffset = -shipFwd * s.JumpGateOffset;
+        }
+
+        // Update 3D particles (mining sparks, engine trails, explosions) & gather up to 8 dynamic point lights
+        _particles.UpdateAndGatherLights(s, dt);
+
+        // ===== PASS 1: 4x MSAA HDR SCENE =====
+        GL.BindFramebuffer(FramebufferTarget.Framebuffer, _msaaFbo);
+        GL.Viewport(0, 0, _fbWidth, _fbHeight);
+        GL.ClearColor(0.01f, 0.01f, 0.02f, 1f);
+        GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
+
+        // 1. 4K Volumetric Deep-Space Skybox
+        GL.DepthMask(false);
+        GL.UseProgram(_skyboxProg);
+        var viewNoTrans = new Matrix4(new Matrix3(_view));
+        var invVp = (viewNoTrans * _proj).Inverted();
+        GL.UniformMatrix4(GL.GetUniformLocation(_skyboxProg, "uInvViewProj"), false, ref invVp);
+        GL.Uniform3(GL.GetUniformLocation(_skyboxProg, "uNebulaColor"), nebulaCol);
+        GL.Uniform3(GL.GetUniformLocation(_skyboxProg, "uSunDir"), sunDir);
+        GL.Uniform1(GL.GetUniformLocation(_skyboxProg, "uTime"), _time);
+        GL.Uniform1(GL.GetUniformLocation(_skyboxProg, "uWarpFactor"), warpFactor);
+        GL.BindVertexArray(_emptyVao);
+        GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
+        GL.DepthMask(true);
+
+        // 2. Monumental Background Ringed Gas Giant Planet
+        RenderBackgroundPlanet(shipPos, s, nebulaCol, sunDir, sys.SunAngleRad, warpFactor);
+
+        // 3. Space Entities (Asteroids, Pirates, Citadels, Stargates, Moons, Stashes, Wrecks, Sentries)
+        ProjectedEntities.Clear();
+        if (!hideEntitiesInHyperspace)
+        {
+            bool showBrackets = s.FlightMode is not (FlightMode.Warping or FlightMode.Jumping) ||
+                                (s.FlightMode == FlightMode.Warping && s.WarpDestinationLoaded && s.WarpArrivalOffset < 120f);
+            foreach (var e in s.Entities)
+            {
+                if (showBrackets)
+                    ProjectEntity(e, s, entityOffset);
+                RenderEntity(e, entityOffset, nebulaCol, sunDir);
+            }
+        }
+
+        // 4. Player Ship + Thruster Plumes + Drones + 3D Hex Fresnel Shield
+        if (s.FlightMode != FlightMode.Docked)
+        {
+            RenderPlayerShip(s, nebulaCol, sunDir, warpFactor);
+        }
+
+        // 5. Additive VFX (Beams, Citadel Safe Tether, Explosions, Scan Wave, Warp Bubbles, Space Dust)
+        RenderVfx(s, shipPos, warpFactor, hideEntitiesInHyperspace, entityOffset);
+
+        // ===== PASS 2: RESOLVE MSAA -> HDR TEXTURE =====
+        GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _msaaFbo);
+        GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, _hdrFbo);
+        GL.BlitFramebuffer(0, 0, _fbWidth, _fbHeight, 0, 0, _fbWidth, _fbHeight, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Linear);
+
+        // ===== PASS 3: HDR BLOOM PYRAMID =====
+        int bw = Math.Max(32, _fbWidth / 2);
+        int bh = Math.Max(32, _fbHeight / 2);
+        GL.Disable(EnableCap.DepthTest);
+
+        if (s.Settings.BloomEnabled)
+        {
+            GL.BindFramebuffer(FramebufferTarget.Framebuffer, _bloomFbo[0]);
+            GL.Viewport(0, 0, bw, bh);
+            GL.UseProgram(_bloomExtractProg);
+            GL.ActiveTexture(TextureUnit.Texture0);
+            GL.BindTexture(TextureTarget.Texture2D, _hdrColorTex);
+            GL.Uniform1(GL.GetUniformLocation(_bloomExtractProg, "uSceneTex"), 0);
+            GL.Uniform1(GL.GetUniformLocation(_bloomExtractProg, "uThreshold"), 0.85f);
+            GL.BindVertexArray(_emptyVao);
+            GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
+
+            // 3 ping-pong Gaussian blur passes for buttery wide PC bloom
+            GL.UseProgram(_blurProg);
+            GL.Uniform1(GL.GetUniformLocation(_blurProg, "uImage"), 0);
+            for (int pass = 0; pass < 3; pass++)
+            {
+                GL.BindFramebuffer(FramebufferTarget.Framebuffer, _bloomFbo[1]);
+                GL.BindTexture(TextureTarget.Texture2D, _bloomTex[0]);
+                GL.Uniform2(GL.GetUniformLocation(_blurProg, "uDirection"), new Vector2(1f, 0f));
+                GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
+
+                GL.BindFramebuffer(FramebufferTarget.Framebuffer, _bloomFbo[0]);
+                GL.BindTexture(TextureTarget.Texture2D, _bloomTex[1]);
+                GL.Uniform2(GL.GetUniformLocation(_blurProg, "uDirection"), new Vector2(0f, 1f));
+                GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
+            }
+        }
+
+        // ===== PASS 4: ACES FILMIC COMPOSITE TO DEFAULT FRAMEBUFFER =====
+        GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+        GL.Viewport(0, 0, _fbWidth, _fbHeight);
+        GL.UseProgram(_compositeProg);
+        GL.ActiveTexture(TextureUnit.Texture0);
+        GL.BindTexture(TextureTarget.Texture2D, _hdrColorTex);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uSceneTex"), 0);
+        GL.ActiveTexture(TextureUnit.Texture1);
+        GL.BindTexture(TextureTarget.Texture2D, _bloomTex[0]);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uBloomTex"), 1);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uBloomIntensity"), s.Settings.BloomEnabled ? s.Settings.BloomIntensity : 0f);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uWarpFactor"), warpFactor);
+        GL.BindVertexArray(_emptyVao);
+        GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
+
+        GL.Enable(EnableCap.DepthTest);
+        GL.BindVertexArray(0);
+    }
+
+    private void RenderBackgroundPlanet(Vector3 shipPos, GameState s, Vector3 nebulaCol, Vector3 sunDir, float seedAngle, float warpFactor)
+    {
+        // Shift background planet subtly per site so every warp destination has a distinct orbital vista
+        float warpShift = warpFactor * 140f;
+        var planetPos = shipPos + new Vector3(
+            MathF.Cos(seedAngle + 2.1f) * 290f + s.SitePlanetOffsetX,
+            -58f - warpShift * 0.25f,
+            MathF.Sin(seedAngle + 2.1f) * 290f + s.SitePlanetOffsetZ - warpShift);
+        const float planetRadius = 56f;
+        var model = Matrix4.CreateScale(planetRadius) * Matrix4.CreateRotationY(_time * 0.012f) * Matrix4.CreateTranslation(planetPos);
+
+        GL.UseProgram(_planetProg);
+        GL.UniformMatrix4(GL.GetUniformLocation(_planetProg, "uModel"), false, ref model);
+        GL.UniformMatrix4(GL.GetUniformLocation(_planetProg, "uViewProj"), false, ref _viewProj);
+        GL.Uniform3(GL.GetUniformLocation(_planetProg, "uCamPos"), _camPos);
+        GL.Uniform3(GL.GetUniformLocation(_planetProg, "uSunDir"), sunDir);
+        GL.Uniform3(GL.GetUniformLocation(_planetProg, "uNebulaColor"), nebulaCol);
+        GL.Uniform1(GL.GetUniformLocation(_planetProg, "uTime"), _time);
+        GL.ActiveTexture(TextureUnit.Texture0);
+        GL.BindTexture(TextureTarget.Texture2D, _textures.PlanetAlbedo);
+        GL.Uniform1(GL.GetUniformLocation(_planetProg, "uAlbedoTex"), 0);
+        GL.ActiveTexture(TextureUnit.Texture1);
+        GL.BindTexture(TextureTarget.Texture2D, _textures.PlanetNormal);
+        GL.Uniform1(GL.GetUniformLocation(_planetProg, "uNormalTex"), 1);
+        DrawMesh(_sphereMesh);
+
+        // Planetary Rings with real ray-sphere shadow cast by the gas giant
+        GL.Enable(EnableCap.Blend);
+        GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+        GL.DepthMask(false);
+        var ringModel = Matrix4.CreateScale(planetRadius) * Matrix4.CreateRotationZ(0.32f) * Matrix4.CreateRotationX(0.24f) * Matrix4.CreateTranslation(planetPos);
+        GL.UseProgram(_ringProg);
+        GL.UniformMatrix4(GL.GetUniformLocation(_ringProg, "uModel"), false, ref ringModel);
+        GL.UniformMatrix4(GL.GetUniformLocation(_ringProg, "uViewProj"), false, ref _viewProj);
+        GL.Uniform3(GL.GetUniformLocation(_ringProg, "uNebulaColor"), nebulaCol);
+        GL.Uniform3(GL.GetUniformLocation(_ringProg, "uSunDir"), sunDir);
+        GL.Uniform3(GL.GetUniformLocation(_ringProg, "uPlanetCenter"), planetPos);
+        GL.Uniform1(GL.GetUniformLocation(_ringProg, "uPlanetRadius"), planetRadius);
+        DrawMesh(_ringDiskMesh);
+        GL.DepthMask(true);
+        GL.Disable(EnableCap.Blend);
+    }
+
+    private void RenderPlayerShip(GameState s, Vector3 nebulaCol, Vector3 sunDir, float warpFactor)
+    {
+        int shape = Math.Clamp(s.ActiveShip.HullShapeId, 0, 7);
+        var model = Matrix4.CreateRotationZ(s.ShipRoll)
+                  * Matrix4.CreateRotationX(s.ShipPitch)
+                  * Matrix4.CreateRotationY(s.ShipYaw)
+                  * Matrix4.CreateTranslation(s.ShipX, s.ShipY, s.ShipZ);
+
+        float cloakAlpha = s.GateCloakRemainingSec > 0f ? 0.35f : 1.0f;
+        if (cloakAlpha < 0.99f)
+        {
+            GL.Enable(EnableCap.Blend);
+            GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+        }
+
+        DrawPbr(_shipMeshes[shape], model, new Vector3(0.72f, 0.74f, 0.78f), new Vector3(0.96f, 0.52f, 0.14f),
+            0.78f, 0.28f, false, s.ShieldHitFlash * 0.4f, cloakAlpha, nebulaCol, sunDir);
+
+        if (cloakAlpha < 0.99f) GL.Disable(EnableCap.Blend);
+
+        // Engine thruster plume when moving or warping
+        float thrust = Math.Clamp(s.ShipSpeedMs / Math.Max(100f, s.ActiveShip.MaxSpeedMs), 0.18f, 1.4f) + warpFactor * 2.5f;
+        var plumeModel = Matrix4.CreateScale(0.65f, thrust * 1.45f, 0.65f)
+                       * Matrix4.CreateRotationX(-MathF.PI * 0.5f)
+                       * Matrix4.CreateTranslation(0f, 0f, -1.85f - thrust * 0.6f)
+                       * model;
+        DrawFx(_thrusterMesh, plumeModel, new Vector4(1.0f, 0.58f, 0.16f, 0.75f), 3f, additive: true);
+
+        // Deployed Drones orbiting player ship (stowed during warp/jump)
+        if (s.DronesDeployed && s.ActiveShip.DroneBandwidth > 0 && s.FlightMode is not (FlightMode.Warping or FlightMode.Jumping))
+        {
+            int count = s.ActiveShip.DroneBandwidth;
+            for (int i = 0; i < count; i++)
+            {
+                float a = _time * 1.35f + (i / (float)count) * MathF.PI * 2f;
+                float r = 3.6f + (i % 2) * 0.9f;
+                var dPos = new Vector3(s.ShipX + MathF.Cos(a) * r, s.ShipY + MathF.Sin(a * 1.6f) * 0.9f, s.ShipZ + MathF.Sin(a) * r);
+                var dModel = Matrix4.CreateScale(0.55f) * Matrix4.CreateRotationY(-a) * Matrix4.CreateTranslation(dPos);
+                DrawPbr(_droneMesh, dModel, new Vector3(0.62f, 0.68f, 0.75f), new Vector3(0.24f, 0.85f, 1.0f),
+                    0.7f, 0.3f, false, 0f, 1f, nebulaCol, sunDir);
+            }
+        }
+
+        // 3D Hexagonal Fresnel Energy Shield
+        bool shieldBoostActive = s.Modules.Exists(m => m.Active &&
+            GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.ShieldBooster);
+        float shieldVis = s.ShieldHitFlash * 0.85f + (shieldBoostActive ? 0.28f : 0.08f) + (s.IsInCitadelTether ? 0.35f : 0f);
+        if (s.Shield > 1f && shieldVis > 0.05f)
+        {
+            var shColor = s.IsInCitadelTether
+                ? new Vector4(0.18f, 0.95f, 0.55f, Math.Min(0.85f, shieldVis))
+                : new Vector4(0.24f, 0.72f, 1.0f, Math.Min(0.85f, shieldVis));
+            var shModel = Matrix4.CreateScale(2.55f, 1.45f, 2.95f) * model;
+            DrawFx(_sphereMesh, shModel, shColor, 0f, additive: true);
+        }
+    }
+
+    private void RenderEntity(SpaceEntity e, Vector3 offset, Vector3 nebulaCol, Vector3 sunDir)
+    {
+        var pos = new Vector3(e.X, e.Y, e.Z) + offset;
+        switch (e.Type)
+        {
+            case EntityType.Asteroid:
+            {
+                int variant = Math.Abs((int)(e.Seed * 13f)) % 8;
+                var ore = e.OreType.HasValue ? ResourceCatalog.Ore(e.OreType.Value) : ResourceCatalog.Ore(OreType.Feldspar);
+                var model = Matrix4.CreateScale(e.Radius)
+                          * Matrix4.CreateRotationY(_time * 0.08f + e.Seed)
+                          * Matrix4.CreateRotationX(e.Seed * 0.7f + _time * 0.03f)
+                          * Matrix4.CreateTranslation(pos);
+                DrawPbr(_asteroidMeshes[variant], model, new Vector3(0.32f, 0.30f, 0.32f), new Vector3(ore.R, ore.G, ore.B),
+                    0.2f, 0.82f, true, e.HitFlash, 1f, nebulaCol, sunDir);
+                break;
+            }
+
+            case EntityType.PirateRat:
+            {
+                int shape = Math.Clamp(e.ShipShapeId, 0, 7);
+                float yaw = MathF.Atan2(-e.X, -e.Z) + MathF.Sin(_time * 0.7f + e.Radius) * 0.2f;
+                var model = Matrix4.CreateScale(e.Radius * 0.65f) * Matrix4.CreateRotationY(yaw) * Matrix4.CreateTranslation(pos);
+                DrawPbr(_shipMeshes[shape], model, new Vector3(0.26f, 0.16f, 0.18f), new Vector3(1.0f, 0.22f, 0.22f),
+                    0.75f, 0.32f, false, e.HitFlash, 1f, nebulaCol, sunDir);
+                break;
+            }
+
+            case EntityType.Station:
+            {
+                float scale = e.Radius / 6.8f;
+                var coreModel = Matrix4.CreateScale(scale) * Matrix4.CreateRotationY(_time * 0.05f) * Matrix4.CreateTranslation(pos);
+                var ringModel = Matrix4.CreateScale(scale) * Matrix4.CreateRotationY(-_time * 0.14f) * Matrix4.CreateTranslation(pos);
+                DrawPbr(_citadelMesh, coreModel, new Vector3(0.58f, 0.62f, 0.68f), new Vector3(0.96f, 0.56f, 0.16f),
+                    0.82f, 0.26f, false, 0f, 1f, nebulaCol, sunDir);
+                DrawPbr(_citadelRingMesh, ringModel, new Vector3(0.48f, 0.52f, 0.58f), new Vector3(0.24f, 0.82f, 1.0f),
+                    0.82f, 0.28f, false, 0f, 1f, nebulaCol, sunDir);
+                break;
+            }
+
+            case EntityType.Stargate:
+            {
+                var model = Matrix4.CreateScale(e.Radius / 5.2f) * Matrix4.CreateRotationZ(_time * 0.18f) * Matrix4.CreateTranslation(pos);
+                DrawPbr(_stargateMesh, model, new Vector3(0.55f, 0.60f, 0.68f), new Vector3(0.28f, 0.78f, 1.0f),
+                    0.85f, 0.24f, false, 0f, 1f, nebulaCol, sunDir);
+                DrawFx(_portalMesh, model, new Vector4(0.22f, 0.68f, 1.0f, 0.85f), 1f, additive: true);
+                break;
+            }
+
+            case EntityType.SovBeacon:
+            {
+                var model = Matrix4.CreateScale(e.Radius * 0.45f) * Matrix4.CreateRotationY(_time * 0.3f) * Matrix4.CreateTranslation(pos);
+                DrawPbr(_sovMesh, model, new Vector3(0.65f, 0.58f, 0.48f), new Vector3(0.98f, 0.55f, 0.12f),
+                    0.8f, 0.25f, false, 0f, 1f, nebulaCol, sunDir);
+                break;
+            }
+
+            case EntityType.Stash:
+            {
+                var model = Matrix4.CreateScale(e.Radius * 0.6f) * Matrix4.CreateRotationY(_time * 0.55f) * Matrix4.CreateTranslation(pos);
+                DrawPbr(_stashMesh, model, new Vector3(0.42f, 0.36f, 0.55f), new Vector3(0.76f, 0.48f, 1.0f),
+                    0.75f, 0.3f, false, 0f, 1f, nebulaCol, sunDir);
+                break;
+            }
+
+            case EntityType.Wreck:
+            {
+                var model = Matrix4.CreateScale(e.Radius * 0.8f) * Matrix4.CreateRotationY(_time * 0.22f) * Matrix4.CreateTranslation(pos);
+                DrawPbr(_wreckMesh, model, new Vector3(0.32f, 0.32f, 0.34f), new Vector3(0.9f, 0.45f, 0.15f),
+                    0.5f, 0.65f, false, 0f, 1f, nebulaCol, sunDir);
+                break;
+            }
+
+            case EntityType.SentryTurret:
+            {
+                var model = Matrix4.CreateScale(e.Radius * 0.7f) * Matrix4.CreateRotationY(_time * 0.35f) * Matrix4.CreateTranslation(pos);
+                DrawPbr(_sentryMesh, model, new Vector3(0.55f, 0.62f, 0.64f), new Vector3(0.18f, 0.92f, 0.48f),
+                    0.8f, 0.28f, false, 0f, 1f, nebulaCol, sunDir);
+                break;
+            }
+
+            case EntityType.MoonNode:
+            {
+                var model = Matrix4.CreateScale(e.Radius) * Matrix4.CreateRotationY(_time * 0.04f) * Matrix4.CreateTranslation(pos);
+                GL.UseProgram(_planetProg);
+                GL.UniformMatrix4(GL.GetUniformLocation(_planetProg, "uModel"), false, ref model);
+                GL.UniformMatrix4(GL.GetUniformLocation(_planetProg, "uViewProj"), false, ref _viewProj);
+                GL.Uniform3(GL.GetUniformLocation(_planetProg, "uCamPos"), _camPos);
+                GL.Uniform3(GL.GetUniformLocation(_planetProg, "uSunDir"), sunDir);
+                GL.Uniform3(GL.GetUniformLocation(_planetProg, "uNebulaColor"), nebulaCol);
+                GL.Uniform1(GL.GetUniformLocation(_planetProg, "uTime"), _time);
+                GL.ActiveTexture(TextureUnit.Texture0);
+                GL.BindTexture(TextureTarget.Texture2D, _textures.RockAlbedo);
+                GL.Uniform1(GL.GetUniformLocation(_planetProg, "uAlbedoTex"), 0);
+                GL.ActiveTexture(TextureUnit.Texture1);
+                GL.BindTexture(TextureTarget.Texture2D, _textures.RockNormal);
+                GL.Uniform1(GL.GetUniformLocation(_planetProg, "uNormalTex"), 1);
+                DrawMesh(_sphereMesh);
+                break;
+            }
+        }
+    }
+
+    private void RenderVfx(GameState s, Vector3 shipPos, float warpFactor, bool hideEntitiesInHyperspace, Vector3 entityOffset)
+    {
+        // Space Dust / Warp Streaks
+        GL.Enable(EnableCap.Blend);
+        GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.One);
+        GL.DepthMask(false);
+        GL.UseProgram(_dustProg);
+        GL.UniformMatrix4(GL.GetUniformLocation(_dustProg, "uViewProj"), false, ref _viewProj);
+        GL.Uniform3(GL.GetUniformLocation(_dustProg, "uShipPos"), shipPos);
+        GL.Uniform1(GL.GetUniformLocation(_dustProg, "uWarpFactor"), warpFactor);
+        GL.BindVertexArray(_dustVao);
+        GL.DrawArrays(PrimitiveType.Points, 0, _dustCount);
+        GL.DepthMask(true);
+        GL.Disable(EnableCap.Blend);
+
+        // Interdiction Warp Bubbles
+        if (!hideEntitiesInHyperspace)
+        {
+            foreach (var e in s.Entities)
+            {
+                if (e.Type != EntityType.WarpBubble) continue;
+                var model = Matrix4.CreateScale(e.BubbleRadius) * Matrix4.CreateTranslation(e.X + entityOffset.X, e.Y + entityOffset.Y, e.Z + entityOffset.Z);
+                DrawFx(_sphereMesh, model, new Vector4(0.95f, 0.25f, 0.35f, 0.42f), 0f, additive: true);
+            }
+        }
+
+        // System Scan Expanding Wave
+        if (s.ScanWaveProgress >= 0f)
+        {
+            float r = 2f + s.ScanWaveProgress * 95f;
+            float a = (1f - s.ScanWaveProgress) * 0.55f;
+            var model = Matrix4.CreateScale(r) * Matrix4.CreateTranslation(shipPos);
+            DrawFx(_sphereMesh, model, new Vector4(0.24f, 0.80f, 1.0f, a), 0f, additive: true);
+        }
+
+        // Citadel Safe Tether Beam
+        if (s.IsInCitadelTether && s.FlightMode != FlightMode.Docked)
+        {
+            var citadel = s.Entities.Find(e => e.Type == EntityType.Station);
+            if (citadel != null)
+            {
+                DrawVolumetricBeam(new Vector3(citadel.X, citadel.Y, citadel.Z), shipPos, 0.24f,
+                    new Vector4(0.18f, 0.95f, 0.52f, 0.65f));
+            }
+        }
+
+        // Mining / Weapon / Drone / Sentry Beams
+        foreach (var b in s.Beams)
+        {
+            DrawVolumetricBeam(new Vector3(b.FromX, b.FromY, b.FromZ), new Vector3(b.ToX, b.ToY, b.ToZ),
+                b.Width, new Vector4(b.R, b.G, b.B, Math.Clamp(b.Ttl * 2.5f, 0.35f, 0.95f)));
+        }
+
+        // Explosions
+        foreach (var ex in s.Explosions)
+        {
+            float t = Math.Clamp(ex.Age / Math.Max(0.1f, ex.MaxAge), 0f, 1f);
+            float r = ex.Radius * (0.25f + t * 1.45f);
+            float a = (1f - t) * (1f - t);
+            var model = Matrix4.CreateScale(r) * Matrix4.CreateTranslation(ex.X, ex.Y, ex.Z);
+            DrawFx(_sphereMesh, model, new Vector4(ex.R, ex.G, ex.B, a), 2f, additive: true);
+        }
+
+        // 3D GPU Particles (mining sparks, glowing ore shards, engine exhaust trails, explosion embers)
+        _particles.Render(_particleProg, ref _viewProj);
+    }
+
+    private void DrawVolumetricBeam(Vector3 from, Vector3 to, float width, Vector4 color)
+    {
+        var dir = to - from;
+        float len = dir.Length;
+        if (len < 0.05f) return;
+        dir /= len;
+
+        var up = MathF.Abs(dir.Y) < 0.92f ? Vector3.UnitY : Vector3.UnitX;
+        var sideA = Vector3.Cross(dir, up).Normalized() * width;
+        var sideB = Vector3.Cross(dir, sideA).Normalized() * width;
+
+        var v = _beamScratch;
+        int idx = 0;
+        void Put(Vector3 p, Vector2 uv)
+        {
+            v[idx++] = p.X; v[idx++] = p.Y; v[idx++] = p.Z;
+            v[idx++] = 0f; v[idx++] = 1f; v[idx++] = 0f;
+            v[idx++] = uv.X; v[idx++] = uv.Y;
+            v[idx++] = 3f;
+        }
+        void Ribbon(Vector3 s)
+        {
+            Put(from - s, new Vector2(0, 0)); Put(from + s, new Vector2(1, 0)); Put(to + s, new Vector2(1, 1));
+            Put(from - s, new Vector2(0, 0)); Put(to + s, new Vector2(1, 1));   Put(to - s, new Vector2(0, 1));
+        }
+        Ribbon(sideA);
+        Ribbon(sideB);
+
+        GL.BindBuffer(BufferTarget.ArrayBuffer, _beamVbo);
+        GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, v.Length * sizeof(float), v);
+
+        GL.Enable(EnableCap.Blend);
+        GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.One);
+        GL.DepthMask(false);
+        var identity = Matrix4.Identity;
+        GL.UseProgram(_fxProg);
+        GL.UniformMatrix4(GL.GetUniformLocation(_fxProg, "uModel"), false, ref identity);
+        GL.UniformMatrix4(GL.GetUniformLocation(_fxProg, "uViewProj"), false, ref _viewProj);
+        GL.Uniform3(GL.GetUniformLocation(_fxProg, "uCamPos"), _camPos);
+        GL.Uniform4(GL.GetUniformLocation(_fxProg, "uFxColor"), color);
+        GL.Uniform1(GL.GetUniformLocation(_fxProg, "uTime"), _time);
+        GL.Uniform1(GL.GetUniformLocation(_fxProg, "uMode"), 3f);
+        GL.BindVertexArray(_beamVao);
+        GL.DrawArrays(PrimitiveType.Triangles, 0, 12);
+        GL.DepthMask(true);
+        GL.Disable(EnableCap.Blend);
+    }
+
+    private void DrawPbr(GpuMesh mesh, Matrix4 model, Vector3 baseCol, Vector3 accentCol, float metallic, float roughness,
+        bool isAsteroid, float hitFlash, float cloakAlpha, Vector3 nebulaCol, Vector3 sunDir)
+    {
+        GL.UseProgram(_pbrProg);
+        GL.UniformMatrix4(GL.GetUniformLocation(_pbrProg, "uModel"), false, ref model);
+        GL.UniformMatrix4(GL.GetUniformLocation(_pbrProg, "uViewProj"), false, ref _viewProj);
+        GL.Uniform3(GL.GetUniformLocation(_pbrProg, "uCamPos"), _camPos);
+        GL.Uniform3(GL.GetUniformLocation(_pbrProg, "uSunDir"), sunDir);
+        GL.Uniform3(GL.GetUniformLocation(_pbrProg, "uNebulaColor"), nebulaCol);
+        GL.Uniform3(GL.GetUniformLocation(_pbrProg, "uBaseColor"), baseCol);
+        GL.Uniform3(GL.GetUniformLocation(_pbrProg, "uAccentColor"), accentCol);
+        GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uMetallic"), metallic);
+        GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uRoughness"), roughness);
+        GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uIsAsteroid"), isAsteroid ? 1f : 0f);
+        GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uHitFlash"), hitFlash);
+        GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uCloakAlpha"), cloakAlpha);
+        GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uTime"), _time);
+
+        // Bind 1024x1024 procedural PBR texture set (16x anisotropic filtering)
+        GL.ActiveTexture(TextureUnit.Texture0);
+        GL.BindTexture(TextureTarget.Texture2D, isAsteroid ? _textures.RockAlbedo : _textures.HullAlbedo);
+        GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uAlbedoTex"), 0);
+
+        GL.ActiveTexture(TextureUnit.Texture1);
+        GL.BindTexture(TextureTarget.Texture2D, isAsteroid ? _textures.RockNormal : _textures.HullNormal);
+        GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uNormalTex"), 1);
+
+        GL.ActiveTexture(TextureUnit.Texture2);
+        GL.BindTexture(TextureTarget.Texture2D, isAsteroid ? _textures.RockRma : _textures.HullRma);
+        GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uRmaTex"), 2);
+
+        GL.ActiveTexture(TextureUnit.Texture3);
+        GL.BindTexture(TextureTarget.Texture2D, _textures.HullEmissive);
+        GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uEmissiveTex"), 3);
+
+        // Upload up to 8 real-time dynamic point lights
+        int lc = _particles.ActiveLightCount;
+        GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uLightCount"), lc);
+        for (int i = 0; i < lc; i++)
+        {
+            GL.Uniform4(GL.GetUniformLocation(_pbrProg, $"uLightPosRadius[{i}]"), _particles.LightPosRadius[i]);
+            GL.Uniform4(GL.GetUniformLocation(_pbrProg, $"uLightColorIntensity[{i}]"), _particles.LightColorIntensity[i]);
+        }
+
+        DrawMesh(mesh);
+    }
+
+    private void DrawFx(GpuMesh mesh, Matrix4 model, Vector4 color, float mode, bool additive)
+    {
+        GL.Enable(EnableCap.Blend);
+        GL.BlendFunc(BlendingFactor.SrcAlpha, additive ? BlendingFactor.One : BlendingFactor.OneMinusSrcAlpha);
+        GL.DepthMask(false);
+        GL.UseProgram(_fxProg);
+        GL.UniformMatrix4(GL.GetUniformLocation(_fxProg, "uModel"), false, ref model);
+        GL.UniformMatrix4(GL.GetUniformLocation(_fxProg, "uViewProj"), false, ref _viewProj);
+        GL.Uniform3(GL.GetUniformLocation(_fxProg, "uCamPos"), _camPos);
+        GL.Uniform4(GL.GetUniformLocation(_fxProg, "uFxColor"), color);
+        GL.Uniform1(GL.GetUniformLocation(_fxProg, "uTime"), _time);
+        GL.Uniform1(GL.GetUniformLocation(_fxProg, "uMode"), mode);
+        DrawMesh(mesh);
+        GL.DepthMask(true);
+        GL.Disable(EnableCap.Blend);
+    }
+
+    private void ProjectEntity(SpaceEntity e, GameState s, Vector3 offset)
+    {
+        float ex = e.X + offset.X, ey = e.Y + offset.Y, ez = e.Z + offset.Z;
+        var clip = new Vector4(ex, ey, ez, 1f) * _viewProj;
+        bool visible = clip.W > 0.1f;
+        float sx = 0f, sy = 0f;
+        if (visible)
+        {
+            float ndcX = clip.X / clip.W;
+            float ndcY = clip.Y / clip.W;
+            visible = ndcX >= -1.1f && ndcX <= 1.1f && ndcY >= -1.1f && ndcY <= 1.1f;
+            sx = (ndcX * 0.5f + 0.5f) * _fbWidth;
+            sy = (1f - (ndcY * 0.5f + 0.5f)) * _fbHeight;
+        }
+        float dist = Voidforge.Engine.GameEngine.Dist(s.ShipX, s.ShipY, s.ShipZ, ex, ey, ez);
+        ProjectedEntities.Add(new ProjectedEntity(e.Id, sx, sy, visible, dist));
+    }
+
+    private static void DrawMesh(GpuMesh m)
+    {
+        GL.BindVertexArray(m.Vao);
+        GL.DrawArrays(PrimitiveType.Triangles, 0, m.VertexCount);
+    }
+
+    private static GpuMesh UploadMesh(MeshData data)
+    {
+        int vao = GL.GenVertexArray();
+        int vbo = GL.GenBuffer();
+        GL.BindVertexArray(vao);
+        GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
+        GL.BufferData(BufferTarget.ArrayBuffer, data.Vertices.Length * sizeof(float), data.Vertices, BufferUsageHint.StaticDraw);
+        SetupPbrVertexLayout();
+        GL.BindVertexArray(0);
+        return new GpuMesh(vao, vbo, data.VertexCount);
+    }
+
+    private static void SetupPbrVertexLayout()
+    {
+        int stride = 9 * sizeof(float);
+        GL.EnableVertexAttribArray(0);
+        GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, stride, 0);
+        GL.EnableVertexAttribArray(1);
+        GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, stride, 3 * sizeof(float));
+        GL.EnableVertexAttribArray(2);
+        GL.VertexAttribPointer(2, 2, VertexAttribPointerType.Float, false, stride, 6 * sizeof(float));
+        GL.EnableVertexAttribArray(3);
+        GL.VertexAttribPointer(3, 1, VertexAttribPointerType.Float, false, stride, 8 * sizeof(float));
+    }
+
+    private static int CreateHdrTex(int w, int h)
+    {
+        int tex = GL.GenTexture();
+        GL.BindTexture(TextureTarget.Texture2D, tex);
+        GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba16f, w, h, 0, PixelFormat.Rgba, PixelType.Float, IntPtr.Zero);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
+        return tex;
+    }
+
+    private static int CreateProgram(string vsSrc, string fsSrc)
+    {
+        int vs = CompileShader(ShaderType.VertexShader, vsSrc);
+        int fs = CompileShader(ShaderType.FragmentShader, fsSrc);
+        int prog = GL.CreateProgram();
+        GL.AttachShader(prog, vs);
+        GL.AttachShader(prog, fs);
+        GL.LinkProgram(prog);
+        GL.GetProgram(prog, GetProgramParameterName.LinkStatus, out int ok);
+        if (ok == 0) throw new Exception("Shader link failed: " + GL.GetProgramInfoLog(prog));
+        GL.DeleteShader(vs);
+        GL.DeleteShader(fs);
+        return prog;
+    }
+
+    private static int CompileShader(ShaderType type, string src)
+    {
+        int s = GL.CreateShader(type);
+        GL.ShaderSource(s, src);
+        GL.CompileShader(s);
+        GL.GetShader(s, ShaderParameter.CompileStatus, out int ok);
+        if (ok == 0) throw new Exception($"{type} compile failed: " + GL.GetShaderInfoLog(s));
+        return s;
+    }
+
+    private void ReleaseFbos()
+    {
+        if (_msaaFbo != 0) { GL.DeleteFramebuffer(_msaaFbo); _msaaFbo = 0; }
+        if (_msaaColorRbo != 0) { GL.DeleteRenderbuffer(_msaaColorRbo); _msaaColorRbo = 0; }
+        if (_msaaDepthRbo != 0) { GL.DeleteRenderbuffer(_msaaDepthRbo); _msaaDepthRbo = 0; }
+        if (_hdrFbo != 0) { GL.DeleteFramebuffer(_hdrFbo); _hdrFbo = 0; }
+        if (_hdrColorTex != 0) { GL.DeleteTexture(_hdrColorTex); _hdrColorTex = 0; }
+        for (int i = 0; i < 2; i++)
+        {
+            if (_bloomFbo[i] != 0) { GL.DeleteFramebuffer(_bloomFbo[i]); _bloomFbo[i] = 0; }
+            if (_bloomTex[i] != 0) { GL.DeleteTexture(_bloomTex[i]); _bloomTex[i] = 0; }
+        }
+    }
+
+    public void Dispose()
+    {
+        ReleaseFbos();
+        _textures.Dispose();
+        _particles.Dispose();
+        GL.DeleteProgram(_skyboxProg);
+        GL.DeleteProgram(_pbrProg);
+        GL.DeleteProgram(_planetProg);
+        GL.DeleteProgram(_ringProg);
+        GL.DeleteProgram(_fxProg);
+        GL.DeleteProgram(_dustProg);
+        GL.DeleteProgram(_particleProg);
+        GL.DeleteProgram(_bloomExtractProg);
+        GL.DeleteProgram(_blurProg);
+        GL.DeleteProgram(_compositeProg);
+    }
+}
