@@ -58,9 +58,11 @@ Name: "desktopicon"; Description: "Create a &Desktop shortcut"; GroupDescription
 Source: "$DeployDir\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Voidforge"; Filename: "{app}\Voidforge.exe"; IconFilename: "{app}\icon.ico"
-Name: "{group}\Uninstall Voidforge"; Filename: "{uninstallexe}"
+Name: "{autoprograms}\Voidforge"; Filename: "{app}\Voidforge.exe"; IconFilename: "{app}\icon.ico"
 Name: "{autodesktop}\Voidforge"; Filename: "{app}\Voidforge.exe"; IconFilename: "{app}\icon.ico"; Tasks: desktopicon
+
+[InstallDelete]
+Type: filesandordirs; Name: "{autoprograms}\Voidforge"
 
 [Registry]
 Root: HKCU; Subkey: "Software\xPrograms\Voidforge"; ValueType: string; ValueName: "InstallPath"; ValueData: "{app}"; Flags: uninsdeletekey

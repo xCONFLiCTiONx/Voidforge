@@ -253,7 +253,7 @@ public class GalaxyAndEconomyTest
     }
 
     [Fact]
-    public void SelectingAsteroid_RetargetsActiveMiningLaserToSelectedRock()
+    public void EveStyleTargeting_SelectingRockDoesNotHijackActiveMiner_AndDepletedRockExplodesToNextLockedRock()
     {
         var engine = new GameEngine();
         var s = engine.State;
@@ -271,22 +271,41 @@ public class GalaxyAndEconomyTest
         Assert.True(rocks.Count >= 2);
         var rockA = rocks[0];
         var rockB = rocks[1];
+        // Place rockA right in range with low units and clear ore hold so test is deterministic
+        s.OreHold.Clear();
+        s.MoonHold.Clear();
+        s.LootHold.Clear();
+        s.Capacitor = s.MaxCapacitor;
+        rockA.X = s.ShipX + 4f; rockA.Y = s.ShipY; rockA.Z = s.ShipZ;
+        rockA.RemainingUnits = 1;
+        rockB.X = s.ShipX - 4f; rockB.Y = s.ShipY; rockB.Z = s.ShipZ;
 
-        // Activate miner on rockA
-        engine.SelectEntity(rockA.Id);
+        // Lock both rocks
+        s.LockedEntityIds.Clear();
+        engine.ToggleLockEntity(rockA.Id);
+        engine.ToggleLockEntity(rockB.Id);
+
+        // Select rockA and activate miner -> mines rockA
         var miner = s.Modules.First(m => GameCatalog.ModuleById[m.ModuleId].Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner);
-        if (!miner.Active) engine.ToggleModule(miner.SlotIndex);
+        if (miner.Active) engine.ToggleModule(miner.SlotIndex);
+        engine.SelectEntity(rockA.Id);
+        engine.ToggleModule(miner.SlotIndex);
         Assert.Equal(rockA.Id, miner.TargetEntityId);
 
-        // Now select rockB -> active miner must immediately retarget rockB!
+        // Selecting rockB must NOT hijack the already-active miner on rockA!
         engine.SelectEntity(rockB.Id);
-        Assert.Equal(rockB.Id, miner.TargetEntityId);
+        Assert.Equal(rockA.Id, miner.TargetEntityId);
 
-        // Toggle off and back on with rockB selected -> must target rockB, not rockA
-        engine.ToggleModule(miner.SlotIndex);
-        Assert.False(miner.Active);
-        Assert.Null(miner.TargetEntityId);
-        engine.ToggleModule(miner.SlotIndex);
+        // Tick until rockA completes its cycle (14-22s) and explodes -> miner must automatically advance to locked rockB!
+        s.FlightMode = FlightMode.Idle;
+        for (int i = 0; i < 260 && s.Entities.Contains(rockA); i++)
+            engine.Tick(0.1f);
+
+        Assert.DoesNotContain(rockA, s.Entities);
+        Assert.NotEmpty(s.Explosions);
+
+        // Next tick picks up the next locked rock (rockB)
+        engine.Tick(0.1f);
         Assert.True(miner.Active);
         Assert.Equal(rockB.Id, miner.TargetEntityId);
     }

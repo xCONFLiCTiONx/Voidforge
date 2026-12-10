@@ -801,24 +801,48 @@ public sealed class GameEngine
             // Continuous beam visual for active miners
             if (def.Category == ModuleCategory.MiningLaser || def.Category == ModuleCategory.StripMiner)
             {
-                var rock = ResolveTarget(s, m, EntityType.Asteroid);
-                if (rock == null || rock.RemainingUnits <= 0)
+                var rock = m.TargetEntityId != null
+                    ? s.Entities.FirstOrDefault(e => e.Id == m.TargetEntityId && e.Type == EntityType.Asteroid && e.RemainingUnits > 0)
+                    : null;
+
+                if (rock == null)
                 {
-                    if (s.Settings.AutoMineNext)
+                    // Previous rock exploded/depleted: advance to next LOCKED asteroid first!
+                    var alreadyTargeted = new HashSet<string>(
+                        s.Modules.Where(x => x.Active && x.SlotIndex != m.SlotIndex && x.TargetEntityId != null)
+                                 .Select(x => x.TargetEntityId!));
+
+                    var lockedRocks = s.LockedEntityIds
+                        .Select(id => s.Entities.FirstOrDefault(e => e.Id == id && e.Type == EntityType.Asteroid && e.RemainingUnits > 0))
+                        .Where(e => e != null)
+                        .Cast<SpaceEntity>()
+                        .ToList();
+
+                    rock = lockedRocks.FirstOrDefault(r => !alreadyTargeted.Contains(r.Id))
+                           ?? lockedRocks.FirstOrDefault();
+
+                    if (rock == null && s.Settings.AutoMineNext)
                     {
                         rock = s.Entities
                             .Where(e => e.Type == EntityType.Asteroid && e.RemainingUnits > 0)
                             .OrderBy(e => Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z))
                             .FirstOrDefault();
-                        if (rock != null)
-                        {
-                            m.TargetEntityId = rock.Id;
-                            if (!s.LockedEntityIds.Contains(rock.Id) && s.LockedEntityIds.Count < s.ActiveShip.MaxTargets)
-                                s.LockedEntityIds.Add(rock.Id);
-                            s.SelectedEntityId = rock.Id;
-                        }
+                        if (rock != null && !s.LockedEntityIds.Contains(rock.Id) && s.LockedEntityIds.Count < s.ActiveShip.MaxTargets)
+                            s.LockedEntityIds.Add(rock.Id);
                     }
-                    if (rock == null) { m.Active = false; m.CycleProgress = 0f; continue; }
+
+                    if (rock != null)
+                    {
+                        m.TargetEntityId = rock.Id;
+                    }
+                    else
+                    {
+                        m.Active = false;
+                        m.CycleProgress = 0f;
+                        m.TargetEntityId = null;
+                        s.Beams.RemoveAll(b => b.Id == $"mine_{m.SlotIndex}");
+                        continue;
+                    }
                 }
 
                 float dRock = Dist(s.ShipX, s.ShipY, s.ShipZ, rock.X, rock.Y, rock.Z) - rock.Radius;
@@ -881,10 +905,19 @@ public sealed class GameEngine
 
                     if (rock.RemainingUnits <= 0)
                     {
-                        s.Explosions.Add(new ExplosionVfx { X = rock.X, Y = rock.Y, Z = rock.Z, Radius = rock.Radius * 1.4f, R = oreInfo.R, G = oreInfo.G, B = oreInfo.B, MaxAge = 1.1f });
+                        s.Explosions.Add(new ExplosionVfx
+                        {
+                            X = rock.X, Y = rock.Y, Z = rock.Z,
+                            Radius = Math.Max(3.2f, rock.Radius * 2.2f),
+                            R = oreInfo.R, G = oreInfo.G, B = oreInfo.B,
+                            MaxAge = 1.4f
+                        });
                         s.Entities.Remove(rock);
                         s.LockedEntityIds.Remove(rock.Id);
-                        AppendLog($"Asteroid depleted: {oreInfo.DisplayName} rock shattered.", 0xFFFAAD3F);
+                        if (s.SelectedEntityId == rock.Id) s.SelectedEntityId = s.LockedEntityIds.FirstOrDefault();
+                        s.Beams.RemoveAll(b => b.Id == $"mine_{m.SlotIndex}");
+                        m.TargetEntityId = null;
+                        AppendLog($"Asteroid depleted: {oreInfo.DisplayName} rock shattered!", 0xFFFAAD3F);
                     }
                     break;
                 }
@@ -892,8 +925,24 @@ public sealed class GameEngine
                 case ModuleCategory.Turret:
                 case ModuleCategory.Missile:
                 {
-                    var rat = ResolveTarget(s, m, EntityType.PirateRat);
-                    if (rat == null) break;
+                    var rat = m.TargetEntityId != null
+                        ? s.Entities.FirstOrDefault(e => e.Id == m.TargetEntityId && e.Type == EntityType.PirateRat)
+                        : null;
+                    if (rat == null)
+                    {
+                        rat = s.LockedEntityIds
+                            .Select(id => s.Entities.FirstOrDefault(e => e.Id == id && e.Type == EntityType.PirateRat))
+                            .FirstOrDefault(e => e != null);
+                        if (rat != null)
+                            m.TargetEntityId = rat.Id;
+                        else
+                        {
+                            m.Active = false;
+                            m.CycleProgress = 0f;
+                            m.TargetEntityId = null;
+                            break;
+                        }
+                    }
                     float dist = Dist(s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z);
                     if (dist > def.RangeKm + 6f) break;
 
@@ -975,6 +1024,20 @@ public sealed class GameEngine
                 UpsertBeam(s, "drone_mine", s.ShipX - 1.2f, s.ShipY + 0.7f, s.ShipZ, rock.X, rock.Y, rock.Z,
                     0.22f, 0.95f, 0.65f, 0.12f, true, 0.55f);
                 _dirty = true;
+                if (rock.RemainingUnits <= 0)
+                {
+                    s.Explosions.Add(new ExplosionVfx
+                    {
+                        X = rock.X, Y = rock.Y, Z = rock.Z,
+                        Radius = Math.Max(3.2f, rock.Radius * 2.2f),
+                        R = oreInfo.R, G = oreInfo.G, B = oreInfo.B,
+                        MaxAge = 1.4f
+                    });
+                    s.Entities.Remove(rock);
+                    s.LockedEntityIds.Remove(rock.Id);
+                    if (s.SelectedEntityId == rock.Id) s.SelectedEntityId = s.LockedEntityIds.FirstOrDefault();
+                    AppendLog($"Asteroid depleted: {oreInfo.DisplayName} rock shattered!", 0xFFFAAD3F);
+                }
             }
         }
     }
@@ -1206,32 +1269,7 @@ public sealed class GameEngine
     {
         lock (_lock)
         {
-            var s = State;
-            s.SelectedEntityId = entityId;
-            if (entityId == null) return;
-
-            var ent = s.Entities.FirstOrDefault(e => e.Id == entityId);
-            if (ent == null) return;
-
-            // Retarget active mining lasers to selected asteroid, or active weapons to selected pirate
-            if (ent.Type is EntityType.Asteroid or EntityType.PirateRat)
-            {
-                bool retargeted = false;
-                foreach (var m in s.Modules)
-                {
-                    if (!m.Active || !GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def)) continue;
-                    bool isMiner = def.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner;
-                    bool isWeapon = def.Category is ModuleCategory.Turret or ModuleCategory.Missile;
-                    if ((ent.Type == EntityType.Asteroid && isMiner) || (ent.Type == EntityType.PirateRat && isWeapon))
-                    {
-                        m.TargetEntityId = ent.Id;
-                        if (isMiner) s.Beams.RemoveAll(b => b.Id == $"mine_{m.SlotIndex}");
-                        retargeted = true;
-                    }
-                }
-                if (retargeted && !s.LockedEntityIds.Contains(ent.Id) && s.LockedEntityIds.Count < s.ActiveShip.MaxTargets)
-                    s.LockedEntityIds.Add(ent.Id);
-            }
+            State.SelectedEntityId = entityId;
         }
     }
 
