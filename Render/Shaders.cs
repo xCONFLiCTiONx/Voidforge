@@ -70,40 +70,40 @@ void main() {
     vec4 world = uInvViewProj * ndc;
     vec3 dir = normalize(world.xyz / world.w);
 
-    vec3 col = vec3(0.006, 0.008, 0.014);
+    vec3 col = vec3(0.001, 0.0015, 0.003);
 
-    // Rich tilted Milky Way galactic band + multi-octave colorful nebulae
-    float galPlane = exp(-abs(dir.y * 0.80 + dir.x * 0.36 - dir.z * 0.24) * 4.8);
+    // Ominous dark Milky Way dust band + subtle deep-space nebulae
+    float galPlane = exp(-abs(dir.y * 0.80 + dir.x * 0.36 - dir.z * 0.24) * 5.6);
     float n1 = fbm(dir * 2.3 + vec3(0.0, uTime * 0.003, 0.0));
     float n2 = fbm(dir * 5.1 - vec3(uTime * 0.002, 0.0, 0.0));
-    float darkLane = smoothstep(0.42, 0.72, fbm(dir * 3.8 + vec3(4.1, 1.9, -2.3)));
-    float dust = smoothstep(0.32, 0.82, n1 * 0.65 + n2 * 0.35);
+    float darkLane = smoothstep(0.36, 0.68, fbm(dir * 3.8 + vec3(4.1, 1.9, -2.3)));
+    float dust = smoothstep(0.42, 0.86, n1 * 0.65 + n2 * 0.35);
 
-    vec3 nebA = uNebulaColor * 1.55;
-    vec3 nebB = vec3(uNebulaColor.b * 0.95, uNebulaColor.r * 0.55 + 0.08, uNebulaColor.g * 1.15 + 0.14);
-    col += mix(nebB, nebA, n2) * dust * (0.28 + galPlane * 1.05) * (1.0 - darkLane * 0.45);
-    col += uNebulaColor * pow(max(0.0, n1 - 0.46), 2.0) * 1.55;
+    vec3 nebA = uNebulaColor * 0.52;
+    vec3 nebB = vec3(uNebulaColor.b * 0.32, uNebulaColor.r * 0.18 + 0.015, uNebulaColor.g * 0.38 + 0.03);
+    col += mix(nebB, nebA, n2) * dust * (0.08 + galPlane * 0.42) * (1.0 - darkLane * 0.82);
+    col += uNebulaColor * pow(max(0.0, n1 - 0.56), 2.4) * 0.55;
 
-    // 4-tier crisp starfield
-    col += starLayer(dir, 130.0, 0.986, 1.85);
-    col += starLayer(dir, 230.0, 0.990, 1.25);
-    col += starLayer(dir, 360.0, 0.993, 0.75);
-    col += starLayer(dir, 520.0, 0.995, 0.45);
+    // 4-tier crisp pinprick starfield in pitch-black void
+    col += starLayer(dir, 135.0, 0.988, 1.55);
+    col += starLayer(dir, 235.0, 0.991, 0.95);
+    col += starLayer(dir, 370.0, 0.994, 0.52);
+    col += starLayer(dir, 540.0, 0.996, 0.30);
 
-    // Volumetric Star / Sun + Animated Corona + Anamorphic Streak
+    // Distant Star / Sun + Tight Corona + Subtle Anamorphic Streak
     vec3 sunD = normalize(uSunDir);
     float sDot = max(dot(dir, sunD), 0.0);
-    float sunCore = smoothstep(0.9986, 0.9996, sDot);
+    float sunCore = smoothstep(0.9988, 0.9997, sDot);
     float coronaNoise = 0.85 + 0.15 * fbm(dir * 18.0 + uTime * 0.25);
-    float sunHalo = pow(sDot, 52.0) * 1.45 * coronaNoise + pow(sDot, 9.0) * 0.26;
-    vec3 sunCol = mix(vec3(1.0, 0.52, 0.16), vec3(1.0, 0.96, 0.88), pow(sDot, 10.0));
-    col += sunCol * (sunCore * 7.5 + sunHalo);
+    float sunHalo = pow(sDot, 84.0) * 1.10 * coronaNoise + pow(sDot, 16.0) * 0.07;
+    vec3 sunCol = mix(vec3(1.0, 0.46, 0.14), vec3(1.0, 0.94, 0.84), pow(sDot, 14.0));
+    col += sunCol * (sunCore * 6.0 + sunHalo);
 
     vec3 rightAxis = normalize(cross(vec3(0.0, 1.0, 0.0), sunD));
     float hAlign = abs(dot(dir, rightAxis));
     float vAlign = abs(dot(dir, normalize(cross(sunD, rightAxis))));
-    float flare = exp(-vAlign * 105.0) * exp(-hAlign * 4.2) * smoothstep(0.45, 0.99, sDot);
-    col += vec3(1.0, 0.65, 0.28) * flare * 1.15;
+    float flare = exp(-vAlign * 140.0) * exp(-hAlign * 6.5) * smoothstep(0.65, 0.99, sDot);
+    col += vec3(1.0, 0.58, 0.22) * flare * 0.55;
 
     if (uWarpFactor > 0.01) {
         vec3 wFwd = normalize(uWarpDir);
@@ -281,8 +281,8 @@ void main() {
         }
     }
 
-    // 1. Direct Starlight
-    vec3 starRad = vec3(3.1, 2.65, 2.25);
+    // 1. Harsh Direct Starlight (high contrast against deep-space shadow)
+    vec3 starRad = vec3(2.35, 1.98, 1.68);
     vec3 Lo = evalPbrLight(N, V, Lsun, starRad, albedo, metallic, roughness);
 
     // 2. Dynamic Point Lights (explosions, mining beams, engine glow!)
@@ -299,13 +299,13 @@ void main() {
         }
     }
 
-    // 3. Procedural Space IBL (Nebula Hemisphere + Metallic Environment Reflection + Rim Fresnel)
+    // 3. Dark Deep-Space IBL (deep shadowed dark-sides + subtle razor rim glint)
     vec3 R = reflect(-V, N);
-    float envSpec = pow(max(dot(R, Lsun), 0.0), mix(48.0, 4.0, roughness)) * (0.4 + metallic * 0.9);
-    vec3 hemi = mix(uNebulaColor * 0.22, uNebulaColor * 0.78 + vec3(0.11), N.y * 0.5 + 0.5);
-    vec3 ambient = (albedo * hemi * 0.62 + uNebulaColor * envSpec * 0.8) * ao;
-    float rim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 3.2);
-    vec3 rimCol = mix(uNebulaColor * 1.5, vec3(1.0, 0.62, 0.25), 0.30) * rim * 0.62;
+    float envSpec = pow(max(dot(R, Lsun), 0.0), mix(56.0, 6.0, roughness)) * (0.25 + metallic * 0.65);
+    vec3 hemi = mix(uNebulaColor * 0.035, uNebulaColor * 0.14 + vec3(0.016), N.y * 0.5 + 0.5);
+    vec3 ambient = (albedo * hemi * 0.28 + uNebulaColor * envSpec * 0.28) * ao;
+    float rim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 4.4);
+    vec3 rimCol = mix(uNebulaColor * 0.75, vec3(0.95, 0.52, 0.18), 0.25) * rim * 0.24;
 
     vec3 color = ambient + Lo + rimCol + emissive;
     color += vec3(1.8, 0.58, 0.20) * uHitFlash;
@@ -351,13 +351,13 @@ void main() {
     vec3 B = cross(N, T);
     vec3 Np = normalize(N + (T * texN.x + B * texN.y) * 0.35);
 
-    vec3 surface = mix(texCol, texCol * (uNebulaColor * 1.4 + vec3(0.55)), 0.42);
+    vec3 surface = mix(texCol * 0.65, texCol * (uNebulaColor * 0.75 + vec3(0.24)), 0.42);
     float NdotL = max(dot(Np, L), 0.0);
-    float wrap = smoothstep(-0.16, 0.85, dot(Np, L));
-    float rim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 3.4);
-    vec3 atmo = mix(vec3(0.28, 0.66, 1.0), vec3(1.0, 0.62, 0.24), 0.35) * rim * (0.30 + 1.55 * NdotL);
+    float wrap = smoothstep(-0.04, 0.78, dot(Np, L));
+    float rim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 4.4);
+    vec3 atmo = mix(vec3(0.18, 0.48, 0.85), vec3(0.95, 0.48, 0.16), 0.35) * rim * (0.04 + 1.15 * NdotL);
 
-    vec3 color = surface * (0.03 + wrap * 1.85) + atmo;
+    vec3 color = surface * (0.004 + wrap * 1.35) + atmo;
     FragColor = vec4(color, 1.0);
 }";
 
@@ -393,9 +393,9 @@ void main() {
         shadow = smoothstep(rSq * 0.94, rSq * 1.06, distSq);
     }
 
-    float alpha = bands * cassini * edgeFade * 0.68;
-    vec3 col = mix(vec3(0.72, 0.62, 0.50), uNebulaColor * 1.3 + vec3(0.42), 0.35) * (0.65 + 0.45 * bands);
-    col *= (0.08 + 0.92 * shadow);
+    float alpha = bands * cassini * edgeFade * 0.56;
+    vec3 col = mix(vec3(0.46, 0.40, 0.34), uNebulaColor * 0.75 + vec3(0.22), 0.35) * (0.52 + 0.42 * bands);
+    col *= (0.015 + 0.985 * shadow);
     FragColor = vec4(col, alpha);
 }";
 
@@ -558,11 +558,11 @@ void main() {
     if (any(isnan(bloom)) || any(isinf(bloom))) bloom = vec3(0.0);
     vec3 hdr = max(scene, vec3(0.0)) + max(bloom, vec3(0.0)) * uBloomIntensity;
 
-    vec3 mapped = ACESFilm(hdr * 1.08);
+    vec3 mapped = ACESFilm(hdr * 0.84);
     mapped = pow(mapped, vec3(1.0 / 2.2));
 
-    float vig = smoothstep(0.95, 0.34, dist);
-    mapped *= mix(0.78, 1.0, vig);
+    float vig = smoothstep(0.92, 0.28, dist);
+    mapped *= mix(0.60, 1.0, vig);
 
     FragColor = vec4(mapped, 1.0);
 }";

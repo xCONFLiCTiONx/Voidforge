@@ -276,7 +276,7 @@ public sealed class SpaceRenderer : IDisposable
         // ===== PASS 1: 4x MSAA HDR SCENE =====
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, _msaaFbo);
         GL.Viewport(0, 0, _fbWidth, _fbHeight);
-        GL.ClearColor(0.01f, 0.01f, 0.02f, 1f);
+        GL.ClearColor(0.002f, 0.002f, 0.004f, 1f);
         GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
         // 1. 4K Volumetric Deep-Space Skybox
@@ -338,7 +338,7 @@ public sealed class SpaceRenderer : IDisposable
             GL.ActiveTexture(TextureUnit.Texture0);
             GL.BindTexture(TextureTarget.Texture2D, _hdrColorTex);
             GL.Uniform1(GL.GetUniformLocation(_bloomExtractProg, "uSceneTex"), 0);
-            GL.Uniform1(GL.GetUniformLocation(_bloomExtractProg, "uThreshold"), 0.85f);
+            GL.Uniform1(GL.GetUniformLocation(_bloomExtractProg, "uThreshold"), 1.08f);
             GL.BindVertexArray(_emptyVao);
             GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
 
@@ -436,8 +436,8 @@ public sealed class SpaceRenderer : IDisposable
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
         }
 
-        DrawPbr(_shipMeshes[shape], model, new Vector3(0.72f, 0.74f, 0.78f), new Vector3(0.96f, 0.52f, 0.14f),
-            0.78f, 0.28f, false, s.ShieldHitFlash * 0.4f, cloakAlpha, nebulaCol, sunDir);
+        DrawPbr(_shipMeshes[shape], model, new Vector3(0.50f, 0.53f, 0.58f), new Vector3(0.96f, 0.52f, 0.14f),
+            0.82f, 0.30f, false, s.ShieldHitFlash * 0.4f, cloakAlpha, nebulaCol, sunDir);
 
         if (cloakAlpha < 0.99f) GL.Disable(EnableCap.Blend);
 
@@ -491,8 +491,8 @@ public sealed class SpaceRenderer : IDisposable
                           * Matrix4.CreateRotationY(_time * 0.08f + e.Seed)
                           * Matrix4.CreateRotationX(e.Seed * 0.7f + _time * 0.03f)
                           * Matrix4.CreateTranslation(pos);
-                DrawPbr(_asteroidMeshes[variant], model, new Vector3(0.32f, 0.30f, 0.32f), new Vector3(ore.R, ore.G, ore.B),
-                    0.2f, 0.82f, true, e.HitFlash, 1f, nebulaCol, sunDir);
+                DrawPbr(_asteroidMeshes[variant], model, new Vector3(0.18f, 0.17f, 0.19f), new Vector3(ore.R, ore.G, ore.B),
+                    0.18f, 0.86f, true, e.HitFlash, 1f, nebulaCol, sunDir);
                 break;
             }
 
@@ -511,18 +511,18 @@ public sealed class SpaceRenderer : IDisposable
                 float scale = e.Radius / 6.8f;
                 var coreModel = Matrix4.CreateScale(scale) * Matrix4.CreateRotationY(_time * 0.05f) * Matrix4.CreateTranslation(pos);
                 var ringModel = Matrix4.CreateScale(scale) * Matrix4.CreateRotationY(-_time * 0.14f) * Matrix4.CreateTranslation(pos);
-                DrawPbr(_citadelMesh, coreModel, new Vector3(0.58f, 0.62f, 0.68f), new Vector3(0.96f, 0.56f, 0.16f),
-                    0.82f, 0.26f, false, 0f, 1f, nebulaCol, sunDir);
-                DrawPbr(_citadelRingMesh, ringModel, new Vector3(0.48f, 0.52f, 0.58f), new Vector3(0.24f, 0.82f, 1.0f),
-                    0.82f, 0.28f, false, 0f, 1f, nebulaCol, sunDir);
+                DrawPbr(_citadelMesh, coreModel, new Vector3(0.38f, 0.41f, 0.47f), new Vector3(0.96f, 0.56f, 0.16f),
+                    0.85f, 0.28f, false, 0f, 1f, nebulaCol, sunDir);
+                DrawPbr(_citadelRingMesh, ringModel, new Vector3(0.30f, 0.34f, 0.40f), new Vector3(0.24f, 0.82f, 1.0f),
+                    0.85f, 0.30f, false, 0f, 1f, nebulaCol, sunDir);
                 break;
             }
 
             case EntityType.Stargate:
             {
                 var model = Matrix4.CreateScale(e.Radius / 5.2f) * Matrix4.CreateRotationZ(_time * 0.18f) * Matrix4.CreateTranslation(pos);
-                DrawPbr(_stargateMesh, model, new Vector3(0.55f, 0.60f, 0.68f), new Vector3(0.28f, 0.78f, 1.0f),
-                    0.85f, 0.24f, false, 0f, 1f, nebulaCol, sunDir);
+                DrawPbr(_stargateMesh, model, new Vector3(0.36f, 0.40f, 0.48f), new Vector3(0.28f, 0.78f, 1.0f),
+                    0.86f, 0.26f, false, 0f, 1f, nebulaCol, sunDir);
                 DrawFx(_portalMesh, model, new Vector4(0.22f, 0.68f, 1.0f, 0.85f), 1f, additive: true);
                 break;
             }

@@ -86,10 +86,10 @@ void main() {
         // Voidforge Dark Gray + Warm Orange Design System
         c[(int)ImGuiCol.Text]                 = new(0.957f, 0.957f, 0.961f, 1.00f); // #F4F4F5
         c[(int)ImGuiCol.TextDisabled]         = new(0.631f, 0.631f, 0.667f, 1.00f); // #A1A1AA
-        c[(int)ImGuiCol.WindowBg]             = new(0.071f, 0.071f, 0.078f, 0.90f); // #121214 glass
-        c[(int)ImGuiCol.ChildBg]              = new(0.102f, 0.102f, 0.118f, 0.86f); // #1A1A1E
-        c[(int)ImGuiCol.PopupBg]              = new(0.082f, 0.082f, 0.094f, 0.96f); // #151518
-        c[(int)ImGuiCol.Border]               = new(0.173f, 0.173f, 0.200f, 0.95f); // #2C2C33
+        c[(int)ImGuiCol.WindowBg]             = new(0.039f, 0.039f, 0.047f, 0.92f); // deep void glass
+        c[(int)ImGuiCol.ChildBg]              = new(0.059f, 0.059f, 0.071f, 0.88f); // dark slate
+        c[(int)ImGuiCol.PopupBg]              = new(0.047f, 0.047f, 0.059f, 0.96f);
+        c[(int)ImGuiCol.Border]               = new(0.145f, 0.145f, 0.175f, 0.95f);
         c[(int)ImGuiCol.FrameBg]              = new(0.133f, 0.133f, 0.153f, 0.95f); // #222227
         c[(int)ImGuiCol.FrameBgHovered]       = new(0.169f, 0.106f, 0.055f, 1.00f); // #2B1B0E
         c[(int)ImGuiCol.FrameBgActive]        = new(0.953f, 0.502f, 0.125f, 0.45f); // #F38020
