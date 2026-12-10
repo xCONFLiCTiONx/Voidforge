@@ -936,11 +936,16 @@ public sealed class GameEngine
         float droneSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.DroneOps, 1) - 1) * 0.10f;
         int count = s.ActiveShip.DroneBandwidth;
 
-        // Priority 1: Defend against nearest Pirate Rat
-        var rat = s.Entities
-            .Where(e => e.Type == EntityType.PirateRat)
-            .OrderBy(e => Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z))
-            .FirstOrDefault();
+        // Priority 1: Defend against selected Pirate Rat (or nearest Pirate Rat)
+        var selRat = s.SelectedEntityId != null
+            ? s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId && e.Type == EntityType.PirateRat)
+            : null;
+        var rat = (selRat != null && Dist(s.ShipX, s.ShipY, s.ShipZ, selRat.X, selRat.Y, selRat.Z) <= 38f)
+            ? selRat
+            : s.Entities
+                .Where(e => e.Type == EntityType.PirateRat)
+                .OrderBy(e => Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z))
+                .FirstOrDefault();
 
         if (rat != null && Dist(s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z) <= 38f)
         {
@@ -951,8 +956,11 @@ public sealed class GameEngine
             return;
         }
 
-        // Priority 2: Assist mining locked asteroid
-        var rock = s.Entities.FirstOrDefault(e => e.Type == EntityType.Asteroid && s.LockedEntityIds.Contains(e.Id));
+        // Priority 2: Assist mining selected asteroid (or locked asteroid)
+        var rock = (s.SelectedEntityId != null
+            ? s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId && e.Type == EntityType.Asteroid)
+            : null)
+            ?? s.Entities.FirstOrDefault(e => e.Type == EntityType.Asteroid && s.LockedEntityIds.Contains(e.Id));
         if (rock != null && rock.OreType != null && Dist(s.ShipX, s.ShipY, s.ShipZ, rock.X, rock.Y, rock.Z) <= 28f)
         {
             var oreInfo = ResourceCatalog.Ore(rock.OreType.Value);
@@ -1196,7 +1204,35 @@ public sealed class GameEngine
 
     public void SelectEntity(string? entityId)
     {
-        lock (_lock) { State.SelectedEntityId = entityId; }
+        lock (_lock)
+        {
+            var s = State;
+            s.SelectedEntityId = entityId;
+            if (entityId == null) return;
+
+            var ent = s.Entities.FirstOrDefault(e => e.Id == entityId);
+            if (ent == null) return;
+
+            // Retarget active mining lasers to selected asteroid, or active weapons to selected pirate
+            if (ent.Type is EntityType.Asteroid or EntityType.PirateRat)
+            {
+                bool retargeted = false;
+                foreach (var m in s.Modules)
+                {
+                    if (!m.Active || !GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def)) continue;
+                    bool isMiner = def.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner;
+                    bool isWeapon = def.Category is ModuleCategory.Turret or ModuleCategory.Missile;
+                    if ((ent.Type == EntityType.Asteroid && isMiner) || (ent.Type == EntityType.PirateRat && isWeapon))
+                    {
+                        m.TargetEntityId = ent.Id;
+                        if (isMiner) s.Beams.RemoveAll(b => b.Id == $"mine_{m.SlotIndex}");
+                        retargeted = true;
+                    }
+                }
+                if (retargeted && !s.LockedEntityIds.Contains(ent.Id) && s.LockedEntityIds.Count < s.ActiveShip.MaxTargets)
+                    s.LockedEntityIds.Add(ent.Id);
+            }
+        }
     }
 
     public void ToggleLockEntity(string entityId)
@@ -1263,6 +1299,8 @@ public sealed class GameEngine
             {
                 m.Active = false;
                 m.CycleProgress = 0f;
+                m.TargetEntityId = null;
+                s.Beams.RemoveAll(b => b.Id == $"mine_{m.SlotIndex}" || b.Id == $"wpn_{m.SlotIndex}");
                 return;
             }
 
@@ -1270,6 +1308,8 @@ public sealed class GameEngine
             {
                 var desiredType = (def.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner)
                     ? EntityType.Asteroid : EntityType.PirateRat;
+                // Always prefer the currently selected entity when activating a module
+                m.TargetEntityId = null;
                 var target = ResolveTarget(s, m, desiredType);
                 if (target == null)
                 {
@@ -2714,14 +2754,14 @@ public sealed class GameEngine
             var t = s.Entities.FirstOrDefault(e => e.Id == m.TargetEntityId && e.Type == desiredType);
             if (t != null) return t;
         }
-        foreach (var id in s.LockedEntityIds)
-        {
-            var t = s.Entities.FirstOrDefault(e => e.Id == id && e.Type == desiredType);
-            if (t != null) return t;
-        }
         if (s.SelectedEntityId != null)
         {
             var t = s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId && e.Type == desiredType);
+            if (t != null) return t;
+        }
+        foreach (var id in s.LockedEntityIds)
+        {
+            var t = s.Entities.FirstOrDefault(e => e.Id == id && e.Type == desiredType);
             if (t != null) return t;
         }
         return null;

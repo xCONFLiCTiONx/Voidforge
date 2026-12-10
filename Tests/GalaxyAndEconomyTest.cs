@@ -251,4 +251,43 @@ public class GalaxyAndEconomyTest
             engine.Tick(0.1f);
         Assert.DoesNotContain(s.Entities, e => e.Type == EntityType.PirateRat);
     }
+
+    [Fact]
+    public void SelectingAsteroid_RetargetsActiveMiningLaserToSelectedRock()
+    {
+        var engine = new GameEngine();
+        var s = engine.State;
+        if (s.FlightMode == FlightMode.Docked) engine.Undock();
+
+        var belt = s.WarpSites.First(w => w.Type == WarpSiteType.AsteroidBelt);
+        if (s.CurrentSiteId != belt.Id)
+        {
+            engine.WarpToSite(belt.Id, 0f);
+            for (int i = 0; i < 300 && s.FlightMode is FlightMode.Aligning or FlightMode.Warping; i++)
+                engine.Tick(0.1f);
+        }
+
+        var rocks = s.Entities.Where(e => e.Type == EntityType.Asteroid).ToList();
+        Assert.True(rocks.Count >= 2);
+        var rockA = rocks[0];
+        var rockB = rocks[1];
+
+        // Activate miner on rockA
+        engine.SelectEntity(rockA.Id);
+        var miner = s.Modules.First(m => GameCatalog.ModuleById[m.ModuleId].Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner);
+        if (!miner.Active) engine.ToggleModule(miner.SlotIndex);
+        Assert.Equal(rockA.Id, miner.TargetEntityId);
+
+        // Now select rockB -> active miner must immediately retarget rockB!
+        engine.SelectEntity(rockB.Id);
+        Assert.Equal(rockB.Id, miner.TargetEntityId);
+
+        // Toggle off and back on with rockB selected -> must target rockB, not rockA
+        engine.ToggleModule(miner.SlotIndex);
+        Assert.False(miner.Active);
+        Assert.Null(miner.TargetEntityId);
+        engine.ToggleModule(miner.SlotIndex);
+        Assert.True(miner.Active);
+        Assert.Equal(rockB.Id, miner.TargetEntityId);
+    }
 }
