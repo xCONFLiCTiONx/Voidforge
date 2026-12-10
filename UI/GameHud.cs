@@ -275,7 +275,7 @@ public sealed class GameHud
                 ? new Vector4(0.96f, 0.30f, 0.30f, 1f)
                 : isSel ? new Vector4(0.98f, 0.68f, 0.25f, 1f) : new Vector4(0.90f, 0.90f, 0.94f, 1f);
             ImGui.PushStyleColor(ImGuiCol.Text, col);
-            if (ImGui.Selectable($"{e.Name} [{d:0.0} km]##lk_{e.Id}", isSel, ImGuiSelectableFlags.None, new Vector2(190f * scale, 0f)))
+            if (ImGui.Selectable($"{e.Name} [{d:0.0} km]###lk_{e.Id}", isSel, ImGuiSelectableFlags.None, new Vector2(190f * scale, 0f)))
                 _engine.SelectEntity(e.Id);
             ImGui.PopStyleColor();
 
@@ -298,7 +298,7 @@ public sealed class GameHud
         var sys = s.CurrentSystem;
         ImGui.SetNextWindowPos(new Vector2(14f * scale, 14f * scale), ImGuiCond.Always);
         ImGui.SetNextWindowBgAlpha(0.84f);
-        ImGui.Begin("##TopLeftHud", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
+        ImGui.Begin("##TopLeftHud", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBringToFrontOnFocus);
 
         UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), "VOIDFORGE");
         ImGui.SameLine();
@@ -316,7 +316,19 @@ public sealed class GameHud
 
         UiTextColored(new Vector4(0.980f, 0.678f, 0.247f, 1f), $"{GameEngine.FormatCr(s.Credits)}");
         ImGui.SameLine();
-        UiTextDisabled($"|  {s.ActiveShip.Name} ({s.ActiveShip.ClassLabel})  |  Hold: {s.OreHoldUsedM3():0.0}/{s.OreHoldCapacityM3():0} m3");
+        UiTextDisabled($"|  {s.ActiveShip.Name} ({s.ActiveShip.ClassLabel})  |");
+        ImGui.SameLine();
+        double holdUsed = s.OreHoldUsedM3();
+        double holdCap = Math.Max(1.0, s.OreHoldCapacityM3());
+        float holdPct = (float)Math.Clamp(holdUsed / holdCap, 0.0, 1.0);
+        var holdCol = holdPct >= 0.98f
+            ? new Vector4(0.96f, 0.28f, 0.28f, 1f)
+            : holdPct >= 0.80f
+                ? new Vector4(0.98f, 0.68f, 0.25f, 1f)
+                : new Vector4(0.65f, 0.85f, 0.96f, 1f);
+        UiTextColored(holdCol, holdPct >= 0.98f
+            ? $"HOLD FULL: {holdUsed:0}/{holdCap:0} m3 (100%)"
+            : $"Hold: {holdUsed:0.0}/{holdCap:0} m3 ({(int)(holdPct * 100)}%)");
 
         ImGui.Spacing();
         if (ImGui.Button("MAP")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.StarMap ? ActiveOverlay.None : ActiveOverlay.StarMap); }
@@ -383,6 +395,22 @@ public sealed class GameHud
             ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.94f, 0.27f, 0.27f, 1f));
             ImGui.Begin("##DangerBanner", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
             UiTextColored(new Vector4(1f, 0.38f, 0.38f, 1f), s.DangerAlertText);
+            ImGui.End();
+            ImGui.PopStyleColor(2);
+            y += 42f * scale;
+        }
+
+        if (s.FlightMode != FlightMode.Docked && s.OreHoldUsedM3() >= s.OreHoldCapacityM3() * 0.98)
+        {
+            float pulse = 0.78f + 0.22f * MathF.Sin(_hudTime * 6f);
+            ImGui.SetNextWindowPos(new Vector2(cx, y), ImGuiCond.Always, new Vector2(0.5f, 0f));
+            ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.30f * pulse, 0.08f, 0.06f, 0.94f));
+            ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.96f, 0.32f, 0.24f, 1f));
+            ImGui.Begin("##HoldFullBanner", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBringToFrontOnFocus);
+            UiTextColored(new Vector4(1f, 0.42f, 0.35f, 1f),
+                $"ORE HOLD FULL ({s.OreHoldUsedM3():0}/{s.OreHoldCapacityM3():0} m3) — RETURN TO CITADEL TO STORE & REFINE");
+            ImGui.SameLine();
+            if (OrangeSmallButton("DOCK CITADEL##holdfull")) { _sound.PlayClick(1.1f); _engine.DockAtCurrentStation(); }
             ImGui.End();
             ImGui.PopStyleColor(2);
             y += 42f * scale;
@@ -466,7 +494,7 @@ public sealed class GameHud
         ImGui.SetNextWindowPos(new Vector2(width - panelW - 14f * scale, 14f * scale), ImGuiCond.Always);
         ImGui.SetNextWindowSize(new Vector2(panelW, panelH), ImGuiCond.Always);
         ImGui.SetNextWindowBgAlpha(0.86f);
-        ImGui.Begin("TACTICAL OVERVIEW", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoCollapse);
+        ImGui.Begin("TACTICAL OVERVIEW", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoBringToFrontOnFocus);
 
         if (ImGui.BeginTabBar("##OverviewTabs"))
         {
@@ -522,28 +550,26 @@ public sealed class GameHud
                 .OrderBy(e => e.Type == EntityType.PirateRat ? 0 : e.Type == EntityType.Station || e.Type == EntityType.Stargate ? 1 : 2)
                 .ThenBy(e => GameEngine.Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z))
                 .ToList();
+            float iconW = 18f * scale;
+            float rowH = MathF.Max(ImGui.GetTextLineHeightWithSpacing(), 20f * scale);
             foreach (var e in sorted)
             {
                 float d = GameEngine.Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z);
                 bool isSel = s.SelectedEntityId == e.Id;
                 bool isLock = s.LockedEntityIds.Contains(e.Id);
-                string prefix = isLock ? "[*] " : "";
                 string extra = e.Type == EntityType.Asteroid ? $" ({e.RemainingUnits})" : "";
-                var col = e.Type switch
-                {
-                    EntityType.PirateRat => new Vector4(0.96f, 0.30f, 0.30f, 1f),
-                    EntityType.Station   => new Vector4(0.20f, 0.85f, 0.45f, 1f),
-                    EntityType.Stargate  => new Vector4(0.25f, 0.78f, 1.0f, 1f),
-                    EntityType.Stash     => new Vector4(0.76f, 0.52f, 1.0f, 1f),
-                    EntityType.SovBeacon => new Vector4(0.98f, 0.68f, 0.25f, 1f),
-                    _                    => new Vector4(0.92f, 0.92f, 0.94f, 1f)
-                };
+                var col = GetEntityColor(e);
+
+                var rowStart = ImGui.GetCursorScreenPos();
                 ImGui.PushStyleColor(ImGuiCol.Text, col);
-                if (ImGui.Selectable($"{prefix}{e.Name}{extra}  —  {d:0.0} km##{e.Id}", isSel))
+                if (ImGui.Selectable($"      {e.Name}{extra}  —  {d:0.0} km###{e.Id}", isSel, ImGuiSelectableFlags.None, new Vector2(0f, rowH)))
                     _engine.SelectEntity(e.Id);
                 if (ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
                     _engine.InteractWithEntity(e.Id);
                 ImGui.PopStyleColor();
+
+                var iconCenter = new Vector2(rowStart.X + iconW * 0.55f, rowStart.Y + rowH * 0.48f);
+                DrawEntityIcon(ImGui.GetWindowDrawList(), iconCenter, 5.5f * scale, e.Type, col, isLock);
             }
             ImGui.EndChild();
         }
@@ -572,6 +598,11 @@ public sealed class GameHud
             {
                 bool here = site.Id == s.CurrentSiteId;
                 float au = _engine.GetSiteDistanceAu(s, site);
+                var siteCol = GetWarpSiteColor(site.Type);
+                var linePos = ImGui.GetCursorScreenPos();
+                float lineH = ImGui.GetTextLineHeight();
+                DrawWarpSiteIcon(ImGui.GetWindowDrawList(), new Vector2(linePos.X + 8f * scale, linePos.Y + lineH * 0.52f), 5.5f * scale, site.Type, siteCol);
+                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 20f * scale);
                 UiTextColored(here ? new Vector4(0.20f, 0.85f, 0.45f, 1f) : new Vector4(0.96f, 0.96f, 0.96f, 1f), site.Name);
                 UiTextDisabled(here ? $"{site.Subtitle}  •  ON GRID" : $"{site.Subtitle}  •  {au:0.1} AU");
                 if (!here)
@@ -617,9 +648,9 @@ public sealed class GameHud
     private void DrawShipWheel(GameState s, int width, int height, float scale)
     {
         float cx = width * 0.5f;
-        float cy = height - 92f * scale;
-        float rOuter = 66f * scale;
-        var dl = ImGui.GetForegroundDrawList();
+        float cy = height - 156f * scale;
+        float rOuter = 64f * scale;
+        var dl = ImGui.GetBackgroundDrawList();
 
         dl.AddCircleFilled(new Vector2(cx, cy), rOuter + 6f * scale, 0xCC121214, 48);
         dl.AddCircle(new Vector2(cx, cy), rOuter + 6f * scale, 0xFF332C2C, 48, 1.5f * scale);
@@ -651,9 +682,32 @@ public sealed class GameHud
         var sz = ImGui.CalcTextSize(spd);
         dl.AddText(new Vector2(cx - sz.X * 0.5f, cy - 8f * scale), 0xFFF5F4F4, spd);
 
-        ImGui.SetNextWindowPos(new Vector2(cx, height - 14f * scale), ImGuiCond.Always, new Vector2(0.5f, 1f));
-        ImGui.SetNextWindowBgAlpha(0.84f);
-        ImGui.Begin("##FlightBar", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
+        ImGui.SetNextWindowPos(new Vector2(cx, height - 12f * scale), ImGuiCond.Always, new Vector2(0.5f, 1f));
+        ImGui.SetNextWindowBgAlpha(0.88f);
+        ImGui.Begin("##FlightBar", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBringToFrontOnFocus);
+
+        // Prominent Ore Hold progress bar right above flight controls
+        double holdUsed = s.OreHoldUsedM3();
+        double holdCap = Math.Max(1.0, s.OreHoldCapacityM3());
+        float holdPct = (float)Math.Clamp(holdUsed / holdCap, 0.0, 1.0);
+        bool holdFull = holdPct >= 0.98f;
+        var barCol = holdFull
+            ? new Vector4(0.94f, 0.24f, 0.24f, 1f)
+            : holdPct >= 0.80f
+                ? new Vector4(0.98f, 0.68f, 0.22f, 1f)
+                : new Vector4(0.953f, 0.502f, 0.125f, 1f);
+        ImGui.PushStyleColor(ImGuiCol.PlotHistogram, barCol);
+        string holdLabel = holdFull
+            ? $"ORE HOLD FULL: {holdUsed:0} / {holdCap:0} m3 (100%)"
+            : $"ORE HOLD: {holdUsed:0.0} / {holdCap:0} m3 ({(int)(holdPct * 100)}%)";
+        ImGui.ProgressBar(holdPct, new Vector2(holdFull ? 320f * scale : 395f * scale, 16f * scale), holdLabel);
+        ImGui.PopStyleColor();
+        if (holdFull)
+        {
+            ImGui.SameLine();
+            if (OrangeSmallButton("DOCK##barhold")) { _sound.PlayClick(1.1f); _engine.DockAtCurrentStation(); }
+        }
+
         if (ImGui.SmallButton("STOP")) { _sound.PlayClick(0.85f); _engine.SetFlightMode(FlightMode.Idle); }
         ImGui.SameLine();
         if (ImGui.SmallButton("ORBIT")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Orbit); }
@@ -680,8 +734,17 @@ public sealed class GameHud
     {
         ImGui.SetNextWindowPos(new Vector2(width - 14f * scale, height - 14f * scale), ImGuiCond.Always, new Vector2(1f, 1f));
         ImGui.SetNextWindowBgAlpha(0.86f);
-        ImGui.Begin("##ModuleRack", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
+        ImGui.Begin("##ModuleRack", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBringToFrontOnFocus);
         UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), "MODULE RACK");
+        if (s.Modules.Any(m => m.Active))
+        {
+            ImGui.SameLine();
+            if (ImGui.SmallButton("ALL OFF##modoff"))
+            {
+                _sound.PlayClick(0.8f);
+                _engine.DeactivateAllModules();
+            }
+        }
 
         int colIdx = 0;
         foreach (var m in s.Modules.ToList())
@@ -697,13 +760,13 @@ public sealed class GameHud
                 ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.06f, 0.06f, 0.08f, 1f));
             }
             string prog = isActive && def.CycleSeconds > 0 ? $" {(int)(m.CycleProgress * 100)}%" : "";
-            if (ImGui.Button($"{def.ShortName}{prog}##mod{m.SlotIndex}", new Vector2(88f * scale, 36f * scale)))
+            if (ImGui.Button($"{def.ShortName}{prog}###mod{m.SlotIndex}", new Vector2(88f * scale, 36f * scale)))
             {
                 _sound.PlayClick(isActive ? 0.85f : 1.25f);
                 _engine.ToggleModule(m.SlotIndex);
             }
             if (ImGui.IsItemHovered())
-                UiTooltip($"{def.Name}\n{def.Description}");
+                UiTooltip($"{def.Name}\n{def.Description}\nClick or press F{m.SlotIndex + 1} to toggle {(isActive ? "OFF" : "ON")}.");
             if (isActive) ImGui.PopStyleColor(2);
         }
         ImGui.End();
@@ -716,7 +779,7 @@ public sealed class GameHud
         ImGui.SetNextWindowPos(new Vector2(14f * scale, height - h - 14f * scale), ImGuiCond.Always);
         ImGui.SetNextWindowSize(new Vector2(w, h), ImGuiCond.Always);
         ImGui.SetNextWindowBgAlpha(0.74f);
-        ImGui.Begin("##CombatLog", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove);
+        ImGui.Begin("##CombatLog", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBringToFrontOnFocus);
         foreach (var entry in s.Logs.Take(10).ToList())
         {
             var col = HexToVec4(entry.ColorHex);
@@ -727,10 +790,10 @@ public sealed class GameHud
 
     private static void DrawToast(string msg, int width, int height, float scale)
     {
-        ImGui.SetNextWindowPos(new Vector2(width * 0.5f, height - 190f * scale), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
+        ImGui.SetNextWindowPos(new Vector2(width * 0.5f, height - 255f * scale), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
         ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.169f, 0.106f, 0.055f, 0.95f));
         ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.953f, 0.502f, 0.125f, 1f));
-        ImGui.Begin("##Toast", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoInputs | ImGuiWindowFlags.NoMove);
+        ImGui.Begin("##Toast", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoInputs | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoFocusOnAppearing);
         UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), msg);
         ImGui.End();
         ImGui.PopStyleColor(2);
@@ -1258,4 +1321,134 @@ public sealed class GameHud
         ((argb >> 8) & 0xFF) / 255f,
         (argb & 0xFF) / 255f,
         ((argb >> 24) & 0xFF) / 255f);
+
+    private static Vector4 GetEntityColor(SpaceEntity e) => e.Type switch
+    {
+        EntityType.PirateRat    => new Vector4(0.96f, 0.30f, 0.30f, 1f),
+        EntityType.Station      => new Vector4(0.20f, 0.85f, 0.45f, 1f),
+        EntityType.Stargate     => new Vector4(0.25f, 0.78f, 1.0f, 1f),
+        EntityType.Stash        => new Vector4(0.76f, 0.52f, 1.0f, 1f),
+        EntityType.SovBeacon    => new Vector4(0.98f, 0.68f, 0.25f, 1f),
+        EntityType.Wreck        => new Vector4(0.86f, 0.58f, 0.28f, 1f),
+        EntityType.MoonNode     => new Vector4(0.72f, 0.82f, 0.96f, 1f),
+        EntityType.SentryTurret => new Vector4(0.32f, 0.90f, 0.56f, 1f),
+        EntityType.WarpBubble   => new Vector4(0.96f, 0.28f, 0.42f, 1f),
+        EntityType.Asteroid     => e.OreType.HasValue
+            ? new Vector4(
+                Math.Clamp(ResourceCatalog.Ore(e.OreType.Value).R * 0.65f + 0.35f, 0.45f, 1f),
+                Math.Clamp(ResourceCatalog.Ore(e.OreType.Value).G * 0.65f + 0.35f, 0.45f, 1f),
+                Math.Clamp(ResourceCatalog.Ore(e.OreType.Value).B * 0.65f + 0.35f, 0.45f, 1f), 1f)
+            : new Vector4(0.86f, 0.88f, 0.92f, 1f),
+        _ => new Vector4(0.92f, 0.92f, 0.94f, 1f)
+    };
+
+    private static Vector4 GetWarpSiteColor(WarpSiteType type) => type switch
+    {
+        WarpSiteType.Station       => new Vector4(0.20f, 0.85f, 0.45f, 1f),
+        WarpSiteType.Stargate      => new Vector4(0.25f, 0.78f, 1.0f, 1f),
+        WarpSiteType.AsteroidBelt  => new Vector4(0.95f, 0.66f, 0.28f, 1f),
+        WarpSiteType.CombatAnomaly => new Vector4(0.96f, 0.30f, 0.30f, 1f),
+        WarpSiteType.Moon          => new Vector4(0.72f, 0.82f, 0.96f, 1f),
+        WarpSiteType.StashSite     => new Vector4(0.76f, 0.52f, 1.0f, 1f),
+        WarpSiteType.SovConquest   => new Vector4(0.98f, 0.68f, 0.25f, 1f),
+        _                          => new Vector4(0.92f, 0.92f, 0.94f, 1f)
+    };
+
+    private static void DrawWarpSiteIcon(ImDrawListPtr dl, Vector2 c, float r, WarpSiteType type, Vector4 col)
+    {
+        var mapped = type switch
+        {
+            WarpSiteType.Station       => EntityType.Station,
+            WarpSiteType.Stargate      => EntityType.Stargate,
+            WarpSiteType.AsteroidBelt  => EntityType.Asteroid,
+            WarpSiteType.CombatAnomaly => EntityType.PirateRat,
+            WarpSiteType.Moon          => EntityType.MoonNode,
+            WarpSiteType.StashSite     => EntityType.Stash,
+            WarpSiteType.SovConquest   => EntityType.SovBeacon,
+            _                          => EntityType.Asteroid
+        };
+        DrawEntityIcon(dl, c, r, mapped, col, locked: false);
+    }
+
+    private static void DrawEntityIcon(ImDrawListPtr dl, Vector2 c, float r, EntityType type, Vector4 color, bool locked)
+    {
+        uint col = ImGui.ColorConvertFloat4ToU32(color);
+        float t = MathF.Max(1.3f, r * 0.26f);
+
+        switch (type)
+        {
+            case EntityType.PirateRat:
+                // Hostile filled crimson diamond with cross-ticks
+                dl.AddQuadFilled(
+                    new Vector2(c.X, c.Y - r), new Vector2(c.X + r, c.Y),
+                    new Vector2(c.X, c.Y + r), new Vector2(c.X - r, c.Y), col);
+                break;
+
+            case EntityType.Asteroid:
+                // Faceted hexagonal ore rock
+                dl.AddNgonFilled(c, r * 0.92f, col, 6);
+                break;
+
+            case EntityType.Station:
+                // Citadel square frame + solid core diamond
+                dl.AddRect(new Vector2(c.X - r, c.Y - r), new Vector2(c.X + r, c.Y + r), col, 1.5f, ImDrawFlags.None, t);
+                dl.AddQuadFilled(
+                    new Vector2(c.X, c.Y - r * 0.55f), new Vector2(c.X + r * 0.55f, c.Y),
+                    new Vector2(c.X, c.Y + r * 0.55f), new Vector2(c.X - r * 0.55f, c.Y), col);
+                break;
+
+            case EntityType.Stargate:
+                // Cyan double-ring jump portal
+                dl.AddCircle(c, r, col, 16, t);
+                dl.AddCircleFilled(c, r * 0.42f, col, 12);
+                break;
+
+            case EntityType.Wreck:
+                // Salvageable hollow triangle
+                dl.AddTriangle(
+                    new Vector2(c.X, c.Y - r),
+                    new Vector2(c.X + r, c.Y + r * 0.85f),
+                    new Vector2(c.X - r, c.Y + r * 0.85f), col, t);
+                break;
+
+            case EntityType.Stash:
+                // Relic vault hollow diamond + glowing core dot
+                dl.AddQuad(
+                    new Vector2(c.X, c.Y - r), new Vector2(c.X + r, c.Y),
+                    new Vector2(c.X, c.Y + r), new Vector2(c.X - r, c.Y), col, t);
+                dl.AddCircleFilled(c, r * 0.34f, col, 10);
+                break;
+
+            case EntityType.SovBeacon:
+                // Gold 4-point sovereignty star/cross + ring
+                dl.AddCircle(c, r * 0.72f, col, 12, t);
+                dl.AddLine(new Vector2(c.X - r * 1.15f, c.Y), new Vector2(c.X + r * 1.15f, c.Y), col, t);
+                dl.AddLine(new Vector2(c.X, c.Y - r * 1.15f), new Vector2(c.X, c.Y + r * 1.15f), col, t);
+                break;
+
+            case EntityType.MoonNode:
+                // Moon sphere with tilted orbit ring
+                dl.AddCircleFilled(c, r * 0.65f, col, 14);
+                dl.AddEllipse(c, new Vector2(r * 1.2f, r * 0.45f), col, -0.4f, 16, t * 0.85f);
+                break;
+
+            case EntityType.SentryTurret:
+                // Upward defense turret chevron
+                dl.AddTriangleFilled(
+                    new Vector2(c.X, c.Y - r),
+                    new Vector2(c.X + r * 0.85f, c.Y + r * 0.75f),
+                    new Vector2(c.X - r * 0.85f, c.Y + r * 0.75f), col);
+                break;
+
+            default:
+                dl.AddCircle(c, r * 0.9f, col, 14, t);
+                break;
+        }
+
+        if (locked)
+        {
+            // Orange target-lock reticle ring around icon
+            dl.AddCircle(c, r * 1.38f, 0xFF2080F3, 16, MathF.Max(1.4f, t));
+        }
+    }
 }

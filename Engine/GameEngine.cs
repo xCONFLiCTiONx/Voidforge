@@ -18,7 +18,7 @@ public sealed class GameEngine
     private float _droneFireTimer;
     private float _ratFireTimer;
     private float _sentryFireTimer;
-    private float _beltRatRespawnTimer = 28f;
+    private float _beltRatRespawnTimer = 140f;
     private float _passiveTickTimer;
     private bool _dirty;
 
@@ -842,6 +842,12 @@ public sealed class GameEngine
             if (m.CycleProgress < 1f) continue;
             m.CycleProgress = 0f;
 
+            // Don't waste capacitor cycling Shield Booster or Armor Repairer when already at 100%
+            if (def.Category == ModuleCategory.ShieldBooster && s.Shield >= s.MaxShield - 0.1f)
+                continue;
+            if (def.Category == ModuleCategory.ArmorRepairer && s.Armor >= s.MaxArmor - 0.1f)
+                continue;
+
             if (def.CapCost > 0f)
             {
                 if (s.Capacitor < def.CapCost) continue;
@@ -1038,15 +1044,16 @@ public sealed class GameEngine
             }
         }
 
-        // Occasional pirate belt spawn in Low-Sec / Null-Sec belts
-        if (s.CurrentSiteId.StartsWith("belt_") && s.CurrentSystem.Security <= 0.7)
+        // Occasional pirate belt spawn (safe in High-Sec > 0.5; paced in border/Low/Null)
+        if (s.CurrentSiteId.StartsWith("belt_") && s.CurrentSystem.Security <= 0.5)
         {
             _beltRatRespawnTimer -= dt;
             if (_beltRatRespawnTimer <= 0f)
             {
-                _beltRatRespawnTimer = s.CurrentSystem.Security >= 0.5 ? 55f : 35f;
+                _beltRatRespawnTimer = s.CurrentSystem.Security >= 0.5 ? 210f
+                    : s.CurrentSystem.Security >= 0.1 ? 140f : 105f;
                 int existing = s.Entities.Count(e => e.Type == EntityType.PirateRat);
-                int maxBeltRats = s.CurrentSystem.Security >= 0.5 ? 1 : (s.CurrentSystem.Security >= 0.1 ? 2 : 3);
+                int maxBeltRats = s.CurrentSystem.Security >= 0.5 ? 1 : 2;
                 if (existing < maxBeltRats)
                 {
                     float angle = (float)(_rng.NextDouble() * Math.PI * 2.0);
@@ -1274,6 +1281,27 @@ public sealed class GameEngine
                     s.LockedEntityIds.Add(target.Id);
             }
             m.Active = true;
+        }
+    }
+
+    public void DeactivateAllModules()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            int turnedOff = 0;
+            foreach (var m in s.Modules)
+            {
+                if (m.Active)
+                {
+                    m.Active = false;
+                    m.CycleProgress = 0f;
+                    turnedOff++;
+                }
+            }
+            s.Beams.RemoveAll(b => b.Id.StartsWith("mine_") || b.Id.StartsWith("wpn_"));
+            if (turnedOff > 0)
+                ShowToast($"Deactivated {turnedOff} module(s).");
         }
     }
 
@@ -1566,6 +1594,8 @@ public sealed class GameEngine
 
         var sov = s.ConqueredSystems.GetValueOrDefault(s.CurrentSystemId);
         s.Entities = GenerateEntitiesForSite(s.CurrentSystem, dest, sov);
+        if (dest.Type == WarpSiteType.AsteroidBelt)
+            _beltRatRespawnTimer = s.CurrentSystem.Security >= 0.5 ? 180f : (s.CurrentSystem.Security >= 0.1 ? 120f : 90f);
 
         // Preserve warp heading so the ship flies completely straight through deceleration without snapping!
         float yaw = s.WarpHeadingYaw;

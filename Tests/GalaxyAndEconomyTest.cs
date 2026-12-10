@@ -196,4 +196,59 @@ public class GalaxyAndEconomyTest
         Assert.True(s.GateCloakRemainingSec > 0f, "Gate cloak should be active after emerging.");
         Assert.Equal(2f, s.ShipZ, 2);
     }
+
+    [Fact]
+    public void Modules_CanBeTurnedOff_AndFullHpRepsDoNotDrainCapacitor()
+    {
+        var engine = new GameEngine();
+        var s = engine.State;
+        if (s.FlightMode == FlightMode.Docked) engine.Undock();
+
+        // Starter ship has Shield Booster & Armor Repairer active at 100% HP
+        s.Shield = s.MaxShield;
+        s.Armor = s.MaxArmor;
+        s.Capacitor = s.MaxCapacitor;
+
+        // Tick 12 seconds at full HP -> cap must stay full (no wasted cap drain)
+        for (int i = 0; i < 120; i++)
+            engine.Tick(0.1f);
+        Assert.Equal(s.MaxCapacitor, s.Capacitor, 1);
+
+        // Toggle every active module off individually
+        foreach (var m in s.Modules.Where(m => m.Active).ToList())
+        {
+            engine.ToggleModule(m.SlotIndex);
+            Assert.False(m.Active);
+            Assert.Equal(0f, m.CycleProgress);
+        }
+
+        // Turn a module back on, then use DeactivateAllModules
+        var shd = s.Modules.First(m => m.ModuleId == "shield_mk1");
+        engine.ToggleModule(shd.SlotIndex);
+        Assert.True(shd.Active);
+        engine.DeactivateAllModules();
+        Assert.All(s.Modules, m => Assert.False(m.Active));
+    }
+
+    [Fact]
+    public void HighSecMiningBelt_DoesNotSpamPirates()
+    {
+        var engine = new GameEngine();
+        var s = engine.State;
+        if (s.FlightMode == FlightMode.Docked) engine.Undock();
+
+        // Ensure we are in a High-Sec belt (Helios Prime is 0.9 High-Sec)
+        var belt = s.WarpSites.First(w => w.Type == WarpSiteType.AsteroidBelt);
+        if (s.CurrentSiteId != belt.Id)
+        {
+            engine.WarpToSite(belt.Id, 0f);
+            for (int i = 0; i < 300 && s.FlightMode is FlightMode.Aligning or FlightMode.Warping; i++)
+                engine.Tick(0.1f);
+        }
+
+        // Mine for 3 full minutes in High-Sec -> zero pirates should spawn
+        for (int i = 0; i < 1800; i++)
+            engine.Tick(0.1f);
+        Assert.DoesNotContain(s.Entities, e => e.Type == EntityType.PirateRat);
+    }
 }
