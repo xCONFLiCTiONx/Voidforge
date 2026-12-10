@@ -113,8 +113,9 @@ void main() {
         float dFwd = dot(dir, wFwd);
         float dRight = dot(dir, wRight);
         float dUp = dot(dir, wUp);
-        float tunnel = pow(1.0 - abs(dFwd), 2.4);
-        float streak = fbm(vec3(atan(dUp, dRight) * 7.0, dFwd * 2.0 + uTime * 11.0, 1.0));
+        float tunnel = pow(clamp(1.0 - abs(dFwd), 0.0, 1.0), 2.4);
+        float ang = (abs(dUp) + abs(dRight) > 0.0001) ? atan(dUp, dRight) : 0.0;
+        float streak = fbm(vec3(ang * 7.0, dFwd * 2.0 + uTime * 11.0, 1.0));
         col += vec3(0.24, 0.70, 1.0) * tunnel * streak * uWarpFactor * 2.6;
     }
 
@@ -303,7 +304,7 @@ void main() {
     float envSpec = pow(max(dot(R, Lsun), 0.0), mix(48.0, 4.0, roughness)) * (0.4 + metallic * 0.9);
     vec3 hemi = mix(uNebulaColor * 0.22, uNebulaColor * 0.78 + vec3(0.11), N.y * 0.5 + 0.5);
     vec3 ambient = (albedo * hemi * 0.62 + uNebulaColor * envSpec * 0.8) * ao;
-    float rim = pow(1.0 - max(dot(N, V), 0.0), 3.2);
+    float rim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 3.2);
     vec3 rimCol = mix(uNebulaColor * 1.5, vec3(1.0, 0.62, 0.25), 0.30) * rim * 0.62;
 
     vec3 color = ambient + Lo + rimCol + emissive;
@@ -353,7 +354,7 @@ void main() {
     vec3 surface = mix(texCol, texCol * (uNebulaColor * 1.4 + vec3(0.55)), 0.42);
     float NdotL = max(dot(Np, L), 0.0);
     float wrap = smoothstep(-0.16, 0.85, dot(Np, L));
-    float rim = pow(1.0 - max(dot(N, V), 0.0), 3.4);
+    float rim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 3.4);
     vec3 atmo = mix(vec3(0.28, 0.66, 1.0), vec3(1.0, 0.62, 0.24), 0.35) * rim * (0.30 + 1.55 * NdotL);
 
     vec3 color = surface * (0.03 + wrap * 1.85) + atmo;
@@ -415,7 +416,7 @@ uniform float uMode;
 void main() {
     vec3 N = normalize(vNormal);
     vec3 V = normalize(uCamPos - vWorldPos);
-    float fresnel = pow(1.0 - abs(dot(N, V)), 2.4);
+    float fresnel = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 2.4);
 
     if (uMode < 0.5) {
         vec2 p = vLocalPos.xz * 7.5 + vLocalPos.y * 5.0;
@@ -427,7 +428,7 @@ void main() {
     } else if (uMode < 1.5) {
         vec2 c = vUv - 0.5;
         float d = length(c) * 2.0;
-        float ang = atan(c.y, c.x);
+        float ang = (d > 0.0001) ? atan(c.y, c.x) : 0.0;
         float swirl = sin(ang * 5.0 - uTime * 3.8 + d * 10.0) * 0.5 + 0.5;
         float ripple = sin(d * 18.0 - uTime * 5.0) * 0.5 + 0.5;
         float alpha = smoothstep(1.0, 0.15, d) * (0.45 + 0.45 * swirl);
@@ -500,6 +501,8 @@ uniform sampler2D uSceneTex;
 uniform float uThreshold;
 void main() {
     vec3 c = texture(uSceneTex, vUv).rgb;
+    if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
+    c = clamp(c, vec3(0.0), vec3(32.0));
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
     float soft = clamp((luma - uThreshold) / max(luma, 0.0001), 0.0, 1.0);
     FragColor = vec4(c * soft, 1.0);
@@ -551,7 +554,9 @@ void main() {
     }
 
     vec3 bloom = texture(uBloomTex, vUv).rgb;
-    vec3 hdr = scene + bloom * uBloomIntensity;
+    if (any(isnan(scene)) || any(isinf(scene))) scene = vec3(0.0);
+    if (any(isnan(bloom)) || any(isinf(bloom))) bloom = vec3(0.0);
+    vec3 hdr = max(scene, vec3(0.0)) + max(bloom, vec3(0.0)) * uBloomIntensity;
 
     vec3 mapped = ACESFilm(hdr * 1.08);
     mapped = pow(mapped, vec3(1.0 / 2.2));

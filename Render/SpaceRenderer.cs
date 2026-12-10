@@ -222,7 +222,9 @@ public sealed class SpaceRenderer : IDisposable
         float warpFactor = s.FlightMode switch
         {
             FlightMode.Warping => Math.Clamp(s.WarpCurrentSpeedAu / Math.Max(1.5f, s.ActiveShip.WarpSpeedAu), 0.12f, 1.0f),
-            FlightMode.Jumping => Math.Clamp(s.JumpProgress * 2.0f, 0.25f, 1.35f),
+            FlightMode.Jumping => s.JumpDestinationLoaded
+                ? Math.Clamp((1f - (s.JumpProgress - 0.78f) / 0.22f) * 0.85f, 0f, 0.85f)
+                : (s.JumpProgress < 0.42f ? Math.Clamp((s.JumpProgress / 0.42f) * 0.35f, 0.05f, 0.35f) : 1.25f),
             FlightMode.Aligning => s.AlignProgress * 0.28f,
             _ => 0f
         };
@@ -264,10 +266,8 @@ public sealed class SpaceRenderer : IDisposable
         }
         else if (s.FlightMode == FlightMode.Jumping)
         {
-            if (s.JumpGateOffset > 520f)
+            if (!s.JumpDestinationLoaded && s.JumpProgress >= 0.42f)
                 hideEntitiesInHyperspace = true;
-            else if (s.JumpGateOffset > 0.01f)
-                entityOffset = -shipFwd * s.JumpGateOffset;
         }
 
         // Update 3D particles (mining sparks, engine trails, explosions) & gather up to 8 dynamic point lights

@@ -409,8 +409,9 @@ public sealed class GameHud
             }
             else
             {
-                UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"STARGATE JUMP -> {s.JumpTargetSystemName}");
-                ImGui.ProgressBar(s.JumpProgress, new Vector2(300f * scale, 14f * scale), "HYPERSPACE");
+                string jPhase = s.JumpDestinationLoaded ? "EMERGING" : (s.JumpProgress < 0.42f ? "ENTERING PORTAL" : "HYPERSPACE");
+                UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"STARGATE JUMP [{jPhase}] -> {s.JumpTargetSystemName}");
+                ImGui.ProgressBar(s.JumpProgress, new Vector2(320f * scale, 14f * scale), jPhase);
             }
             ImGui.End();
             y += 66f * scale;
@@ -430,7 +431,11 @@ public sealed class GameHud
             y += 42f * scale;
         }
 
-        if (s.GateCloakRemainingSec > 0f || s.IsInCitadelTether)
+        var onGridGate = (s.FlightMode is not (FlightMode.Docked or FlightMode.Warping or FlightMode.Jumping))
+            ? s.Entities.FirstOrDefault(e => e.Type == EntityType.Stargate && e.TargetSystemId != null)
+            : null;
+
+        if (s.GateCloakRemainingSec > 0f || s.IsInCitadelTether || onGridGate != null)
         {
             ImGui.SetNextWindowPos(new Vector2(cx, y), ImGuiCond.Always, new Vector2(0.5f, 0f));
             ImGui.SetNextWindowBgAlpha(0.84f);
@@ -442,6 +447,13 @@ public sealed class GameHud
                 UiTextColored(new Vector4(0.133f, 0.773f, 0.369f, 1f), "CITADEL SAFE TETHER ACTIVE (+18%/s SHIELD/ARMOR/CAP)");
                 ImGui.SameLine();
                 if (OrangeSmallButton("DOCK##tether")) { _sound.PlayClick(1.1f); _engine.DockAtCurrentStation(); }
+            }
+            if (onGridGate != null)
+            {
+                float gDist = GameEngine.Dist(s.ShipX, s.ShipY, s.ShipZ, onGridGate.X, onGridGate.Y, onGridGate.Z);
+                UiTextColored(new Vector4(0.25f, 0.78f, 1.0f, 1f), $"{onGridGate.Name} ({gDist:0.0} km)");
+                ImGui.SameLine();
+                if (OrangeSmallButton("JUMP##gatebanner")) { _sound.PlayClick(1.15f); _engine.JumpCurrentStargate(); }
             }
             ImGui.End();
         }
@@ -583,6 +595,12 @@ public sealed class GameHud
                         ImGui.SameLine();
                         if (OrangeSmallButton($"DOCK##ws_{site.Id}")) { _sound.PlayClick(1.1f); _engine.DockAtCurrentStation(); }
                     }
+                }
+                else if (site.Type == WarpSiteType.Stargate)
+                {
+                    UiTextColored(new Vector4(0.25f, 0.78f, 1.0f, 1f), "ON GRID");
+                    ImGui.SameLine();
+                    if (OrangeSmallButton($"JUMP##ws_{site.Id}")) { _sound.PlayClick(1.15f); _engine.JumpCurrentStargate(); }
                 }
                 else
                 {

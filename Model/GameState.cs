@@ -312,8 +312,16 @@ public sealed class GameState
     public string? WarpTargetSiteName { get; set; }
     public float JumpProgress { get; set; }
     public float JumpGateOffset { get; set; }
+    public bool JumpDestinationLoaded { get; set; }
+    public float JumpStartX { get; set; }
+    public float JumpStartY { get; set; }
+    public float JumpStartZ { get; set; }
+    public float JumpGateX { get; set; }
+    public float JumpGateY { get; set; }
+    public float JumpGateZ { get; set; }
     public string? JumpTargetSystemId { get; set; }
     public string? JumpTargetSystemName { get; set; }
+    public string? PendingInteractEntityId { get; set; }
     public bool AutoDockOnArrival { get; set; }
     public List<string> AutopilotRoute { get; set; } = new();
     public bool AutopilotActive { get; set; }

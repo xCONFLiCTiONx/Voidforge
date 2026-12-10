@@ -552,29 +552,53 @@ public sealed class GameEngine
 
         if (s.FlightMode == FlightMode.Jumping)
         {
-            s.JumpProgress += dt / 3.2f;
-            s.ShipSpeedMs = Math.Min(maxSpeedMs * 3.5f, s.ShipSpeedMs + 750f * dt);
-            if (s.JumpProgress < 0.35f)
+            s.JumpProgress += dt / 3.6f;
+            s.ShipPitch = 0f;
+            s.ShipRoll = Lerp(s.ShipRoll, 0f, dt * 6f);
+
+            if (s.JumpProgress < 0.42f)
             {
-                // Fly smoothly toward the stargate portal before entering hyperspace
-                var gate = s.Entities.FirstOrDefault(e => e.Type == EntityType.Stargate);
-                if (gate != null)
+                // Phase 1: Smoothly align and fly directly into the Stargate portal center
+                float u = Math.Clamp(s.JumpProgress / 0.42f, 0f, 1f);
+                float ease = u * u * (2f - u);
+                float dx = s.JumpGateX - s.JumpStartX;
+                float dz = s.JumpGateZ - s.JumpStartZ;
+                if (MathF.Abs(dx) + MathF.Abs(dz) > 0.05f)
                 {
-                    float dx = gate.X - s.ShipX;
-                    float dz = gate.Z - s.ShipZ;
-                    s.ShipYaw = LerpAngle(s.ShipYaw, MathF.Atan2(dx, dz), dt * 5f);
+                    float targetYaw = MathF.Atan2(dx, dz);
+                    s.ShipYaw = LerpAngle(s.ShipYaw, targetYaw, dt * 8f);
                 }
-                s.ShipX += MathF.Sin(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
-                s.ShipZ += MathF.Cos(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
+                s.ShipX = Lerp(s.JumpStartX, s.JumpGateX, ease);
+                s.ShipY = Lerp(s.JumpStartY, s.JumpGateY, ease);
+                s.ShipZ = Lerp(s.JumpStartZ, s.JumpGateZ, ease);
+                s.ShipSpeedMs = Lerp(s.ShipSpeedMs, maxSpeedMs * 2.4f, dt * 3.5f);
+                s.JumpGateOffset = 0f;
+            }
+            else if (s.JumpProgress < 0.78f)
+            {
+                // Phase 2: Inside hyperspace tunnel between systems (entities hidden cleanly)
+                s.JumpGateOffset = 1000f;
+                s.ShipSpeedMs = Lerp(s.ShipSpeedMs, maxSpeedMs * 4.0f, dt * 4f);
             }
             else
             {
-                // Inside hyperspace tunnel: departure stargate recedes rapidly behind ship
-                s.JumpGateOffset += 900f * dt;
+                // Phase 3: Load destination system and emerge smoothly out of the destination Stargate portal
+                if (!s.JumpDestinationLoaded)
+                    LoadJumpDestinationGrid(s, s.JumpTargetSystemId);
+
+                float u = Math.Clamp((s.JumpProgress - 0.78f) / 0.22f, 0f, 1f);
+                float inv = 1f - u;
+                float easeOut = 1f - inv * inv * inv;
+                s.ShipX = 0f;
+                s.ShipY = 0f;
+                s.ShipZ = Lerp(-15f, 2f, easeOut);
+                s.ShipYaw = 0f;
+                s.ShipSpeedMs = maxSpeedMs * 1.3f * inv * inv;
+                s.JumpGateOffset = 0f;
             }
-            s.ShipRoll = Lerp(s.ShipRoll, 0f, dt * 4f);
+
             if (s.JumpProgress >= 1f)
-                ArriveThroughStargate(s, s.JumpTargetSystemId);
+                CompleteStargateJump(s);
             return;
         }
 
@@ -722,6 +746,24 @@ public sealed class GameEngine
             s.ShipX += MathF.Sin(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
             s.ShipZ += MathF.Cos(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
             if (s.ShipSpeedMs > 15f) s.GateCloakRemainingSec = 0f;
+
+            // Auto-complete pending Dock or Stargate Jump when Approach brings us into range
+            if (s.FlightMode == FlightMode.Approach && s.PendingInteractEntityId == target.Id)
+            {
+                float newDist = Dist(s.ShipX, s.ShipY, s.ShipZ, target.X, target.Y, target.Z);
+                if (target.Type == EntityType.Stargate && target.TargetSystemId != null && newDist <= target.Radius + 22f)
+                {
+                    s.PendingInteractEntityId = null;
+                    InitiateGateJump(s, target.TargetSystemId);
+                    return;
+                }
+                if (target.Type == EntityType.Station && newDist <= target.Radius + 32f)
+                {
+                    s.PendingInteractEntityId = null;
+                    DockAtStationInternal(s);
+                    return;
+                }
+            }
         }
         else
         {
@@ -1183,10 +1225,12 @@ public sealed class GameEngine
             {
                 s.FlightMode = FlightMode.Idle;
                 s.AlignProgress = 0f;
+                s.PendingInteractEntityId = null;
             }
             else if (s.SelectedEntityId != null)
             {
                 s.FlightMode = mode;
+                s.PendingInteractEntityId = null;
             }
             else
             {
@@ -1304,6 +1348,7 @@ public sealed class GameEngine
                     else
                     {
                         s.SelectedEntityId = e.Id;
+                        s.PendingInteractEntityId = e.Id;
                         s.FlightMode = FlightMode.Approach;
                         ShowToast("Approaching Citadel to dock...");
                     }
@@ -1313,13 +1358,14 @@ public sealed class GameEngine
                     if (e.TargetSystemId != null)
                     {
                         // Crashing a gate works even while scrambled or bubbled!
-                        if (dist <= e.Radius + 18f)
+                        if (dist <= e.Radius + 22f)
                             InitiateGateJump(s, e.TargetSystemId);
                         else
                         {
                             s.SelectedEntityId = e.Id;
+                            s.PendingInteractEntityId = e.Id;
                             s.FlightMode = FlightMode.Approach;
-                            ShowToast("Approaching Stargate...");
+                            ShowToast("Approaching Stargate to jump...");
                         }
                     }
                     break;
@@ -1579,32 +1625,74 @@ public sealed class GameEngine
         _dirty = true;
     }
 
+    public void JumpCurrentStargate()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.FlightMode is FlightMode.Docked or FlightMode.Warping or FlightMode.Jumping) return;
+            var gate = s.Entities.FirstOrDefault(e => e.Type == EntityType.Stargate && e.TargetSystemId != null);
+            if (gate == null || gate.TargetSystemId == null)
+            {
+                ShowToast("No Stargate on grid.");
+                return;
+            }
+            float dist = Dist(s.ShipX, s.ShipY, s.ShipZ, gate.X, gate.Y, gate.Z);
+            if (dist <= gate.Radius + 22f)
+            {
+                InitiateGateJump(s, gate.TargetSystemId);
+            }
+            else
+            {
+                s.SelectedEntityId = gate.Id;
+                s.PendingInteractEntityId = gate.Id;
+                s.FlightMode = FlightMode.Approach;
+                ShowToast("Approaching Stargate to jump...");
+            }
+        }
+    }
+
     private void InitiateGateJump(GameState s, string targetSystemId)
     {
+        if (s.FlightMode == FlightMode.Jumping) return;
         if (!GalaxyMap.SystemById.TryGetValue(targetSystemId, out var targetSys)) return;
+        var gate = s.Entities.FirstOrDefault(e => e.Type == EntityType.Stargate && e.TargetSystemId == targetSystemId)
+                   ?? s.Entities.FirstOrDefault(e => e.Type == EntityType.Stargate);
+
         s.FlightMode = FlightMode.Jumping;
         s.JumpProgress = 0f;
         s.JumpGateOffset = 0f;
+        s.JumpDestinationLoaded = false;
+        s.JumpStartX = s.ShipX;
+        s.JumpStartY = s.ShipY;
+        s.JumpStartZ = s.ShipZ;
+        s.JumpGateX = gate?.X ?? 0f;
+        s.JumpGateY = gate?.Y ?? 0f;
+        s.JumpGateZ = gate?.Z ?? -16f;
         s.JumpTargetSystemId = targetSystemId;
         s.JumpTargetSystemName = targetSys.Name;
+        s.PendingInteractEntityId = null;
+        s.SelectedEntityId = null;
         s.LockedEntityIds.Clear();
         s.Beams.Clear();
+        foreach (var m in s.Modules)
+        {
+            if (GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) &&
+                d.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.Turret or ModuleCategory.Missile)
+                m.Active = false;
+        }
         AppendLog($"Engaging Stargate jump to {targetSys.Name} ({FormatSec(targetSys.Security)})...", 0xFF38BDF8);
     }
 
-    private void ArriveThroughStargate(GameState s, string? targetSystemId)
+    private void LoadJumpDestinationGrid(GameState s, string? targetSystemId)
     {
         if (targetSystemId == null || !GalaxyMap.SystemById.TryGetValue(targetSystemId, out var sys))
         {
-            s.FlightMode = FlightMode.Idle;
+            s.JumpDestinationLoaded = true;
             return;
         }
         string fromSystemId = s.CurrentSystemId;
         s.CurrentSystemId = sys.Id;
-        s.JumpProgress = 0f;
-        s.JumpGateOffset = 0f;
-        s.FlightMode = FlightMode.Idle;
-        s.ShipSpeedMs = 0f;
         s.GateCloakRemainingSec = 6.0f;
 
         if (s.AutopilotRoute.Count > 0 && s.AutopilotRoute[0] == sys.Id)
@@ -1620,14 +1708,31 @@ public sealed class GameEngine
         s.CurrentSiteName = entryGateSite.Name;
         s.SitePlanetOffsetX = entryGateSite.SystemX * 3.2f;
         s.SitePlanetOffsetZ = entryGateSite.SystemZ * 3.2f;
-        s.ShipX = 0f; s.ShipY = 0f; s.ShipZ = 10f;
-        s.ShipYaw = 0f;
         s.Entities = GenerateEntitiesForSite(sys, entryGateSite, sov);
         s.SelectedEntityId = null;
         s.LockedEntityIds.Clear();
+        s.Beams.Clear();
+        s.ShipX = 0f; s.ShipY = 0f; s.ShipZ = -15f;
+        s.ShipYaw = 0f; s.ShipPitch = 0f; s.ShipRoll = 0f;
+        s.JumpDestinationLoaded = true;
         EnsureContractsPopulated(s);
 
         AppendLog($"Entered {sys.Name} [{sys.SecurityBandLabel} {FormatSec(sys.Security)}] — 6s Gate Cloak active.", sys.SecurityColorHex);
+        _dirty = true;
+    }
+
+    private void CompleteStargateJump(GameState s)
+    {
+        if (!s.JumpDestinationLoaded)
+            LoadJumpDestinationGrid(s, s.JumpTargetSystemId);
+
+        s.JumpProgress = 0f;
+        s.JumpGateOffset = 0f;
+        s.JumpDestinationLoaded = false;
+        s.FlightMode = FlightMode.Idle;
+        s.ShipSpeedMs = 0f;
+        s.ShipX = 0f; s.ShipY = 0f; s.ShipZ = 2f;
+        s.ShipYaw = 0f; s.ShipPitch = 0f; s.ShipRoll = 0f;
         _dirty = true;
     }
 

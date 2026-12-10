@@ -156,4 +156,44 @@ public class GalaxyAndEconomyTest
         Assert.Equal(FlightMode.Docked, s.FlightMode);
         Assert.Equal(ActiveOverlay.Station, s.ActiveOverlay);
     }
+
+    [Fact]
+    public void StargateJump_FliesIntoPortal_EntersHyperspace_AndEmergesInTargetSystem()
+    {
+        var engine = new GameEngine();
+        var s = engine.State;
+        if (s.FlightMode == FlightMode.Docked) engine.Undock();
+
+        string startSystemId = s.CurrentSystemId;
+        var gateSite = s.WarpSites.First(w => w.Type == WarpSiteType.Stargate && w.TargetSystemId != null);
+        string destSystemId = gateSite.TargetSystemId!;
+
+        // Warp to the Stargate
+        engine.WarpToSite(gateSite.Id, 0f);
+        for (int i = 0; i < 300 && s.FlightMode is FlightMode.Aligning or FlightMode.Warping; i++)
+            engine.Tick(0.1f);
+        Assert.Equal(gateSite.Id, s.CurrentSiteId);
+
+        // Engage jump via JumpCurrentStargate
+        engine.JumpCurrentStargate();
+        Assert.Equal(FlightMode.Jumping, s.FlightMode);
+
+        // Phase 1 -> reach portal
+        bool sawHyperspace = false;
+        bool sawEmergence = false;
+        for (int i = 0; i < 100 && s.FlightMode == FlightMode.Jumping; i++)
+        {
+            if (s.JumpProgress >= 0.42f && !s.JumpDestinationLoaded) sawHyperspace = true;
+            if (s.JumpDestinationLoaded) sawEmergence = true;
+            engine.Tick(0.1f);
+        }
+
+        Assert.True(sawHyperspace, "Jump should pass through hyperspace phase.");
+        Assert.True(sawEmergence, "Jump should emerge from destination Stargate.");
+        Assert.Equal(FlightMode.Idle, s.FlightMode);
+        Assert.Equal(destSystemId, s.CurrentSystemId);
+        Assert.NotEqual(startSystemId, s.CurrentSystemId);
+        Assert.True(s.GateCloakRemainingSec > 0f, "Gate cloak should be active after emerging.");
+        Assert.Equal(2f, s.ShipZ, 2);
+    }
 }
