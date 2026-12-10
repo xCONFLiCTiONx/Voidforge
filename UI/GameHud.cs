@@ -23,6 +23,14 @@ public sealed class GameHud
     private bool _openSpaceContextPopup;
     private float _hudTime;
 
+    private enum HangarSellCategory { Ore, MoonOre, Loot, Mineral }
+    private HangarSellCategory _customSellCategory;
+    private int _customSellEnumId;
+    private string _customSellName = "";
+    private long _customSellBasePrice;
+    private int _customSellQty = 1;
+    private bool _openCustomSellPopup;
+
     public event Action? ToggleFullscreenRequested;
     public event Action? ExitRequested;
     public event Action<float>? ZoomRequested;
@@ -1052,29 +1060,7 @@ public sealed class GameHud
 
         if (_stationTab == 0)
         {
-            if (OrangeButton("REFINE ALL ORES")) { _sound.PlayClick(1.1f); _engine.RefineAllOres(); }
-            ImGui.SameLine();
-            if (ImGui.Button($"SELL ALL HANGAR ({GameEngine.FormatCr((long)(s.EstimateHangarValue() * s.CurrentSystem.MarketPriceMultiplier))})"))
-            {
-                _sound.PlayClick(1.2f);
-                _engine.SellAllHangarItems();
-            }
-            ImGui.Separator();
-
-            ImGui.Columns(2, "##HangarCols", true);
-            UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "RAW ORES & MOON ORES");
-            foreach (var kv in s.HangarOres.ToList()) UiBulletText($"{ResourceCatalog.Ore(kv.Key).DisplayName}: {kv.Value:N0}");
-            foreach (var kv in s.HangarMoonOres.ToList()) UiBulletText($"{ResourceCatalog.MoonOre(kv.Key).DisplayName} (Moon): {kv.Value:N0}");
-            foreach (var kv in s.HangarLoot.ToList()) UiBulletText($"{ResourceCatalog.Loot(kv.Key).DisplayName}: {kv.Value:N0}");
-
-            ImGui.NextColumn();
-            UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), "REFINED MINERALS");
-            foreach (var m in ResourceCatalog.Minerals)
-            {
-                int qty = s.HangarMinerals.GetValueOrDefault(m.Type, 0);
-                if (qty > 0) UiBulletText($"{m.DisplayName}: {qty:N0}");
-            }
-            ImGui.Columns(1);
+            DrawHangarAndMarketTab(s, scale);
         }
         else if (_stationTab == 1)
         {
@@ -1207,6 +1193,387 @@ public sealed class GameHud
         }
 
         ImGui.End();
+    }
+
+    private void DrawHangarAndMarketTab(GameState s, float scale)
+    {
+        double mult = s.CurrentSystem.MarketPriceMultiplier;
+        long totalOreCr = s.HangarOres.Where(kv => kv.Value > 0)
+            .Sum(kv => GameEngine.CalculateSellPayout(ResourceCatalog.Ore(kv.Key).BasePrice, kv.Value, mult));
+        long totalMoonCr = s.HangarMoonOres.Where(kv => kv.Value > 0)
+            .Sum(kv => GameEngine.CalculateSellPayout(ResourceCatalog.MoonOre(kv.Key).BasePrice, kv.Value, mult));
+        long totalLootCr = s.HangarLoot.Where(kv => kv.Value > 0)
+            .Sum(kv => GameEngine.CalculateSellPayout(ResourceCatalog.Loot(kv.Key).BasePrice, kv.Value, mult));
+        long totalMinCr = s.HangarMinerals.Where(kv => kv.Value > 0)
+            .Sum(kv => GameEngine.CalculateSellPayout(ResourceCatalog.Mineral(kv.Key).BasePrice, kv.Value, mult));
+        long totalAllCr = totalOreCr + totalMoonCr + totalLootCr + totalMinCr;
+
+        if (OrangeButton("REFINE ALL ORES")) { _sound.PlayClick(1.1f); _engine.RefineAllOres(); }
+        ImGui.SameLine();
+        if (ImGui.Button($"SELL ALL HANGAR ({GameEngine.FormatCr(totalAllCr)})"))
+        {
+            _sound.PlayClick(1.2f);
+            _engine.SellAllHangarItems();
+        }
+        ImGui.SameLine();
+        UiTextDisabled("Sell 1 unit, partial stacks, a single stack, custom qty, or by category.");
+        ImGui.Separator();
+
+        ImGui.Columns(2, "##HangarCols", true);
+
+        // ---- LEFT COLUMN: RAW ORES, MOON ORES, SALVAGE & LOOT ----
+        ImGui.BeginChild("##HangarLeftScroll", Vector2.Zero, ImGuiChildFlags.None);
+
+        var activeOres = ResourceCatalog.Ores
+            .Select(o => (Info: o, Qty: s.HangarOres.GetValueOrDefault(o.Type, 0)))
+            .Where(x => x.Qty > 0)
+            .ToList();
+        var activeMoons = ResourceCatalog.MoonOres
+            .Select(m => (Info: m, Qty: s.HangarMoonOres.GetValueOrDefault(m.Type, 0)))
+            .Where(x => x.Qty > 0)
+            .ToList();
+        var activeLoot = ResourceCatalog.LootItems
+            .Select(l => (Info: l, Qty: s.HangarLoot.GetValueOrDefault(l.Type, 0)))
+            .Where(x => x.Qty > 0)
+            .ToList();
+
+        // Raw Ores
+        UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "RAW ORES");
+        if (activeOres.Count > 0)
+        {
+            ImGui.SameLine();
+            if (ImGui.SmallButton($"Sell All Ores ({GameEngine.FormatCr(totalOreCr)})##sell_all_ores"))
+            {
+                _sound.PlayClick(1.15f);
+                _engine.SellAllHangarOres();
+            }
+            foreach (var item in activeOres)
+            {
+                DrawHangarSellRow(
+                    rowId: $"ore_{item.Info.Type}",
+                    name: item.Info.DisplayName,
+                    colorHex: item.Info.ColorHex,
+                    qty: item.Qty,
+                    basePrice: item.Info.BasePrice,
+                    mult: mult,
+                    category: HangarSellCategory.Ore,
+                    enumId: (int)item.Info.Type,
+                    onSell: q => _engine.SellHangarOre(item.Info.Type, q),
+                    scale: scale);
+            }
+        }
+        else
+        {
+            UiTextDisabled("  No raw ores in hangar.");
+        }
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+
+        // Moon Ores
+        UiTextColored(new Vector4(0.68f, 0.78f, 0.96f, 1f), "MOON ORES");
+        if (activeMoons.Count > 0)
+        {
+            ImGui.SameLine();
+            if (ImGui.SmallButton($"Sell All Moons ({GameEngine.FormatCr(totalMoonCr)})##sell_all_moons"))
+            {
+                _sound.PlayClick(1.15f);
+                _engine.SellAllHangarMoonOres();
+            }
+            foreach (var item in activeMoons)
+            {
+                DrawHangarSellRow(
+                    rowId: $"moon_{item.Info.Type}",
+                    name: item.Info.DisplayName,
+                    colorHex: item.Info.ColorHex,
+                    qty: item.Qty,
+                    basePrice: item.Info.BasePrice,
+                    mult: mult,
+                    category: HangarSellCategory.MoonOre,
+                    enumId: (int)item.Info.Type,
+                    onSell: q => _engine.SellHangarMoonOre(item.Info.Type, q),
+                    scale: scale);
+            }
+        }
+        else
+        {
+            UiTextDisabled("  No moon ores in hangar.");
+        }
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+
+        // Salvage & Loot
+        UiTextColored(new Vector4(0.76f, 0.52f, 1.0f, 1f), "SALVAGE & LOOT");
+        if (activeLoot.Count > 0)
+        {
+            ImGui.SameLine();
+            if (ImGui.SmallButton($"Sell All Loot ({GameEngine.FormatCr(totalLootCr)})##sell_all_loot"))
+            {
+                _sound.PlayClick(1.15f);
+                _engine.SellAllHangarLoot();
+            }
+            foreach (var item in activeLoot)
+            {
+                DrawHangarSellRow(
+                    rowId: $"loot_{item.Info.Type}",
+                    name: item.Info.DisplayName,
+                    colorHex: item.Info.ColorHex,
+                    qty: item.Qty,
+                    basePrice: item.Info.BasePrice,
+                    mult: mult,
+                    category: HangarSellCategory.Loot,
+                    enumId: (int)item.Info.Type,
+                    onSell: q => _engine.SellHangarLoot(item.Info.Type, q),
+                    scale: scale);
+            }
+        }
+        else
+        {
+            UiTextDisabled("  No salvage or relic loot in hangar.");
+        }
+
+        ImGui.EndChild();
+
+        // ---- RIGHT COLUMN: REFINED MINERALS ----
+        ImGui.NextColumn();
+        ImGui.BeginChild("##HangarRightScroll", Vector2.Zero, ImGuiChildFlags.None);
+
+        var activeMinerals = ResourceCatalog.Minerals
+            .Select(m => (Info: m, Qty: s.HangarMinerals.GetValueOrDefault(m.Type, 0)))
+            .Where(x => x.Qty > 0)
+            .ToList();
+
+        UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), "REFINED MINERALS");
+        if (activeMinerals.Count > 0)
+        {
+            ImGui.SameLine();
+            if (ImGui.SmallButton($"Sell All Minerals ({GameEngine.FormatCr(totalMinCr)})##sell_all_minerals"))
+            {
+                _sound.PlayClick(1.15f);
+                _engine.SellAllHangarMinerals();
+            }
+            foreach (var item in activeMinerals)
+            {
+                DrawHangarSellRow(
+                    rowId: $"min_{item.Info.Type}",
+                    name: item.Info.DisplayName,
+                    colorHex: item.Info.ColorHex,
+                    qty: item.Qty,
+                    basePrice: item.Info.BasePrice,
+                    mult: mult,
+                    category: HangarSellCategory.Mineral,
+                    enumId: (int)item.Info.Type,
+                    onSell: q => _engine.SellHangarMineral(item.Info.Type, q),
+                    scale: scale);
+            }
+        }
+        else
+        {
+            UiTextDisabled("  No refined minerals in hangar.");
+            UiTextDisabled("  Refine raw ores to produce minerals for manufacturing.");
+        }
+
+        ImGui.EndChild();
+        ImGui.Columns(1);
+
+        DrawCustomSellPopup(s, scale);
+    }
+
+    private void DrawHangarSellRow(
+        string rowId,
+        string name,
+        uint colorHex,
+        int qty,
+        long basePrice,
+        double mult,
+        HangarSellCategory category,
+        int enumId,
+        Action<int> onSell,
+        float scale)
+    {
+        long unitCr = GameEngine.CalculateSellPayout(basePrice, 1, mult);
+        long stackCr = GameEngine.CalculateSellPayout(basePrice, qty, mult);
+
+        ImGui.Bullet();
+        ImGui.SameLine();
+        UiTextColored(HexToVec4(colorHex), name);
+        ImGui.SameLine();
+        UiText($"x{qty:N0}");
+        ImGui.SameLine();
+        UiTextDisabled($"({GameEngine.FormatCr(unitCr)} ea  |  Stack: {GameEngine.FormatCr(stackCr)})");
+
+        ImGui.Indent(16f * scale);
+        if (qty == 1)
+        {
+            if (OrangeSmallButton($"Sell 1 ({GameEngine.FormatCr(unitCr)})##s1_{rowId}"))
+            {
+                _sound.PlayClick(1.15f);
+                onSell(1);
+            }
+        }
+        else
+        {
+            if (ImGui.SmallButton($"Sell 1##s1_{rowId}"))
+            {
+                _sound.PlayClick(1.0f);
+                onSell(1);
+            }
+            if (ImGui.IsItemHovered())
+                UiTooltip($"Sell 1 {name} for {GameEngine.FormatCr(unitCr)}");
+
+            if (qty >= 10)
+            {
+                ImGui.SameLine();
+                long cr10 = GameEngine.CalculateSellPayout(basePrice, 10, mult);
+                if (ImGui.SmallButton($"x10##s10_{rowId}"))
+                {
+                    _sound.PlayClick(1.05f);
+                    onSell(10);
+                }
+                if (ImGui.IsItemHovered())
+                    UiTooltip($"Sell 10 {name} for {GameEngine.FormatCr(cr10)}");
+            }
+
+            if (qty >= 100)
+            {
+                ImGui.SameLine();
+                long cr100 = GameEngine.CalculateSellPayout(basePrice, 100, mult);
+                if (ImGui.SmallButton($"x100##s100_{rowId}"))
+                {
+                    _sound.PlayClick(1.08f);
+                    onSell(100);
+                }
+                if (ImGui.IsItemHovered())
+                    UiTooltip($"Sell 100 {name} for {GameEngine.FormatCr(cr100)}");
+            }
+
+            int half = Math.Max(1, qty / 2);
+            long halfCr = GameEngine.CalculateSellPayout(basePrice, half, mult);
+            ImGui.SameLine();
+            if (ImGui.SmallButton($"Half##shalf_{rowId}"))
+            {
+                _sound.PlayClick(1.1f);
+                onSell(half);
+            }
+            if (ImGui.IsItemHovered())
+                UiTooltip($"Sell {half:N0} {name} (50%) for {GameEngine.FormatCr(halfCr)}");
+
+            ImGui.SameLine();
+            if (OrangeSmallButton($"Sell Stack##sall_{rowId}"))
+            {
+                _sound.PlayClick(1.18f);
+                onSell(qty);
+            }
+            if (ImGui.IsItemHovered())
+                UiTooltip($"Sell entire stack ({qty:N0} {name}) for {GameEngine.FormatCr(stackCr)}");
+
+            ImGui.SameLine();
+            if (ImGui.SmallButton($"Qty...##scust_{rowId}"))
+            {
+                _sound.PlayClick(0.95f);
+                _customSellCategory = category;
+                _customSellEnumId = enumId;
+                _customSellName = name;
+                _customSellBasePrice = basePrice;
+                _customSellQty = Math.Clamp(qty / 2, 1, qty);
+                _openCustomSellPopup = true;
+            }
+            if (ImGui.IsItemHovered())
+                UiTooltip($"Choose a custom quantity of {name} to sell");
+        }
+        ImGui.Unindent(16f * scale);
+        ImGui.Spacing();
+    }
+
+    private int GetAvailableCustomSellQty(GameState s) => _customSellCategory switch
+    {
+        HangarSellCategory.Ore => s.HangarOres.GetValueOrDefault((OreType)_customSellEnumId, 0),
+        HangarSellCategory.MoonOre => s.HangarMoonOres.GetValueOrDefault((MoonOreType)_customSellEnumId, 0),
+        HangarSellCategory.Loot => s.HangarLoot.GetValueOrDefault((LootItemType)_customSellEnumId, 0),
+        HangarSellCategory.Mineral => s.HangarMinerals.GetValueOrDefault((MineralType)_customSellEnumId, 0),
+        _ => 0
+    };
+
+    private void ExecuteCustomSell(int qty)
+    {
+        switch (_customSellCategory)
+        {
+            case HangarSellCategory.Ore:     _engine.SellHangarOre((OreType)_customSellEnumId, qty); break;
+            case HangarSellCategory.MoonOre: _engine.SellHangarMoonOre((MoonOreType)_customSellEnumId, qty); break;
+            case HangarSellCategory.Loot:    _engine.SellHangarLoot((LootItemType)_customSellEnumId, qty); break;
+            case HangarSellCategory.Mineral: _engine.SellHangarMineral((MineralType)_customSellEnumId, qty); break;
+        }
+    }
+
+    private void DrawCustomSellPopup(GameState s, float scale)
+    {
+        if (_openCustomSellPopup)
+        {
+            ImGui.OpenPopup("Sell Custom Quantity##CustomSellPopup");
+            _openCustomSellPopup = false;
+        }
+
+        bool open = true;
+        if (ImGui.BeginPopupModal("Sell Custom Quantity##CustomSellPopup", ref open, ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            int available = GetAvailableCustomSellQty(s);
+            if (available <= 0)
+            {
+                ImGui.CloseCurrentPopup();
+                ImGui.EndPopup();
+                return;
+            }
+
+            _customSellQty = Math.Clamp(_customSellQty, 1, available);
+            double mult = s.CurrentSystem.MarketPriceMultiplier;
+            long unitCr = GameEngine.CalculateSellPayout(_customSellBasePrice, 1, mult);
+            long payoutCr = GameEngine.CalculateSellPayout(_customSellBasePrice, _customSellQty, mult);
+
+            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{_customSellName}");
+            UiTextDisabled($"In Hangar: {available:N0}  |  Unit Price: {GameEngine.FormatCr(unitCr)} ({mult:0.00}x)");
+            ImGui.Separator();
+
+            ImGui.SetNextItemWidth(340f * scale);
+            ImGui.SliderInt("##CustomSellSlider", ref _customSellQty, 1, available);
+            ImGui.SetNextItemWidth(160f * scale);
+            ImGui.InputInt("Units##CustomSellInput", ref _customSellQty, 1, Math.Max(10, available / 10));
+            _customSellQty = Math.Clamp(_customSellQty, 1, available);
+
+            if (ImGui.SmallButton("1##csp1")) _customSellQty = 1;
+            if (available >= 10) { ImGui.SameLine(); if (ImGui.SmallButton("10##csp10")) _customSellQty = 10; }
+            if (available >= 100) { ImGui.SameLine(); if (ImGui.SmallButton("100##csp100")) _customSellQty = 100; }
+            ImGui.SameLine();
+            if (ImGui.SmallButton("25%##csp25")) _customSellQty = Math.Max(1, available / 4);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("50%##csp50")) _customSellQty = Math.Max(1, available / 2);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("All##cspall")) _customSellQty = available;
+
+            ImGui.Spacing();
+            payoutCr = GameEngine.CalculateSellPayout(_customSellBasePrice, _customSellQty, mult);
+            UiTextColored(new Vector4(0.20f, 0.85f, 0.45f, 1f), $"Payout: {GameEngine.FormatCr(payoutCr)}");
+            ImGui.SameLine();
+            UiTextDisabled($"(Remaining in hangar: {available - _customSellQty:N0})");
+
+            ImGui.Separator();
+            if (OrangeButton($"SELL {_customSellQty:N0} ({GameEngine.FormatCr(payoutCr)})##ConfirmCustomSell"))
+            {
+                _sound.PlayClick(1.2f);
+                ExecuteCustomSell(_customSellQty);
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.SameLine();
+            if (ImGui.Button("CANCEL##CancelCustomSell"))
+            {
+                _sound.PlayClick(0.9f);
+                ImGui.CloseCurrentPopup();
+            }
+
+            ImGui.EndPopup();
+        }
     }
 
     private void DrawStarMapOverlay(GameState s, int width, int height, float scale)

@@ -2020,16 +2020,222 @@ public sealed class GameEngine
         }
     }
 
+    public static long CalculateSellPayout(long basePrice, int quantity, double marketMultiplier)
+    {
+        if (quantity <= 0 || basePrice <= 0) return 0L;
+        return Math.Max(1L, (long)(basePrice * quantity * marketMultiplier));
+    }
+
+    public long SellHangarOre(OreType type, int quantity)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            int available = s.HangarOres.GetValueOrDefault(type, 0);
+            if (available <= 0 || quantity <= 0) return 0L;
+
+            int toSell = Math.Min(quantity, available);
+            var info = ResourceCatalog.Ore(type);
+            double mult = s.CurrentSystem.MarketPriceMultiplier;
+            long payout = CalculateSellPayout(info.BasePrice, toSell, mult);
+
+            int remaining = available - toSell;
+            if (remaining <= 0) s.HangarOres.Remove(type);
+            else s.HangarOres[type] = remaining;
+
+            s.Credits += payout;
+            s.Wealth.LifetimeMiningCr += payout;
+            s.Wealth.SessionEarnedCr += payout;
+
+            AppendLog($"Sold {toSell:N0}x {info.DisplayName} at {mult:0.00}x for {FormatCr(payout)}.", 0xFF22C55E);
+            ShowToast($"Sold {toSell:N0}x {info.DisplayName} for {FormatCr(payout)}!");
+            _dirty = true;
+            return payout;
+        }
+    }
+
+    public long SellHangarMineral(MineralType type, int quantity)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            int available = s.HangarMinerals.GetValueOrDefault(type, 0);
+            if (available <= 0 || quantity <= 0) return 0L;
+
+            int toSell = Math.Min(quantity, available);
+            var info = ResourceCatalog.Mineral(type);
+            double mult = s.CurrentSystem.MarketPriceMultiplier;
+            long payout = CalculateSellPayout(info.BasePrice, toSell, mult);
+
+            int remaining = available - toSell;
+            if (remaining <= 0) s.HangarMinerals.Remove(type);
+            else s.HangarMinerals[type] = remaining;
+
+            s.Credits += payout;
+            s.Wealth.LifetimeMiningCr += payout;
+            s.Wealth.SessionEarnedCr += payout;
+
+            AppendLog($"Sold {toSell:N0}x {info.DisplayName} at {mult:0.00}x for {FormatCr(payout)}.", 0xFF22C55E);
+            ShowToast($"Sold {toSell:N0}x {info.DisplayName} for {FormatCr(payout)}!");
+            _dirty = true;
+            return payout;
+        }
+    }
+
+    public long SellHangarMoonOre(MoonOreType type, int quantity)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            int available = s.HangarMoonOres.GetValueOrDefault(type, 0);
+            if (available <= 0 || quantity <= 0) return 0L;
+
+            int toSell = Math.Min(quantity, available);
+            var info = ResourceCatalog.MoonOre(type);
+            double mult = s.CurrentSystem.MarketPriceMultiplier;
+            long payout = CalculateSellPayout(info.BasePrice, toSell, mult);
+
+            int remaining = available - toSell;
+            if (remaining <= 0) s.HangarMoonOres.Remove(type);
+            else s.HangarMoonOres[type] = remaining;
+
+            s.Credits += payout;
+            s.Wealth.LifetimeMoonCr += payout;
+            s.Wealth.SessionEarnedCr += payout;
+
+            AppendLog($"Sold {toSell:N0}x {info.DisplayName} (Moon) at {mult:0.00}x for {FormatCr(payout)}.", 0xFF22C55E);
+            ShowToast($"Sold {toSell:N0}x {info.DisplayName} for {FormatCr(payout)}!");
+            _dirty = true;
+            return payout;
+        }
+    }
+
+    public long SellHangarLoot(LootItemType type, int quantity)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            int available = s.HangarLoot.GetValueOrDefault(type, 0);
+            if (available <= 0 || quantity <= 0) return 0L;
+
+            int toSell = Math.Min(quantity, available);
+            var info = ResourceCatalog.Loot(type);
+            double mult = s.CurrentSystem.MarketPriceMultiplier;
+            long payout = CalculateSellPayout(info.BasePrice, toSell, mult);
+
+            int remaining = available - toSell;
+            if (remaining <= 0) s.HangarLoot.Remove(type);
+            else s.HangarLoot[type] = remaining;
+
+            s.Credits += payout;
+            s.Wealth.LifetimeStashCr += payout;
+            s.Wealth.SessionEarnedCr += payout;
+
+            AppendLog($"Sold {toSell:N0}x {info.DisplayName} at {mult:0.00}x for {FormatCr(payout)}.", 0xFF22C55E);
+            ShowToast($"Sold {toSell:N0}x {info.DisplayName} for {FormatCr(payout)}!");
+            _dirty = true;
+            return payout;
+        }
+    }
+
+    public long SellAllHangarOres()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            double mult = s.CurrentSystem.MarketPriceMultiplier;
+            long total = s.HangarOres.Where(kv => kv.Value > 0)
+                .Sum(kv => CalculateSellPayout(ResourceCatalog.Ore(kv.Key).BasePrice, kv.Value, mult));
+            if (total <= 0) { ShowToast("No raw ores in hangar to sell."); return 0L; }
+
+            s.Credits += total;
+            s.Wealth.LifetimeMiningCr += total;
+            s.Wealth.SessionEarnedCr += total;
+            s.HangarOres.Clear();
+
+            AppendLog($"Sold all raw ores at {mult:0.00}x for {FormatCr(total)}.", 0xFF22C55E);
+            ShowToast($"Sold all raw ores for {FormatCr(total)}!");
+            _dirty = true;
+            return total;
+        }
+    }
+
+    public long SellAllHangarMoonOres()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            double mult = s.CurrentSystem.MarketPriceMultiplier;
+            long total = s.HangarMoonOres.Where(kv => kv.Value > 0)
+                .Sum(kv => CalculateSellPayout(ResourceCatalog.MoonOre(kv.Key).BasePrice, kv.Value, mult));
+            if (total <= 0) { ShowToast("No moon ores in hangar to sell."); return 0L; }
+
+            s.Credits += total;
+            s.Wealth.LifetimeMoonCr += total;
+            s.Wealth.SessionEarnedCr += total;
+            s.HangarMoonOres.Clear();
+
+            AppendLog($"Sold all moon ores at {mult:0.00}x for {FormatCr(total)}.", 0xFF22C55E);
+            ShowToast($"Sold all moon ores for {FormatCr(total)}!");
+            _dirty = true;
+            return total;
+        }
+    }
+
+    public long SellAllHangarLoot()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            double mult = s.CurrentSystem.MarketPriceMultiplier;
+            long total = s.HangarLoot.Where(kv => kv.Value > 0)
+                .Sum(kv => CalculateSellPayout(ResourceCatalog.Loot(kv.Key).BasePrice, kv.Value, mult));
+            if (total <= 0) { ShowToast("No salvage or loot in hangar to sell."); return 0L; }
+
+            s.Credits += total;
+            s.Wealth.LifetimeStashCr += total;
+            s.Wealth.SessionEarnedCr += total;
+            s.HangarLoot.Clear();
+
+            AppendLog($"Sold all salvage & loot at {mult:0.00}x for {FormatCr(total)}.", 0xFF22C55E);
+            ShowToast($"Sold all loot for {FormatCr(total)}!");
+            _dirty = true;
+            return total;
+        }
+    }
+
+    public long SellAllHangarMinerals()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            double mult = s.CurrentSystem.MarketPriceMultiplier;
+            long total = s.HangarMinerals.Where(kv => kv.Value > 0)
+                .Sum(kv => CalculateSellPayout(ResourceCatalog.Mineral(kv.Key).BasePrice, kv.Value, mult));
+            if (total <= 0) { ShowToast("No refined minerals in hangar to sell."); return 0L; }
+
+            s.Credits += total;
+            s.Wealth.LifetimeMiningCr += total;
+            s.Wealth.SessionEarnedCr += total;
+            s.HangarMinerals.Clear();
+
+            AppendLog($"Sold all refined minerals at {mult:0.00}x for {FormatCr(total)}.", 0xFF22C55E);
+            ShowToast($"Sold all minerals for {FormatCr(total)}!");
+            _dirty = true;
+            return total;
+        }
+    }
+
     public void SellAllHangarItems()
     {
         lock (_lock)
         {
             var s = State;
             double mult = s.CurrentSystem.MarketPriceMultiplier;
-            long oreCr = s.HangarOres.Sum(kv => (long)(ResourceCatalog.Ore(kv.Key).BasePrice * kv.Value * mult));
-            long minCr = s.HangarMinerals.Sum(kv => (long)(ResourceCatalog.Mineral(kv.Key).BasePrice * kv.Value * mult));
-            long moonCr = s.HangarMoonOres.Sum(kv => (long)(ResourceCatalog.MoonOre(kv.Key).BasePrice * kv.Value * mult));
-            long lootCr = s.HangarLoot.Sum(kv => (long)(ResourceCatalog.Loot(kv.Key).BasePrice * kv.Value * mult));
+            long oreCr = s.HangarOres.Where(kv => kv.Value > 0).Sum(kv => CalculateSellPayout(ResourceCatalog.Ore(kv.Key).BasePrice, kv.Value, mult));
+            long minCr = s.HangarMinerals.Where(kv => kv.Value > 0).Sum(kv => CalculateSellPayout(ResourceCatalog.Mineral(kv.Key).BasePrice, kv.Value, mult));
+            long moonCr = s.HangarMoonOres.Where(kv => kv.Value > 0).Sum(kv => CalculateSellPayout(ResourceCatalog.MoonOre(kv.Key).BasePrice, kv.Value, mult));
+            long lootCr = s.HangarLoot.Where(kv => kv.Value > 0).Sum(kv => CalculateSellPayout(ResourceCatalog.Loot(kv.Key).BasePrice, kv.Value, mult));
             long total = oreCr + minCr + moonCr + lootCr;
             if (total <= 0) { ShowToast("Hangar is empty."); return; }
 

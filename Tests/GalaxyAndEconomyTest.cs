@@ -309,4 +309,67 @@ public class GalaxyAndEconomyTest
         Assert.True(miner.Active);
         Assert.Equal(rockB.Id, miner.TargetEntityId);
     }
+
+    [Fact]
+    public void HangarSelling_SupportsSingleItem_PartialStack_FullStack_AndCategoryWithoutTouchingOtherItems()
+    {
+        var engine = new GameEngine();
+        var s = engine.State;
+        s.HangarOres.Clear();
+        s.HangarMinerals.Clear();
+        s.HangarMoonOres.Clear();
+        s.HangarLoot.Clear();
+        s.Credits = 1_000L;
+
+        s.HangarOres[OreType.Feldspar] = 50;
+        s.HangarOres[OreType.Scordite] = 20;
+        s.HangarMinerals[MineralType.Tritanium] = 1_000;
+        s.HangarMinerals[MineralType.Pyerite] = 500;
+        s.HangarMoonOres[MoonOreType.Bitumens] = 40;
+        s.HangarLoot[LootItemType.SalvageAlloy] = 5;
+        s.HangarLoot[LootItemType.AncientCore] = 2;
+
+        double mult = s.CurrentSystem.MarketPriceMultiplier;
+
+        // 1. Sell 1 unit of Feldspar -> 49 left, everything else untouched
+        long p1 = engine.SellHangarOre(OreType.Feldspar, 1);
+        Assert.Equal(GameEngine.CalculateSellPayout(ResourceCatalog.Ore(OreType.Feldspar).BasePrice, 1, mult), p1);
+        Assert.Equal(49, s.HangarOres[OreType.Feldspar]);
+        Assert.Equal(20, s.HangarOres[OreType.Scordite]);
+        Assert.Equal(1_000, s.HangarMinerals[MineralType.Tritanium]);
+
+        // 2. Sell partial stack (200 Tritanium) -> 800 left, Pyerite untouched
+        long p2 = engine.SellHangarMineral(MineralType.Tritanium, 200);
+        Assert.Equal(GameEngine.CalculateSellPayout(ResourceCatalog.Mineral(MineralType.Tritanium).BasePrice, 200, mult), p2);
+        Assert.Equal(800, s.HangarMinerals[MineralType.Tritanium]);
+        Assert.Equal(500, s.HangarMinerals[MineralType.Pyerite]);
+
+        // 3. Sell full stack of SalvageAlloy (clamps if > available) -> key removed, AncientCore untouched
+        long p3 = engine.SellHangarLoot(LootItemType.SalvageAlloy, 999);
+        Assert.Equal(GameEngine.CalculateSellPayout(ResourceCatalog.Loot(LootItemType.SalvageAlloy).BasePrice, 5, mult), p3);
+        Assert.False(s.HangarLoot.ContainsKey(LootItemType.SalvageAlloy));
+        Assert.Equal(2, s.HangarLoot[LootItemType.AncientCore]);
+
+        // 4. Sell all raw ores -> clears raw ores only, preserves minerals, moon ores, and loot
+        long p4 = engine.SellAllHangarOres();
+        Assert.True(p4 > 0);
+        Assert.Empty(s.HangarOres);
+        Assert.Equal(800, s.HangarMinerals[MineralType.Tritanium]);
+        Assert.Equal(40, s.HangarMoonOres[MoonOreType.Bitumens]);
+        Assert.Equal(2, s.HangarLoot[LootItemType.AncientCore]);
+
+        // 5. Sell all loot -> clears loot only, preserves minerals and moon ores
+        long p5 = engine.SellAllHangarLoot();
+        Assert.Equal(GameEngine.CalculateSellPayout(ResourceCatalog.Loot(LootItemType.AncientCore).BasePrice, 2, mult), p5);
+        Assert.Empty(s.HangarLoot);
+        Assert.Equal(800, s.HangarMinerals[MineralType.Tritanium]);
+        Assert.Equal(40, s.HangarMoonOres[MoonOreType.Bitumens]);
+
+        // 6. Selling 0 or missing item is a safe no-op
+        Assert.Equal(0L, engine.SellHangarOre(OreType.Feldspar, 5));
+        Assert.Equal(0L, engine.SellHangarMineral(MineralType.Tritanium, 0));
+
+        // 7. Total credits match exact sum of sales
+        Assert.Equal(1_000L + p1 + p2 + p3 + p4 + p5, s.Credits);
+    }
 }
