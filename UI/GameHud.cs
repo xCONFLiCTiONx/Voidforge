@@ -648,45 +648,44 @@ public sealed class GameHud
     private void DrawShipWheel(GameState s, int width, int height, float scale)
     {
         float cx = width * 0.5f;
-        float cy = height - 156f * scale;
-        float rOuter = 64f * scale;
-        var dl = ImGui.GetBackgroundDrawList();
-
-        dl.AddCircleFilled(new Vector2(cx, cy), rOuter + 6f * scale, 0xCC121214, 48);
-        dl.AddCircle(new Vector2(cx, cy), rOuter + 6f * scale, 0xFF332C2C, 48, 1.5f * scale);
-
-        void DrawArc(float radius, float pct, uint color, float thickness)
-        {
-            float a0 = MathF.PI * 0.78f;
-            float a1 = a0 + MathF.PI * 1.44f * Math.Clamp(pct, 0f, 1f);
-            dl.PathArcTo(new Vector2(cx, cy), radius, a0, a1, 36);
-            dl.PathStroke(color, ImDrawFlags.None, thickness);
-        }
-
-        DrawArc(rOuter - 4f * scale,  s.Shield / Math.Max(1f, s.MaxShield),     0xFFF8BD38, 6f * scale);
-        DrawArc(rOuter - 13f * scale, s.Armor / Math.Max(1f, s.MaxArmor),       0xFF3FADFA, 6f * scale);
-        DrawArc(rOuter - 22f * scale, s.Hull / Math.Max(1f, s.MaxHull),         0xFF4444EF, 6f * scale);
-
-        float capPct = Math.Clamp(s.Capacitor / Math.Max(1f, s.MaxCapacitor), 0f, 1f);
-        int litCells = (int)MathF.Round(capPct * 10f);
-        float capR = rOuter - 33f * scale;
-        for (int i = 0; i < 10; i++)
-        {
-            float a0 = MathF.PI * 0.80f + i * (MathF.PI * 1.40f / 10f) + 0.03f;
-            float a1 = MathF.PI * 0.80f + (i + 1) * (MathF.PI * 1.40f / 10f) - 0.03f;
-            dl.PathArcTo(new Vector2(cx, cy), capR, a0, a1, 6);
-            dl.PathStroke(i < litCells ? 0xFF2080F3 : 0x55332C2C, ImDrawFlags.None, 5.5f * scale);
-        }
-
-        string spd = s.FlightMode == FlightMode.Warping ? $"{s.WarpCurrentSpeedAu:0.1} AU/s" : $"{s.ShipSpeedMs:0} m/s";
-        var sz = ImGui.CalcTextSize(spd);
-        dl.AddText(new Vector2(cx - sz.X * 0.5f, cy - 8f * scale), 0xFFF5F4F4, spd);
+        float barTotalW = 460f * scale;
 
         ImGui.SetNextWindowPos(new Vector2(cx, height - 12f * scale), ImGuiCond.Always, new Vector2(0.5f, 1f));
         ImGui.SetNextWindowBgAlpha(0.88f);
         ImGui.Begin("##FlightBar", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBringToFrontOnFocus);
 
-        // Prominent Ore Hold progress bar right above flight controls
+        // Row 1: Flattened Shield / Armor / Hull / Capacitor / Speed Telemetry Strip
+        float shdPct = Math.Clamp(s.Shield / Math.Max(1f, s.MaxShield), 0f, 1f);
+        float armPct = Math.Clamp(s.Armor / Math.Max(1f, s.MaxArmor), 0f, 1f);
+        float hulPct = Math.Clamp(s.Hull / Math.Max(1f, s.MaxHull), 0f, 1f);
+        float capPct = Math.Clamp(s.Capacitor / Math.Max(1f, s.MaxCapacitor), 0f, 1f);
+
+        float statW = 86f * scale;
+        float statH = 15f * scale;
+        ImGui.PushStyleColor(ImGuiCol.PlotHistogram, new Vector4(0.22f, 0.74f, 0.97f, 1f));
+        ImGui.ProgressBar(shdPct, new Vector2(statW, statH), $"SHD {(int)(shdPct * 100)}%");
+        ImGui.PopStyleColor();
+        ImGui.SameLine(0f, 5f * scale);
+
+        ImGui.PushStyleColor(ImGuiCol.PlotHistogram, new Vector4(0.98f, 0.68f, 0.25f, 1f));
+        ImGui.ProgressBar(armPct, new Vector2(statW, statH), $"ARM {(int)(armPct * 100)}%");
+        ImGui.PopStyleColor();
+        ImGui.SameLine(0f, 5f * scale);
+
+        ImGui.PushStyleColor(ImGuiCol.PlotHistogram, new Vector4(0.94f, 0.27f, 0.27f, 1f));
+        ImGui.ProgressBar(hulPct, new Vector2(statW, statH), $"HUL {(int)(hulPct * 100)}%");
+        ImGui.PopStyleColor();
+        ImGui.SameLine(0f, 5f * scale);
+
+        ImGui.PushStyleColor(ImGuiCol.PlotHistogram, new Vector4(0.953f, 0.502f, 0.125f, 1f));
+        ImGui.ProgressBar(capPct, new Vector2(statW, statH), $"CAP {(int)(capPct * 100)}%");
+        ImGui.PopStyleColor();
+        ImGui.SameLine(0f, 8f * scale);
+
+        string spd = s.FlightMode == FlightMode.Warping ? $"{s.WarpCurrentSpeedAu:0.1} AU/s" : $"{s.ShipSpeedMs:0} m/s";
+        UiTextColored(new Vector4(0.96f, 0.96f, 0.98f, 1f), spd);
+
+        // Row 2: Prominent Ore Hold progress bar
         double holdUsed = s.OreHoldUsedM3();
         double holdCap = Math.Max(1.0, s.OreHoldCapacityM3());
         float holdPct = (float)Math.Clamp(holdUsed / holdCap, 0.0, 1.0);
@@ -700,7 +699,7 @@ public sealed class GameHud
         string holdLabel = holdFull
             ? $"ORE HOLD FULL: {holdUsed:0} / {holdCap:0} m3 (100%)"
             : $"ORE HOLD: {holdUsed:0.0} / {holdCap:0} m3 ({(int)(holdPct * 100)}%)";
-        ImGui.ProgressBar(holdPct, new Vector2(holdFull ? 320f * scale : 395f * scale, 16f * scale), holdLabel);
+        ImGui.ProgressBar(holdPct, new Vector2(holdFull ? barTotalW - 68f * scale : barTotalW, 16f * scale), holdLabel);
         ImGui.PopStyleColor();
         if (holdFull)
         {
@@ -708,6 +707,7 @@ public sealed class GameHud
             if (OrangeSmallButton("DOCK##barhold")) { _sound.PlayClick(1.1f); _engine.DockAtCurrentStation(); }
         }
 
+        // Row 3: Flight & Drone Controls
         if (ImGui.SmallButton("STOP")) { _sound.PlayClick(0.85f); _engine.SetFlightMode(FlightMode.Idle); }
         ImGui.SameLine();
         if (ImGui.SmallButton("ORBIT")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Orbit); }
@@ -1017,7 +1017,7 @@ public sealed class GameHud
 
     private static void DrawToast(string msg, int width, int height, float scale)
     {
-        ImGui.SetNextWindowPos(new Vector2(width * 0.5f, height - 255f * scale), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
+        ImGui.SetNextWindowPos(new Vector2(width * 0.5f, height - 135f * scale), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
         ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.169f, 0.106f, 0.055f, 0.95f));
         ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.953f, 0.502f, 0.125f, 1f));
         ImGui.Begin("##Toast", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoInputs | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoFocusOnAppearing);
