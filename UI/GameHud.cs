@@ -733,9 +733,10 @@ public sealed class GameHud
     private void DrawModuleRack(GameState s, int width, int height, float scale)
     {
         ImGui.SetNextWindowPos(new Vector2(width - 14f * scale, height - 14f * scale), ImGuiCond.Always, new Vector2(1f, 1f));
-        ImGui.SetNextWindowBgAlpha(0.86f);
+        ImGui.SetNextWindowBgAlpha(0.76f);
         ImGui.Begin("##ModuleRack", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBringToFrontOnFocus);
-        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), "MODULE RACK");
+
+        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), "MODULES");
         if (s.Modules.Any(m => m.Active))
         {
             ImGui.SameLine();
@@ -746,30 +747,256 @@ public sealed class GameHud
             }
         }
 
-        int colIdx = 0;
-        foreach (var m in s.Modules.ToList())
+        var slotsByType = new (ModuleSlotType Slot, string Tag)[]
         {
-            if (!GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def)) continue;
-            if (colIdx > 0 && colIdx % 4 != 0) ImGui.SameLine();
-            colIdx++;
+            (ModuleSlotType.High, "HI"),
+            (ModuleSlotType.Mid,  "MD"),
+            (ModuleSlotType.Low,  "LO")
+        };
 
-            bool isActive = m.Active;
-            if (isActive)
+        float sockSize = 48f * scale;
+        var dl = ImGui.GetWindowDrawList();
+
+        foreach (var (slotType, tag) in slotsByType)
+        {
+            var rowMods = new List<(FittedModuleState State, ModuleDef Def)>();
+            foreach (var m in s.Modules)
             {
-                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.85f, 0.42f, 0.08f, 0.95f));
-                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.06f, 0.06f, 0.08f, 1f));
+                if (GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def) && def.Slot == slotType)
+                    rowMods.Add((m, def));
             }
-            string prog = isActive && def.CycleSeconds > 0 ? $" {(int)(m.CycleProgress * 100)}%" : "";
-            if (ImGui.Button($"{def.ShortName}{prog}###mod{m.SlotIndex}", new Vector2(88f * scale, 36f * scale)))
+            if (rowMods.Count == 0) continue;
+
+            // Subtle vertical slot-bank tag (HI / MD / LO)
+            var rowOrigin = ImGui.GetCursorScreenPos();
+            var tagSize = ImGui.CalcTextSize(tag);
+            dl.AddText(new Vector2(rowOrigin.X, rowOrigin.Y + (sockSize - tagSize.Y) * 0.5f), 0x889999A6, tag);
+            ImGui.Dummy(new Vector2(22f * scale, sockSize));
+
+            foreach (var (m, def) in rowMods)
             {
-                _sound.PlayClick(isActive ? 0.85f : 1.25f);
-                _engine.ToggleModule(m.SlotIndex);
+                ImGui.SameLine(0f, 8f * scale);
+                var p0 = ImGui.GetCursorScreenPos();
+                bool isPassive = def.CycleSeconds <= 0f;
+                bool isActive = m.Active && !isPassive;
+
+                if (ImGui.InvisibleButton($"###mod{m.SlotIndex}", new Vector2(sockSize, sockSize)))
+                {
+                    if (!isPassive)
+                    {
+                        _sound.PlayClick(isActive ? 0.85f : 1.25f);
+                        _engine.ToggleModule(m.SlotIndex);
+                    }
+                }
+                bool hovered = ImGui.IsItemHovered();
+
+                var center = new Vector2(p0.X + sockSize * 0.5f, p0.Y + sockSize * 0.5f);
+                float rOuter = sockSize * 0.46f;
+                var accentVec = GetModuleAccentColor(def.Category);
+                uint accentCol = ImGui.ColorConvertFloat4ToU32(accentVec);
+                uint accentSoft = ImGui.ColorConvertFloat4ToU32(new Vector4(accentVec.X, accentVec.Y, accentVec.Z, 0.24f));
+
+                // Socket housing (octagonal for passives, sleek circular bezel for active modules)
+                uint fillCol = isActive
+                    ? ImGui.ColorConvertFloat4ToU32(new Vector4(accentVec.X * 0.24f + 0.05f, accentVec.Y * 0.24f + 0.05f, accentVec.Z * 0.24f + 0.06f, 0.96f))
+                    : hovered && !isPassive ? 0xF01C1C22 : 0xE60D0D11;
+                uint bezelCol = isActive ? accentCol : (hovered && !isPassive ? 0xFF71717A : 0xFF2E2E36);
+
+                if (isPassive)
+                {
+                    dl.AddNgonFilled(center, rOuter, 0xCC0C0C10, 8);
+                    dl.AddNgon(center, rOuter, 0xFF2B2B33, 8, 1.5f * scale);
+                }
+                else
+                {
+                    dl.AddCircleFilled(center, rOuter, fillCol, 32);
+                    dl.AddCircle(center, rOuter, bezelCol, 32, (isActive ? 1.8f : 1.5f) * scale);
+                    dl.AddCircle(center, rOuter - 3.2f * scale, isActive ? accentSoft : 0x5522222A, 28, 1.0f * scale);
+                }
+
+                // Active animated radial cycle sweep around the outer rim (EVE-inspired)
+                if (isActive)
+                {
+                    float startA = -MathF.PI * 0.5f;
+                    float sweep = Math.Clamp(m.CycleProgress, 0.04f, 1f) * MathF.PI * 2f;
+                    dl.PathArcTo(center, rOuter + 1.5f * scale, startA, startA + sweep, 28);
+                    dl.PathStroke(accentCol, ImDrawFlags.None, 3.0f * scale);
+
+                    // Subtle pulse halo
+                    float pulse = 0.25f + 0.20f * MathF.Sin(_hudTime * 5f + m.SlotIndex);
+                    dl.AddCircle(center, rOuter + 3.2f * scale,
+                        ImGui.ColorConvertFloat4ToU32(new Vector4(accentVec.X, accentVec.Y, accentVec.Z, pulse)), 28, 1.2f * scale);
+                }
+
+                // Custom vector icon representing the actual fitted module
+                var iconCol = isPassive
+                    ? new Vector4(accentVec.X * 0.72f, accentVec.Y * 0.72f, accentVec.Z * 0.72f, 0.85f)
+                    : isActive
+                        ? new Vector4(Math.Min(1f, accentVec.X * 1.18f), Math.Min(1f, accentVec.Y * 1.18f), Math.Min(1f, accentVec.Z * 1.18f), 1f)
+                        : new Vector4(0.76f, 0.78f, 0.84f, 0.92f);
+                DrawModuleIcon(dl, center, rOuter * 0.56f, def.Category, iconCol, scale);
+
+                // Crisp keybind badge (F1..F8) on clickable slots
+                if (!isPassive && m.SlotIndex < 8)
+                {
+                    string fk = $"F{m.SlotIndex + 1}";
+                    var fkSz = ImGui.CalcTextSize(fk);
+                    var bPos = new Vector2(p0.X + sockSize - fkSz.X * 0.75f - 2f * scale, p0.Y + sockSize - fkSz.Y * 0.78f - 1f * scale);
+                    dl.AddText(ImGui.GetFont(), ImGui.GetFontSize() * 0.68f, bPos, isActive ? 0xFFF5F4F4 : 0xAA888896, fk);
+                }
             }
-            if (ImGui.IsItemHovered())
-                UiTooltip($"{def.Name}\n{def.Description}\nClick or press F{m.SlotIndex + 1} to toggle {(isActive ? "OFF" : "ON")}.");
-            if (isActive) ImGui.PopStyleColor(2);
         }
+
         ImGui.End();
+    }
+
+    private static Vector4 GetModuleAccentColor(ModuleCategory cat) => cat switch
+    {
+        ModuleCategory.MiningLaser    => new Vector4(0.20f, 0.90f, 0.70f, 1f),
+        ModuleCategory.StripMiner     => new Vector4(0.98f, 0.56f, 0.14f, 1f),
+        ModuleCategory.Turret         => new Vector4(0.96f, 0.30f, 0.26f, 1f),
+        ModuleCategory.Missile        => new Vector4(0.98f, 0.44f, 0.18f, 1f),
+        ModuleCategory.ShieldBooster  => new Vector4(0.24f, 0.78f, 1.00f, 1f),
+        ModuleCategory.Afterburner    => new Vector4(0.98f, 0.64f, 0.20f, 1f),
+        ModuleCategory.Microwarpdrive => new Vector4(0.30f, 0.84f, 1.00f, 1f),
+        ModuleCategory.CapBattery     => new Vector4(0.98f, 0.80f, 0.24f, 1f),
+        ModuleCategory.StashAnalyzer  => new Vector4(0.76f, 0.48f, 1.00f, 1f),
+        ModuleCategory.EntosisLink    => new Vector4(0.98f, 0.72f, 0.22f, 1f),
+        ModuleCategory.ArmorRepairer  => new Vector4(0.20f, 0.86f, 0.46f, 1f),
+        ModuleCategory.MiningUpgrade  => new Vector4(0.94f, 0.66f, 0.24f, 1f),
+        ModuleCategory.WeaponUpgrade  => new Vector4(0.94f, 0.36f, 0.30f, 1f),
+        ModuleCategory.WarpStabilizer => new Vector4(0.32f, 0.82f, 0.86f, 1f),
+        _                             => new Vector4(0.85f, 0.85f, 0.90f, 1f)
+    };
+
+    private static void DrawModuleIcon(ImDrawListPtr dl, Vector2 c, float r, ModuleCategory cat, Vector4 colVec, float scale)
+    {
+        uint col = ImGui.ColorConvertFloat4ToU32(colVec);
+        uint dim = ImGui.ColorConvertFloat4ToU32(new Vector4(colVec.X, colVec.Y, colVec.Z, 0.42f));
+        float t = MathF.Max(1.5f, 1.6f * scale);
+
+        switch (cat)
+        {
+            case ModuleCategory.MiningLaser:
+                // Emitter head (bottom-left) firing a focused beam into a faceted ore crystal (top-right)
+                dl.AddRectFilled(new Vector2(c.X - r * 0.9f, c.Y + r * 0.35f), new Vector2(c.X - r * 0.35f, c.Y + r * 0.85f), col, 1.5f);
+                dl.AddLine(new Vector2(c.X - r * 0.4f, c.Y + r * 0.4f), new Vector2(c.X + r * 0.35f, c.Y - r * 0.35f), col, t * 1.25f);
+                dl.AddNgonFilled(new Vector2(c.X + r * 0.50f, c.Y - r * 0.45f), r * 0.42f, col, 6);
+                break;
+
+            case ModuleCategory.StripMiner:
+                // Heavy dual extractor prongs + wide plasma beam + crystal core
+                dl.AddLine(new Vector2(c.X - r * 0.85f, c.Y + r * 0.75f), new Vector2(c.X - r * 0.25f, c.Y + r * 0.15f), col, t * 1.4f);
+                dl.AddLine(new Vector2(c.X - r * 0.45f, c.Y + r * 0.90f), new Vector2(c.X + r * 0.05f, c.Y + r * 0.40f), col, t * 1.4f);
+                dl.AddLine(new Vector2(c.X - r * 0.25f, c.Y + r * 0.25f), new Vector2(c.X + r * 0.42f, c.Y - r * 0.42f), dim, t * 2.6f);
+                dl.AddLine(new Vector2(c.X - r * 0.25f, c.Y + r * 0.25f), new Vector2(c.X + r * 0.42f, c.Y - r * 0.42f), col, t);
+                dl.AddNgonFilled(new Vector2(c.X + r * 0.52f, c.Y - r * 0.48f), r * 0.45f, col, 6);
+                break;
+
+            case ModuleCategory.Turret:
+                // Twin-barrel turret mount angled up-right + muzzle flash
+                dl.AddCircleFilled(new Vector2(c.X - r * 0.35f, c.Y + r * 0.35f), r * 0.42f, col, 14);
+                dl.AddLine(new Vector2(c.X - r * 0.28f, c.Y + r * 0.12f), new Vector2(c.X + r * 0.65f, c.Y - r * 0.78f), col, t * 1.3f);
+                dl.AddLine(new Vector2(c.X - r * 0.05f, c.Y + r * 0.38f), new Vector2(c.X + r * 0.85f, c.Y - r * 0.52f), col, t * 1.3f);
+                dl.AddCircleFilled(new Vector2(c.X + r * 0.82f, c.Y - r * 0.76f), r * 0.18f, col, 8);
+                break;
+
+            case ModuleCategory.Missile:
+                // Angled warhead silhouette with swept tail fins
+                dl.AddLine(new Vector2(c.X - r * 0.65f, c.Y + r * 0.65f), new Vector2(c.X + r * 0.55f, c.Y - r * 0.55f), col, t * 2.1f);
+                dl.AddTriangleFilled(
+                    new Vector2(c.X + r * 0.85f, c.Y - r * 0.85f),
+                    new Vector2(c.X + r * 0.25f, c.Y - r * 0.62f),
+                    new Vector2(c.X + r * 0.62f, c.Y - r * 0.25f), col);
+                dl.AddLine(new Vector2(c.X - r * 0.55f, c.Y + r * 0.55f), new Vector2(c.X - r * 0.88f, c.Y + r * 0.22f), col, t * 1.2f);
+                dl.AddLine(new Vector2(c.X - r * 0.55f, c.Y + r * 0.55f), new Vector2(c.X - r * 0.22f, c.Y + r * 0.88f), col, t * 1.2f);
+                break;
+
+            case ModuleCategory.ShieldBooster:
+                // Hexagonal energy shield ring + upward boost chevron
+                dl.AddNgon(c, r * 0.92f, col, 6, t * 1.2f);
+                dl.AddNgonFilled(c, r * 0.62f, dim, 6);
+                dl.AddLine(new Vector2(c.X - r * 0.35f, c.Y + r * 0.12f), new Vector2(c.X, c.Y - r * 0.28f), col, t * 1.3f);
+                dl.AddLine(new Vector2(c.X, c.Y - r * 0.28f), new Vector2(c.X + r * 0.35f, c.Y + r * 0.12f), col, t * 1.3f);
+                break;
+
+            case ModuleCategory.Afterburner:
+                // Thruster nozzle + bright exhaust cone
+                dl.AddRectFilled(new Vector2(c.X - r * 0.82f, c.Y - r * 0.36f), new Vector2(c.X - r * 0.22f, c.Y + r * 0.36f), col, 2f);
+                dl.AddTriangleFilled(
+                    new Vector2(c.X - r * 0.20f, c.Y - r * 0.32f),
+                    new Vector2(c.X - r * 0.20f, c.Y + r * 0.32f),
+                    new Vector2(c.X + r * 0.92f, c.Y), col);
+                break;
+
+            case ModuleCategory.Microwarpdrive:
+                // Twin overdrive warp rings + high-energy thrust arrow
+                dl.AddEllipse(new Vector2(c.X - r * 0.28f, c.Y), new Vector2(r * 0.28f, r * 0.76f), col, 0f, 16, t * 1.2f);
+                dl.AddEllipse(new Vector2(c.X + r * 0.15f, c.Y), new Vector2(r * 0.24f, r * 0.62f), col, 0f, 16, t * 1.2f);
+                dl.AddLine(new Vector2(c.X - r * 0.78f, c.Y), new Vector2(c.X + r * 0.88f, c.Y), col, t * 1.5f);
+                dl.AddTriangleFilled(
+                    new Vector2(c.X + r * 0.96f, c.Y),
+                    new Vector2(c.X + r * 0.52f, c.Y - r * 0.28f),
+                    new Vector2(c.X + r * 0.52f, c.Y + r * 0.28f), col);
+                break;
+
+            case ModuleCategory.CapBattery:
+                // High-voltage capacitor bolt
+                dl.AddLine(new Vector2(c.X + r * 0.18f, c.Y - r * 0.90f), new Vector2(c.X - r * 0.42f, c.Y + r * 0.05f), col, t * 1.5f);
+                dl.AddLine(new Vector2(c.X - r * 0.42f, c.Y + r * 0.05f), new Vector2(c.X + r * 0.38f, c.Y - r * 0.05f), col, t * 1.5f);
+                dl.AddLine(new Vector2(c.X + r * 0.38f, c.Y - r * 0.05f), new Vector2(c.X - r * 0.18f, c.Y + r * 0.90f), col, t * 1.5f);
+                break;
+
+            case ModuleCategory.StashAnalyzer:
+                // Decryption radar rings + core diamond
+                dl.AddCircle(c, r * 0.88f, dim, 18, t);
+                dl.AddCircle(c, r * 0.52f, col, 16, t);
+                dl.AddQuadFilled(
+                    new Vector2(c.X, c.Y - r * 0.28f), new Vector2(c.X + r * 0.28f, c.Y),
+                    new Vector2(c.X, c.Y + r * 0.28f), new Vector2(c.X - r * 0.28f, c.Y), col);
+                break;
+
+            case ModuleCategory.EntosisLink:
+                // Sovereignty broadcast spire + signal arcs
+                dl.AddLine(new Vector2(c.X, c.Y + r * 0.85f), new Vector2(c.X, c.Y - r * 0.45f), col, t * 1.4f);
+                dl.AddCircleFilled(new Vector2(c.X, c.Y - r * 0.52f), r * 0.22f, col, 10);
+                dl.AddCircle(new Vector2(c.X, c.Y - r * 0.52f), r * 0.56f, col, 16, t);
+                dl.AddLine(new Vector2(c.X - r * 0.45f, c.Y + r * 0.85f), new Vector2(c.X + r * 0.45f, c.Y + r * 0.85f), col, t * 1.3f);
+                break;
+
+            case ModuleCategory.ArmorRepairer:
+                // Heavy armor shield crest + crisp repair cross
+                dl.AddRect(new Vector2(c.X - r * 0.78f, c.Y - r * 0.78f), new Vector2(c.X + r * 0.78f, c.Y + r * 0.78f), dim, 3f, ImDrawFlags.None, t * 1.2f);
+                dl.AddLine(new Vector2(c.X, c.Y - r * 0.52f), new Vector2(c.X, c.Y + r * 0.52f), col, t * 1.8f);
+                dl.AddLine(new Vector2(c.X - r * 0.52f, c.Y), new Vector2(c.X + r * 0.52f, c.Y), col, t * 1.8f);
+                break;
+
+            case ModuleCategory.MiningUpgrade:
+                // Ore crystal + upward yield chevron
+                dl.AddNgonFilled(new Vector2(c.X - r * 0.18f, c.Y + r * 0.20f), r * 0.46f, col, 6);
+                dl.AddLine(new Vector2(c.X + r * 0.15f, c.Y - r * 0.25f), new Vector2(c.X + r * 0.52f, c.Y - r * 0.68f), col, t * 1.3f);
+                dl.AddLine(new Vector2(c.X + r * 0.52f, c.Y - r * 0.68f), new Vector2(c.X + r * 0.85f, c.Y - r * 0.25f), col, t * 1.3f);
+                break;
+
+            case ModuleCategory.WeaponUpgrade:
+                // Target reticle crosshair
+                dl.AddCircle(c, r * 0.64f, col, 16, t * 1.1f);
+                dl.AddLine(new Vector2(c.X - r * 0.92f, c.Y), new Vector2(c.X + r * 0.92f, c.Y), col, t);
+                dl.AddLine(new Vector2(c.X, c.Y - r * 0.92f), new Vector2(c.X, c.Y + r * 0.92f), col, t);
+                break;
+
+            case ModuleCategory.WarpStabilizer:
+                // Stabilized double-chevron warp lock
+                dl.AddLine(new Vector2(c.X - r * 0.62f, c.Y + r * 0.10f), new Vector2(c.X, c.Y - r * 0.52f), col, t * 1.4f);
+                dl.AddLine(new Vector2(c.X, c.Y - r * 0.52f), new Vector2(c.X + r * 0.62f, c.Y + r * 0.10f), col, t * 1.4f);
+                dl.AddLine(new Vector2(c.X - r * 0.62f, c.Y + r * 0.62f), new Vector2(c.X, c.Y), col, t * 1.4f);
+                dl.AddLine(new Vector2(c.X, c.Y), new Vector2(c.X + r * 0.62f, c.Y + r * 0.62f), col, t * 1.4f);
+                break;
+
+            default:
+                dl.AddCircleFilled(c, r * 0.55f, col, 12);
+                break;
+        }
     }
 
     private static void DrawCombatLog(GameState s, int height, float scale)

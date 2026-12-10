@@ -32,9 +32,26 @@ public sealed class VoidforgeWindow : GameWindow
     private string _gpuName = "GPU";
     private FlightMode _prevFlightMode = FlightMode.Idle;
     private int _prevExplosionCount;
+    private IntPtr _hIconBig;
+    private IntPtr _hIconSmall;
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr LoadImageW(IntPtr hInst, string name, uint type, int cx, int cy, uint fuLoad);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", EntryPoint = "SetClassLongPtrW")]
+    private static extern IntPtr SetClassLongPtrW(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool DestroyIcon(IntPtr hIcon);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint ExtractIconExW(string lpszFile, int nIconIndex, out IntPtr phiconLarge, out IntPtr phiconSmall, uint nIcons);
 
     public VoidforgeWindow(GameWindowSettings gws, NativeWindowSettings nws, GameEngine engine)
         : base(gws, nws)
@@ -53,6 +70,7 @@ public sealed class VoidforgeWindow : GameWindow
     {
         base.OnLoad();
         ApplyDarkTitlebar();
+        ApplyWindowIcon();
         VSync = _engine.State.Settings.VSync ? VSyncMode.On : VSyncMode.Off;
         _gpuName = GL.GetString(StringName.Renderer) ?? "OpenGL 4.6 GPU";
 
@@ -77,6 +95,53 @@ public sealed class VoidforgeWindow : GameWindow
             DwmSetWindowAttribute(hwnd, 35, ref caption, sizeof(int));
             int text = 0x00F5F4F4;
             DwmSetWindowAttribute(hwnd, 36, ref text, sizeof(int));
+        }
+        catch { }
+    }
+
+    private unsafe void ApplyWindowIcon()
+    {
+        try
+        {
+            IntPtr hwnd = GLFW.GetWin32Window(WindowPtr);
+            if (hwnd == IntPtr.Zero) return;
+
+            if (_hIconBig == IntPtr.Zero && _hIconSmall == IntPtr.Zero)
+            {
+                string baseDir = AppContext.BaseDirectory;
+                string? icoPath = null;
+                string p1 = System.IO.Path.Combine(baseDir, "Assets", "icon.ico");
+                string p2 = System.IO.Path.Combine(baseDir, "icon.ico");
+                if (System.IO.File.Exists(p1)) icoPath = p1;
+                else if (System.IO.File.Exists(p2)) icoPath = p2;
+
+                const uint IMAGE_ICON = 1;
+                const uint LR_LOADFROMFILE = 0x0010;
+                if (icoPath != null)
+                {
+                    _hIconBig = LoadImageW(IntPtr.Zero, icoPath, IMAGE_ICON, 128, 128, LR_LOADFROMFILE);
+                    _hIconSmall = LoadImageW(IntPtr.Zero, icoPath, IMAGE_ICON, 32, 32, LR_LOADFROMFILE);
+                }
+
+                if (_hIconBig == IntPtr.Zero && !string.IsNullOrEmpty(Environment.ProcessPath))
+                {
+                    ExtractIconExW(Environment.ProcessPath, 0, out _hIconBig, out _hIconSmall, 1);
+                }
+            }
+
+            const uint WM_SETICON = 0x0080;
+            const int GCLP_HICON = -14;
+            const int GCLP_HICONSM = -34;
+            if (_hIconBig != IntPtr.Zero)
+            {
+                SendMessageW(hwnd, WM_SETICON, (IntPtr)1, _hIconBig);
+                SetClassLongPtrW(hwnd, GCLP_HICON, _hIconBig);
+            }
+            if (_hIconSmall != IntPtr.Zero)
+            {
+                SendMessageW(hwnd, WM_SETICON, IntPtr.Zero, _hIconSmall);
+                SetClassLongPtrW(hwnd, GCLP_HICONSM, _hIconSmall);
+            }
         }
         catch { }
     }
@@ -330,6 +395,8 @@ public sealed class VoidforgeWindow : GameWindow
         _sound.Dispose();
         _imgui?.Dispose();
         _renderer.Dispose();
+        if (_hIconBig != IntPtr.Zero) { DestroyIcon(_hIconBig); _hIconBig = IntPtr.Zero; }
+        if (_hIconSmall != IntPtr.Zero) { DestroyIcon(_hIconSmall); _hIconSmall = IntPtr.Zero; }
         base.OnUnload();
     }
 }
