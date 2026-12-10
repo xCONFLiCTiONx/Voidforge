@@ -52,6 +52,7 @@ public sealed class SpaceRenderer : IDisposable
     private Matrix4 _proj = Matrix4.Identity;
     private Matrix4 _viewProj = Matrix4.Identity;
     private Vector3 _camPos;
+    private Vector3 _warpDustOffset;
     private float _time;
 
     public List<ProjectedEntity> ProjectedEntities { get; } = new();
@@ -239,6 +240,14 @@ public sealed class SpaceRenderer : IDisposable
         bool hideEntitiesInHyperspace = false;
         var entityOffset = Vector3.Zero;
         var shipFwd = new Vector3(MathF.Sin(s.ShipYaw), 0f, MathF.Cos(s.ShipYaw));
+        if (s.FlightMode is FlightMode.Warping or FlightMode.Jumping)
+        {
+            _warpDustOffset += shipFwd * (warpFactor * 165f * dt);
+            _warpDustOffset = new Vector3(
+                _warpDustOffset.X % 140f,
+                _warpDustOffset.Y % 140f,
+                _warpDustOffset.Z % 140f);
+        }
         if (s.FlightMode == FlightMode.Warping)
         {
             if (!s.WarpDestinationLoaded)
@@ -278,6 +287,7 @@ public sealed class SpaceRenderer : IDisposable
         GL.UniformMatrix4(GL.GetUniformLocation(_skyboxProg, "uInvViewProj"), false, ref invVp);
         GL.Uniform3(GL.GetUniformLocation(_skyboxProg, "uNebulaColor"), nebulaCol);
         GL.Uniform3(GL.GetUniformLocation(_skyboxProg, "uSunDir"), sunDir);
+        GL.Uniform3(GL.GetUniformLocation(_skyboxProg, "uWarpDir"), shipFwd);
         GL.Uniform1(GL.GetUniformLocation(_skyboxProg, "uTime"), _time);
         GL.Uniform1(GL.GetUniformLocation(_skyboxProg, "uWarpFactor"), warpFactor);
         GL.BindVertexArray(_emptyVao);
@@ -285,7 +295,7 @@ public sealed class SpaceRenderer : IDisposable
         GL.DepthMask(true);
 
         // 2. Monumental Background Ringed Gas Giant Planet
-        RenderBackgroundPlanet(shipPos, s, nebulaCol, sunDir, sys.SunAngleRad, warpFactor);
+        RenderBackgroundPlanet(shipPos, shipFwd, s, nebulaCol, sunDir, sys.SunAngleRad, warpFactor);
 
         // 3. Space Entities (Asteroids, Pirates, Citadels, Stargates, Moons, Stashes, Wrecks, Sentries)
         ProjectedEntities.Clear();
@@ -368,14 +378,14 @@ public sealed class SpaceRenderer : IDisposable
         GL.BindVertexArray(0);
     }
 
-    private void RenderBackgroundPlanet(Vector3 shipPos, GameState s, Vector3 nebulaCol, Vector3 sunDir, float seedAngle, float warpFactor)
+    private void RenderBackgroundPlanet(Vector3 shipPos, Vector3 shipFwd, GameState s, Vector3 nebulaCol, Vector3 sunDir, float seedAngle, float warpFactor)
     {
         // Shift background planet subtly per site so every warp destination has a distinct orbital vista
         float warpShift = warpFactor * 140f;
         var planetPos = shipPos + new Vector3(
             MathF.Cos(seedAngle + 2.1f) * 290f + s.SitePlanetOffsetX,
             -58f - warpShift * 0.25f,
-            MathF.Sin(seedAngle + 2.1f) * 290f + s.SitePlanetOffsetZ - warpShift);
+            MathF.Sin(seedAngle + 2.1f) * 290f + s.SitePlanetOffsetZ) - shipFwd * warpShift;
         const float planetRadius = 56f;
         var model = Matrix4.CreateScale(planetRadius) * Matrix4.CreateRotationY(_time * 0.012f) * Matrix4.CreateTranslation(planetPos);
 
@@ -580,6 +590,7 @@ public sealed class SpaceRenderer : IDisposable
         GL.UseProgram(_dustProg);
         GL.UniformMatrix4(GL.GetUniformLocation(_dustProg, "uViewProj"), false, ref _viewProj);
         GL.Uniform3(GL.GetUniformLocation(_dustProg, "uShipPos"), shipPos);
+        GL.Uniform3(GL.GetUniformLocation(_dustProg, "uDustOffset"), _warpDustOffset);
         GL.Uniform1(GL.GetUniformLocation(_dustProg, "uWarpFactor"), warpFactor);
         GL.BindVertexArray(_dustVao);
         GL.DrawArrays(PrimitiveType.Points, 0, _dustCount);

@@ -18,6 +18,7 @@ out vec4 FragColor;
 uniform mat4 uInvViewProj;
 uniform vec3 uNebulaColor;
 uniform vec3 uSunDir;
+uniform vec3 uWarpDir;
 uniform float uTime;
 uniform float uWarpFactor;
 
@@ -105,8 +106,15 @@ void main() {
     col += vec3(1.0, 0.65, 0.28) * flare * 1.15;
 
     if (uWarpFactor > 0.01) {
-        float tunnel = pow(1.0 - abs(dir.z), 2.4);
-        float streak = fbm(vec3(atan(dir.y, dir.x) * 7.0, dir.z * 2.0 - uTime * 11.0, 1.0));
+        vec3 wFwd = normalize(uWarpDir);
+        vec3 upRef = abs(wFwd.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        vec3 wRight = normalize(cross(upRef, wFwd));
+        vec3 wUp = cross(wFwd, wRight);
+        float dFwd = dot(dir, wFwd);
+        float dRight = dot(dir, wRight);
+        float dUp = dot(dir, wUp);
+        float tunnel = pow(1.0 - abs(dFwd), 2.4);
+        float streak = fbm(vec3(atan(dUp, dRight) * 7.0, dFwd * 2.0 + uTime * 11.0, 1.0));
         col += vec3(0.24, 0.70, 1.0) * tunnel * streak * uWarpFactor * 2.6;
     }
 
@@ -438,10 +446,11 @@ void main() {
 layout(location = 0) in vec4 aPosSize;
 uniform mat4 uViewProj;
 uniform vec3 uShipPos;
+uniform vec3 uDustOffset;
 uniform float uWarpFactor;
 out float vAlpha;
 void main() {
-    vec3 rel = mod(aPosSize.xyz - uShipPos + 70.0, 140.0) - 70.0;
+    vec3 rel = mod(aPosSize.xyz - (uShipPos + uDustOffset) + 70.0, 140.0) - 70.0;
     vec3 wp = uShipPos + rel;
     float d = length(rel);
     vAlpha = smoothstep(68.0, 18.0, d) * (0.38 + uWarpFactor * 0.62);

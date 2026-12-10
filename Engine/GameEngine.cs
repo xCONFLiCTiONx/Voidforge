@@ -118,11 +118,21 @@ public sealed class GameEngine
         bool isStation = startSite.Type == WarpSiteType.Station;
         bool isBelt = startSite.Type == WarpSiteType.AsteroidBelt;
         bool restoredDocked = !warpToBeltOnFreshStart && s.FlightMode == FlightMode.Docked && isStation;
+        var stationEntity = isStation ? s.Entities.FirstOrDefault(e => e.Type == EntityType.Station) : null;
 
         s.FlightMode = restoredDocked ? FlightMode.Docked : (isBelt ? FlightMode.Orbit : FlightMode.Idle);
         s.ShipX = (!warpToBeltOnFreshStart && !isStation) ? Math.Clamp(s.ShipX, -24f, 24f) : 0f;
         s.ShipY = (!warpToBeltOnFreshStart && !isStation) ? Math.Clamp(s.ShipY, -6f, 6f) : 0f;
-        s.ShipZ = (!warpToBeltOnFreshStart && !isStation) ? Math.Clamp(s.ShipZ, -24f, 24f) : (isStation ? 14f : 4.5f);
+        s.ShipZ = (!warpToBeltOnFreshStart && !isStation)
+            ? Math.Clamp(s.ShipZ, -24f, 24f)
+            : (stationEntity != null ? stationEntity.Z + stationEntity.Radius + 10f : (isStation ? 4f : 4.5f));
+        if (isStation)
+        {
+            s.ShipYaw = 0f;
+            s.ShipPitch = 0f;
+            s.ShipRoll = 0f;
+            s.IsInCitadelTether = !restoredDocked && stationEntity != null;
+        }
         s.DronesDeployed = warpToBeltOnFreshStart ? ship.DroneBandwidth > 0 : (s.DronesDeployed && ship.DroneBandwidth > 0);
         s.LockedEntityIds.Clear();
 
@@ -463,7 +473,7 @@ public sealed class GameEngine
                 ? null
                 : s.Entities.FirstOrDefault(e => e.Type == EntityType.Station);
             s.IsInCitadelTether = citadel != null &&
-                                  Dist(s.ShipX, s.ShipY, s.ShipZ, citadel.X, citadel.Y, citadel.Z) <= citadel.Radius + 24f;
+                                  Dist(s.ShipX, s.ShipY, s.ShipZ, citadel.X, citadel.Y, citadel.Z) <= citadel.Radius + 32f;
 
             // Check Warp Bubbles & Scramblers (ignored once already in warp/jump)
             if (s.FlightMode is FlightMode.Warping or FlightMode.Jumping)
@@ -578,9 +588,10 @@ public sealed class GameEngine
                 return;
             }
             float prevAlignYaw = s.ShipYaw;
-            s.ShipYaw = LerpAngle(s.ShipYaw, s.WarpHeadingYaw, dt * 3.2f);
+            s.ShipYaw = LerpAngle(s.ShipYaw, s.WarpHeadingYaw, dt * 5.0f);
             float alignYawDelta = NormalizeAngle(s.ShipYaw - prevAlignYaw);
             s.ShipRoll = Lerp(s.ShipRoll, Math.Clamp(-alignYawDelta * 12f, -0.45f, 0.45f), dt * 5f);
+            s.ShipPitch = Lerp(s.ShipPitch, 0f, dt * 5f);
 
             s.AlignProgress += dt / Math.Max(1.4f, s.ActiveShip.AlignTimeSec);
             s.ShipSpeedMs = Lerp(s.ShipSpeedMs, maxSpeedMs * 0.78f, dt * 2.2f);
@@ -596,6 +607,8 @@ public sealed class GameEngine
                 s.WarpDestinationLoaded = false;
                 s.WarpCurrentSpeedAu = 0.05f;
                 s.ShipYaw = s.WarpHeadingYaw;
+                s.ShipPitch = 0f;
+                s.ShipRoll = 0f;
                 s.GateCloakRemainingSec = 0f;
                 AppendLog($"Warp drive active -> {s.WarpTargetSiteName} ({s.WarpDistanceTotalAu:0.1} AU)", 0xFF38BDF8);
             }
@@ -608,7 +621,9 @@ public sealed class GameEngine
             float totalSec = Math.Max(4.8f, s.WarpTotalSec);
             float t = Math.Clamp(s.WarpElapsedSec / totalSec, 0f, 1f);
             s.WarpProgress = t;
-            s.ShipRoll = Lerp(s.ShipRoll, 0f, dt * 6f);
+            s.ShipYaw = s.WarpHeadingYaw;
+            s.ShipPitch = 0f;
+            s.ShipRoll = 0f;
 
             float accelFrac = Math.Min(0.35f, 2.0f / totalSec);
             float decelStart = Math.Max(accelFrac + 0.15f, 1f - 2.3f / totalSec);
@@ -1284,7 +1299,7 @@ public sealed class GameEngine
             switch (e.Type)
             {
                 case EntityType.Station:
-                    if (dist <= e.Radius + 24f)
+                    if (dist <= e.Radius + 32f)
                         DockAtStationInternal(s);
                     else
                     {
@@ -1499,19 +1514,41 @@ public sealed class GameEngine
         s.SitePlanetOffsetX = dest.SystemX * 3.2f;
         s.SitePlanetOffsetZ = dest.SystemZ * 3.2f;
 
-        // Place ship on the arrival side of the destination grid, facing forward into the site
-        float baseZ = dest.Type == WarpSiteType.Station ? 16f : 5f;
-        s.ShipX = 0f;
-        s.ShipY = 0f;
-        s.ShipZ = baseZ + s.WarpLandingRangeKm;
-        s.ShipYaw = MathF.PI; // facing -Z toward the site center
-        s.WarpHeadingYaw = MathF.PI;
         s.LockedEntityIds.Clear();
         s.SelectedEntityId = null;
         s.Beams.Clear();
 
         var sov = s.ConqueredSystems.GetValueOrDefault(s.CurrentSystemId);
         s.Entities = GenerateEntitiesForSite(s.CurrentSystem, dest, sov);
+
+        // Preserve warp heading so the ship flies completely straight through deceleration without snapping!
+        float yaw = s.WarpHeadingYaw;
+        float fwdX = MathF.Sin(yaw);
+        float fwdZ = MathF.Cos(yaw);
+
+        float centerZ = dest.Type switch
+        {
+            WarpSiteType.Station  => -18f,
+            WarpSiteType.Stargate => -16f,
+            WarpSiteType.Moon     => -26f,
+            WarpSiteType.SovConquest => -16f,
+            _ => -12f
+        };
+        float baseDist = dest.Type switch
+        {
+            WarpSiteType.Station  => (s.Entities.FirstOrDefault(e => e.Type == EntityType.Station)?.Radius ?? 10f) + 11f,
+            WarpSiteType.Stargate => 18f,
+            WarpSiteType.Moon     => 20f,
+            _ => 18f
+        };
+        float arrivalDist = baseDist + s.WarpLandingRangeKm;
+
+        s.ShipX = -fwdX * arrivalDist;
+        s.ShipY = 0f;
+        s.ShipZ = centerZ - fwdZ * arrivalDist;
+        s.ShipYaw = yaw;
+        s.ShipPitch = 0f;
+        s.ShipRoll = 0f;
     }
 
     private void CompleteWarpArrival(GameState s, WarpSite? dest)
@@ -1601,24 +1638,56 @@ public sealed class GameEngine
             var s = State;
             if (s.FlightMode == FlightMode.Docked) { s.ActiveOverlay = ActiveOverlay.Station; return; }
             var stationSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station);
-            if (stationSite == null) return;
+            if (stationSite == null)
+            {
+                ShowToast("No Citadel in this system.");
+                return;
+            }
             if (s.CurrentSiteId == stationSite.Id)
+            {
+                s.AlignProgress = 0f;
                 DockAtStationInternal(s);
+            }
             else
+            {
                 WarpToSiteInternal(s, stationSite);
+            }
         }
     }
 
     private void DockAtStationInternal(GameState s)
     {
+        var stationSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station);
+        if (stationSite != null && (s.CurrentSiteId != stationSite.Id || !s.Entities.Any(e => e.Type == EntityType.Station)))
+        {
+            var sov = s.ConqueredSystems.GetValueOrDefault(s.CurrentSystemId);
+            s.CurrentSiteId = stationSite.Id;
+            s.CurrentSiteName = stationSite.Name;
+            s.SitePlanetOffsetX = stationSite.SystemX * 3.2f;
+            s.SitePlanetOffsetZ = stationSite.SystemZ * 3.2f;
+            s.Entities = GenerateEntitiesForSite(s.CurrentSystem, stationSite, sov);
+        }
+
         s.FlightMode = FlightMode.Docked;
+        s.IsInCitadelTether = false;
         s.ShipSpeedMs = 0f;
+        s.AlignProgress = 0f;
+        s.WarpProgress = 0f;
         s.Shield = s.MaxShield;
         s.Armor = s.MaxArmor;
         s.Hull = s.MaxHull;
         s.Capacitor = s.MaxCapacitor;
         s.LockedEntityIds.Clear();
         s.Beams.Clear();
+        foreach (var m in s.Modules)
+        {
+            if (GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) &&
+                d.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.Turret or ModuleCategory.Missile)
+            {
+                m.Active = false;
+                m.CycleProgress = 0f;
+            }
+        }
         s.ActiveOverlay = ActiveOverlay.Station;
 
         // Auto-transfer cargo hold to station hangar
@@ -1645,10 +1714,32 @@ public sealed class GameEngine
     private void UndockInternal(GameState s)
     {
         if (s.FlightMode != FlightMode.Docked) return;
+
+        var stationSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station);
+        if (stationSite != null && (s.CurrentSiteId != stationSite.Id || !s.Entities.Any(e => e.Type == EntityType.Station)))
+        {
+            var sov = s.ConqueredSystems.GetValueOrDefault(s.CurrentSystemId);
+            s.CurrentSiteId = stationSite.Id;
+            s.CurrentSiteName = stationSite.Name;
+            s.SitePlanetOffsetX = stationSite.SystemX * 3.2f;
+            s.SitePlanetOffsetZ = stationSite.SystemZ * 3.2f;
+            s.Entities = GenerateEntitiesForSite(s.CurrentSystem, stationSite, sov);
+        }
+
+        var citadel = s.Entities.FirstOrDefault(e => e.Type == EntityType.Station);
+        float spawnZ = citadel != null ? citadel.Z + citadel.Radius + 10f : 4f;
+
         s.FlightMode = FlightMode.Idle;
         s.ActiveOverlay = ActiveOverlay.None;
-        s.ShipX = 0f; s.ShipY = 0f; s.ShipZ = 16f;
-        s.ShipSpeedMs = 40f;
+        s.ShipX = 0f;
+        s.ShipY = 0f;
+        s.ShipZ = spawnZ;
+        s.ShipYaw = 0f;
+        s.ShipPitch = 0f;
+        s.ShipRoll = 0f;
+        s.ShipSpeedMs = 24f;
+        s.IsInCitadelTether = citadel != null;
+        s.SelectedEntityId = citadel?.Id;
         AppendLog($"Undocked from {s.CurrentSystem.StationName}. Safe Tether active.", 0xFF38BDF8);
     }
 

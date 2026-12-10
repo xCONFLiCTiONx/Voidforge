@@ -79,4 +79,81 @@ public class GalaxyAndEconomyTest
         Assert.Equal(targetSite.Id, s.CurrentSiteId);
         Assert.Equal(0f, s.WarpArrivalOffset);
     }
+
+    [Fact]
+    public void WarpPhysics_ShipFliesStraightWithoutSnappingHeading()
+    {
+        var engine = new GameEngine();
+        var s = engine.State;
+        if (s.FlightMode == FlightMode.Docked) engine.Undock();
+
+        var targetSite = s.WarpSites.First(w => w.Id != s.CurrentSiteId && w.Discovered);
+        engine.WarpToSite(targetSite.Id, 0f);
+        float expectedHeading = s.WarpHeadingYaw;
+
+        for (int i = 0; i < 80 && s.FlightMode == FlightMode.Aligning; i++)
+            engine.Tick(0.1f);
+        Assert.Equal(FlightMode.Warping, s.FlightMode);
+
+        // Throughout entire warp (accel, cruise, AND decel), ShipYaw must stay locked to WarpHeadingYaw and Roll/Pitch == 0
+        for (int i = 0; i < 250 && s.FlightMode == FlightMode.Warping; i++)
+        {
+            Assert.Equal(expectedHeading, s.ShipYaw, 4);
+            Assert.Equal(0f, s.ShipPitch, 4);
+            Assert.Equal(0f, s.ShipRoll, 4);
+            engine.Tick(0.1f);
+        }
+    }
+
+    [Fact]
+    public void OpenTkRotationY_MatchesGlslShipForwardConvention()
+    {
+        // In SpaceRenderer, model = CreateRotationY(yaw) * CreateTranslation(...) uploaded with transpose=false.
+        // GLSL reads OpenTK Row2 as Col2, so uModel * vec4(0, 0, 1, 0) == (Row2.X, Row2.Y, Row2.Z).
+        // Verify whether Row2 is (+sin(yaw), 0, cos(yaw)) to match GameEngine's shipFwd = (sin(yaw), 0, cos(yaw)).
+        float yaw = 0.85f;
+        var m = OpenTK.Mathematics.Matrix4.CreateRotationY(yaw);
+        Assert.Equal(MathF.Sin(yaw), m.Row2.X, 4);
+        Assert.Equal(MathF.Cos(yaw), m.Row2.Z, 4);
+    }
+
+    [Fact]
+    public void CitadelUndock_ShowsShipInSafeTether_AndAllowsImmediateRedock()
+    {
+        var engine = new GameEngine();
+        var s = engine.State;
+        var stationSite = s.WarpSites.First(w => w.Type == WarpSiteType.Station);
+
+        // Dock at station (warp if needed)
+        engine.DockAtCurrentStation();
+        for (int i = 0; i < 300 && s.FlightMode != FlightMode.Docked; i++)
+            engine.Tick(0.1f);
+        Assert.Equal(FlightMode.Docked, s.FlightMode);
+        Assert.Equal(stationSite.Id, s.CurrentSiteId);
+        Assert.False(s.IsInCitadelTether);
+
+        // Undock -> must be Idle (ship visible), Tethered, outside citadel hull, and stay tethered after drifting
+        engine.Undock();
+        Assert.Equal(FlightMode.Idle, s.FlightMode);
+        Assert.Equal(ActiveOverlay.None, s.ActiveOverlay);
+        Assert.True(s.IsInCitadelTether, "Ship should be tethered immediately upon undocking.");
+
+        for (int i = 0; i < 50; i++)
+            engine.Tick(0.1f);
+        Assert.Equal(FlightMode.Idle, s.FlightMode);
+        Assert.True(s.IsInCitadelTether, "Ship should remain tethered while idling at Citadel after undock.");
+
+        // Redock immediately via DockAtCurrentStation
+        engine.DockAtCurrentStation();
+        Assert.Equal(FlightMode.Docked, s.FlightMode);
+        Assert.Equal(ActiveOverlay.Station, s.ActiveOverlay);
+
+        // Undock again and redock via InteractWithEntity on the Citadel
+        engine.Undock();
+        Assert.Equal(FlightMode.Idle, s.FlightMode);
+        var citadel = s.Entities.First(e => e.Type == EntityType.Station);
+        engine.InteractWithEntity(citadel.Id);
+        Assert.Equal(FlightMode.Docked, s.FlightMode);
+        Assert.Equal(ActiveOverlay.Station, s.ActiveOverlay);
+    }
 }

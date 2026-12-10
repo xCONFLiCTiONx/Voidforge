@@ -336,10 +336,13 @@ public sealed class GameHud
         if (s.FlightMode == FlightMode.Docked)
         {
             if (OrangeButton("STATION")) { _sound.PlayClick(); _engine.SetOverlay(ActiveOverlay.Station); }
+            ImGui.SameLine();
+            if (ImGui.Button("UNDOCK")) { _sound.PlayClick(1.1f); _engine.Undock(); }
         }
         else
         {
-            if (OrangeButton("DOCK CITADEL")) { _sound.PlayClick(); _engine.DockAtCurrentStation(); }
+            string dockLbl = s.IsInCitadelTether ? "DOCK" : "DOCK CITADEL";
+            if (OrangeButton(dockLbl)) { _sound.PlayClick(); _engine.DockAtCurrentStation(); }
         }
         ImGui.SameLine();
         if (ImGui.Button("SETTINGS")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Settings ? ActiveOverlay.None : ActiveOverlay.Settings); }
@@ -413,6 +416,20 @@ public sealed class GameHud
             y += 66f * scale;
         }
 
+        if (s.FlightMode == FlightMode.Docked && s.ActiveOverlay == ActiveOverlay.None)
+        {
+            ImGui.SetNextWindowPos(new Vector2(cx, y), ImGuiCond.Always, new Vector2(0.5f, 0f));
+            ImGui.SetNextWindowBgAlpha(0.90f);
+            ImGui.Begin("##DockedBanner", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
+            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"DOCKED AT {s.CurrentSystem.StationName ?? s.CurrentSiteName}");
+            ImGui.SameLine();
+            if (OrangeSmallButton("STATION SERVICES")) { _sound.PlayClick(); _engine.SetOverlay(ActiveOverlay.Station); }
+            ImGui.SameLine();
+            if (OrangeSmallButton("UNDOCK")) { _sound.PlayClick(1.1f); _engine.Undock(); }
+            ImGui.End();
+            y += 42f * scale;
+        }
+
         if (s.GateCloakRemainingSec > 0f || s.IsInCitadelTether)
         {
             ImGui.SetNextWindowPos(new Vector2(cx, y), ImGuiCond.Always, new Vector2(0.5f, 0f));
@@ -421,7 +438,11 @@ public sealed class GameHud
             if (s.GateCloakRemainingSec > 0f)
                 UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"GATE CLOAK ACTIVE: {s.GateCloakRemainingSec:0.1}s");
             if (s.IsInCitadelTether)
+            {
                 UiTextColored(new Vector4(0.133f, 0.773f, 0.369f, 1f), "CITADEL SAFE TETHER ACTIVE (+18%/s SHIELD/ARMOR/CAP)");
+                ImGui.SameLine();
+                if (OrangeSmallButton("DOCK##tether")) { _sound.PlayClick(1.1f); _engine.DockAtCurrentStation(); }
+            }
             ImGui.End();
         }
     }
@@ -444,33 +465,44 @@ public sealed class GameHud
 
         if (_overviewTab == 0)
         {
-            var sel = s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId);
-            if (sel != null)
+            if (s.FlightMode == FlightMode.Docked)
             {
-                bool locked = s.LockedEntityIds.Contains(sel.Id);
-                UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), sel.Name);
-                if (ImGui.SmallButton(locked ? "UNLOCK" : "LOCK")) { _sound.PlayClick(1.15f); _engine.ToggleLockEntity(sel.Id); }
+                UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "DOCKED IN CITADEL HANGAR");
+                if (OrangeSmallButton("STATION##ov")) { _sound.PlayClick(); _engine.SetOverlay(ActiveOverlay.Station); }
                 ImGui.SameLine();
-                if (ImGui.SmallButton("ORBIT")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Orbit); }
-                ImGui.SameLine();
-                if (ImGui.SmallButton("APPR")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Approach); }
-                ImGui.SameLine();
-                if (ImGui.SmallButton("KEEP")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.KeepAtRange); }
-                if (sel.Type is EntityType.Station or EntityType.Stargate or EntityType.Wreck or EntityType.Stash or EntityType.SovBeacon or EntityType.MoonNode)
-                {
-                    ImGui.SameLine();
-                    string act = sel.Type switch
-                    {
-                        EntityType.Station   => "DOCK",
-                        EntityType.Stargate  => "JUMP",
-                        EntityType.Wreck     => "LOOT",
-                        EntityType.Stash     => "CRACK",
-                        EntityType.SovBeacon => "CLAIM",
-                        _                    => "OPEN"
-                    };
-                    if (OrangeSmallButton(act)) { _sound.PlayClick(1.2f); _engine.InteractWithEntity(sel.Id); }
-                }
+                if (OrangeSmallButton("UNDOCK##ov")) { _sound.PlayClick(1.1f); _engine.Undock(); }
                 ImGui.Separator();
+            }
+            else
+            {
+                var sel = s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId);
+                if (sel != null)
+                {
+                    bool locked = s.LockedEntityIds.Contains(sel.Id);
+                    UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), sel.Name);
+                    if (ImGui.SmallButton(locked ? "UNLOCK" : "LOCK")) { _sound.PlayClick(1.15f); _engine.ToggleLockEntity(sel.Id); }
+                    ImGui.SameLine();
+                    if (ImGui.SmallButton("ORBIT")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Orbit); }
+                    ImGui.SameLine();
+                    if (ImGui.SmallButton("APPR")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Approach); }
+                    ImGui.SameLine();
+                    if (ImGui.SmallButton("KEEP")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.KeepAtRange); }
+                    if (sel.Type is EntityType.Station or EntityType.Stargate or EntityType.Wreck or EntityType.Stash or EntityType.SovBeacon or EntityType.MoonNode)
+                    {
+                        ImGui.SameLine();
+                        string act = sel.Type switch
+                        {
+                            EntityType.Station   => "DOCK",
+                            EntityType.Stargate  => "JUMP",
+                            EntityType.Wreck     => "LOOT",
+                            EntityType.Stash     => "CRACK",
+                            EntityType.SovBeacon => "CLAIM",
+                            _                    => "OPEN"
+                        };
+                        if (OrangeSmallButton(act)) { _sound.PlayClick(1.2f); _engine.InteractWithEntity(sel.Id); }
+                    }
+                    ImGui.Separator();
+                }
             }
 
             ImGui.BeginChild("##SpaceList", Vector2.Zero, ImGuiChildFlags.None);
@@ -534,6 +566,23 @@ public sealed class GameHud
                 {
                     string lbl = _warpDistanceKm > 0.5f ? $"WARP ({_warpDistanceKm:0}km)##{site.Id}" : $"WARP##{site.Id}";
                     if (OrangeSmallButton(lbl)) { _sound.PlayClick(1.1f); _engine.WarpToSite(site.Id, _warpDistanceKm); }
+                }
+                else if (site.Type == WarpSiteType.Station)
+                {
+                    if (s.FlightMode == FlightMode.Docked)
+                    {
+                        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "DOCKED");
+                        ImGui.SameLine();
+                        if (OrangeSmallButton($"STATION##ws_{site.Id}")) { _sound.PlayClick(); _engine.SetOverlay(ActiveOverlay.Station); }
+                        ImGui.SameLine();
+                        if (ImGui.SmallButton($"UNDOCK##ws_{site.Id}")) { _sound.PlayClick(1.1f); _engine.Undock(); }
+                    }
+                    else
+                    {
+                        UiTextColored(new Vector4(0.20f, 0.85f, 0.45f, 1f), "ON GRID");
+                        ImGui.SameLine();
+                        if (OrangeSmallButton($"DOCK##ws_{site.Id}")) { _sound.PlayClick(1.1f); _engine.DockAtCurrentStation(); }
+                    }
                 }
                 else
                 {
@@ -680,7 +729,7 @@ public sealed class GameHud
         ImGui.SameLine();
         if (ImGui.Button("BIND HOME CLONE")) { _sound.PlayClick(); _engine.SetHomeCitadel(); }
         ImGui.SameLine();
-        if (ImGui.Button("CLOSE")) { _sound.PlayClick(0.9f); _engine.SetOverlay(ActiveOverlay.None); }
+        if (ImGui.Button("HIDE UI (STAY DOCKED)")) { _sound.PlayClick(0.9f); _engine.SetOverlay(ActiveOverlay.None); }
         ImGui.Separator();
 
         if (ImGui.BeginTabBar("##StationTabs"))
