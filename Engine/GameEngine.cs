@@ -708,6 +708,21 @@ public sealed class GameEngine
                 ? target.Radius + 2.5f
                 : Math.Max(target.Radius + 3.2f, s.Settings.OrbitRangeKm);
 
+            // Mining autopilot holds the ship at a practical laser range instead of
+            // flying all the way into the asteroid's surface.
+            if (s.FlightMode == FlightMode.Approach && target.Type == EntityType.Asteroid)
+            {
+                var activeMiner = s.Modules
+                    .Where(m => m.Active && m.TargetEntityId == target.Id &&
+                                GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var md) &&
+                                md.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner)
+                    .Select(m => GameCatalog.ModuleById[m.ModuleId].RangeKm)
+                    .DefaultIfEmpty(0f)
+                    .Max();
+                if (activeMiner > 0f)
+                    desiredDist = target.Radius + Math.Max(2.0f, activeMiner - 1.5f);
+            }
+
             if (s.FlightMode == FlightMode.Orbit)
             {
                 float radialErr = dist - desiredDist;
@@ -846,11 +861,16 @@ public sealed class GameEngine
                 }
 
                 float dRock = Dist(s.ShipX, s.ShipY, s.ShipZ, rock.X, rock.Y, rock.Z) - rock.Radius;
-                if (dRock > def.RangeKm + 4f)
+                if (dRock > def.RangeKm + 1.0f)
                 {
-                    // Auto-approach if out of range
-                    if (s.SelectedEntityId == rock.Id && s.FlightMode == FlightMode.Idle)
-                        s.FlightMode = FlightMode.Orbit;
+                    // Mining autopilot: select and approach the active laser's asteroid,
+                    // regardless of whether the player manually selected it.
+                    if (s.FlightMode is not (FlightMode.Warping or FlightMode.Jumping or FlightMode.Aligning) &&
+                        s.PendingInteractEntityId == null)
+                    {
+                        s.SelectedEntityId = rock.Id;
+                        s.FlightMode = FlightMode.Approach;
+                    }
                     continue;
                 }
 
