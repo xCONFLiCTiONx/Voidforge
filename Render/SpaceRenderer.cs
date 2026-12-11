@@ -251,18 +251,6 @@ public sealed class SpaceRenderer : IDisposable
         var nebulaCol = new Vector3(sys.NebulaR, sys.NebulaG, sys.NebulaB);
         var sunDir = new Vector3(MathF.Cos(sys.SunAngleRad) * 0.85f, 0.38f, MathF.Sin(sys.SunAngleRad) * 0.85f).Normalized();
 
-        // Nearby solid bodies occlude direct sunlight on other rendered objects.
-        _shadowSphereCount = 0;
-        foreach (var body in s.Entities)
-        {
-            if (body.Type is not (EntityType.Asteroid or EntityType.MoonNode or EntityType.Station or EntityType.Stargate))
-                continue;
-            if (_shadowSphereCount >= _shadowSpheres.Length) break;
-            _shadowSpheres[_shadowSphereCount++] = new Vector4(
-                body.X + entityOffset.X, body.Y + entityOffset.Y, body.Z + entityOffset.Z,
-                body.Radius * (body.Type == EntityType.Stargate ? 0.72f : 0.92f));
-        }
-
         // Compute warp/jump world offset so departure assets rocket behind and destination assets rush in ahead
         bool hideEntitiesInHyperspace = false;
         var entityOffset = Vector3.Zero;
@@ -293,6 +281,18 @@ public sealed class SpaceRenderer : IDisposable
         {
             if (!s.JumpDestinationLoaded && s.JumpProgress >= 0.42f)
                 hideEntitiesInHyperspace = true;
+        }
+
+        // Nearby solid bodies occlude direct sunlight on other rendered objects.
+        _shadowSphereCount = 0;
+        foreach (var body in s.Entities)
+        {
+            if (body.Type is not (EntityType.Asteroid or EntityType.MoonNode or EntityType.Station or EntityType.Stargate))
+                continue;
+            if (_shadowSphereCount >= _shadowSpheres.Length) break;
+            _shadowSpheres[_shadowSphereCount++] = new Vector4(
+                body.X + entityOffset.X, body.Y + entityOffset.Y, body.Z + entityOffset.Z,
+                body.Radius * (body.Type == EntityType.Stargate ? 0.72f : 0.92f));
         }
 
         // Update 3D particles (mining sparks, engine trails, explosions) & gather up to 8 dynamic point lights
