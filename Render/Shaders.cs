@@ -115,10 +115,10 @@ void main() {
     vec3 rayUp = normalize(cross(sunD, rayRight));
     float rayAngle = atan(dot(dir, rayUp), dot(dir, rayRight));
     float rayNoise = fbm(dir * 34.0 + vec3(0.0, uTime * 0.035, 0.0));
-    float rayBands = pow(max(0.0, 0.5 + 0.5 * sin(rayAngle * 31.0 + rayNoise * 5.0)), 9.0);
-    float rayEnvelope = pow(sDot, 7.5) * (1.0 - smoothstep(0.78, 0.96, sDot));
-    float rayFlicker = 0.78 + 0.22 * sin(uTime * 0.7 + rayAngle * 4.0);
-    col += vec3(1.0, 0.48, 0.20) * rayBands * rayEnvelope * rayFlicker * galPlane * 0.20;
+    float rayBands = pow(max(0.0, 0.5 + 0.5 * sin(rayAngle * 24.0 + rayNoise * 4.0)), 3.2);
+    float rayEnvelope = pow(sDot, 2.2) * (1.0 - smoothstep(0.88, 0.995, sDot));
+    float rayFlicker = 0.88 + 0.12 * sin(uTime * 0.7 + rayAngle * 4.0);
+    col += vec3(1.0, 0.43, 0.16) * rayBands * rayEnvelope * rayFlicker * 1.35;
 
     vec3 rightAxis = rayRight;
     float hAlign = abs(dot(dir, rightAxis));
@@ -249,6 +249,25 @@ vec3 sampleTriPlanar(sampler2D tex, vec3 p, vec3 blend, float scale) {
     return cx * blend.x + cy * blend.y + cz * blend.z;
 }
 
+float sunVisibility(vec3 worldPos, vec3 L) {
+    float visibility = 1.0;
+    for (int i = 0; i < uShadowCount; ++i) {
+        vec3 toCenter = uShadowSpheres[i].xyz - worldPos;
+        float centerDist = length(toCenter);
+        float radius = uShadowSpheres[i].w;
+        if (centerDist <= radius * 1.06) continue;
+        float alongRay = dot(toCenter, L);
+        if (alongRay <= 0.0) continue;
+        float perpendicularSq = max(dot(toCenter, toCenter) - alongRay * alongRay, 0.0);
+        float r2 = radius * radius;
+        float edge = max(radius * 0.10, 0.025);
+        float occlusion = 1.0 - smoothstep(r2 - edge * radius, r2 + edge * radius, perpendicularSq);
+        visibility = min(visibility, 1.0 - occlusion * 0.98);
+        if (visibility < 0.02) break;
+    }
+    return visibility;
+}
+
 vec3 evalPbrLight(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo, float metallic, float roughness) {
     vec3 H = normalize(V + L);
     vec3 F0 = mix(vec3(0.04), albedo, metallic);
@@ -357,7 +376,8 @@ void main() {
 
     // 1. Harsh Direct Starlight (high contrast against deep-space shadow)
     vec3 starRad = vec3(2.35, 1.98, 1.68);
-    vec3 Lo = evalPbrLight(N, V, Lsun, starRad, albedo, metallic, roughness);
+    float directSunVisibility = sunVisibility(vWorldPos, Lsun);
+    vec3 Lo = evalPbrLight(N, V, Lsun, starRad * directSunVisibility, albedo, metallic, roughness);
 
     // 2. Dynamic Point Lights (explosions, mining beams, engine glow!)
     for (int i = 0; i < uLightCount; i++) {
@@ -408,6 +428,8 @@ uniform vec3 uCamPos;
 uniform vec3 uSunDir;
 uniform vec3 uNebulaColor;
 uniform float uTime;
+uniform vec4 uShadowSpheres[32];
+uniform int uShadowCount;
 uniform sampler2D uAlbedoTex;
 uniform sampler2D uNormalTex;
 
