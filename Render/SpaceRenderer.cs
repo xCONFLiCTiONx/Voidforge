@@ -40,7 +40,8 @@ public sealed class SpaceRenderer : IDisposable
     private int _hdrFbo, _hdrColorTex;
     private readonly int[] _bloomFbo = new int[2];
     private readonly int[] _bloomTex = new int[2];
-    private int _fbWidth, _fbHeight, _msaaSamples = 4;
+    private int _fbWidth, _fbHeight, _renderWidth, _renderHeight, _msaaSamples = 4;
+    private float _renderScale = 1f;
 
     // Smooth Damped Orbit Camera
     public float CamYaw { get; set; } = 0.52f;
@@ -57,7 +58,7 @@ public sealed class SpaceRenderer : IDisposable
 
     public List<ProjectedEntity> ProjectedEntities { get; } = new();
 
-    public void Initialize(int width, int height, int msaaSamples = 4)
+    public void Initialize(int width, int height, int msaaSamples = 4, float renderScale = 1f)
     {
         _msaaSamples = Math.Clamp(msaaSamples, 1, 8);
         GL.Enable(EnableCap.DepthTest);
@@ -119,41 +120,51 @@ public sealed class SpaceRenderer : IDisposable
         SetupPbrVertexLayout();
         GL.BindVertexArray(0);
 
-        Resize(width, height);
+        Resize(width, height, renderScale);
     }
 
-    public void Resize(int width, int height)
+    public void SetRenderScale(float scale) => Resize(_fbWidth, _fbHeight, scale);
+
+    public void Resize(int width, int height) => Resize(width, height, _renderScale);
+
+    public void Resize(int width, int height, float renderScale)
     {
         width = Math.Max(64, width);
         height = Math.Max(64, height);
-        if (width == _fbWidth && height == _fbHeight && _hdrFbo != 0) return;
+        renderScale = Math.Clamp(renderScale, 0.50f, 1.0f);
+        int renderWidth = Math.Max(64, (int)MathF.Round(width * renderScale));
+        int renderHeight = Math.Max(64, (int)MathF.Round(height * renderScale));
+        if (width == _fbWidth && height == _fbHeight && renderWidth == _renderWidth && renderHeight == _renderHeight && _hdrFbo != 0) return;
 
         ReleaseFbos();
         _fbWidth = width;
         _fbHeight = height;
+        _renderScale = renderScale;
+        _renderWidth = renderWidth;
+        _renderHeight = renderHeight;
 
         // 1. 4x MSAA HDR FBO
         _msaaFbo = GL.GenFramebuffer();
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, _msaaFbo);
         _msaaColorRbo = GL.GenRenderbuffer();
         GL.BindRenderbuffer(RenderbufferTarget.Renderbuffer, _msaaColorRbo);
-        GL.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, _msaaSamples, RenderbufferStorage.Rgba16f, width, height);
+        GL.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, _msaaSamples, RenderbufferStorage.Rgba16f, renderWidth, renderHeight);
         GL.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, RenderbufferTarget.Renderbuffer, _msaaColorRbo);
 
         _msaaDepthRbo = GL.GenRenderbuffer();
         GL.BindRenderbuffer(RenderbufferTarget.Renderbuffer, _msaaDepthRbo);
-        GL.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, _msaaSamples, RenderbufferStorage.Depth24Stencil8, width, height);
+        GL.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, _msaaSamples, RenderbufferStorage.Depth24Stencil8, renderWidth, renderHeight);
         GL.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthStencilAttachment, RenderbufferTarget.Renderbuffer, _msaaDepthRbo);
 
         // 2. Resolved HDR Texture FBO
         _hdrFbo = GL.GenFramebuffer();
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, _hdrFbo);
-        _hdrColorTex = CreateHdrTex(width, height);
+        _hdrColorTex = CreateHdrTex(renderWidth, renderHeight);
         GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2D, _hdrColorTex, 0);
 
         // 3. Half-Res Ping-Pong Bloom FBOs
-        int bw = Math.Max(32, width / 2);
-        int bh = Math.Max(32, height / 2);
+        int bw = Math.Max(32, renderWidth / 2);
+        int bh = Math.Max(32, renderHeight / 2);
         for (int i = 0; i < 2; i++)
         {
             _bloomFbo[i] = GL.GenFramebuffer();
@@ -275,7 +286,7 @@ public sealed class SpaceRenderer : IDisposable
 
         // ===== PASS 1: 4x MSAA HDR SCENE =====
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, _msaaFbo);
-        GL.Viewport(0, 0, _fbWidth, _fbHeight);
+        GL.Viewport(0, 0, _renderWidth, _renderHeight);
         GL.ClearColor(0.002f, 0.002f, 0.004f, 1f);
         GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
@@ -323,11 +334,11 @@ public sealed class SpaceRenderer : IDisposable
         // ===== PASS 2: RESOLVE MSAA -> HDR TEXTURE =====
         GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _msaaFbo);
         GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, _hdrFbo);
-        GL.BlitFramebuffer(0, 0, _fbWidth, _fbHeight, 0, 0, _fbWidth, _fbHeight, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Linear);
+        GL.BlitFramebuffer(0, 0, _renderWidth, _renderHeight, 0, 0, _renderWidth, _renderHeight, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Linear);
 
         // ===== PASS 3: HDR BLOOM PYRAMID =====
-        int bw = Math.Max(32, _fbWidth / 2);
-        int bh = Math.Max(32, _fbHeight / 2);
+        int bw = Math.Max(32, _renderWidth / 2);
+        int bh = Math.Max(32, _renderHeight / 2);
         GL.Disable(EnableCap.DepthTest);
 
         if (s.Settings.BloomEnabled)
