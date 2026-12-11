@@ -287,10 +287,12 @@ void main() {
         vec3 basalt = mix(vec3(0.16, 0.17, 0.19), vec3(0.34, 0.31, 0.27), sediment);
         basalt *= 0.82 + fracture * 0.28;
         basalt *= 0.88 + pores * 0.18;
-        albedo = mix(albedo * 0.58, basalt, 0.62) * (0.90 + fleck * 0.14);
+        albedo = mix(albedo * 0.48, basalt, 0.70) * (0.82 + fleck * 0.12);
+        float cavity = smoothstep(0.34, 0.72, 1.0 - fracture * 0.72 - pores * 0.28);
+        albedo *= 1.0 - cavity * 0.22;
         roughness = clamp(0.72 + (pores - 0.5) * 0.22, 0.48, 0.94);
         metallic = 0.10 + smoothstep(0.72, 0.94, fleck) * 0.24;
-        ao *= 0.78 + fracture * 0.22;
+        ao *= 0.62 + fracture * 0.24;
         float seamField = rockNoise(rockP * 1.45 + vec3(13.1, 4.7, 9.2));
         float seam = smoothstep(0.76, 0.91, seamField) * smoothstep(0.38, 0.68, fracture);
         float vein = max(max(texRma.g, seam * 0.82), vMatId > 3.5 ? 0.85 : 0.0);
@@ -300,7 +302,7 @@ void main() {
             metallic = mix(metallic, 0.78, vein);
             roughness = mix(roughness, 0.24, vein);
             float pulse = 1.25 + 0.35 * sin(uTime * 2.4 + vLocalPos.x * 3.0 + vLocalPos.z * 2.0);
-            emissive = uAccentColor * vein * pulse * 0.72;
+            emissive = uAccentColor * vein * pulse * 0.48;
         }
     } else {
         vec3 texEm = sampleTriPlanar(uEmissiveTex, vLocalPos, blend, uvScale);
@@ -319,7 +321,7 @@ void main() {
             float panelVariation = 0.94 + panelNoise * 0.12;
             float edgeWear = smoothstep(0.42, 0.78, panelWear) * (1.0 - panelSeam);
             albedo *= panelVariation;
-            albedo *= 1.0 - panelSeam * 0.24;
+            albedo *= 1.0 - panelSeam * 0.38;
             albedo = mix(albedo, albedo * 1.22 + vec3(0.035), edgeWear * 0.18);
             roughness = clamp(roughness + panelSeam * 0.16 + (panelNoise - 0.5) * 0.08, 0.08, 0.98);
             metallic = clamp(metallic + edgeWear * 0.08, 0.0, 0.98);
@@ -362,8 +364,8 @@ void main() {
     // 3. Dark Deep-Space IBL (deep shadowed dark-sides + subtle razor rim glint)
     vec3 R = reflect(-V, N);
     float envSpec = pow(max(dot(R, Lsun), 0.0), mix(56.0, 6.0, roughness)) * (0.25 + metallic * 0.65);
-    vec3 hemi = mix(uNebulaColor * 0.035, uNebulaColor * 0.14 + vec3(0.016), N.y * 0.5 + 0.5);
-    vec3 ambient = (albedo * hemi * 0.28 + uNebulaColor * envSpec * 0.28) * ao;
+    vec3 hemi = mix(uNebulaColor * 0.018, uNebulaColor * 0.075 + vec3(0.006), N.y * 0.5 + 0.5);
+    vec3 ambient = (albedo * hemi * 0.20 + uNebulaColor * envSpec * 0.18) * ao;
     float rim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 4.4);
     vec3 rimCol = mix(uNebulaColor * 0.75, vec3(0.95, 0.52, 0.18), 0.25) * rim * 0.24;
 
