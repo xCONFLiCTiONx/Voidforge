@@ -82,9 +82,9 @@ void main() {
     vec3 nebA = uNebulaColor * 0.52;
     vec3 nebB = vec3(uNebulaColor.b * 0.32, uNebulaColor.r * 0.18 + 0.015, uNebulaColor.g * 0.38 + 0.03);
     float cloudBody = smoothstep(0.34, 0.78, n1 * 0.62 + n2 * 0.38);
-    float filamentNoise = fbm(dir * 11.0 + vec3(n2 * 2.0, 0.0, n1 * 1.7));
+    float filamentNoise = noise3(dir * 11.0 + vec3(n2 * 2.0, 0.0, n1 * 1.7));
     float filaments = pow(smoothstep(0.48, 0.82, filamentNoise), 2.0);
-    float cavity = smoothstep(0.40, 0.72, fbm(dir * 4.6 + vec3(8.3, -3.1, 2.4)));
+    float cavity = smoothstep(0.40, 0.72, noise3(dir * 4.6 + vec3(8.3, -3.1, 2.4)));
     vec3 coolCloud = mix(nebB, nebA, n2);
     vec3 warmCloud = vec3(0.42, 0.16, 0.30) * (0.35 + n1 * 0.65);
     vec3 cloudColor = mix(coolCloud, warmCloud, smoothstep(0.58, 0.88, n2) * 0.48);
@@ -287,7 +287,7 @@ void main() {
         vec3 basalt = mix(vec3(0.16, 0.17, 0.19), vec3(0.34, 0.31, 0.27), sediment);
         basalt *= 0.82 + fracture * 0.28;
         basalt *= 0.88 + pores * 0.18;
-        albedo *= basalt * (0.86 + fleck * 0.20);
+        albedo = mix(albedo * 0.58, basalt, 0.62) * (0.90 + fleck * 0.14);
         roughness = clamp(0.72 + (pores - 0.5) * 0.22, 0.48, 0.94);
         metallic = 0.10 + smoothstep(0.72, 0.94, fleck) * 0.24;
         ao *= 0.78 + fracture * 0.22;
