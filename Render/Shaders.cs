@@ -81,7 +81,16 @@ void main() {
 
     vec3 nebA = uNebulaColor * 0.52;
     vec3 nebB = vec3(uNebulaColor.b * 0.32, uNebulaColor.r * 0.18 + 0.015, uNebulaColor.g * 0.38 + 0.03);
-    col += mix(nebB, nebA, n2) * dust * (0.08 + galPlane * 0.42) * (1.0 - darkLane * 0.82);
+    float cloudBody = smoothstep(0.34, 0.78, n1 * 0.62 + n2 * 0.38);
+    float filamentNoise = fbm(dir * 11.0 + vec3(n2 * 2.0, 0.0, n1 * 1.7));
+    float filaments = pow(smoothstep(0.48, 0.82, filamentNoise), 2.0);
+    float cavity = smoothstep(0.40, 0.72, fbm(dir * 4.6 + vec3(8.3, -3.1, 2.4)));
+    vec3 coolCloud = mix(nebB, nebA, n2);
+    vec3 warmCloud = vec3(0.42, 0.16, 0.30) * (0.35 + n1 * 0.65);
+    vec3 cloudColor = mix(coolCloud, warmCloud, smoothstep(0.58, 0.88, n2) * 0.48);
+    col += cloudColor * cloudBody * (0.06 + galPlane * 0.48) * (1.0 - darkLane * 0.82);
+    col += uNebulaColor * filaments * cloudBody * 0.16;
+    col *= 1.0 - cavity * galPlane * 0.10;
     col += uNebulaColor * pow(max(0.0, n1 - 0.56), 2.4) * 0.55;
 
     // 4-tier crisp pinprick starfield in pitch-black void
@@ -203,6 +212,23 @@ vec3 FresnelSchlick(float cosTheta, vec3 F0) {
     return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
+// Low-cost deterministic 3D value noise for layered mineral strata and surface breakup.
+float rockHash(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+float rockNoise(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = mix(rockHash(i), rockHash(i + vec3(1,0,0)), f.x);
+    float b = mix(rockHash(i + vec3(0,1,0)), rockHash(i + vec3(1,1,0)), f.x);
+    float c = mix(rockHash(i + vec3(0,0,1)), rockHash(i + vec3(1,0,1)), f.x);
+    float d = mix(rockHash(i + vec3(0,1,1)), rockHash(i + vec3(1,1,1)), f.x);
+    return mix(mix(a,b,f.y), mix(c,d,f.y), f.z);
+}
+
 // Tri-planar sampling so procedural 3D meshes never have UV stretching!
 vec3 sampleTriPlanar(sampler2D tex, vec3 p, vec3 blend, float scale) {
     vec3 cx = texture(tex, p.zy * scale).rgb;
@@ -251,14 +277,30 @@ void main() {
     vec3 emissive   = vec3(0.0);
 
     if (uIsAsteroid > 0.5) {
-        metallic = 0.16;
-        float vein = max(texRma.g, vMatId > 3.5 ? 0.85 : 0.0);
+        // Layered basalt, weathered mineral patches and fine geological pitting.
+        vec3 rockP = vLocalPos * 3.1;
+        float strata = rockNoise(rockP * 0.72 + vec3(0.0, rockP.y * 0.16, 0.0));
+        float fracture = rockNoise(rockP * 2.8 + vec3(7.2, 1.4, 3.8));
+        float pores = rockNoise(rockP * 10.5);
+        float fleck = rockNoise(rockP * 24.0);
+        float sediment = smoothstep(0.34, 0.76, strata * 0.68 + fracture * 0.32);
+        vec3 basalt = mix(vec3(0.16, 0.17, 0.19), vec3(0.34, 0.31, 0.27), sediment);
+        basalt *= 0.82 + fracture * 0.28;
+        basalt *= 0.88 + pores * 0.18;
+        albedo *= basalt * (0.86 + fleck * 0.20);
+        roughness = clamp(0.72 + (pores - 0.5) * 0.22, 0.48, 0.94);
+        metallic = 0.10 + smoothstep(0.72, 0.94, fleck) * 0.24;
+        ao *= 0.78 + fracture * 0.22;
+        float seamField = rockNoise(rockP * 1.45 + vec3(13.1, 4.7, 9.2));
+        float seam = smoothstep(0.76, 0.91, seamField) * smoothstep(0.38, 0.68, fracture);
+        float vein = max(max(texRma.g, seam * 0.82), vMatId > 3.5 ? 0.85 : 0.0);
         if (vein > 0.12) {
-            albedo = mix(albedo, uAccentColor, vein);
-            metallic = mix(metallic, 0.72, vein);
-            roughness = mix(roughness, 0.18, vein);
+            float mineralVariation = 0.72 + 0.28 * rockNoise(rockP * 5.4);
+            albedo = mix(albedo, uAccentColor * mineralVariation, vein * 0.72);
+            metallic = mix(metallic, 0.78, vein);
+            roughness = mix(roughness, 0.24, vein);
             float pulse = 1.25 + 0.35 * sin(uTime * 2.4 + vLocalPos.x * 3.0 + vLocalPos.z * 2.0);
-            emissive = uAccentColor * vein * pulse * 1.45;
+            emissive = uAccentColor * vein * pulse * 0.72;
         }
     } else {
         vec3 texEm = sampleTriPlanar(uEmissiveTex, vLocalPos, blend, uvScale);
