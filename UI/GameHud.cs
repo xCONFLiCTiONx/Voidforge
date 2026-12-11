@@ -1788,6 +1788,27 @@ public sealed class GameHud
         if (OrangeButton(s.Settings.Fullscreen ? "SWITCH TO WINDOWED [F11]" : "SWITCH TO TRUE FULLSCREEN [F11]"))
             ToggleFullscreenRequested?.Invoke();
 
+        bool adaptive = s.Settings.AdaptivePerformance;
+        if (ImGui.Checkbox("Adaptive performance (target 30 FPS)", ref adaptive))
+        {
+            s.Settings.AdaptivePerformance = adaptive;
+            _engine.SaveSettings();
+        }
+        float renderScale = s.Settings.RenderScale;
+        if (ImGui.SliderFloat("3D Render Resolution", ref renderScale, 0.50f, 1.0f, $"{renderScale * 100f:0}%"))
+        {
+            s.Settings.RenderScale = renderScale;
+            _engine.SaveSettings();
+        }
+        UiTextDisabled("HUD stays native resolution. Adaptive mode lowers 3D resolution under load and restores it when headroom returns.");
+        int msaa = s.Settings.MsaaSamples;
+        if (ImGui.SliderInt("MSAA Samples", ref msaa, 1, 8))
+        {
+            s.Settings.MsaaSamples = msaa;
+            _engine.SaveSettings();
+        }
+        UiTextDisabled("MSAA changes take effect after restarting the game.");
+
         bool bloom = s.Settings.BloomEnabled;
         if (ImGui.Checkbox("HDR Multi-Pass Bloom & ACES Tone Mapping", ref bloom)) { s.Settings.BloomEnabled = bloom; _engine.SaveSettings(); }
         float bloomInt = s.Settings.BloomIntensity;
