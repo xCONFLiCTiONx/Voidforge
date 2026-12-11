@@ -108,7 +108,19 @@ void main() {
     vec3 sunCol = mix(vec3(1.0, 0.46, 0.14), vec3(1.0, 0.94, 0.84), pow(sDot, 14.0));
     col += sunCol * (sunCore * 6.0 + sunHalo);
 
-    vec3 rightAxis = normalize(cross(vec3(0.0, 1.0, 0.0), sunD));
+    // Subtle animated solar shafts in the surrounding nebular haze.
+    // Angular streaks are modulated by layered noise so they read as broken light,
+    // not a uniform starburst or a flat radial-gradient overlay.
+    vec3 rayRight = normalize(cross(vec3(0.0, 1.0, 0.0), sunD));
+    vec3 rayUp = normalize(cross(sunD, rayRight));
+    float rayAngle = atan(dot(dir, rayUp), dot(dir, rayRight));
+    float rayNoise = fbm(dir * 34.0 + vec3(0.0, uTime * 0.035, 0.0));
+    float rayBands = pow(max(0.0, 0.5 + 0.5 * sin(rayAngle * 31.0 + rayNoise * 5.0)), 9.0);
+    float rayEnvelope = pow(sDot, 7.5) * (1.0 - smoothstep(0.78, 0.96, sDot));
+    float rayFlicker = 0.78 + 0.22 * sin(uTime * 0.7 + rayAngle * 4.0);
+    col += vec3(1.0, 0.48, 0.20) * rayBands * rayEnvelope * rayFlicker * galPlane * 0.20;
+
+    vec3 rightAxis = rayRight;
     float hAlign = abs(dot(dir, rightAxis));
     float vAlign = abs(dot(dir, normalize(cross(sunD, rightAxis))));
     float flare = exp(-vAlign * 140.0) * exp(-hAlign * 6.5) * smoothstep(0.65, 0.99, sDot);
