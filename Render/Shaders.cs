@@ -379,27 +379,73 @@ uniform float uTime;
 uniform sampler2D uAlbedoTex;
 uniform sampler2D uNormalTex;
 
+float cloudHash(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.yzx + 31.32);
+    return fract((p.x + p.y) * p.z);
+}
+float cloudNoise(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = cloudHash(i);
+    float b = cloudHash(i + vec3(1.0, 0.0, 0.0));
+    float c = cloudHash(i + vec3(0.0, 1.0, 0.0));
+    float d = cloudHash(i + vec3(1.0, 1.0, 0.0));
+    float e = cloudHash(i + vec3(0.0, 0.0, 1.0));
+    float f1 = cloudHash(i + vec3(1.0, 0.0, 1.0));
+    float g = cloudHash(i + vec3(0.0, 1.0, 1.0));
+    float h = cloudHash(i + vec3(1.0, 1.0, 1.0));
+    return mix(mix(mix(a,b,f.x), mix(c,d,f.x), f.y),
+               mix(mix(e,f1,f.x), mix(g,h,f.x), f.y), f.z);
+}
+
 void main() {
     vec3 N = normalize(vNormal);
     vec3 V = normalize(uCamPos - vWorldPos);
     vec3 L = normalize(uSunDir);
+    vec3 localDir = normalize(vLocalPos);
 
     vec2 uv = vec2(vUv.x + uTime * 0.002, vUv.y);
     vec3 texCol = texture(uAlbedoTex, uv).rgb;
-    vec3 texN   = texture(uNormalTex, uv).rgb * 2.0 - 1.0;
+    vec3 texN = texture(uNormalTex, uv).rgb * 2.0 - 1.0;
 
     vec3 upV = abs(N.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
     vec3 T = normalize(cross(upV, N));
     vec3 B = cross(N, T);
     vec3 Np = normalize(N + (T * texN.x + B * texN.y) * 0.35);
 
-    vec3 surface = mix(texCol * 0.65, texCol * (uNebulaColor * 0.75 + vec3(0.24)), 0.42);
     float NdotL = max(dot(Np, L), 0.0);
-    float wrap = smoothstep(-0.04, 0.78, dot(Np, L));
-    float rim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 4.4);
-    vec3 atmo = mix(vec3(0.18, 0.48, 0.85), vec3(0.95, 0.48, 0.16), 0.35) * rim * (0.04 + 1.15 * NdotL);
+    float sunFacing = max(dot(N, L), 0.0);
+    float wrap = smoothstep(-0.08, 0.82, dot(Np, L));
 
-    vec3 color = surface * (0.004 + wrap * 1.35) + atmo;
+    // Animated high-altitude cloud banks, broken into natural turbulent cells.
+    vec3 cloudP = localDir * 17.0 + vec3(uTime * 0.012, 0.0, -uTime * 0.008);
+    float cloudLarge = cloudNoise(cloudP);
+    float cloudDetail = cloudNoise(cloudP * 2.7 + vec3(8.3, 2.1, 5.7));
+    float cloudField = cloudLarge * 0.72 + cloudDetail * 0.28;
+    float cloudCoverage = smoothstep(0.53, 0.72, cloudField);
+    float cloudShadow = 1.0 - cloudCoverage * 0.16 * sunFacing;
+
+    vec3 surface = mix(texCol * 0.65, texCol * (uNebulaColor * 0.75 + vec3(0.24)), 0.42);
+    vec3 ground = surface * (0.006 + wrap * 1.28) * cloudShadow;
+    vec3 cloudTint = mix(vec3(0.54, 0.62, 0.72), vec3(0.96, 0.94, 0.88), 0.42 + 0.38 * sunFacing);
+    vec3 clouds = cloudTint * cloudCoverage * (0.035 + 0.82 * sunFacing);
+
+    // Wavelength-biased atmospheric scattering: blue on the day-side limb,
+    // warm sunset scattering near the terminator, with a thin outer halo.
+    float fresnel = clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0);
+    float atmosphere = pow(fresnel, 3.1);
+    float horizonScatter = pow(fresnel, 7.0);
+    float dayAtmosphere = smoothstep(-0.35, 0.72, dot(N, L));
+    vec3 skyBlue = vec3(0.12, 0.43, 1.0);
+    vec3 sunset = vec3(1.0, 0.34, 0.12);
+    vec3 scatterColor = mix(sunset, skyBlue, smoothstep(-0.25, 0.48, dot(N, L)));
+    scatterColor = mix(scatterColor, uNebulaColor * 0.55 + skyBlue * 0.45, 0.22);
+    vec3 atmo = scatterColor * atmosphere * (0.045 + 0.62 * dayAtmosphere);
+    atmo += mix(sunset, skyBlue, dayAtmosphere) * horizonScatter * 0.72;
+
+    vec3 color = ground + clouds + atmo;
     FragColor = vec4(color, 1.0);
 }";
 
