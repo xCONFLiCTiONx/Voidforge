@@ -1801,6 +1801,13 @@ public sealed class GameHud
             _engine.SaveSettings();
         }
         UiTextDisabled("HUD stays native resolution. Adaptive mode lowers 3D resolution under load and restores it when headroom returns.");
+        float nvidiaSharpening = s.Settings.NvidiaSharpening;
+        if (ImGui.SliderFloat("NVIDIA Image Sharpening", ref nvidiaSharpening, 0.0f, 1.0f, $"{nvidiaSharpening * 100f:0}%"))
+        {
+            s.Settings.NvidiaSharpening = nvidiaSharpening;
+            _engine.SaveSettings();
+        }
+        UiTextDisabled("OpenGL edge-adaptive sharpening inspired by NVIDIA Image Scaling. Helps restore detail when 3D render resolution is reduced.");
         int msaa = s.Settings.MsaaSamples;
         if (ImGui.SliderInt("MSAA Samples", ref msaa, 1, 8))
         {
