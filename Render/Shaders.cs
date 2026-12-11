@@ -305,6 +305,24 @@ void main() {
     } else {
         vec3 texEm = sampleTriPlanar(uEmissiveTex, vLocalPos, blend, uvScale);
         if (vMatId < 0.5) {
+            // Layered manufactured hull plating: panel breaks, recessed seams,
+            // subtle coating variation, and worn metal catching direct light.
+            vec3 panelP = vLocalPos * 15.0;
+            vec3 panelCell = fract(panelP);
+            vec3 panelEdge = min(panelCell, 1.0 - panelCell);
+            float seamX = 1.0 - smoothstep(0.018, 0.052, min(panelEdge.y, panelEdge.z));
+            float seamY = 1.0 - smoothstep(0.018, 0.052, min(panelEdge.x, panelEdge.z));
+            float seamZ = 1.0 - smoothstep(0.018, 0.052, min(panelEdge.x, panelEdge.y));
+            float panelSeam = max(max(seamX, seamY), seamZ);
+            float panelNoise = rockNoise(vLocalPos * 38.0 + vec3(4.2, 8.1, 2.7));
+            float panelWear = rockNoise(vLocalPos * 73.0 + vec3(12.4, 3.6, 7.1));
+            float panelVariation = 0.94 + panelNoise * 0.12;
+            float edgeWear = smoothstep(0.42, 0.78, panelWear) * (1.0 - panelSeam);
+            albedo *= panelVariation;
+            albedo *= 1.0 - panelSeam * 0.24;
+            albedo = mix(albedo, albedo * 1.22 + vec3(0.035), edgeWear * 0.18);
+            roughness = clamp(roughness + panelSeam * 0.16 + (panelNoise - 0.5) * 0.08, 0.08, 0.98);
+            metallic = clamp(metallic + edgeWear * 0.08, 0.0, 0.98);
             // Subtle illuminated hull viewports from emissive atlas
             emissive += texEm * 1.15;
         } else if (vMatId > 0.5 && vMatId < 1.5) {
