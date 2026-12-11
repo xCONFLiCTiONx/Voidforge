@@ -196,6 +196,12 @@ public sealed class VoidforgeWindow : GameWindow
         if (dt > 0.0001f) _fpsSmoothed = _fpsSmoothed * 0.92f + (1f / dt) * 0.08f;
 
         var settings = _engine.State.Settings;
+        if (Math.Abs(settings.RenderScale - _activeRenderScale) > 0.001f)
+        {
+            _activeRenderScale = Math.Clamp(settings.RenderScale, 0.50f, 1.0f);
+            _renderer.SetRenderScale(_activeRenderScale);
+        }
+
         if (settings.AdaptivePerformance)
         {
             if (_fpsSmoothed < 34f)
