@@ -55,6 +55,8 @@ public sealed class SpaceRenderer : IDisposable
     private Vector3 _camPos;
     private Vector3 _warpDustOffset;
     private float _time;
+    private readonly Vector4[] _shadowSpheres = new Vector4[32];
+    private int _shadowSphereCount;
 
     public List<ProjectedEntity> ProjectedEntities { get; } = new();
 
@@ -248,6 +250,18 @@ public sealed class SpaceRenderer : IDisposable
         var sys = s.CurrentSystem;
         var nebulaCol = new Vector3(sys.NebulaR, sys.NebulaG, sys.NebulaB);
         var sunDir = new Vector3(MathF.Cos(sys.SunAngleRad) * 0.85f, 0.38f, MathF.Sin(sys.SunAngleRad) * 0.85f).Normalized();
+
+        // Nearby solid bodies occlude direct sunlight on other rendered objects.
+        _shadowSphereCount = 0;
+        foreach (var body in s.Entities)
+        {
+            if (body.Type is not (EntityType.Asteroid or EntityType.MoonNode or EntityType.Station or EntityType.Stargate))
+                continue;
+            if (_shadowSphereCount >= _shadowSpheres.Length) break;
+            _shadowSpheres[_shadowSphereCount++] = new Vector4(
+                body.X + entityOffset.X, body.Y + entityOffset.Y, body.Z + entityOffset.Z,
+                body.Radius * (body.Type == EntityType.Stargate ? 0.72f : 0.92f));
+        }
 
         // Compute warp/jump world offset so departure assets rocket behind and destination assets rush in ahead
         bool hideEntitiesInHyperspace = false;
@@ -726,6 +740,9 @@ public sealed class SpaceRenderer : IDisposable
         GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uHitFlash"), hitFlash);
         GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uCloakAlpha"), cloakAlpha);
         GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uTime"), _time);
+        GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uShadowCount"), _shadowSphereCount);
+        for (int i = 0; i < _shadowSphereCount; i++)
+            GL.Uniform4(GL.GetUniformLocation(_pbrProg, $"uShadowSpheres[{i}]"), _shadowSpheres[i]);
 
         // Bind 1024x1024 procedural PBR texture set (16x anisotropic filtering)
         GL.ActiveTexture(TextureUnit.Texture0);
