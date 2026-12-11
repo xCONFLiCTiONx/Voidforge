@@ -575,6 +575,25 @@ uniform sampler2D uSceneTex;
 uniform sampler2D uBloomTex;
 uniform float uBloomIntensity;
 uniform float uWarpFactor;
+uniform float uNvidiaSharpening;
+
+// Edge-adaptive spatial sharpening inspired by NVIDIA Image Scaling's sharpening pass.
+// Runs in the final composite, so it costs no extra render target or draw call.
+vec3 edgeAdaptiveSharpen(sampler2D imageTex, vec2 uv, float strength) {
+    vec2 texel = 1.0 / vec2(textureSize(imageTex, 0));
+    vec3 c = texture(imageTex, uv).rgb;
+    vec3 n = texture(imageTex, uv + vec2(0.0, texel.y)).rgb;
+    vec3 s = texture(imageTex, uv - vec2(0.0, texel.y)).rgb;
+    vec3 e = texture(imageTex, uv + vec2(texel.x, 0.0)).rgb;
+    vec3 w = texture(imageTex, uv - vec2(texel.x, 0.0)).rgb;
+    vec3 average = (n + s + e + w) * 0.25;
+    vec3 localMin = min(c, min(min(n, s), min(e, w)));
+    vec3 localMax = max(c, max(max(n, s), max(e, w)));
+    float contrast = max(max(localMax.r - localMin.r, localMax.g - localMin.g), localMax.b - localMin.b);
+    float edgeProtection = 1.0 - smoothstep(0.08, 0.42, contrast);
+    vec3 sharpened = c + (c - average) * strength * mix(0.45, 1.0, edgeProtection);
+    return clamp(sharpened, localMin - 0.035, localMax + 0.035);
+}
 
 vec3 ACESFilm(vec3 x) {
     float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
@@ -594,6 +613,9 @@ void main() {
     } else {
         scene = texture(uSceneTex, vUv).rgb;
     }
+
+    if (uNvidiaSharpening > 0.001)
+        scene = edgeAdaptiveSharpen(uSceneTex, vUv, clamp(uNvidiaSharpening, 0.0, 1.0));
 
     vec3 bloom = texture(uBloomTex, vUv).rgb;
     if (any(isnan(scene)) || any(isinf(scene))) scene = vec3(0.0);
