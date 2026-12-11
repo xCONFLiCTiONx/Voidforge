@@ -527,12 +527,13 @@ void main() {
     float fresnel = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 2.4);
 
     if (uMode < 0.5) {
-        vec2 p = vLocalPos.xz * 7.5 + vLocalPos.y * 5.0;
-        float hex = abs(sin(p.x * 3.0) * cos(p.y * 3.0));
-        float grid = smoothstep(0.76, 0.96, hex);
-        float pulse = 0.72 + 0.28 * sin(uTime * 3.5 + vLocalPos.y * 6.0);
-        float alpha = clamp((fresnel * 0.88 + grid * 0.30) * uFxColor.a * pulse, 0.0, 0.92);
-        FragColor = vec4(uFxColor.rgb * (1.5 + grid * 1.3), alpha);
+        vec2 p = vLocalPos.xz * 10.5 + vLocalPos.y * 7.0;
+        float hex = abs(sin(p.x * 2.4) * cos(p.y * 2.4) * sin((p.x + p.y) * 1.2));
+        float grid = smoothstep(0.58, 0.88, hex);
+        float pulse = 0.62 + 0.38 * sin(uTime * 2.7 + vLocalPos.y * 11.0 + sin(vLocalPos.x * 8.0) * 0.6);
+        float alpha = clamp((fresnel * 0.72 + grid * 0.42) * uFxColor.a * pulse, 0.0, 0.78);
+        vec3 shieldCol = mix(uFxColor.rgb * 0.75, vec3(0.68, 0.92, 1.0), grid * 0.34);
+        FragColor = vec4(shieldCol * (0.95 + grid * 1.45), alpha);
     } else if (uMode < 1.5) {
         vec2 c = vUv - 0.5;
         float d = length(c) * 2.0;
