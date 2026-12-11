@@ -189,6 +189,8 @@ uniform float uIsAsteroid;
 uniform float uHitFlash;
 uniform float uCloakAlpha;
 uniform float uTime;
+uniform vec4 uShadowSpheres[32];
+uniform int uShadowCount;
 
 uniform sampler2D uAlbedoTex;
 uniform sampler2D uNormalTex;
@@ -428,8 +430,6 @@ uniform vec3 uCamPos;
 uniform vec3 uSunDir;
 uniform vec3 uNebulaColor;
 uniform float uTime;
-uniform vec4 uShadowSpheres[32];
-uniform int uShadowCount;
 uniform sampler2D uAlbedoTex;
 uniform sampler2D uNormalTex;
 
