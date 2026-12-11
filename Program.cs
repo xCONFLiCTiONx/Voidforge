@@ -29,6 +29,9 @@ public sealed class VoidforgeWindow : GameWindow
     private Vector2 _rightDownPos;
     private double _lastLeftClickTime;
     private float _fpsSmoothed = 60f;
+    private float _belowTargetSeconds;
+    private float _recoverySeconds;
+    private float _activeRenderScale = 1f;
     private string _gpuName = "GPU";
     private FlightMode _prevFlightMode = FlightMode.Idle;
     private int _prevExplosionCount;
@@ -74,7 +77,8 @@ public sealed class VoidforgeWindow : GameWindow
         VSync = _engine.State.Settings.VSync ? VSyncMode.On : VSyncMode.Off;
         _gpuName = GL.GetString(StringName.Renderer) ?? "OpenGL 4.6 GPU";
 
-        _renderer.Initialize(FramebufferSize.X, FramebufferSize.Y, _engine.State.Settings.MsaaSamples);
+        _activeRenderScale = Math.Clamp(_engine.State.Settings.RenderScale, 0.50f, 1.0f);
+        _renderer.Initialize(FramebufferSize.X, FramebufferSize.Y, _engine.State.Settings.MsaaSamples, _activeRenderScale);
         _imgui = new ImGuiController(FramebufferSize.X, FramebufferSize.Y, _engine.State.Settings.HudScale);
         _sound.Enabled = _engine.State.Settings.AudioEnabled;
         _sound.MasterVolume = _engine.State.Settings.AudioVolume;
@@ -180,7 +184,7 @@ public sealed class VoidforgeWindow : GameWindow
         base.OnFramebufferResize(e);
         if (e.Width > 0 && e.Height > 0)
         {
-            _renderer.Resize(e.Width, e.Height);
+            _renderer.Resize(e.Width, e.Height, _activeRenderScale);
             _imgui?.Resize(e.Width, e.Height);
         }
     }
@@ -190,6 +194,45 @@ public sealed class VoidforgeWindow : GameWindow
         base.OnUpdateFrame(args);
         float dt = (float)args.Time;
         if (dt > 0.0001f) _fpsSmoothed = _fpsSmoothed * 0.92f + (1f / dt) * 0.08f;
+
+        var settings = _engine.State.Settings;
+        if (settings.AdaptivePerformance)
+        {
+            if (_fpsSmoothed < 34f)
+            {
+                _belowTargetSeconds += dt;
+                _recoverySeconds = 0f;
+                if (_belowTargetSeconds >= 2.0f && _activeRenderScale > 0.50f)
+                {
+                    _activeRenderScale = NextLowerRenderScale(_activeRenderScale);
+                    settings.RenderScale = _activeRenderScale;
+                    _renderer.SetRenderScale(_activeRenderScale);
+                    _belowTargetSeconds = 0f;
+                }
+            }
+            else if (_fpsSmoothed > 50f)
+            {
+                _belowTargetSeconds = 0f;
+                _recoverySeconds += dt;
+                if (_recoverySeconds >= 12f && _activeRenderScale < 1.0f)
+                {
+                    _activeRenderScale = NextHigherRenderScale(_activeRenderScale);
+                    settings.RenderScale = _activeRenderScale;
+                    _renderer.SetRenderScale(_activeRenderScale);
+                    _recoverySeconds = 0f;
+                }
+            }
+            else
+            {
+                _belowTargetSeconds = 0f;
+                _recoverySeconds = 0f;
+            }
+        }
+        else if (Math.Abs(settings.RenderScale - _activeRenderScale) > 0.001f)
+        {
+            _activeRenderScale = Math.Clamp(settings.RenderScale, 0.50f, 1.0f);
+            _renderer.SetRenderScale(_activeRenderScale);
+        }
 
         _engine.Tick(dt);
 
@@ -363,6 +406,12 @@ public sealed class VoidforgeWindow : GameWindow
             case Keys.G: if (s.FlightMode == FlightMode.Docked) _engine.SetOverlay(ActiveOverlay.Station); break;
         }
     }
+
+    private static float NextLowerRenderScale(float scale) =>
+        scale > 0.92f ? 0.85f : scale > 0.77f ? 0.70f : scale > 0.62f ? 0.60f : 0.50f;
+
+    private static float NextHigherRenderScale(float scale) =>
+        scale < 0.55f ? 0.60f : scale < 0.65f ? 0.70f : scale < 0.80f ? 0.85f : 1.0f;
 
     protected override void OnRenderFrame(FrameEventArgs args)
     {
