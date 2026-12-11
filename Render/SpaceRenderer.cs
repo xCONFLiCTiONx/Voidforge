@@ -382,6 +382,7 @@ public sealed class SpaceRenderer : IDisposable
         GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uBloomTex"), 1);
         GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uBloomIntensity"), s.Settings.BloomEnabled ? s.Settings.BloomIntensity : 0f);
         GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uWarpFactor"), warpFactor);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uNvidiaSharpening"), s.Settings.NvidiaSharpening);
         GL.BindVertexArray(_emptyVao);
         GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
 
