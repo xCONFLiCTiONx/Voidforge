@@ -243,6 +243,7 @@ public sealed class GameSettings
     public int MsaaSamples { get; set; } = 4;
     public float RenderScale { get; set; } = 1.0f; // Internal 3D resolution scale; HUD remains native resolution.
     public bool AdaptivePerformance { get; set; } = true;
+    public float NvidiaSharpening { get; set; } = 0.35f; // Edge-adaptive final-pass sharpening (NIS-inspired, OpenGL).
     public bool AudioEnabled { get; set; } = true;
     public float AudioVolume { get; set; } = 0.55f;
     public bool AutoMineNext { get; set; } = true;
