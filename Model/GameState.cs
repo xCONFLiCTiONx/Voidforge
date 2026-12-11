@@ -241,7 +241,8 @@ public sealed class GameSettings
     public bool BloomEnabled { get; set; } = true;
     public float BloomIntensity { get; set; } = 0.72f;
     public int MsaaSamples { get; set; } = 4;
-    public float RenderScale { get; set; } = 1.0f; // 1.0 = native 4K on RTX 3050
+    public float RenderScale { get; set; } = 1.0f; // Internal 3D resolution scale; HUD remains native resolution.
+    public bool AdaptivePerformance { get; set; } = true;
     public bool AudioEnabled { get; set; } = true;
     public float AudioVolume { get; set; } = 0.55f;
     public bool AutoMineNext { get; set; } = true;
