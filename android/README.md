@@ -1,4 +1,4 @@
-# xConflict
+# Voidforge
 
 An offline-first, solo 3D space sandbox for Android inspired by *EVE Echoes* — built with Kotlin, Jetpack Compose, and a custom OpenGL ES 3.0 engine.
 
@@ -110,7 +110,7 @@ Release APK output path:
 Install and launch manually with `adb`:
 ```bash
 adb install -r app/build/outputs/apk/release/app-release.apk
-adb shell am start -n com.xconflict.game/.MainActivity
+adb shell am start -n com.voidforge.game/.MainActivity
 ```
 
 ---
@@ -118,14 +118,14 @@ adb shell am start -n com.xconflict.game/.MainActivity
 ## Project Structure
 
 ```text
-xConflict/
+Voidforge/
 ├── .build.ps1                                 # Release-default build, test & ADB deploy script
 ├── app/
 │   ├── build.gradle.kts                       # Android & Compose build configuration
 │   └── src/
 │       ├── main/
 │       │   ├── AndroidManifest.xml            # Sensor-landscape & OpenGL ES 3.0 declaration
-│       │   └── java/com/xconflict/game/
+│       │   └── java/com/voidforge/game/
 │       │       ├── MainActivity.kt            # Fullscreen Compose + GLSurfaceView host
 │       │       ├── engine/
 │       │       │   ├── GameEngine.kt          # 60 Hz sim loop, AI, travel, economy & combat
@@ -144,7 +144,7 @@ xConflict/
 │       │           ├── SpaceHud.kt            # Landscape HUD, Overview, Wheel, Brackets & Rack
 │       │           └── Theme.kt               # Dark-space & orange palette & typography
 │       └── test/
-│           └── java/com/xconflict/game/
+│           └── java/com/voidforge/game/
 │               └── GalaxyAndEconomyTest.kt    # Unit tests (galaxy graph, ships, starter loadout)
 ```
 
@@ -152,6 +152,6 @@ xConflict/
 
 ## Privacy & Offline Storage
 
-`xConflict` runs **100% offline**:
+`Voidforge` runs **100% offline**:
 - Zero network permissions, zero telemetry/analytics, zero ads, and zero cloud accounts.
-- All progression is saved locally on-device in internal app storage (`xconflict_save_v1.json`) via [`SaveManager`](app/src/main/java/com/xconflict/game/engine/SaveManager.kt).
+- All progression is saved locally on-device in internal app storage (`voidforge_save_v1.json`) via [`SaveManager`](app/src/main/java/com/voidforge/game/engine/SaveManager.kt).

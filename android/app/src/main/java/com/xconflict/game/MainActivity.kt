@@ -1,4 +1,4 @@
-package com.xconflict.game
+package com.voidforge.game
 
 import android.os.Bundle
 import android.view.WindowManager
@@ -13,12 +13,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import com.xconflict.game.engine.GameEngine
-import com.xconflict.game.engine.SaveManager
-import com.xconflict.game.render.SpaceSurfaceView
-import com.xconflict.game.ui.OverlayHost
-import com.xconflict.game.ui.SpaceHud
-import com.xconflict.game.ui.XConflictTheme
+import com.voidforge.game.engine.GameEngine
+import com.voidforge.game.engine.SaveManager
+import com.voidforge.game.render.SpaceSurfaceView
+import com.voidforge.game.ui.OverlayHost
+import com.voidforge.game.ui.SpaceHud
+import com.voidforge.game.ui.VoidforgeTheme
 
 class MainActivity : ComponentActivity() {
 
@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
         engine = GameEngine(SaveManager(applicationContext))
 
         setContent {
-            XConflictTheme {
+            VoidforgeTheme {
                 val state by engine.state.collectAsState()
                 Box(modifier = Modifier.fillMaxSize()) {
                     AndroidView(

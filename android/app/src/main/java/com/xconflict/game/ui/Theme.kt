@@ -1,4 +1,4 @@
-package com.xconflict.game.ui
+package com.voidforge.game.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,7 +75,7 @@ private val DarkScheme = darkColorScheme(
 )
 
 @Composable
-fun XConflictTheme(content: @Composable () -> Unit) {
+fun VoidforgeTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = DarkScheme,
         content = content

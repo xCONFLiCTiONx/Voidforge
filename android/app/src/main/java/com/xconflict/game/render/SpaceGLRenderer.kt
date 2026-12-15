@@ -1,10 +1,10 @@
-package com.xconflict.game.render
+package com.voidforge.game.render
 
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.util.Log
-import com.xconflict.game.model.*
+import com.voidforge.game.model.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer

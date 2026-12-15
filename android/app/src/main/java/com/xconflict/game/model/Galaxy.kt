@@ -1,4 +1,4 @@
-package com.xconflict.game.model
+package com.voidforge.game.model
 
 enum class SecurityBand(val label: String, val colorHex: Long) {
     HIGH_SEC("HIGH-SEC", 0xFF22C55E),

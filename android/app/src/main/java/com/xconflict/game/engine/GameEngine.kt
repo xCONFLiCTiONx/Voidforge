@@ -1,6 +1,6 @@
-package com.xconflict.game.engine
+package com.voidforge.game.engine
 
-import com.xconflict.game.model.*
+import com.voidforge.game.model.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -147,7 +147,7 @@ class GameEngine(private val saveManager: SaveStorage) {
         val welcomeMsg = when {
             restoredDocked -> "Docked inside ${restoredSite.name} (${base.currentSystem.name} ${formatSec(base.currentSystem.security)})."
             isBelt -> "Resumed in ${restoredSite.name} (${base.currentSystem.name} ${formatSec(base.currentSystem.security)}) — mining & drone guard active!"
-            else -> "Welcome to xConflict. Undocked inside ${restoredSite.name} Safe Tether (${base.currentSystem.name} ${formatSec(base.currentSystem.security)})."
+            else -> "Welcome to Voidforge. Undocked inside ${restoredSite.name} Safe Tether (${base.currentSystem.name} ${formatSec(base.currentSystem.security)})."
         }
 
         return base.copy(

@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "xConflict"
+rootProject.name = "Voidforge"
 include(":app")

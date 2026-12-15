@@ -1,4 +1,4 @@
-package com.xconflict.game.model
+package com.voidforge.game.model
 
 enum class EntityType {
     ASTEROID,

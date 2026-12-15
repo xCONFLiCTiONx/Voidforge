@@ -1,4 +1,4 @@
-package com.xconflict.game.engine
+package com.voidforge.game.engine
 
 import org.json.JSONObject
 import java.io.BufferedReader

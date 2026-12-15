@@ -1,6 +1,6 @@
-package com.xconflict.game.ui
+package com.voidforge.game.ui
 
-import com.xconflict.game.engine.formatDuration
+import com.voidforge.game.engine.formatDuration
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.animation.core.*
@@ -39,12 +39,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xconflict.game.engine.GameEngine
-import com.xconflict.game.engine.formatCr
-import com.xconflict.game.engine.formatSec
-import com.xconflict.game.model.*
-import com.xconflict.game.render.ProjectedEntity
-import com.xconflict.game.render.SpaceGLRenderer
+import com.voidforge.game.engine.GameEngine
+import com.voidforge.game.engine.formatCr
+import com.voidforge.game.engine.formatSec
+import com.voidforge.game.model.*
+import com.voidforge.game.render.ProjectedEntity
+import com.voidforge.game.render.SpaceGLRenderer
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.ceil

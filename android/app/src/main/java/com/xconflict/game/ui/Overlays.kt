@@ -1,4 +1,4 @@
-package com.xconflict.game.ui
+package com.voidforge.game.ui
 
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -37,11 +37,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xconflict.game.engine.GameEngine
-import com.xconflict.game.engine.formatCr
-import com.xconflict.game.engine.formatDuration
-import com.xconflict.game.engine.formatSec
-import com.xconflict.game.model.*
+import com.voidforge.game.engine.GameEngine
+import com.voidforge.game.engine.formatCr
+import com.voidforge.game.engine.formatDuration
+import com.voidforge.game.engine.formatSec
+import com.voidforge.game.model.*
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.random.Random
@@ -1670,7 +1670,7 @@ private fun SettingsOverlay(state: GameState, engine: GameEngine) {
                             value = serverInput,
                             onValueChange = { serverInput = it },
                             label = { Text("Sync Server (Hostname or IP)", fontSize = 10.sp) },
-                            placeholder = { Text("e.g. xconflict.local or 192.168.1.50:8795", color = XColors.TextSubtle, fontSize = 10.5.sp) },
+                            placeholder = { Text("e.g. voidforge.local or 192.168.1.50:8795", color = XColors.TextSubtle, fontSize = 10.5.sp) },
                             singleLine = true,
                             colors = inputColors,
                             modifier = Modifier.weight(1.7f)

@@ -1,7 +1,7 @@
-package com.xconflict.game.engine
+package com.voidforge.game.engine
 
 import android.content.Context
-import com.xconflict.game.model.*
+import com.voidforge.game.model.*
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -13,12 +13,12 @@ interface SaveStorage {
 }
 
 class SaveManager(private val context: Context) : SaveStorage {
-    private val saveFile: File get() = File(context.filesDir, "xconflict_save_v1.json")
+    private val saveFile: File get() = File(context.filesDir, "voidforge_save_v1.json")
 
     override fun save(state: GameState) {
         try {
             val root = serializeToJson(state)
-            val tmp = File(context.filesDir, "xconflict_save_v1.tmp")
+            val tmp = File(context.filesDir, "voidforge_save_v1.tmp")
             tmp.writeText(root.toString())
             tmp.renameTo(saveFile)
         } catch (_: Exception) {

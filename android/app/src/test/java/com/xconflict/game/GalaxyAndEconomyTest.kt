@@ -1,24 +1,24 @@
-package com.xconflict.game
+package com.voidforge.game
 
-import com.xconflict.game.engine.CloudSyncClient
-import com.xconflict.game.engine.GameEngine
-import com.xconflict.game.engine.SaveManager
-import com.xconflict.game.engine.SaveStorage
-import com.xconflict.game.engine.formatCr
-import com.xconflict.game.model.FlightMode
-import com.xconflict.game.model.GalaxyMap
-import com.xconflict.game.model.GameCatalog
-import com.xconflict.game.model.GameSettings
-import com.xconflict.game.model.GameState
-import com.xconflict.game.model.ManufacturingCatalog
-import com.xconflict.game.model.ManufacturingJob
-import com.xconflict.game.model.MineralType
-import com.xconflict.game.model.ModuleCategory
-import com.xconflict.game.model.MoonExtractorState
-import com.xconflict.game.model.MoonOreType
-import com.xconflict.game.model.OreType
-import com.xconflict.game.model.SkillType
-import com.xconflict.game.model.WealthStats
+import com.voidforge.game.engine.CloudSyncClient
+import com.voidforge.game.engine.GameEngine
+import com.voidforge.game.engine.SaveManager
+import com.voidforge.game.engine.SaveStorage
+import com.voidforge.game.engine.formatCr
+import com.voidforge.game.model.FlightMode
+import com.voidforge.game.model.GalaxyMap
+import com.voidforge.game.model.GameCatalog
+import com.voidforge.game.model.GameSettings
+import com.voidforge.game.model.GameState
+import com.voidforge.game.model.ManufacturingCatalog
+import com.voidforge.game.model.ManufacturingJob
+import com.voidforge.game.model.MineralType
+import com.voidforge.game.model.ModuleCategory
+import com.voidforge.game.model.MoonExtractorState
+import com.voidforge.game.model.MoonOreType
+import com.voidforge.game.model.OreType
+import com.voidforge.game.model.SkillType
+import com.voidforge.game.model.WealthStats
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -131,7 +131,7 @@ class GalaxyAndEconomyTest {
             skillLevels = SkillType.entries.associateWith { if (it == SkillType.MINING) 4 else 1 },
             wealth = WealthStats(lifetimeMiningCr = 120_000L),
             settings = GameSettings(
-                syncServerUrl = "xconflict.local",
+                syncServerUrl = "voidforge.local",
                 syncProfileId = "main_pilot"
             )
         )
@@ -141,7 +141,7 @@ class GalaxyAndEconomyTest {
 
     @Test
     fun syncUrlNormalizationSupportsHostnamesAndLanIps() {
-        assertEquals("https://xconflict.local", CloudSyncClient.normalizeServerUrl("xconflict.local/"))
+        assertEquals("https://voidforge.local", CloudSyncClient.normalizeServerUrl("voidforge.local/"))
         assertEquals("http://192.168.1.50:8795", CloudSyncClient.normalizeServerUrl("192.168.1.50:8795"))
         assertEquals("http://192.168.1.50:8795", CloudSyncClient.normalizeServerUrl("http://192.168.1.50:8795/"))
         assertEquals("https://custom.local:8443", CloudSyncClient.normalizeServerUrl("https://custom.local:8443"))

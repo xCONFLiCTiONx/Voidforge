@@ -21,7 +21,7 @@ $Root = $PSScriptRoot
 Push-Location $Root
 
 try {
-    Write-Host "=== xConflict Android Build ($Configuration) ===" -ForegroundColor DarkYellow
+    Write-Host "=== Voidforge Android Build ($Configuration) ===" -ForegroundColor DarkYellow
 
     $Gradlew = Join-Path $Root "gradlew.bat"
     if (-not (Test-Path $Gradlew)) {
@@ -77,8 +77,8 @@ try {
             }
 
             if ($Launch) {
-                Write-Host "Launching xConflict on $targetSerial..." -ForegroundColor Cyan
-                & adb -s $targetSerial shell am start -n "com.xconflict.game/.MainActivity"
+                Write-Host "Launching Voidforge on $targetSerial..." -ForegroundColor Cyan
+                & adb -s $targetSerial shell am start -n "com.voidforge.game/.MainActivity"
                 if ($LASTEXITCODE -ne 0) { throw "adb am start failed with exit code $LASTEXITCODE" }
                 Write-Host "Launched successfully." -ForegroundColor Green
             }

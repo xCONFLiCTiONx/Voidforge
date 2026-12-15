@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.xconflict.game"
+    namespace = "com.voidforge.game"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.xconflict.game"
+        applicationId = "com.voidforge.game"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
