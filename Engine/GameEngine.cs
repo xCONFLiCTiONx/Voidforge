@@ -8,7 +8,7 @@ namespace Voidforge.Engine;
 public sealed class GameEngine
 {
     public const float UnitsPerKm = 1.0f;
-    private readonly SaveManager _saveManager = new();
+    private readonly SaveManager _saveManager;
     private readonly Random _rng = new();
     private readonly object _lock = new();
 
@@ -22,8 +22,9 @@ public sealed class GameEngine
     private float _passiveTickTimer;
     private bool _dirty;
 
-    public GameEngine()
+    public GameEngine(bool persistToDisk = true)
     {
+        _saveManager = new SaveManager(persistToDisk);
         var loaded = _saveManager.Load();
         bool isFresh = loaded == null;
         var baseState = loaded ?? new GameState

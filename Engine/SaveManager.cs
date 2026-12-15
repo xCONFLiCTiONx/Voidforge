@@ -60,13 +60,18 @@ public sealed class SaveManager
         public long SaveUpdatedAtMs { get; set; }
     }
 
-    public SaveManager()
+    private readonly bool _persistToDisk;
+
+    public SaveManager(bool persistToDisk = true)
     {
-        Directory.CreateDirectory(AppDataDir);
+        _persistToDisk = persistToDisk;
+        if (_persistToDisk)
+            Directory.CreateDirectory(AppDataDir);
     }
 
     public GameSettings LoadSettings()
     {
+        if (!_persistToDisk) return new GameSettings();
         try
         {
             if (File.Exists(SettingsPath))
@@ -82,6 +87,7 @@ public sealed class SaveManager
 
     public void SaveSettings(GameSettings settings)
     {
+        if (!_persistToDisk) return;
         try
         {
             Directory.CreateDirectory(AppDataDir);
@@ -94,6 +100,7 @@ public sealed class SaveManager
 
     public GameState? Load()
     {
+        if (!_persistToDisk) return null;
         var payload = TryReadPayload(SavePath) ?? TryReadPayload(BackupSavePath);
         if (payload == null) return null;
 
@@ -148,6 +155,7 @@ public sealed class SaveManager
 
     public void Save(GameState s)
     {
+        if (!_persistToDisk) return;
         try
         {
             Directory.CreateDirectory(AppDataDir);

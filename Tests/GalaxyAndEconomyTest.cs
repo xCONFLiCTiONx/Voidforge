@@ -49,7 +49,7 @@ public class GalaxyAndEconomyTest
     [Fact]
     public void WarpPhysics_TakesRealisticDuration_AndLeavesDepartureGridBehind()
     {
-        var engine = new GameEngine();
+        var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
@@ -83,7 +83,7 @@ public class GalaxyAndEconomyTest
     [Fact]
     public void WarpPhysics_ShipFliesStraightWithoutSnappingHeading()
     {
-        var engine = new GameEngine();
+        var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
@@ -120,7 +120,7 @@ public class GalaxyAndEconomyTest
     [Fact]
     public void CitadelUndock_ShowsShipInSafeTether_AndAllowsImmediateRedock()
     {
-        var engine = new GameEngine();
+        var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
         var stationSite = s.WarpSites.First(w => w.Type == WarpSiteType.Station);
 
@@ -160,7 +160,7 @@ public class GalaxyAndEconomyTest
     [Fact]
     public void StargateJump_FliesIntoPortal_EntersHyperspace_AndEmergesInTargetSystem()
     {
-        var engine = new GameEngine();
+        var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
@@ -200,7 +200,7 @@ public class GalaxyAndEconomyTest
     [Fact]
     public void Modules_CanBeTurnedOff_AndFullHpRepsDoNotDrainCapacitor()
     {
-        var engine = new GameEngine();
+        var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
@@ -233,7 +233,7 @@ public class GalaxyAndEconomyTest
     [Fact]
     public void HighSecMiningBelt_DoesNotSpamPirates()
     {
-        var engine = new GameEngine();
+        var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
@@ -255,7 +255,7 @@ public class GalaxyAndEconomyTest
     [Fact]
     public void EveStyleTargeting_SelectingRockDoesNotHijackActiveMiner_AndDepletedRockExplodesToNextLockedRock()
     {
-        var engine = new GameEngine();
+        var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
@@ -313,7 +313,7 @@ public class GalaxyAndEconomyTest
     [Fact]
     public void HangarSelling_SupportsSingleItem_PartialStack_FullStack_AndCategoryWithoutTouchingOtherItems()
     {
-        var engine = new GameEngine();
+        var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
         s.HangarOres.Clear();
         s.HangarMinerals.Clear();
@@ -376,7 +376,7 @@ public class GalaxyAndEconomyTest
     [Fact]
     public void TakeMoonExtractorOffline_RemovesExtractorFreesSlotAndCollectsStoredOre()
     {
-        var engine = new GameEngine();
+        var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
         s.MoonExtractors.Clear();
         s.HangarMoonOres.Clear();
@@ -407,7 +407,7 @@ public class GalaxyAndEconomyTest
     [Fact]
     public void OrbitRangeControls_ClampStepAndApplyOrbitAtRange()
     {
-        var engine = new GameEngine();
+        var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
