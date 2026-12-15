@@ -1,0 +1,33 @@
+# Gradle & Build outputs
+.gradle/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local configuration & secrets
+local.properties
+.env*
+settings.json
+*.keystore
+*.jks
+*.pfx
+*.key
+*.p12
+*.pem
+
+# IDE & OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*.log
+*.db
+Backups/
+Downloads/
+Logs/
+dist/
+*-Setup.exe

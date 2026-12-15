@@ -1,0 +1,1960 @@
+package com.xconflict.game.render
+
+import android.opengl.GLES30
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import android.util.Log
+import com.xconflict.game.model.*
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.*
+
+data class ProjectedEntity(
+    val id: String,
+    val screenX: Float,
+    val screenY: Float,
+    val inFront: Boolean,
+    val distWorld: Float
+)
+
+class SpaceGLRenderer(
+    private val stateProvider: () -> GameState
+) : GLSurfaceView.Renderer {
+
+    @Volatile var targetYaw: Float = 0.72f
+    @Volatile var targetPitch: Float = 0.22f
+    @Volatile var targetDist: Float = 9.5f
+
+    private var cameraYaw: Float = 0.72f
+    private var cameraPitch: Float = 0.22f
+    private var cameraDist: Float = 9.5f
+
+    @Volatile var projectedEntities: List<ProjectedEntity> = emptyList()
+    @Volatile var viewportWidth: Int = 1
+    @Volatile var viewportHeight: Int = 1
+
+    private var width = 1
+    private var height = 1
+    private var sceneW = 1
+    private var sceneH = 1
+    private var currentFov = 52f
+    private var startTimeNs = System.nanoTime()
+    private var lastFrameNs = System.nanoTime()
+    private var lastCamInputNs = System.nanoTime()
+    private var prevTargetYaw = 0.72f
+    private var prevTargetPitch = 0.22f
+    private var prevTargetDist = 9.5f
+
+    // Render-side ship pose smoothing to eliminate scheduler/VSync phase beat
+    private var renderShipX = 0f
+    private var renderShipY = 0f
+    private var renderShipZ = 0f
+    private var renderShipYaw = 0f
+    private var prevRenderShipX = 0f
+    private var prevRenderShipY = 0f
+    private var prevRenderShipZ = 0f
+    private var renderShipInitialized = false
+    private var lastRenderedSiteId: String? = null
+    private var lastRenderedSystemId: String? = null
+
+    // Shader programs
+    private var bgProgram = 0
+    private var pbrProgram = 0
+    private var fxProgram = 0
+    private var beamProgram = 0
+    private var lineProgram = 0
+    private var bloomExtractProgram = 0
+    private var blurProgram = 0
+    private var compositeProgram = 0
+
+    // Offscreen HDR + Bloom FBOs
+    private var sceneFbo = 0
+    private var sceneTex = 0
+    private var sceneDepthRb = 0
+    private var bloomFboA = 0
+    private var bloomTexA = 0
+    private var bloomFboB = 0
+    private var bloomTexB = 0
+    private var bloomW = 1
+    private var bloomH = 1
+    private var postProcessReady = false
+
+    // Geometry
+    private lateinit var quadBuffer: FloatBuffer
+    private lateinit var beamQuadBuffer: FloatBuffer
+    private lateinit var dustStreakBuffer: FloatBuffer
+    private lateinit var citadelMesh: MeshData
+    private lateinit var citadelRingMesh: MeshData
+    private lateinit var stargateMesh: MeshData
+    private lateinit var pirateFrigateMesh: MeshData
+    private lateinit var pirateCruiserMesh: MeshData
+    private lateinit var pirateDreadMesh: MeshData
+    private val shipMeshes = mutableMapOf<Int, MeshData>()
+    private lateinit var asteroidMeshes: List<MeshData>
+    private lateinit var sphereMesh: MeshData
+    private lateinit var flatRingMesh: MeshData
+    private lateinit var sovHubMesh: MeshData
+    private lateinit var stashVaultMesh: MeshData
+    private lateinit var wreckMesh: MeshData
+    private lateinit var sentryMesh: MeshData
+    private lateinit var droneMesh: MeshData
+    private lateinit var thrusterMesh: MeshData
+    private lateinit var portalDiscMesh: MeshData
+    private lateinit var circleBuffer: FloatBuffer
+    private var circleVertexCount = 0
+    private lateinit var ticksBuffer: FloatBuffer
+    private var ticksVertexCount = 0
+    private lateinit var dustBuffer: FloatBuffer
+    private var dustVertexCount = 0
+
+    // Cached GLSL uniform & attribute locations (eliminates per-draw JNI string lookups)
+    private var pbrUMvp = -1; private var pbrUModel = -1; private var pbrUSunDir = -1
+    private var pbrUNebula = -1; private var pbrUEye = -1; private var pbrUTint = -1
+    private var pbrUAccent = -1; private var pbrUMatType = -1; private var pbrUAlpha = -1; private var pbrUTime = -1
+    private var pbrAPos = -1; private var pbrANorm = -1; private var pbrACol = -1; private var pbrAEm = -1
+
+    private var fxUMvp = -1; private var fxUModel = -1; private var fxUColor = -1
+    private var fxUMode = -1; private var fxUTime = -1; private var fxUEye = -1
+    private var fxUSunDir = -1; private var fxUPlanetCenter = -1; private var fxUPlanetRadius = -1
+    private var fxAPos = -1; private var fxANorm = -1
+
+    private var beamUMvp = -1; private var beamUColor = -1; private var beamUTime = -1
+    private var beamAPos = -1; private var beamAUv = -1
+
+    private var lineUMvp = -1; private var lineUColor = -1; private var lineUIsPoint = -1
+    private var lineAPos = -1
+
+    private fun uploadMeshToVbo(mesh: MeshData): MeshData {
+        val ids = IntArray(1)
+        GLES30.glGenBuffers(1, ids, 0)
+        val vbo = ids[0]
+        if (vbo != 0) {
+            mesh.buffer.position(0)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
+            GLES30.glBufferData(
+                GLES30.GL_ARRAY_BUFFER,
+                mesh.vertexCount * 40,
+                mesh.buffer,
+                GLES30.GL_STATIC_DRAW
+            )
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+            mesh.vboId = vbo
+        }
+        return mesh
+    }
+
+    // Matrices
+    private val projMatrix = FloatArray(16)
+    private val viewMatrix = FloatArray(16)
+    private val vpMatrix = FloatArray(16)
+    private val modelMatrix = FloatArray(16)
+    private val mvpMatrix = FloatArray(16)
+
+    fun resetCamera() {
+        targetYaw = 0.72f
+        targetPitch = 0.22f
+        targetDist = 9.5f
+    }
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        GLES30.glClearColor(0.006f, 0.009f, 0.016f, 1f)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        bgProgram = createProgram("BG", BG_VERT, BG_FRAG)
+        pbrProgram = createProgram("PBR", PBR_VERT, PBR_FRAG)
+        fxProgram = createProgram("FX", FX_VERT, FX_FRAG)
+        beamProgram = createProgram("BEAM", BEAM_VERT, BEAM_FRAG)
+        lineProgram = createProgram("LINE", LINE_VERT, LINE_FRAG)
+        bloomExtractProgram = createProgram("BLOOM_EXT", POST_VERT, BLOOM_EXTRACT_FRAG)
+        blurProgram = createProgram("BLUR", POST_VERT, BLUR_FRAG)
+        compositeProgram = createProgram("COMP", POST_VERT, COMPOSITE_FRAG)
+
+        // Cache hot-path uniform and attribute locations once
+        pbrUMvp = GLES30.glGetUniformLocation(pbrProgram, "uMvp")
+        pbrUModel = GLES30.glGetUniformLocation(pbrProgram, "uModel")
+        pbrUSunDir = GLES30.glGetUniformLocation(pbrProgram, "uSunDir")
+        pbrUNebula = GLES30.glGetUniformLocation(pbrProgram, "uNebula")
+        pbrUEye = GLES30.glGetUniformLocation(pbrProgram, "uEye")
+        pbrUTint = GLES30.glGetUniformLocation(pbrProgram, "uTint")
+        pbrUAccent = GLES30.glGetUniformLocation(pbrProgram, "uAccent")
+        pbrUMatType = GLES30.glGetUniformLocation(pbrProgram, "uMatType")
+        pbrUAlpha = GLES30.glGetUniformLocation(pbrProgram, "uAlpha")
+        pbrUTime = GLES30.glGetUniformLocation(pbrProgram, "uTime")
+        pbrAPos = GLES30.glGetAttribLocation(pbrProgram, "aPos")
+        pbrANorm = GLES30.glGetAttribLocation(pbrProgram, "aNorm")
+        pbrACol = GLES30.glGetAttribLocation(pbrProgram, "aColor")
+        pbrAEm = GLES30.glGetAttribLocation(pbrProgram, "aEmissive")
+
+        fxUMvp = GLES30.glGetUniformLocation(fxProgram, "uMvp")
+        fxUModel = GLES30.glGetUniformLocation(fxProgram, "uModel")
+        fxUColor = GLES30.glGetUniformLocation(fxProgram, "uColor")
+        fxUMode = GLES30.glGetUniformLocation(fxProgram, "uMode")
+        fxUTime = GLES30.glGetUniformLocation(fxProgram, "uTime")
+        fxUEye = GLES30.glGetUniformLocation(fxProgram, "uEye")
+        fxUSunDir = GLES30.glGetUniformLocation(fxProgram, "uSunDir")
+        fxUPlanetCenter = GLES30.glGetUniformLocation(fxProgram, "uPlanetCenter")
+        fxUPlanetRadius = GLES30.glGetUniformLocation(fxProgram, "uPlanetRadius")
+        fxAPos = GLES30.glGetAttribLocation(fxProgram, "aPos")
+        fxANorm = GLES30.glGetAttribLocation(fxProgram, "aNorm")
+
+        beamUMvp = GLES30.glGetUniformLocation(beamProgram, "uMvp")
+        beamUColor = GLES30.glGetUniformLocation(beamProgram, "uColor")
+        beamUTime = GLES30.glGetUniformLocation(beamProgram, "uTime")
+        beamAPos = GLES30.glGetAttribLocation(beamProgram, "aPos")
+        beamAUv = GLES30.glGetAttribLocation(beamProgram, "aUv")
+
+        lineUMvp = GLES30.glGetUniformLocation(lineProgram, "uMvp")
+        lineUColor = GLES30.glGetUniformLocation(lineProgram, "uColor")
+        lineUIsPoint = GLES30.glGetUniformLocation(lineProgram, "uIsPoint")
+        lineAPos = GLES30.glGetAttribLocation(lineProgram, "aPos")
+
+        val quad = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
+        quadBuffer = ByteBuffer.allocateDirect(quad.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+            put(quad); position(0)
+        }
+        beamQuadBuffer = ByteBuffer.allocateDirect(4 * 5 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+
+        // Upload static procedural meshes once to GPU VBOs for zero per-frame CPU->GPU vertex streaming
+        citadelMesh = uploadMeshToVbo(MeshFactory.createCitadelMesh())
+        citadelRingMesh = uploadMeshToVbo(MeshFactory.createCitadelOuterRingMesh())
+        stargateMesh = uploadMeshToVbo(MeshFactory.createStargateMesh())
+        for (id in 0..7) {
+            shipMeshes[id] = uploadMeshToVbo(MeshFactory.createShipMesh(id))
+        }
+        pirateFrigateMesh = uploadMeshToVbo(MeshFactory.createPirateShipMesh(3))
+        pirateCruiserMesh = uploadMeshToVbo(MeshFactory.createPirateShipMesh(4))
+        pirateDreadMesh = uploadMeshToVbo(MeshFactory.createPirateShipMesh(5))
+        asteroidMeshes = listOf(
+            uploadMeshToVbo(MeshFactory.createAsteroidVariant(0)),
+            uploadMeshToVbo(MeshFactory.createAsteroidVariant(1)),
+            uploadMeshToVbo(MeshFactory.createAsteroidVariant(2))
+        )
+        sphereMesh = uploadMeshToVbo(MeshFactory.createSmoothSphereMesh())
+        flatRingMesh = uploadMeshToVbo(MeshFactory.createFlatRingDiskMesh())
+        sovHubMesh = uploadMeshToVbo(MeshFactory.createSovHubMesh())
+        stashVaultMesh = uploadMeshToVbo(MeshFactory.createStashVaultMesh())
+        wreckMesh = uploadMeshToVbo(MeshFactory.createWreckMesh())
+        sentryMesh = uploadMeshToVbo(MeshFactory.createSentryTurretMesh())
+        droneMesh = uploadMeshToVbo(MeshFactory.createDroneMesh())
+        thrusterMesh = uploadMeshToVbo(MeshFactory.createThrusterConeMesh())
+        portalDiscMesh = uploadMeshToVbo(MeshFactory.createPortalDiscMesh())
+
+        val (cb, cv) = MeshFactory.createCircleLineBuffer()
+        circleBuffer = cb
+        circleVertexCount = cv
+
+        val (tb, tv) = MeshFactory.createTacticalTicksBuffer()
+        ticksBuffer = tb
+        ticksVertexCount = tv
+
+        val (db, dv) = MeshFactory.createSpaceDustPoints()
+        dustBuffer = db
+        dustVertexCount = dv
+        dustStreakBuffer = ByteBuffer.allocateDirect(dv * 2 * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+
+        postProcessReady = false
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
+        width = w.coerceAtLeast(1)
+        height = h.coerceAtLeast(1)
+        viewportWidth = width
+        viewportHeight = height
+        GLES30.glViewport(0, 0, width, height)
+        updateProjection(52f)
+        initPostProcessFbos(width, height)
+    }
+
+    private fun releasePostProcessFbos() {
+        val fbos = intArrayOf(sceneFbo, bloomFboA, bloomFboB).filter { it != 0 }.toIntArray()
+        if (fbos.isNotEmpty()) GLES30.glDeleteFramebuffers(fbos.size, fbos, 0)
+        val texs = intArrayOf(sceneTex, bloomTexA, bloomTexB).filter { it != 0 }.toIntArray()
+        if (texs.isNotEmpty()) GLES30.glDeleteTextures(texs.size, texs, 0)
+        if (sceneDepthRb != 0) GLES30.glDeleteRenderbuffers(1, intArrayOf(sceneDepthRb), 0)
+        sceneFbo = 0; sceneTex = 0; sceneDepthRb = 0
+        bloomFboA = 0; bloomTexA = 0
+        bloomFboB = 0; bloomTexB = 0
+        postProcessReady = false
+    }
+
+    private fun createColorTexture(w: Int, h: Int, internalFmt: Int, type: Int): Int {
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        val tex = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, internalFmt, w, h, 0, GLES30.GL_RGBA, type, null)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        return tex
+    }
+
+    private fun initPostProcessFbos(w: Int, h: Int) {
+        releasePostProcessFbos()
+        // 0.85x internal scene scale cuts mobile GPU pixel fill by ~28% while keeping crisp GL_LINEAR output
+        sceneW = (w * 0.85f).roundToInt().coerceAtLeast(1)
+        sceneH = (h * 0.85f).roundToInt().coerceAtLeast(1)
+        bloomW = (w / 4).coerceAtLeast(1)
+        bloomH = (h / 4).coerceAtLeast(1)
+
+        // Try RGBA16F scene target first for true HDR bloom; fall back cleanly to RGBA8
+        val fboIds = IntArray(1)
+        val rbIds = IntArray(1)
+        var sceneOk = false
+
+        val formats = listOf(
+            GLES30.GL_RGBA16F to GLES30.GL_HALF_FLOAT,
+            GLES30.GL_RGBA8 to GLES30.GL_UNSIGNED_BYTE
+        )
+        val depthFormats = listOf(
+            GLES30.GL_DEPTH_COMPONENT24,
+            GLES30.GL_DEPTH_COMPONENT16
+        )
+
+        outer@ for ((colFmt, colType) in formats) {
+            for (depthFmt in depthFormats) {
+                GLES30.glGenFramebuffers(1, fboIds, 0)
+                val fbo = fboIds[0]
+                val tex = createColorTexture(sceneW, sceneH, colFmt, colType)
+                GLES30.glGenRenderbuffers(1, rbIds, 0)
+                val rb = rbIds[0]
+                GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, rb)
+                GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, depthFmt, sceneW, sceneH)
+
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, tex, 0)
+                GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT, GLES30.GL_RENDERBUFFER, rb)
+
+                val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+                if (status == GLES30.GL_FRAMEBUFFER_COMPLETE) {
+                    sceneFbo = fbo; sceneTex = tex; sceneDepthRb = rb
+                    sceneOk = true
+                    break@outer
+                } else {
+                    GLES30.glDeleteFramebuffers(1, intArrayOf(fbo), 0)
+                    GLES30.glDeleteTextures(1, intArrayOf(tex), 0)
+                    GLES30.glDeleteRenderbuffers(1, intArrayOf(rb), 0)
+                }
+            }
+        }
+
+        if (!sceneOk) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            Log.w("SpaceGLRenderer", "Scene FBO unavailable, rendering directly to screen")
+            return
+        }
+
+        fun makeBloomPair(): Pair<Int, Int>? {
+            val ids = IntArray(1)
+            GLES30.glGenFramebuffers(1, ids, 0)
+            val fbo = ids[0]
+            val tex = createColorTexture(bloomW, bloomH, GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, tex, 0)
+            if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE) {
+                return fbo to tex
+            }
+            GLES30.glDeleteFramebuffers(1, intArrayOf(fbo), 0)
+            GLES30.glDeleteTextures(1, intArrayOf(tex), 0)
+            return null
+        }
+
+        val pairA = makeBloomPair()
+        val pairB = makeBloomPair()
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+
+        if (pairA != null && pairB != null) {
+            bloomFboA = pairA.first; bloomTexA = pairA.second
+            bloomFboB = pairB.first; bloomTexB = pairB.second
+            postProcessReady = true
+        } else {
+            releasePostProcessFbos()
+        }
+    }
+
+    private fun updateProjection(fovDeg: Float) {
+        currentFov = fovDeg
+        val aspect = width.toFloat() / height.toFloat()
+        Matrix.perspectiveM(projMatrix, 0, fovDeg, aspect, 0.35f, 380f)
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        val state = stateProvider()
+
+        val nowCamCheckNs = System.nanoTime()
+        if (abs(targetYaw - prevTargetYaw) > 0.001f || abs(targetPitch - prevTargetPitch) > 0.001f || abs(targetDist - prevTargetDist) > 0.01f) {
+            lastCamInputNs = nowCamCheckNs
+            prevTargetYaw = targetYaw
+            prevTargetPitch = targetPitch
+            prevTargetDist = targetDist
+        }
+        val camIdle = (nowCamCheckNs - lastCamInputNs) > 2_000_000_000L
+        val sceneQuiet = state.flightMode == FlightMode.IDLE &&
+            state.beams.isEmpty() &&
+            state.explosions.isEmpty() &&
+            state.scanWaveProgress < 0f &&
+            camIdle
+
+        val effectiveFps = when {
+            state.settings.batterySaver && state.flightMode == FlightMode.DOCKED -> 15
+            state.settings.batterySaver && state.activeOverlay != ActiveOverlay.NONE -> 15
+            state.settings.batterySaver && sceneQuiet -> min(state.settings.targetFps, 30)
+            else -> state.settings.targetFps.coerceIn(24, 60)
+        }
+        if (effectiveFps < 55) {
+            val targetFrameNs = 1_000_000_000L / effectiveFps
+            val nowNs = System.nanoTime()
+            val elapsedNs = nowNs - lastFrameNs
+            if (elapsedNs < targetFrameNs) {
+                val sleepMs = (targetFrameNs - elapsedNs) / 1_000_000L
+                if (sleepMs > 1L) {
+                    try { Thread.sleep(sleepMs) } catch (_: InterruptedException) {}
+                }
+            }
+        }
+        val frameDt = ((System.nanoTime() - lastFrameNs) / 1_000_000_000f).coerceIn(0.004f, 0.08f)
+        lastFrameNs = System.nanoTime()
+        val timeSec = (lastFrameNs - startTimeNs) / 1_000_000_000f
+
+        // Micro-smooth ship kinematics across VSync vs simulation phase
+        val shouldSnapShip = !renderShipInitialized ||
+            state.currentSiteId != lastRenderedSiteId ||
+            state.currentSystemId != lastRenderedSystemId ||
+            state.flightMode == FlightMode.DOCKED ||
+            hypot(state.shipX - renderShipX, state.shipZ - renderShipZ) > 6f
+        prevRenderShipX = renderShipX
+        prevRenderShipY = renderShipY
+        prevRenderShipZ = renderShipZ
+        if (shouldSnapShip) {
+            renderShipX = state.shipX
+            renderShipY = state.shipY
+            renderShipZ = state.shipZ
+            renderShipYaw = state.shipYaw
+            prevRenderShipX = renderShipX
+            prevRenderShipY = renderShipY
+            prevRenderShipZ = renderShipZ
+            renderShipInitialized = true
+            lastRenderedSiteId = state.currentSiteId
+            lastRenderedSystemId = state.currentSystemId
+        } else {
+            val shipAlpha = 1f - exp(-frameDt * 26f)
+            renderShipX += (state.shipX - renderShipX) * shipAlpha
+            renderShipY += (state.shipY - renderShipY) * shipAlpha
+            renderShipZ += (state.shipZ - renderShipZ) * shipAlpha
+            renderShipYaw = lerpAngle(renderShipYaw, state.shipYaw, shipAlpha)
+        }
+
+        val usePost = postProcessReady && !state.settings.batterySaver.let {
+            it && (state.flightMode == FlightMode.DOCKED || state.activeOverlay != ActiveOverlay.NONE)
+        }
+
+        if (usePost) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, sceneFbo)
+            GLES30.glViewport(0, 0, sceneW, sceneH)
+        } else {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, width, height)
+        }
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+
+        val sys = state.currentSystem
+        val isWarping = state.flightMode == FlightMode.WARPING
+        val isJumping = state.flightMode == FlightMode.JUMPING
+        val warpAmt = if (isWarping) (0.35f + sin(state.warpProgress * PI.toFloat()) * 0.65f) else 0f
+        val jumpAmt = if (isJumping) (0.4f + sin(state.jumpProgress * PI.toFloat()) * 0.8f) else 0f
+
+        val desiredFov = when {
+            isJumping -> 68f
+            isWarping -> 64f
+            state.flightMode == FlightMode.ALIGNING -> 55f
+            else -> 52f
+        }
+        if (abs(desiredFov - currentFov) > 0.1f) {
+            updateProjection(currentFov + (desiredFov - currentFov) * (frameDt * 6f).coerceAtMost(1f))
+        }
+
+        val damp = (frameDt * 10f).coerceAtMost(1f)
+        val isDockedShowcase = state.flightMode == FlightMode.DOCKED
+        if (isDockedShowcase) {
+            cameraYaw += (-0.42f + sin(timeSec * 0.15f) * 0.14f - cameraYaw) * (frameDt * 3f).coerceAtMost(1f)
+            cameraPitch += (0.20f - cameraPitch) * damp
+            cameraDist += (13.2f - cameraDist) * damp
+        } else {
+            cameraYaw += (targetYaw - cameraYaw) * damp
+            cameraPitch += (targetPitch.coerceIn(-1.15f, 1.25f) - cameraPitch) * damp
+            cameraDist += (targetDist.coerceIn(5.0f, 38f) - cameraDist) * damp
+        }
+
+        val shake = if (isWarping || isJumping) (sin(timeSec * 42f) * 0.045f) else 0f
+        val focusX = renderShipX + (if (isDockedShowcase) 3.6f else 0f) + shake
+        val focusY = renderShipY + shake * 0.5f
+        val focusZ = renderShipZ - (if (isDockedShowcase) 4.8f else 0f)
+        val eyeX = focusX + cameraDist * cos(cameraPitch) * sin(cameraYaw)
+        val eyeY = focusY + cameraDist * sin(cameraPitch)
+        val eyeZ = focusZ + cameraDist * cos(cameraPitch) * cos(cameraYaw)
+
+        Matrix.setLookAtM(viewMatrix, 0, eyeX, eyeY, eyeZ, focusX, focusY, focusZ, 0f, 1f, 0f)
+        Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
+
+        var fx = focusX - eyeX; var fy = focusY - eyeY; var fz = focusZ - eyeZ
+        val fl = sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-5f)
+        fx /= fl; fy /= fl; fz /= fl
+        var rx = -fz; var ry = 0f; var rz = fx
+        val rl = sqrt(rx * rx + rz * rz).coerceAtLeast(1e-5f)
+        rx /= rl; rz /= rl
+        val ux = ry * fz - rz * fy
+        val uy = rz * fx - rx * fz
+        val uz = rx * fy - ry * fx
+
+        val sunA = sys.sunAngleRad
+        var sx = cos(sunA) * 0.85f
+        var sy = 0.34f + 0.14f * sin(sunA * 1.7f)
+        var sz = sin(sunA) * 0.85f
+        val sl = sqrt(sx * sx + sy * sy + sz * sz).coerceAtLeast(1e-5f)
+        sx /= sl; sy /= sl; sz /= sl
+
+        // 1. 3D Spherical Skybox (Deep Obsidian Cosmos, Dust-Rifted Nebula, Pinpoint Stars, Blazing Sun & Warp Tunnel)
+        drawSkybox(timeSec, sys.nebulaR, sys.nebulaG, sys.nebulaB, warpAmt, jumpAmt, fx, fy, fz, rx, ry, rz, ux, uy, uz, sx, sy, sz)
+
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthMask(true)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        // 2. Hero Ringed Planet & Shadowed Companion Moon framed in scenic upper-left sky
+        val planetAngle = -2.06f + 0.12f * sin(sunA)
+        val planetDist = 110f
+        val planetX = focusX + sin(planetAngle) * planetDist
+        val planetY = focusY + 12f
+        val planetZ = focusZ + cos(planetAngle) * planetDist
+        val planetR = 20.0f
+        val pColR = (0.28f + sys.nebulaR * 0.72f).coerceAtMost(0.95f)
+        val pColG = (0.30f + sys.nebulaG * 0.72f).coerceAtMost(0.95f)
+        val pColB = (0.40f + sys.nebulaB * 0.72f).coerceAtMost(0.95f)
+        drawPbrMesh(
+            mesh = sphereMesh,
+            x = planetX, y = planetY, z = planetZ,
+            scaleX = planetR, scaleY = planetR, scaleZ = planetR,
+            rotY = timeSec * 0.018f,
+            sunX = sx, sunY = sy, sunZ = sz,
+            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+            tintR = pColR, tintG = pColG, tintB = pColB,
+            accentR = if (sys.security >= 0.5) 0.9f else 0.1f, accentG = 0.55f, accentB = 0.25f,
+            matType = 2,
+            timeSec = timeSec
+        )
+        // Companion Moon
+        val moonAngle = planetAngle - 0.30f
+        val moonX = focusX + sin(moonAngle) * 114f
+        val moonY = focusY + 20f
+        val moonZ = focusZ + cos(moonAngle) * 114f
+        drawPbrMesh(
+            mesh = sphereMesh,
+            x = moonX, y = moonY, z = moonZ,
+            scaleX = 3.6f, scaleY = 3.6f, scaleZ = 3.6f,
+            rotY = timeSec * 0.04f,
+            sunX = sx, sunY = sy, sunZ = sz,
+            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+            tintR = 0.55f, tintG = 0.54f, tintB = 0.56f,
+            accentR = 0f, accentG = 0f, accentB = 0f,
+            matType = 2,
+            timeSec = timeSec
+        )
+
+        // 3. Player Ship (with Gate Cloak translucent shimmer)
+        val shipMesh = shipMeshes[state.activeShip.hullShapeId] ?: shipMeshes[0]!!
+        val shipScale = when (state.activeShip.hullShapeId) {
+            5 -> 1.55f
+            4, 2 -> 1.28f
+            7 -> 1.35f
+            else -> 1.0f
+        }
+        val isCloaked = state.gateCloakRemainingSec > 0f
+        drawPbrMesh(
+            mesh = shipMesh,
+            x = renderShipX, y = renderShipY, z = renderShipZ,
+            scaleX = shipScale, scaleY = shipScale, scaleZ = shipScale,
+            rotY = renderShipYaw,
+            sunX = sx, sunY = sy, sunZ = sz,
+            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+            tintR = if (isCloaked) 0.45f else 1.0f,
+            tintG = if (isCloaked) 0.95f else 1.0f,
+            tintB = if (isCloaked) 1.15f else 1.0f,
+            matType = 0,
+            alpha = if (isCloaked) 0.44f else 1.0f,
+            timeSec = timeSec
+        )
+
+        // Orbiting combat drones
+        if (state.dronesDeployed && state.activeShip.droneBandwidth > 0 && !isWarping && !isJumping) {
+            for (d in 0 until state.activeShip.droneBandwidth) {
+                val a = timeSec * 1.9f + d * (2f * PI.toFloat() / state.activeShip.droneBandwidth)
+                drawPbrMesh(
+                    mesh = droneMesh,
+                    x = renderShipX + cos(a) * 2.5f,
+                    y = renderShipY + 0.55f + sin(a * 2f) * 0.22f,
+                    z = renderShipZ + sin(a) * 2.5f,
+                    scaleX = 0.44f, scaleY = 0.44f, scaleZ = 0.44f,
+                    rotY = -a,
+                    sunX = sx, sunY = sy, sunZ = sz,
+                    nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                    timeSec = timeSec
+                )
+            }
+        }
+
+        // 4. Space Entities (Solid PBR Pass)
+        val projectedList = ArrayList<ProjectedEntity>(state.entities.size)
+        if (!isWarping && !isJumping) {
+            for (e in state.entities) {
+                when (e.type) {
+                    EntityType.ASTEROID -> {
+                        val ore = e.oreType ?: OreType.VELDITE
+                        val variant = abs(e.seed.toInt()) % asteroidMeshes.size
+                        drawPbrMesh(
+                            mesh = asteroidMeshes[variant],
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = e.radius, scaleY = e.radius, scaleZ = e.radius,
+                            rotY = timeSec * 0.08f + e.seed, rotX = e.seed * 0.25f,
+                            sunX = sx, sunY = sy, sunZ = sz,
+                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            tintR = 0.48f + ore.colorR * 0.30f,
+                            tintG = 0.46f + ore.colorG * 0.30f,
+                            tintB = 0.48f + ore.colorB * 0.30f,
+                            accentR = ore.colorR, accentG = ore.colorG, accentB = ore.colorB,
+                            matType = 1,
+                            timeSec = timeSec
+                        )
+                    }
+                    EntityType.PIRATE_RAT -> {
+                        val yaw = atan2(renderShipX - e.x, renderShipZ - e.z)
+                        val pMesh = when (e.shipShapeId) {
+                            5 -> pirateDreadMesh
+                            4 -> pirateCruiserMesh
+                            else -> pirateFrigateMesh
+                        }
+                        drawPbrMesh(
+                            mesh = pMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = e.radius, scaleY = e.radius, scaleZ = e.radius,
+                            rotY = yaw,
+                            sunX = sx, sunY = sy, sunZ = sz,
+                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            matType = 0,
+                            timeSec = timeSec
+                        )
+                    }
+                    EntityType.STATION -> {
+                        drawPbrMesh(
+                            mesh = citadelMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = e.radius, scaleY = e.radius, scaleZ = e.radius,
+                            rotY = timeSec * 0.032f,
+                            sunX = sx, sunY = sy, sunZ = sz,
+                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            matType = 3,
+                            timeSec = timeSec
+                        )
+                        drawPbrMesh(
+                            mesh = citadelRingMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = e.radius, scaleY = e.radius, scaleZ = e.radius,
+                            rotY = -timeSec * 0.08f,
+                            sunX = sx, sunY = sy, sunZ = sz,
+                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            matType = 3,
+                            timeSec = timeSec
+                        )
+                    }
+                    EntityType.STARGATE -> {
+                        drawPbrMesh(
+                            mesh = stargateMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = e.radius, scaleY = e.radius, scaleZ = e.radius,
+                            rotY = 0f,
+                            sunX = sx, sunY = sy, sunZ = sz,
+                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            matType = 3,
+                            timeSec = timeSec
+                        )
+                    }
+                    EntityType.SENTRY_TURRET -> {
+                        val targetRat = state.entities.firstOrNull { it.type == EntityType.PIRATE_RAT }
+                        val yaw = if (targetRat != null) atan2(targetRat.x - e.x, targetRat.z - e.z) else 0f
+                        drawPbrMesh(
+                            mesh = sentryMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = e.radius, scaleY = e.radius, scaleZ = e.radius,
+                            rotY = yaw,
+                            sunX = sx, sunY = sy, sunZ = sz,
+                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            timeSec = timeSec
+                        )
+                    }
+                    EntityType.WRECK -> {
+                        drawPbrMesh(
+                            mesh = wreckMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = e.radius * 1.15f, scaleY = e.radius * 1.15f, scaleZ = e.radius * 1.15f,
+                            rotY = timeSec * 0.2f + e.seed, rotX = 0.4f,
+                            sunX = sx, sunY = sy, sunZ = sz,
+                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            timeSec = timeSec
+                        )
+                    }
+                    EntityType.STASH -> {
+                        drawPbrMesh(
+                            mesh = stashVaultMesh,
+                            x = e.x, y = e.y + sin(timeSec * 1.8f) * 0.2f, z = e.z,
+                            scaleX = 1.1f, scaleY = 1.1f, scaleZ = 1.1f,
+                            rotY = timeSec * 0.7f, rotX = 0.35f,
+                            sunX = sx, sunY = sy, sunZ = sz,
+                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            timeSec = timeSec
+                        )
+                    }
+                    EntityType.MOON_NODE -> {
+                        drawPbrMesh(
+                            mesh = sphereMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = e.radius, scaleY = e.radius, scaleZ = e.radius,
+                            rotY = timeSec * 0.05f,
+                            sunX = sx, sunY = sy, sunZ = sz,
+                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            tintR = 0.65f, tintG = 0.60f, tintB = 0.56f,
+                            accentR = 0f, accentG = 0f, accentB = 0f,
+                            matType = 2,
+                            timeSec = timeSec
+                        )
+                        drawPbrMesh(
+                            mesh = sovHubMesh,
+                            x = e.x, y = e.y + e.radius + 1.1f, z = e.z,
+                            scaleX = 0.85f, scaleY = 0.85f, scaleZ = 0.85f,
+                            rotY = timeSec * 0.5f,
+                            sunX = sx, sunY = sy, sunZ = sz,
+                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            matType = 3,
+                            timeSec = timeSec
+                        )
+                    }
+                    EntityType.SOV_BEACON -> {
+                        drawPbrMesh(
+                            mesh = sovHubMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = 1.8f, scaleY = 1.8f, scaleZ = 1.8f,
+                            rotY = timeSec * 0.45f,
+                            sunX = sx, sunY = sy, sunZ = sz,
+                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            matType = 3,
+                            timeSec = timeSec
+                        )
+                    }
+                    EntityType.WARP_BUBBLE -> {}
+                }
+
+                val proj = projectToScreen(e.x, e.y, e.z)
+                projectedList.add(ProjectedEntity(e.id, proj.first, proj.second, proj.third, hypot(e.x - renderShipX, e.z - renderShipZ)))
+            }
+        }
+        projectedEntities = projectedList
+
+        // 5. Refined Tactical Ecliptic & Safe Tether Perimeter Rings (Line pass)
+        if (!isWarping && !isJumping) {
+            if (state.flightMode != FlightMode.DOCKED) {
+                drawCircleRing(renderShipX, renderShipY - 0.55f, renderShipZ, 5.5f, 0.95f, 0.52f, 0.14f, 0.20f, 1.3f)
+                drawTacticalTicks(renderShipX, renderShipY - 0.55f, renderShipZ, 5.5f, 0.95f, 0.62f, 0.24f, 0.30f)
+                drawCircleRing(renderShipX, renderShipY - 0.55f, renderShipZ, 11.5f, 0.34f, 0.72f, 0.92f, 0.14f, 1.0f)
+            }
+            if (state.isInCitadelTether) {
+                val citadel = state.entities.firstOrNull { it.type == EntityType.STATION }
+                if (citadel != null) {
+                    val pulse = 0.24f + 0.12f * sin(timeSec * 2.5f)
+                    drawCircleRing(citadel.x, citadel.y - 1.2f, citadel.z, 13.5f, 0.14f, 0.88f, 0.64f, pulse, 2.0f)
+                    drawCircleRing(citadel.x, citadel.y - 1.2f, citadel.z, 18.5f, 0.22f, 0.80f, 0.95f, pulse * 0.55f, 1.4f)
+                }
+            }
+        }
+
+        // 6. Additive Volumetric FX Pass (Depth Write OFF, Additive Blending)
+        GLES30.glDepthMask(false)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+
+        // 6a. Distant Planet Atmosphere Rim + Shadow-Cast Planetary Ring System
+        drawFxMesh(
+            mesh = sphereMesh,
+            x = planetX, y = planetY, z = planetZ,
+            scaleX = planetR * 1.045f, scaleY = planetR * 1.045f, scaleZ = planetR * 1.045f,
+            r = 0.28f + sys.nebulaR * 0.65f, g = 0.58f + sys.nebulaG * 0.45f, b = 1.00f,
+            alpha = 0.42f, mode = 1, timeSec = timeSec,
+            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+            sunX = sx, sunY = sy, sunZ = sz
+        )
+        drawFxMesh(
+            mesh = flatRingMesh,
+            x = planetX, y = planetY, z = planetZ,
+            scaleX = planetR * 1.02f, scaleY = planetR * 1.02f, scaleZ = planetR * 1.02f,
+            rotY = timeSec * 0.012f, rotX = 0.40f, rotZ = 0.20f,
+            r = 0.94f, g = 0.78f, b = 0.56f,
+            alpha = 0.44f, mode = 4, timeSec = timeSec,
+            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+            sunX = sx, sunY = sy, sunZ = sz,
+            planetX = planetX, planetY = planetY, planetZ = planetZ, planetR = planetR
+        )
+
+        // 6b. Player Ship Thruster Plumes (smooth gradient plasma cones aligned to hull nacelles)
+        val mwdOn = state.modules.any { it.active && GameCatalog.moduleById[it.moduleId]?.category == ModuleCategory.MICROWARPDRIVE }
+        val abOn = state.modules.any { it.active && GameCatalog.moduleById[it.moduleId]?.category == ModuleCategory.AFTERBURNER }
+        val thrustLen = when {
+            isWarping || isJumping -> 3.0f
+            mwdOn -> 2.3f
+            abOn -> 1.65f
+            state.shipSpeedMs > 30f -> 1.05f
+            else -> 0.50f
+        } * shipScale
+        val plumeFlicker = 0.90f + 0.10f * sin(timeSec * 38f)
+        val pR = if (mwdOn) 0.70f else if (isWarping) 0.35f else 0.22f
+        val pG = if (mwdOn) 0.48f else 0.88f
+        val pB = 1.0f
+        val nacelleOffsets = when (state.activeShip.hullShapeId) {
+            0, 1, 3, 7 -> listOf(-0.19f, 0.19f)
+            4 -> listOf(-0.26f, 0f, 0.26f)
+            2, 5 -> listOf(-0.38f, -0.14f, 0.14f, 0.38f)
+            else -> listOf(0f)
+        }
+        val nozzleZBack = when (state.activeShip.hullShapeId) {
+            5 -> -1.44f
+            7 -> -1.38f
+            4 -> -1.22f
+            2 -> -1.14f
+            3 -> -1.10f
+            1 -> -1.06f
+            else -> -1.02f
+        }
+        val cosY = cos(renderShipYaw)
+        val sinY = sin(renderShipYaw)
+        for (nxOff in nacelleOffsets) {
+            val localX = nxOff * shipScale
+            val localZ = nozzleZBack * shipScale
+            val wx = renderShipX + localX * cosY + localZ * sinY
+            val wz = renderShipZ - localX * sinY + localZ * cosY
+            drawFxMesh(
+                mesh = thrusterMesh,
+                x = wx, y = renderShipY, z = wz,
+                scaleX = 0.36f * shipScale, scaleY = 0.36f * shipScale, scaleZ = thrustLen * plumeFlicker,
+                rotY = renderShipYaw,
+                r = pR, g = pG, b = pB,
+                alpha = 0.88f, mode = 6, timeSec = timeSec,
+                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+            )
+        }
+
+        // 6b2. Hexagonal Energy Shield Shell around Player Ship (subtle idle shimmer, bright hex ripple on hit)
+        val shieldBoosterOn = state.modules.any {
+            it.active && GameCatalog.moduleById[it.moduleId]?.category == ModuleCategory.SHIELD_BOOSTER
+        }
+        if (state.shield > 1f && !isWarping && !isJumping && (shieldBoosterOn || state.shield < state.maxShield * 0.99f)) {
+            val takingHits = state.shield < state.maxShield * 0.98f
+            val shieldAlpha = if (takingHits) (0.34f + 0.15f * sin(timeSec * 8f)) else (0.07f + 0.025f * sin(timeSec * 2.2f))
+            val shieldR = shipScale * 1.46f
+            drawFxMesh(
+                mesh = sphereMesh,
+                x = renderShipX, y = renderShipY, z = renderShipZ,
+                scaleX = shieldR, scaleY = shieldR * 0.64f, scaleZ = shieldR * 1.14f,
+                rotY = renderShipYaw,
+                r = 0.22f, g = 0.86f, b = 1.00f,
+                alpha = shieldAlpha, mode = 5, timeSec = timeSec,
+                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+            )
+        }
+
+        if (!isWarping && !isJumping) {
+            for (e in state.entities) {
+                when (e.type) {
+                    EntityType.STARGATE -> {
+                        drawFxMesh(
+                            mesh = portalDiscMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = e.radius * 0.86f, scaleY = e.radius * 0.86f, scaleZ = 1f,
+                            r = 0.22f, g = 0.88f, b = 1.00f,
+                            alpha = 0.82f, mode = 2, timeSec = timeSec,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                        )
+                    }
+                    EntityType.WARP_BUBBLE -> {
+                        drawFxMesh(
+                            mesh = sphereMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = e.bubbleRadius, scaleY = e.bubbleRadius * 0.85f, scaleZ = e.bubbleRadius,
+                            r = 0.95f, g = 0.24f, b = 0.60f,
+                            alpha = 0.36f, mode = 5, timeSec = timeSec,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                        )
+                    }
+                    else -> {}
+                }
+            }
+
+            // 6c. Volumetric Camera-Billboarded Beams
+            for (b in state.beams) {
+                val bx1 = if (b.id.startsWith("mine_")) renderShipX else b.fromX
+                val by1 = if (b.id.startsWith("mine_")) renderShipY else b.fromY
+                val bz1 = if (b.id.startsWith("mine_")) renderShipZ else b.fromZ
+                val bx2 = if (b.id == "tether") renderShipX else b.toX
+                val by2 = if (b.id == "tether") renderShipY else b.toY
+                val bz2 = if (b.id == "tether") renderShipZ else b.toZ
+                drawBillboardBeam(
+                    bx1, by1, bz1,
+                    bx2, by2, bz2,
+                    b.r, b.g, b.b,
+                    halfWidth = if (b.isMining) 0.15f else 0.11f,
+                    timeSec = timeSec,
+                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                )
+            }
+
+            // 6d. 3D Explosions (Fireball + Shockwave Ring)
+            for (ex in state.explosions) {
+                val p = (ex.age / ex.maxAge).coerceIn(0f, 1f)
+                val fade = (1f - p) * (1f - p)
+                val coreR = ex.radius * (0.35f + p * 1.45f)
+                drawFxMesh(
+                    mesh = sphereMesh,
+                    x = ex.x, y = ex.y, z = ex.z,
+                    scaleX = coreR, scaleY = coreR, scaleZ = coreR,
+                    r = ex.r, g = ex.g, b = ex.b,
+                    alpha = fade * 0.90f, mode = 0, timeSec = timeSec,
+                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                )
+                drawFxMesh(
+                    mesh = flatRingMesh,
+                    x = ex.x, y = ex.y, z = ex.z,
+                    scaleX = coreR * 1.15f, scaleY = coreR * 1.15f, scaleZ = coreR * 1.15f,
+                    rotX = 0.45f, rotZ = 0.2f,
+                    r = 1.0f, g = 0.78f, b = 0.38f,
+                    alpha = fade * 0.78f, mode = 0, timeSec = timeSec,
+                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                )
+            }
+
+            // 6e. Expanding System Scanner Wave Dome
+            if (state.scanWaveProgress >= 0f) {
+                val r = 2f + state.scanWaveProgress * 34f
+                drawFxMesh(
+                    mesh = sphereMesh,
+                    x = renderShipX, y = renderShipY, z = renderShipZ,
+                    scaleX = r, scaleY = r * 0.35f, scaleZ = r,
+                    r = 0.22f, g = 0.88f, b = 1.0f,
+                    alpha = (1f - state.scanWaveProgress) * 0.50f,
+                    mode = 3, timeSec = timeSec,
+                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                )
+            }
+        }
+
+        // 6f. Ambient & Velocity-Stretched 3D Space Dust
+        drawSpaceDust(
+            focusX, focusY, focusZ,
+            velX = (renderShipX - prevRenderShipX) / frameDt,
+            velY = (renderShipY - prevRenderShipY) / frameDt,
+            velZ = (renderShipZ - prevRenderShipZ) / frameDt,
+            isWarping = isWarping || isJumping,
+            fx = fx, fy = fy, fz = fz
+        )
+
+        // 7. HDR Bloom + ACES Filmic Composite Post-Process
+        if (usePost) {
+            runPostProcess(singleBlurPass = state.settings.batterySaver)
+        }
+
+        // Restore default blending & depth state
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDepthMask(true)
+    }
+
+    private fun runPostProcess(singleBlurPass: Boolean) {
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDisable(GLES30.GL_BLEND)
+
+        // Pass 1: Extract bright HDR emissives into quarter-res bloomFboA
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboA)
+        GLES30.glViewport(0, 0, bloomW, bloomH)
+        GLES30.glUseProgram(bloomExtractProgram)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneTex)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(bloomExtractProgram, "uTex"), 0)
+        drawFullscreenQuad(bloomExtractProgram)
+
+        // Pass 2: Separable Gaussian Blur (1 wide pass in battery saver, 2 passes in full mode)
+        GLES30.glUseProgram(blurProgram)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(blurProgram, "uTex"), 0)
+        val dirLoc = GLES30.glGetUniformLocation(blurProgram, "uDir")
+        val tx = 1f / bloomW.toFloat()
+        val ty = 1f / bloomH.toFloat()
+
+        val passCount = if (singleBlurPass) 1 else 2
+        for (pass in 0 until passCount) {
+            val stepScale = if (singleBlurPass) 1.45f else if (pass == 0) 1.0f else 1.85f
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboB)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexA)
+            GLES30.glUniform2f(dirLoc, tx * stepScale, 0f)
+            drawFullscreenQuad(blurProgram)
+
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboA)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexB)
+            GLES30.glUniform2f(dirLoc, 0f, ty * stepScale)
+            drawFullscreenQuad(blurProgram)
+        }
+
+        // Pass 4: Composite Scene + Bloom with ACES Filmic Tone Mapping to Screen (FBO 0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, width, height)
+        GLES30.glUseProgram(compositeProgram)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneTex)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(compositeProgram, "uScene"), 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexA)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(compositeProgram, "uBloom"), 1)
+        drawFullscreenQuad(compositeProgram)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+    }
+
+    private fun drawFullscreenQuad(program: Int) {
+        val posLoc = GLES30.glGetAttribLocation(program, "aPos")
+        GLES30.glEnableVertexAttribArray(posLoc)
+        quadBuffer.position(0)
+        GLES30.glVertexAttribPointer(posLoc, 2, GLES30.GL_FLOAT, false, 0, quadBuffer)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        GLES30.glDisableVertexAttribArray(posLoc)
+    }
+
+    private fun lerpAngle(a: Float, b: Float, t: Float): Float {
+        var diff = (b - a) % (2f * PI.toFloat())
+        if (diff > PI.toFloat()) diff -= 2f * PI.toFloat()
+        if (diff < -PI.toFloat()) diff += 2f * PI.toFloat()
+        return a + diff * t.coerceIn(0f, 1f)
+    }
+
+    private fun projectToScreen(wx: Float, wy: Float, wz: Float): Triple<Float, Float, Boolean> {
+        val vec = floatArrayOf(wx, wy, wz, 1f)
+        val out = FloatArray(4)
+        Matrix.multiplyMV(out, 0, vpMatrix, 0, vec, 0)
+        val w = out[3]
+        if (w <= 0.1f) return Triple(-1000f, -1000f, false)
+        val ndcX = out[0] / w
+        val ndcY = out[1] / w
+        val sx = (ndcX * 0.5f + 0.5f) * width
+        val sy = (1f - (ndcY * 0.5f + 0.5f)) * height
+        val onScreen = ndcX in -1.15f..1.15f && ndcY in -1.15f..1.15f
+        return Triple(sx, sy, onScreen)
+    }
+
+    private fun drawSkybox(
+        timeSec: Float, nr: Float, ng: Float, nb: Float,
+        warpAmt: Float, jumpAmt: Float,
+        fx: Float, fy: Float, fz: Float,
+        rx: Float, ry: Float, rz: Float,
+        ux: Float, uy: Float, uz: Float,
+        sx: Float, sy: Float, sz: Float
+    ) {
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glUseProgram(bgProgram)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(bgProgram, "uTime"), timeSec)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(bgProgram, "uAspect"), width.toFloat() / height.toFloat())
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(bgProgram, "uTanHalfFov"), tan(Math.toRadians(currentFov * 0.5)).toFloat())
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(bgProgram, "uNebula"), nr, ng, nb)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(bgProgram, "uWarp"), warpAmt)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(bgProgram, "uJump"), jumpAmt)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(bgProgram, "uCamFwd"), fx, fy, fz)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(bgProgram, "uCamRight"), rx, ry, rz)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(bgProgram, "uCamUp"), ux, uy, uz)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(bgProgram, "uSunDir"), sx, sy, sz)
+        drawFullscreenQuad(bgProgram)
+    }
+
+    private fun drawPbrMesh(
+        mesh: MeshData,
+        x: Float, y: Float, z: Float,
+        scaleX: Float, scaleY: Float, scaleZ: Float,
+        rotY: Float = 0f, rotX: Float = 0f, rotZ: Float = 0f,
+        sunX: Float, sunY: Float, sunZ: Float,
+        nr: Float, ng: Float, nb: Float,
+        eyeX: Float, eyeY: Float, eyeZ: Float,
+        tintR: Float = 1f, tintG: Float = 1f, tintB: Float = 1f,
+        accentR: Float = 1f, accentG: Float = 0.6f, accentB: Float = 0.2f,
+        matType: Int = 0,
+        alpha: Float = 1f,
+        timeSec: Float = 0f
+    ) {
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, x, y, z)
+        if (rotY != 0f) Matrix.rotateM(modelMatrix, 0, Math.toDegrees(rotY.toDouble()).toFloat(), 0f, 1f, 0f)
+        if (rotX != 0f) Matrix.rotateM(modelMatrix, 0, Math.toDegrees(rotX.toDouble()).toFloat(), 1f, 0f, 0f)
+        if (rotZ != 0f) Matrix.rotateM(modelMatrix, 0, Math.toDegrees(rotZ.toDouble()).toFloat(), 0f, 0f, 1f)
+        Matrix.scaleM(modelMatrix, 0, scaleX, scaleY, scaleZ)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+
+        GLES30.glUseProgram(pbrProgram)
+        GLES30.glUniformMatrix4fv(pbrUMvp, 1, false, mvpMatrix, 0)
+        GLES30.glUniformMatrix4fv(pbrUModel, 1, false, modelMatrix, 0)
+        GLES30.glUniform3f(pbrUSunDir, sunX, sunY, sunZ)
+        GLES30.glUniform3f(pbrUNebula, nr, ng, nb)
+        GLES30.glUniform3f(pbrUEye, eyeX, eyeY, eyeZ)
+        GLES30.glUniform3f(pbrUTint, tintR, tintG, tintB)
+        GLES30.glUniform3f(pbrUAccent, accentR, accentG, accentB)
+        GLES30.glUniform1i(pbrUMatType, matType)
+        GLES30.glUniform1f(pbrUAlpha, alpha)
+        GLES30.glUniform1f(pbrUTime, timeSec)
+
+        GLES30.glEnableVertexAttribArray(pbrAPos)
+        GLES30.glEnableVertexAttribArray(pbrANorm)
+        GLES30.glEnableVertexAttribArray(pbrACol)
+        GLES30.glEnableVertexAttribArray(pbrAEm)
+
+        if (mesh.vboId != 0) {
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, mesh.vboId)
+            GLES30.glVertexAttribPointer(pbrAPos, 3, GLES30.GL_FLOAT, false, 40, 0)
+            GLES30.glVertexAttribPointer(pbrANorm, 3, GLES30.GL_FLOAT, false, 40, 12)
+            GLES30.glVertexAttribPointer(pbrACol, 3, GLES30.GL_FLOAT, false, 40, 24)
+            GLES30.glVertexAttribPointer(pbrAEm, 1, GLES30.GL_FLOAT, false, 40, 36)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, mesh.vertexCount)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        } else {
+            mesh.buffer.position(0)
+            GLES30.glVertexAttribPointer(pbrAPos, 3, GLES30.GL_FLOAT, false, 40, mesh.buffer)
+            mesh.buffer.position(3)
+            GLES30.glVertexAttribPointer(pbrANorm, 3, GLES30.GL_FLOAT, false, 40, mesh.buffer)
+            mesh.buffer.position(6)
+            GLES30.glVertexAttribPointer(pbrACol, 3, GLES30.GL_FLOAT, false, 40, mesh.buffer)
+            mesh.buffer.position(9)
+            GLES30.glVertexAttribPointer(pbrAEm, 1, GLES30.GL_FLOAT, false, 40, mesh.buffer)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, mesh.vertexCount)
+        }
+
+        GLES30.glDisableVertexAttribArray(pbrAPos)
+        GLES30.glDisableVertexAttribArray(pbrANorm)
+        GLES30.glDisableVertexAttribArray(pbrACol)
+        GLES30.glDisableVertexAttribArray(pbrAEm)
+    }
+
+    private fun drawFxMesh(
+        mesh: MeshData,
+        x: Float, y: Float, z: Float,
+        scaleX: Float, scaleY: Float, scaleZ: Float,
+        rotY: Float = 0f, rotX: Float = 0f, rotZ: Float = 0f,
+        r: Float, g: Float, b: Float, alpha: Float,
+        mode: Int, timeSec: Float,
+        eyeX: Float, eyeY: Float, eyeZ: Float,
+        sunX: Float = 0.7f, sunY: Float = 0.4f, sunZ: Float = 0.5f,
+        planetX: Float = 0f, planetY: Float = 0f, planetZ: Float = 0f, planetR: Float = 1f
+    ) {
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, x, y, z)
+        if (rotY != 0f) Matrix.rotateM(modelMatrix, 0, Math.toDegrees(rotY.toDouble()).toFloat(), 0f, 1f, 0f)
+        if (rotX != 0f) Matrix.rotateM(modelMatrix, 0, Math.toDegrees(rotX.toDouble()).toFloat(), 1f, 0f, 0f)
+        if (rotZ != 0f) Matrix.rotateM(modelMatrix, 0, Math.toDegrees(rotZ.toDouble()).toFloat(), 0f, 0f, 1f)
+        Matrix.scaleM(modelMatrix, 0, scaleX, scaleY, scaleZ)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+
+        GLES30.glUseProgram(fxProgram)
+        GLES30.glUniformMatrix4fv(fxUMvp, 1, false, mvpMatrix, 0)
+        GLES30.glUniformMatrix4fv(fxUModel, 1, false, modelMatrix, 0)
+        GLES30.glUniform4f(fxUColor, r, g, b, alpha)
+        GLES30.glUniform1i(fxUMode, mode)
+        GLES30.glUniform1f(fxUTime, timeSec)
+        GLES30.glUniform3f(fxUEye, eyeX, eyeY, eyeZ)
+        GLES30.glUniform3f(fxUSunDir, sunX, sunY, sunZ)
+        GLES30.glUniform3f(fxUPlanetCenter, planetX, planetY, planetZ)
+        GLES30.glUniform1f(fxUPlanetRadius, planetR)
+
+        GLES30.glEnableVertexAttribArray(fxAPos)
+        GLES30.glEnableVertexAttribArray(fxANorm)
+        if (mesh.vboId != 0) {
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, mesh.vboId)
+            GLES30.glVertexAttribPointer(fxAPos, 3, GLES30.GL_FLOAT, false, 40, 0)
+            GLES30.glVertexAttribPointer(fxANorm, 3, GLES30.GL_FLOAT, false, 40, 12)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, mesh.vertexCount)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        } else {
+            mesh.buffer.position(0)
+            GLES30.glVertexAttribPointer(fxAPos, 3, GLES30.GL_FLOAT, false, 40, mesh.buffer)
+            mesh.buffer.position(3)
+            GLES30.glVertexAttribPointer(fxANorm, 3, GLES30.GL_FLOAT, false, 40, mesh.buffer)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, mesh.vertexCount)
+        }
+        GLES30.glDisableVertexAttribArray(fxAPos)
+        GLES30.glDisableVertexAttribArray(fxANorm)
+    }
+
+    private fun drawBillboardBeam(
+        x0: Float, y0: Float, z0: Float,
+        x1: Float, y1: Float, z1: Float,
+        r: Float, g: Float, b: Float,
+        halfWidth: Float, timeSec: Float,
+        eyeX: Float, eyeY: Float, eyeZ: Float
+    ) {
+        val dx = x1 - x0; val dy = y1 - y0; val dz = z1 - z0
+        val mx = (x0 + x1) * 0.5f; val my = (y0 + y1) * 0.5f; val mz = (z0 + z1) * 0.5f
+        val vx = eyeX - mx; val vy = eyeY - my; val vz = eyeZ - mz
+        var sx = dy * vz - dz * vy
+        var sy = dz * vx - dx * vz
+        var sz = dx * vy - dy * vx
+        val sl = sqrt(sx * sx + sy * sy + sz * sz).coerceAtLeast(1e-5f)
+        sx = (sx / sl) * halfWidth
+        sy = (sy / sl) * halfWidth
+        sz = (sz / sl) * halfWidth
+
+        beamQuadBuffer.position(0)
+        beamQuadBuffer.put(x0 - sx); beamQuadBuffer.put(y0 - sy); beamQuadBuffer.put(z0 - sz); beamQuadBuffer.put(0f); beamQuadBuffer.put(0f)
+        beamQuadBuffer.put(x0 + sx); beamQuadBuffer.put(y0 + sy); beamQuadBuffer.put(z0 + sz); beamQuadBuffer.put(0f); beamQuadBuffer.put(1f)
+        beamQuadBuffer.put(x1 - sx); beamQuadBuffer.put(y1 - sy); beamQuadBuffer.put(z1 - sz); beamQuadBuffer.put(1f); beamQuadBuffer.put(0f)
+        beamQuadBuffer.put(x1 + sx); beamQuadBuffer.put(y1 + sy); beamQuadBuffer.put(z1 + sz); beamQuadBuffer.put(1f); beamQuadBuffer.put(1f)
+        beamQuadBuffer.position(0)
+
+        GLES30.glUseProgram(beamProgram)
+        GLES30.glUniformMatrix4fv(beamUMvp, 1, false, vpMatrix, 0)
+        GLES30.glUniform3f(beamUColor, r, g, b)
+        GLES30.glUniform1f(beamUTime, timeSec)
+
+        beamQuadBuffer.position(0)
+        GLES30.glEnableVertexAttribArray(beamAPos)
+        GLES30.glVertexAttribPointer(beamAPos, 3, GLES30.GL_FLOAT, false, 20, beamQuadBuffer)
+        beamQuadBuffer.position(3)
+        GLES30.glEnableVertexAttribArray(beamAUv)
+        GLES30.glVertexAttribPointer(beamAUv, 2, GLES30.GL_FLOAT, false, 20, beamQuadBuffer)
+
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        GLES30.glDisableVertexAttribArray(beamAPos)
+        GLES30.glDisableVertexAttribArray(beamAUv)
+    }
+
+    private fun drawCircleRing(x: Float, y: Float, z: Float, radius: Float, r: Float, g: Float, b: Float, a: Float, widthPx: Float) {
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, x, y, z)
+        Matrix.scaleM(modelMatrix, 0, radius, 1f, radius)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+
+        GLES30.glUseProgram(lineProgram)
+        GLES30.glLineWidth(widthPx)
+        GLES30.glUniformMatrix4fv(lineUMvp, 1, false, mvpMatrix, 0)
+        GLES30.glUniform4f(lineUColor, r, g, b, a)
+        GLES30.glUniform1i(lineUIsPoint, 0)
+
+        circleBuffer.position(0)
+        GLES30.glEnableVertexAttribArray(lineAPos)
+        GLES30.glVertexAttribPointer(lineAPos, 3, GLES30.GL_FLOAT, false, 0, circleBuffer)
+        GLES30.glDrawArrays(GLES30.GL_LINE_LOOP, 0, circleVertexCount)
+        GLES30.glDisableVertexAttribArray(lineAPos)
+    }
+
+    private fun drawTacticalTicks(x: Float, y: Float, z: Float, radius: Float, r: Float, g: Float, b: Float, a: Float) {
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, x, y, z)
+        Matrix.scaleM(modelMatrix, 0, radius, 1f, radius)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+
+        GLES30.glUseProgram(lineProgram)
+        GLES30.glLineWidth(1.4f)
+        GLES30.glUniformMatrix4fv(lineUMvp, 1, false, mvpMatrix, 0)
+        GLES30.glUniform4f(lineUColor, r, g, b, a)
+        GLES30.glUniform1i(lineUIsPoint, 0)
+
+        ticksBuffer.position(0)
+        GLES30.glEnableVertexAttribArray(lineAPos)
+        GLES30.glVertexAttribPointer(lineAPos, 3, GLES30.GL_FLOAT, false, 0, ticksBuffer)
+        GLES30.glDrawArrays(GLES30.GL_LINES, 0, ticksVertexCount)
+        GLES30.glDisableVertexAttribArray(lineAPos)
+    }
+
+    private fun drawSpaceDust(
+        cx: Float, cy: Float, cz: Float,
+        velX: Float, velY: Float, velZ: Float,
+        isWarping: Boolean,
+        fx: Float, fy: Float, fz: Float
+    ) {
+        val gx = floor(cx / 20f) * 20f
+        val gy = floor(cy / 16f) * 16f
+        val gz = floor(cz / 20f) * 20f
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, gx, gy, gz)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+
+        GLES30.glUseProgram(lineProgram)
+        GLES30.glUniformMatrix4fv(lineUMvp, 1, false, mvpMatrix, 0)
+
+        val speed = sqrt(velX * velX + velY * velY + velZ * velZ)
+
+        if (isWarping || speed > 0.6f) {
+            val sx = if (isWarping) fx * 1.9f else (velX / speed) * (speed * 0.14f).coerceIn(0.18f, 1.4f)
+            val sy = if (isWarping) fy * 1.9f else (velY / speed) * (speed * 0.14f).coerceIn(0.18f, 1.4f)
+            val sz = if (isWarping) fz * 1.9f else (velZ / speed) * (speed * 0.14f).coerceIn(0.18f, 1.4f)
+
+            dustBuffer.position(0)
+            dustStreakBuffer.position(0)
+            for (i in 0 until dustVertexCount) {
+                val px = dustBuffer.get()
+                val py = dustBuffer.get()
+                val pz = dustBuffer.get()
+                dustStreakBuffer.put(px); dustStreakBuffer.put(py); dustStreakBuffer.put(pz)
+                dustStreakBuffer.put(px - sx); dustStreakBuffer.put(py - sy); dustStreakBuffer.put(pz - sz)
+            }
+            dustStreakBuffer.position(0)
+            GLES30.glLineWidth(1.5f)
+            GLES30.glUniform1i(lineUIsPoint, 0)
+            GLES30.glUniform4f(lineUColor, 0.72f, 0.88f, 1.0f, if (isWarping) 0.45f else 0.24f)
+            GLES30.glEnableVertexAttribArray(lineAPos)
+            GLES30.glVertexAttribPointer(lineAPos, 3, GLES30.GL_FLOAT, false, 0, dustStreakBuffer)
+            GLES30.glDrawArrays(GLES30.GL_LINES, 0, dustVertexCount * 2)
+            GLES30.glDisableVertexAttribArray(lineAPos)
+        } else {
+            GLES30.glUniform1i(lineUIsPoint, 1)
+            GLES30.glUniform4f(lineUColor, 0.78f, 0.89f, 1.0f, 0.34f)
+            dustBuffer.position(0)
+            GLES30.glEnableVertexAttribArray(lineAPos)
+            GLES30.glVertexAttribPointer(lineAPos, 3, GLES30.GL_FLOAT, false, 0, dustBuffer)
+            GLES30.glDrawArrays(GLES30.GL_POINTS, 0, dustVertexCount)
+            GLES30.glDisableVertexAttribArray(lineAPos)
+        }
+    }
+
+    private fun createProgram(label: String, vs: String, fs: String): Int {
+        val v = compileShader(label, GLES30.GL_VERTEX_SHADER, vs)
+        val f = compileShader(label, GLES30.GL_FRAGMENT_SHADER, fs)
+        val p = GLES30.glCreateProgram()
+        GLES30.glAttachShader(p, v)
+        GLES30.glAttachShader(p, f)
+        GLES30.glLinkProgram(p)
+        val linkStatus = IntArray(1)
+        GLES30.glGetProgramiv(p, GLES30.GL_LINK_STATUS, linkStatus, 0)
+        if (linkStatus[0] == 0) {
+            Log.e("SpaceGLRenderer", "$label link error: ${GLES30.glGetProgramInfoLog(p)}")
+        }
+        return p
+    }
+
+    private fun compileShader(label: String, type: Int, src: String): Int {
+        val s = GLES30.glCreateShader(type)
+        GLES30.glShaderSource(s, src)
+        GLES30.glCompileShader(s)
+        val compiled = IntArray(1)
+        GLES30.glGetShaderiv(s, GLES30.GL_COMPILE_STATUS, compiled, 0)
+        if (compiled[0] == 0) {
+            Log.e("SpaceGLRenderer", "$label compile error: ${GLES30.glGetShaderInfoLog(s)}")
+        }
+        return s
+    }
+
+    companion object {
+        private const val BG_VERT = """#version 300 es
+            in vec2 aPos;
+            out vec2 vNdc;
+            void main() {
+                vNdc = aPos;
+                gl_Position = vec4(aPos, 0.9999, 1.0);
+            }
+        """
+
+        private const val BG_FRAG = """#version 300 es
+            precision highp float;
+            in vec2 vNdc;
+            uniform float uTime;
+            uniform float uAspect;
+            uniform float uTanHalfFov;
+            uniform vec3 uNebula;
+            uniform float uWarp;
+            uniform float uJump;
+            uniform vec3 uCamFwd;
+            uniform vec3 uCamRight;
+            uniform vec3 uCamUp;
+            uniform vec3 uSunDir;
+            out vec4 fragColor;
+
+            float hash3(vec3 p) {
+                p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+                p += dot(p, p.yxz + 33.33);
+                return fract((p.x + p.y) * p.z);
+            }
+
+            float noise3(vec3 x) {
+                vec3 i = floor(x);
+                vec3 f = fract(x);
+                f = f * f * (3.0 - 2.0 * f);
+                float n000 = hash3(i + vec3(0.0,0.0,0.0));
+                float n100 = hash3(i + vec3(1.0,0.0,0.0));
+                float n010 = hash3(i + vec3(0.0,1.0,0.0));
+                float n110 = hash3(i + vec3(1.0,1.0,0.0));
+                float n001 = hash3(i + vec3(0.0,0.0,1.0));
+                float n101 = hash3(i + vec3(1.0,0.0,1.0));
+                float n011 = hash3(i + vec3(0.0,1.0,1.0));
+                float n111 = hash3(i + vec3(1.0,1.0,1.0));
+                float nx00 = mix(n000, n100, f.x);
+                float nx10 = mix(n010, n110, f.x);
+                float nx01 = mix(n001, n101, f.x);
+                float nx11 = mix(n011, n111, f.x);
+                float nxy0 = mix(nx00, nx10, f.y);
+                float nxy1 = mix(nx01, nx11, f.y);
+                return mix(nxy0, nxy1, f.z);
+            }
+
+            float fbm3(vec3 p) {
+                float v = 0.0;
+                float a = 0.54;
+                for (int i = 0; i < 3; i++) {
+                    v += a * noise3(p);
+                    p = p * 2.05 + vec3(1.7, 9.2, 4.3);
+                    a *= 0.48;
+                }
+                return v;
+            }
+
+            float fbm2(vec3 p) {
+                return 0.62 * noise3(p) + 0.38 * noise3(p * 2.13 + vec3(3.1, 7.4, 2.2));
+            }
+
+            vec3 starLayer(vec3 rd, float scale, float density, float coreRadius, float flareStrength) {
+                vec3 a = abs(rd);
+                vec2 uv;
+                float faceId;
+                if (a.x >= a.y && a.x >= a.z) {
+                    uv = rd.yz / a.x;
+                    faceId = rd.x > 0.0 ? 1.0 : 2.0;
+                } else if (a.y >= a.x && a.y >= a.z) {
+                    uv = rd.xz / a.y;
+                    faceId = rd.y > 0.0 ? 3.0 : 4.0;
+                } else {
+                    uv = rd.xy / a.z;
+                    faceId = rd.z > 0.0 ? 5.0 : 6.0;
+                }
+                vec2 g = floor(uv * scale);
+                vec2 f = fract(uv * scale) - 0.5;
+                float h = hash3(vec3(g, faceId * 13.7));
+                if (h < density) return vec3(0.0);
+                vec2 jitter = (vec2(fract(h * 41.3), fract(h * 117.9)) - 0.5) * 0.62;
+                vec2 delta = f - jitter;
+                float d = length(delta);
+                float mag = fract(h * 313.7);
+                float twinkle = 0.85 + 0.15 * sin(uTime * (1.8 + fract(h * 19.0) * 2.5) + h * 120.0);
+                float core = smoothstep(coreRadius, coreRadius * 0.12, d) * (0.55 + 0.9 * mag) * twinkle;
+                float halo = exp(-d * (24.0 - mag * 8.0)) * (0.20 + 0.25 * mag) * twinkle;
+                float crossFlare = 0.0;
+                if (flareStrength > 0.0 && mag > 0.86) {
+                    float fx = exp(-abs(delta.x) * 42.0) * exp(-abs(delta.y) * 9.0);
+                    float fy = exp(-abs(delta.y) * 42.0) * exp(-abs(delta.x) * 9.0);
+                    crossFlare = (fx + fy) * flareStrength * twinkle;
+                }
+                vec3 starTint = mix(vec3(0.70, 0.86, 1.0), mix(vec3(1.0, 0.97, 0.92), vec3(1.0, 0.76, 0.48), fract(h * 59.3)), fract(h * 27.1));
+                return starTint * (core + halo + crossFlare);
+            }
+
+            void main() {
+                vec3 rd = normalize(uCamFwd + vNdc.x * uAspect * uTanHalfFov * uCamRight + vNdc.y * uTanHalfFov * uCamUp);
+
+                // Deep obsidian-navy cosmos + tilted Milky Way + ridged ionized nebula filaments & dark molecular dust rifts
+                float band = exp(-pow((rd.y * 0.78 - rd.x * 0.48 + rd.z * 0.22) * 2.8, 2.0));
+                float n1 = fbm3(rd * 2.4 + vec3(0.0, uTime * 0.0022, 0.0));
+                float n2 = fbm2(rd * 5.2 + vec3(n1 * 0.92, -2.1, -uTime * 0.0035));
+                float ridge = 1.0 - abs(n2 * 2.0 - 1.0);
+                float filament = pow(clamp(ridge, 0.0, 1.0), 3.4) * smoothstep(0.28, 0.78, n1 + band * 0.35);
+                float dustRift = smoothstep(0.45, 0.78, n2);
+
+                vec3 col = vec3(0.004, 0.007, 0.014);
+                vec3 nebColorA = uNebula * 0.95;
+                vec3 nebColorB = mix(vec3(0.08, 0.38, 0.72), vec3(0.92, 0.46, 0.20), smoothstep(0.32, 0.76, n1));
+                vec3 ionColor = mix(vec3(0.26, 0.74, 0.96), vec3(1.0, 0.62, 0.30), smoothstep(0.4, 0.8, n1));
+                float cloud = smoothstep(0.30, 0.84, n1 * 0.68 + band * 0.52);
+                col += mix(nebColorA, nebColorB, n2 * 0.85) * cloud * (1.05 - dustRift * 0.82);
+                col += ionColor * filament * (0.42 + band * 0.38);
+                col += vec3(0.055, 0.088, 0.155) * band * (0.62 - dustRift * 0.48);
+
+                // 3-tier crisp pinpoint starfield (hero, medium, fine dust)
+                col += starLayer(rd, 48.0, 0.980, 0.070, 0.65) * 1.45;
+                col += starLayer(rd, 96.0, 0.972, 0.055, 0.0) * 0.85;
+                col += starLayer(rd, 175.0, 0.964, 0.042, 0.0) * 0.42;
+
+                // Blazing Local Sun + Limb-Darkened Photosphere + Volumetric Corona + Subtle Anamorphic Flare
+                vec3 sunN = normalize(uSunDir);
+                float sDot = max(dot(rd, sunN), 0.0);
+                float sunDisc = smoothstep(0.9970, 0.9988, sDot);
+                float limbDark = smoothstep(0.9970, 0.9996, sDot);
+                float corona = pow(sDot, 96.0) * 1.35 + pow(sDot, 16.0) * 0.28 + pow(sDot, 4.5) * 0.085;
+                float flareLine = exp(-abs(dot(rd - sunN, uCamUp)) * 48.0) * pow(sDot, 10.0) * 0.52;
+                vec3 sunCol = mix(vec3(1.0, 0.66, 0.34), vec3(1.0, 0.94, 0.84), limbDark);
+                col += vec3(1.0, 0.78, 0.48) * corona + sunCol * sunDisc * 2.9 + vec3(0.36, 0.76, 1.0) * flareLine;
+
+                // Warp / Stargate Jump Hyperspace Tunnel
+                float tunnelAmt = max(uWarp, uJump);
+                if (tunnelAmt > 0.02) {
+                    vec2 p = vNdc * vec2(uAspect, 1.0);
+                    float rad = length(p);
+                    float ang = atan(p.y, p.x);
+                    float streaks = pow(max(0.0, sin(ang * 28.0 + sin(ang * 9.0) * 2.5)), 5.0);
+                    float wave = 0.55 + 0.45 * sin(rad * 19.0 - uTime * 24.0);
+                    float centerMask = smoothstep(0.05, 0.52, rad);
+                    vec3 warpTint = mix(vec3(0.22, 0.80, 1.0), vec3(1.0, 0.74, 0.26), uJump);
+                    col += warpTint * (streaks * wave * centerMask * 1.1 + exp(-rad * 4.2) * 0.55) * tunnelAmt;
+                }
+
+                fragColor = vec4(col, 1.0);
+            }
+        """
+
+        private const val PBR_VERT = """#version 300 es
+            in vec3 aPos;
+            in vec3 aNorm;
+            in vec3 aColor;
+            in float aEmissive;
+            uniform mat4 uMvp;
+            uniform mat4 uModel;
+            out vec3 vNorm;
+            out vec3 vWorldPos;
+            out vec3 vLocalPos;
+            out vec3 vColor;
+            out float vEmissive;
+            void main() {
+                vLocalPos = aPos;
+                vec4 wp = uModel * vec4(aPos, 1.0);
+                vWorldPos = wp.xyz;
+                vNorm = normalize(mat3(uModel) * aNorm);
+                vColor = aColor;
+                vEmissive = aEmissive;
+                gl_Position = uMvp * vec4(aPos, 1.0);
+            }
+        """
+
+        private const val PBR_FRAG = """#version 300 es
+            precision highp float;
+            in vec3 vNorm;
+            in vec3 vWorldPos;
+            in vec3 vLocalPos;
+            in vec3 vColor;
+            in float vEmissive;
+            uniform vec3 uSunDir;
+            uniform vec3 uNebula;
+            uniform vec3 uEye;
+            uniform vec3 uTint;
+            uniform vec3 uAccent;
+            uniform int uMatType;
+            uniform float uAlpha;
+            uniform float uTime;
+            out vec4 fragColor;
+
+            float ggxSpec(vec3 N, vec3 H, float rough) {
+                float a = rough * rough;
+                float a2 = a * a;
+                float ndh = max(dot(N, H), 0.0);
+                float denom = (ndh * ndh * (a2 - 1.0) + 1.0);
+                return a2 / max(3.14159 * denom * denom, 0.001);
+            }
+
+            vec3 fresnelSchlick(float cosTheta, vec3 F0) {
+                return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+            }
+
+            vec3 perturbNormal(vec3 N, vec3 pos, float height, float strength) {
+                vec3 dPosX = dFdx(pos);
+                vec3 dPosY = dFdy(pos);
+                float dHx = dFdx(height);
+                float dHy = dFdy(height);
+                vec3 r1 = cross(dPosY, N);
+                vec3 r2 = cross(N, dPosX);
+                float det = dot(dPosX, r1);
+                if (abs(det) < 1e-6) return N;
+                vec3 grad = sign(det) * (dHx * r1 + dHy * r2);
+                return normalize(abs(det) * N - grad * strength);
+            }
+
+            vec3 applySpaceHaze(vec3 lit, vec3 V, vec3 L, float dist) {
+                // Subtle volumetric nebula depth fog + sunward Mie scattering for cinematic scale
+                float fogAmt = 1.0 - exp(-max(dist - 12.0, 0.0) * 0.0115);
+                float mie = pow(max(dot(-V, L), 0.0), 6.0);
+                vec3 fogCol = mix(uNebula * 0.24 + vec3(0.012, 0.018, 0.032), vec3(0.85, 0.58, 0.34) * 0.28 + uNebula * 0.35, mie * 0.55);
+                return mix(lit, fogCol, clamp(fogAmt * 0.58, 0.0, 0.52));
+            }
+
+            void main() {
+                vec3 N = normalize(vNorm);
+                vec3 L = normalize(uSunDir);
+                vec3 toEye = uEye - vWorldPos;
+                float camDist = length(toEye);
+                vec3 V = toEye / max(camDist, 1e-4);
+                vec3 H = normalize(L + V);
+                vec3 rimFillDir = normalize(-L + vec3(0.0, 0.35, 0.0));
+
+                vec3 baseCol = vColor * uTint;
+
+                if (uMatType == 1) {
+                    // Asteroid craggy rock strata, screen-space normal bump, crevice AO & glistening ore veins
+                    float crag = sin(vLocalPos.x * 7.5 + sin(vLocalPos.z * 5.2)) * cos(vLocalPos.y * 8.4 - vLocalPos.x * 4.1);
+                    float microRock = sin(vLocalPos.x * 21.0 + vLocalPos.z * 18.0) * cos(vLocalPos.y * 19.0);
+                    float rockH = crag * 0.65 + microRock * 0.35;
+                    N = perturbNormal(N, vWorldPos, rockH, 0.16);
+                    float creviceAO = smoothstep(-0.85, 0.55, rockH);
+                    float vein = sin(vLocalPos.x * 11.5 + vLocalPos.y * 9.2) * cos(vLocalPos.z * 10.5 - vLocalPos.x * 6.5);
+                    float oreSpark = smoothstep(0.42, 0.84, vein);
+                    baseCol = mix(baseCol * (0.62 + 0.42 * creviceAO), uAccent * 1.18, oreSpark * 0.86);
+                    float diff = max(dot(N, L), 0.0);
+                    float back = max(dot(N, rimFillDir), 0.0) * 0.20;
+                    float spec = ggxSpec(N, H, mix(0.76, 0.18, oreSpark)) * 0.55;
+                    float rim = pow(1.0 - max(dot(N, V), 0.0), 3.2);
+                    vec3 lit = baseCol * (vec3(0.04, 0.045, 0.065) + uNebula * 0.28 + diff * vec3(1.16, 1.04, 0.90) + back * uNebula);
+                    lit += uAccent * oreSpark * 0.38 + uAccent * spec * oreSpark + mix(uNebula, vec3(0.32, 0.72, 1.0), 0.35) * rim * 0.34;
+                    lit = applySpaceHaze(lit, V, L, camDist);
+                    fragColor = vec4(lit, uAlpha);
+                    return;
+                }
+
+                if (uMatType == 2) {
+                    // Planet / Moon surface + sweeping cloud bands + Rayleigh atmospheric terminator + night city lights
+                    float swirl = sin(vLocalPos.x * 3.1 + vLocalPos.z * 2.7) + 0.55 * cos(vLocalPos.y * 4.3 - vLocalPos.x * 2.2);
+                    float bands = 0.5 + 0.5 * sin(vLocalPos.y * 12.0 + swirl * 2.1);
+                    float cont = sin(vLocalPos.x * 2.7 + swirl * 0.9) * cos(vLocalPos.z * 2.4 + vLocalPos.y * 1.8);
+                    float detail = 0.5 + 0.5 * sin(vLocalPos.x * 14.0 + vLocalPos.z * 13.0) * cos(vLocalPos.y * 15.0);
+                    baseCol = mix(baseCol * 0.54, baseCol * (1.24 + 0.16 * detail), smoothstep(-0.22, 0.42, cont));
+                    baseCol = mix(baseCol, vec3(0.92, 0.96, 1.0), bands * 0.26);
+
+                    float ndl = dot(N, L);
+                    float diff = smoothstep(-0.14, 0.85, ndl);
+                    float terminator = exp(-pow((ndl + 0.02) * 5.2, 2.0));
+                    float rim = pow(1.0 - max(dot(N, V), 0.0), 3.4);
+
+                    vec3 lit = baseCol * (vec3(0.020, 0.026, 0.046) + diff * 1.15);
+                    lit += vec3(0.95, 0.45, 0.18) * terminator * 0.24;
+                    if (uAccent.r > 0.5 && ndl < 0.10) {
+                        float cities = smoothstep(0.66, 0.92, sin(vLocalPos.x * 26.0 + swirl) * cos(vLocalPos.z * 26.0) * sin(vLocalPos.y * 18.0));
+                        lit += vec3(1.0, 0.72, 0.28) * cities * smoothstep(0.10, -0.25, ndl) * 0.95;
+                    }
+                    lit += mix(uNebula, vec3(0.32, 0.72, 1.0), 0.62) * rim * (0.45 + 0.55 * max(ndl + 0.3, 0.0));
+                    fragColor = vec4(lit, uAlpha);
+                    return;
+                }
+
+                // MatType 0 (Metallic Aerospace Starships) & MatType 3 (Citadels / Stargates)
+                float panelShade = 1.0;
+                float pHash = 0.5;
+                float panelHeight = 0.0;
+                float metallic = 0.74;
+                if (uMatType == 3) {
+                    vec3 pScale = vec3(7.0, 18.0, 7.0);
+                    vec3 pCell = floor(vLocalPos * pScale);
+                    pHash = fract(sin(dot(pCell, vec3(12.9898, 78.233, 45.164))) * 43758.5453);
+                    vec3 pFrac = abs(fract(vLocalPos * pScale) - 0.5);
+                    float seam = smoothstep(0.45, 0.495, max(pFrac.x, max(pFrac.y, pFrac.z)));
+                    panelHeight = (1.0 - seam) * (0.5 + 0.5 * pHash);
+                    panelShade = mix(0.84, 1.08, pHash) * (1.0 - seam * 0.26);
+                    metallic = 0.68;
+                    N = perturbNormal(N, vWorldPos, panelHeight, 0.12);
+                } else {
+                    // Interlocking machined aerospace hull plates + brushed titanium grain + beveled panel seams
+                    vec3 hullScale = vec3(5.5, 6.5, 3.8);
+                    vec3 pCell = floor(vLocalPos * hullScale);
+                    pHash = fract(sin(dot(pCell, vec3(19.19, 73.13, 37.71))) * 43758.5453);
+                    vec3 pFrac = abs(fract(vLocalPos * hullScale) - 0.5);
+                    float seamZ = smoothstep(0.455, 0.495, pFrac.z);
+                    float seamX = smoothstep(0.465, 0.496, pFrac.x);
+                    float seam = max(seamZ, seamX * 0.75);
+                    float brushed = 0.96 + 0.04 * sin(vLocalPos.z * 42.0 + vLocalPos.x * 16.0);
+                    panelHeight = (1.0 - seam) * (0.65 + 0.35 * pHash);
+                    panelShade = mix(0.86, 1.10, pHash) * brushed * (1.0 - seam * 0.24);
+                    N = perturbNormal(N, vWorldPos, panelHeight, 0.10);
+                }
+                baseCol *= panelShade;
+
+                float ndl = max(dot(N, L), 0.0);
+                float ndv = max(dot(N, V), 0.0);
+                float rimFill = max(dot(N, rimFillDir), 0.0) * 0.28;
+                float rough = mix(0.22, 0.44, pHash);
+                vec3 F0 = mix(vec3(0.04), baseCol, metallic);
+                vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
+                float D = ggxSpec(N, H, rough);
+                vec3 kD = (1.0 - F) * (1.0 - metallic);
+
+                // Procedural cosmic environment reflection (nebula + starlight bounce on metallic hulls)
+                vec3 R = reflect(-V, N);
+                float envBand = exp(-pow((R.y * 0.78 - R.x * 0.48 + R.z * 0.22) * 3.0, 2.0));
+                vec3 envCol = uNebula * (0.35 + 0.55 * envBand) + vec3(0.18, 0.24, 0.34) * (0.5 + 0.5 * R.y);
+                float envSun = pow(max(dot(R, L), 0.0), mix(36.0, 8.0, rough));
+                envCol += vec3(1.0, 0.88, 0.72) * envSun * 0.75;
+
+                vec3 ambient = (vec3(0.045, 0.055, 0.080) + uNebula * 0.32) * (0.78 + 0.22 * N.y);
+                vec3 lit = baseCol * kD * (ambient + ndl * vec3(1.22, 1.12, 0.98) + rimFill * mix(uNebula, vec3(0.28, 0.54, 0.86), 0.5));
+                lit += F * D * ndl * vec3(1.15, 1.08, 0.98) * 0.42;
+                lit += F * envCol * (1.0 - rough * 0.65) * 0.68;
+
+                // Fine architectural micro-window strips along central Citadel decks (giant sense of scale)
+                float radialR = length(vLocalPos.xz);
+                if (uMatType == 3 && vEmissive < 0.1 && abs(N.y) < 0.50 && radialR < 0.72 && vLocalPos.y > -0.75 && vLocalPos.y < 0.95) {
+                    float bandY = abs(fract(vLocalPos.y * 42.0) - 0.5);
+                    float angCoord = atan(vLocalPos.z, vLocalPos.x) * 14.0;
+                    float winU = fract(angCoord);
+                    float wHash = fract(sin(floor(angCoord) * 41.0 + floor(vLocalPos.y * 42.0) * 97.0) * 43758.5);
+                    if (bandY < 0.13 && winU > 0.24 && winU < 0.76 && wHash > 0.52) {
+                        vec3 winCol = (wHash > 0.80) ? vec3(0.28, 0.90, 1.0) : vec3(1.0, 0.74, 0.32);
+                        lit += winCol * 0.95;
+                    }
+                }
+
+                // HDR Emissive elements (bridge slits, nav lights, hangar apertures, engine cores)
+                lit += vColor * vEmissive * 1.65;
+                lit = applySpaceHaze(lit, V, L, camDist);
+
+                fragColor = vec4(lit, uAlpha);
+            }
+        """
+
+        private const val FX_VERT = """#version 300 es
+            in vec3 aPos;
+            in vec3 aNorm;
+            uniform mat4 uMvp;
+            uniform mat4 uModel;
+            out vec3 vLocalPos;
+            out vec3 vNorm;
+            out vec3 vWorldPos;
+            void main() {
+                vLocalPos = aPos;
+                vec4 wp = uModel * vec4(aPos, 1.0);
+                vWorldPos = wp.xyz;
+                vNorm = normalize(mat3(uModel) * aNorm);
+                gl_Position = uMvp * vec4(aPos, 1.0);
+            }
+        """
+
+        private const val FX_FRAG = """#version 300 es
+            precision highp float;
+            in vec3 vLocalPos;
+            in vec3 vNorm;
+            in vec3 vWorldPos;
+            uniform vec4 uColor;
+            uniform int uMode;
+            uniform float uTime;
+            uniform vec3 uEye;
+            uniform vec3 uSunDir;
+            uniform vec3 uPlanetCenter;
+            uniform float uPlanetRadius;
+            out vec4 fragColor;
+
+            float hexDist(vec2 p) {
+                p = abs(p);
+                return max(dot(p, normalize(vec2(1.0, 1.73205))), p.x);
+            }
+
+            void main() {
+                vec3 N = normalize(vNorm);
+                vec3 V = normalize(uEye - vWorldPos);
+                float ndv = abs(dot(N, V));
+                float fresnel = pow(1.0 - ndv, 2.5);
+
+                if (uMode == 1) {
+                    // Rayleigh Planet Atmosphere Rim Halo (brighter on sun-lit crescent)
+                    float sunSide = smoothstep(-0.35, 0.65, dot(N, normalize(uSunDir)));
+                    vec3 rimCol = mix(uColor.rgb, vec3(0.55, 0.85, 1.0), sunSide * 0.45);
+                    fragColor = vec4(rimCol, uColor.a * fresnel * (0.35 + 1.35 * sunSide));
+                    return;
+                }
+                if (uMode == 2) {
+                    // Stargate swirling hyperspace plasma vortex
+                    float r = length(vLocalPos.xy);
+                    float a = atan(vLocalPos.y, vLocalPos.x);
+                    float swirl = 0.55 + 0.45 * sin(a * 6.0 + r * 10.0 - uTime * 4.8);
+                    float swirl2 = 0.5 + 0.5 * cos(a * 11.0 - r * 7.0 + uTime * 3.2);
+                    float edge = smoothstep(1.0, 0.62, r) * (0.28 + 0.72 * r);
+                    vec3 c = mix(uColor.rgb, vec3(1.0, 0.94, 0.78), smoothstep(0.45, 0.0, r) * swirl2);
+                    fragColor = vec4(c * 1.25, uColor.a * (0.7 * swirl + 0.3 * swirl2) * edge);
+                    return;
+                }
+                if (uMode == 3) {
+                    // Scan Dome / Grid Sphere
+                    float latGrid = pow(abs(sin(vLocalPos.y * 16.0 - uTime * 2.5)), 8.0);
+                    float lonGrid = pow(abs(sin(atan(vLocalPos.z, vLocalPos.x) * 10.0 + uTime)), 8.0);
+                    float intensity = fresnel * 0.85 + (latGrid + lonGrid) * 0.25;
+                    fragColor = vec4(uColor.rgb, uColor.a * clamp(intensity, 0.04, 1.0));
+                    return;
+                }
+                if (uMode == 4) {
+                    // Planetary Ring Disk with fine radial ringlets & analytical planet shadow
+                    float r = length(vLocalPos.xz);
+                    float ringlet = 0.75 + 0.25 * sin(r * 68.0) * cos(r * 23.0);
+                    vec3 toFrag = vWorldPos - uPlanetCenter;
+                    vec3 L = normalize(uSunDir);
+                    float proj = dot(toFrag, L);
+                    float perpDist = length(toFrag - L * proj);
+                    float shadow = (proj < 0.0) ? smoothstep(uPlanetRadius * 0.90, uPlanetRadius * 1.05, perpDist) : 1.0;
+                    fragColor = vec4(uColor.rgb * ringlet * (0.12 + 0.88 * shadow), uColor.a * (0.25 + 0.75 * shadow));
+                    return;
+                }
+                if (uMode == 5) {
+                    // Hexagonal Energy Shield / Interdiction Bubble Shell
+                    vec2 uv = vec2(atan(vLocalPos.z, vLocalPos.x) * 3.8, vLocalPos.y * 6.0);
+                    vec2 r = vec2(1.0, 1.73205);
+                    vec2 h = r * 0.5;
+                    vec2 a = mod(uv, r) - h;
+                    vec2 b = mod(uv - h, r) - h;
+                    vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+                    float hexEdge = smoothstep(0.40, 0.49, hexDist(gv));
+                    float ripple = 0.65 + 0.35 * sin(vLocalPos.y * 10.0 - uTime * 3.6);
+                    float intensity = fresnel * 0.85 + hexEdge * (0.20 + 0.55 * fresnel) * ripple;
+                    fragColor = vec4(uColor.rgb * 1.25, uColor.a * clamp(intensity, 0.02, 1.0));
+                    return;
+                }
+                if (uMode == 6) {
+                    // Smooth Longitudinal Gradient Thruster Plume (z: 0 = nozzle, -1 = tail)
+                    float axial = smoothstep(-1.0, -0.04, vLocalPos.z);
+                    float hotCore = smoothstep(-0.55, 0.0, vLocalPos.z);
+                    float pulse = 0.86 + 0.14 * sin(vLocalPos.z * 28.0 + uTime * 36.0);
+                    vec3 col = mix(uColor.rgb, vec3(1.0, 0.98, 0.95), hotCore * 0.78);
+                    fragColor = vec4(col * 1.35, uColor.a * axial * axial * pulse);
+                    return;
+                }
+                fragColor = uColor;
+            }
+        """
+
+        private const val BEAM_VERT = """#version 300 es
+            in vec3 aPos;
+            in vec2 aUv;
+            uniform mat4 uMvp;
+            out vec2 vUv;
+            void main() {
+                vUv = aUv;
+                gl_Position = uMvp * vec4(aPos, 1.0);
+            }
+        """
+
+        private const val BEAM_FRAG = """#version 300 es
+            precision mediump float;
+            in vec2 vUv;
+            uniform vec3 uColor;
+            uniform float uTime;
+            out vec4 fragColor;
+            void main() {
+                float distFromCenter = abs(vUv.y - 0.5) * 2.0;
+                float core = exp(-distFromCenter * 5.2);
+                float halo = exp(-distFromCenter * 2.0) * 0.68;
+                float pulse = 0.80 + 0.20 * sin(vUv.x * 28.0 - uTime * 20.0);
+                float endFlare = exp(-vUv.x * 18.0) * 0.45 + exp(-(1.0 - vUv.x) * 14.0) * 0.55;
+                vec3 col = mix(uColor, vec3(1.0), core * 0.85) * 1.35;
+                fragColor = vec4(col, clamp((core + halo) * pulse + endFlare * (1.0 - distFromCenter), 0.0, 1.0));
+            }
+        """
+
+        private const val LINE_VERT = """#version 300 es
+            in vec3 aPos;
+            uniform mat4 uMvp;
+            void main() {
+                gl_Position = uMvp * vec4(aPos, 1.0);
+                gl_PointSize = 4.2;
+            }
+        """
+
+        private const val LINE_FRAG = """#version 300 es
+            precision mediump float;
+            uniform vec4 uColor;
+            uniform int uIsPoint;
+            out vec4 fragColor;
+            void main() {
+                if (uIsPoint == 1) {
+                    vec2 p = gl_PointCoord - 0.5;
+                    float r = length(p) * 2.0;
+                    float soft = exp(-r * r * 3.8);
+                    fragColor = vec4(uColor.rgb, uColor.a * soft);
+                    return;
+                }
+                fragColor = uColor;
+            }
+        """
+
+        private const val POST_VERT = """#version 300 es
+            in vec2 aPos;
+            out vec2 vUv;
+            void main() {
+                vUv = aPos * 0.5 + 0.5;
+                gl_Position = vec4(aPos, 0.0, 1.0);
+            }
+        """
+
+        private const val BLOOM_EXTRACT_FRAG = """#version 300 es
+            precision highp float;
+            in vec2 vUv;
+            uniform sampler2D uTex;
+            out vec4 fragColor;
+            void main() {
+                vec3 c = texture(uTex, vUv).rgb;
+                float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+                float soft = smoothstep(0.68, 1.25, luma);
+                fragColor = vec4(c * soft, 1.0);
+            }
+        """
+
+        private const val BLUR_FRAG = """#version 300 es
+            precision mediump float;
+            in vec2 vUv;
+            uniform sampler2D uTex;
+            uniform vec2 uDir;
+            out vec4 fragColor;
+            void main() {
+                vec3 sum = texture(uTex, vUv).rgb * 0.227027;
+                sum += texture(uTex, vUv + uDir * 1.3846).rgb * 0.316216;
+                sum += texture(uTex, vUv - uDir * 1.3846).rgb * 0.316216;
+                sum += texture(uTex, vUv + uDir * 3.2308).rgb * 0.070270;
+                sum += texture(uTex, vUv - uDir * 3.2308).rgb * 0.070270;
+                fragColor = vec4(sum, 1.0);
+            }
+        """
+
+        private const val COMPOSITE_FRAG = """#version 300 es
+            precision highp float;
+            in vec2 vUv;
+            uniform sampler2D uScene;
+            uniform sampler2D uBloom;
+            out vec4 fragColor;
+
+            vec3 acesFilmic(vec3 x) {
+                float a = 2.51;
+                float b = 0.03;
+                float c = 2.43;
+                float d = 0.59;
+                float e = 0.14;
+                return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+            }
+
+            void main() {
+                vec3 scene = texture(uScene, vUv).rgb;
+                vec3 bloom = texture(uBloom, vUv).rgb;
+                vec3 hdr = scene + bloom * 0.62;
+
+                // Subtle edge vignette for crisp HUD contrast
+                vec2 vig = vUv - 0.5;
+                hdr *= 1.0 - dot(vig, vig) * 0.28;
+
+                vec3 mapped = acesFilmic(hdr * 1.05);
+                // Tiny dither to eliminate dark sky banding
+                float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+                mapped += (dither - 0.5) / 255.0;
+
+                fragColor = vec4(mapped, 1.0);
+            }
+        """
+    }
+}

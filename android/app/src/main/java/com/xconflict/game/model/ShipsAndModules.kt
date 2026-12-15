@@ -1,0 +1,352 @@
+package com.xconflict.game.model
+
+enum class ShipClass(val label: String) {
+    CORVETTE("Corvette"),
+    MINING_FRIGATE("Mining Frigate"),
+    MINING_BARGE("Harvest Barge"),
+    EXHUMER("Deep Excavator"),
+    FRIGATE("Combat Frigate"),
+    DESTROYER("Destroyer"),
+    CRUISER("Cruiser"),
+    BATTLECRUISER("Battlecruiser"),
+    BATTLESHIP("Battleship"),
+    EXPLORER("Covert Explorer"),
+    HAULER("Industrial Hauler")
+}
+
+enum class ModuleSlotType { HIGH, MID, LOW }
+
+enum class ModuleCategory {
+    MINING_LASER,
+    STRIP_MINER,
+    TURRET,
+    MISSILE,
+    SHIELD_BOOSTER,
+    ARMOR_REPAIRER,
+    AUTO_LOOT,
+    AFTERBURNER,
+    MICROWARPDRIVE,
+    CAP_BATTERY,
+    STASH_ANALYZER,
+    MINING_UPGRADE,
+    WEAPON_UPGRADE,
+    WARP_STABILIZER,
+    ENTOSIS_LINK
+}
+
+data class ModuleDef(
+    val id: String,
+    val name: String,
+    val shortName: String,
+    val slot: ModuleSlotType,
+    val category: ModuleCategory,
+    val price: Long,
+    val cycleSeconds: Float,
+    val capCost: Float,
+    val rangeKm: Float,
+    val powerValue: Float, // m3/cycle for miners, dmg/cycle for weapons, HP/cycle for reps, % for passive
+    val requiresBarge: Boolean = false,
+    val description: String
+)
+
+data class ShipDef(
+    val id: String,
+    val name: String,
+    val shipClass: ShipClass,
+    val price: Long,
+    val maxShield: Float,
+    val maxArmor: Float,
+    val maxHull: Float,
+    val maxCap: Float,
+    val capRechargeSec: Float,
+    val maxSpeedMs: Float,
+    val warpSpeedAu: Float,
+    val oreHoldM3: Double,
+    val maxTargets: Int,
+    val highSlots: Int,
+    val midSlots: Int,
+    val lowSlots: Int,
+    val droneBandwidth: Int,
+    val miningBonusPct: Float = 0f,
+    val combatBonusPct: Float = 0f,
+    val scanBonusPct: Float = 0f,
+    val hullShapeId: Int, // 0=corvette, 1=miner, 2=barge, 3=combat, 4=cruiser, 5=battleship, 6=explorer, 7=hauler
+    val defaultModules: List<String>,
+    val mineralBuildCost: Map<MineralType, Int> = emptyMap(),
+    val description: String,
+    val alignTimeSec: Float = 3.0f,
+    val baseWarpStability: Int = 0
+)
+
+object GameCatalog {
+    val modules: List<ModuleDef> = listOf(
+        // Mining High Slots (deliberate, tactile cycles for relaxed belt & AFK barge mining)
+        ModuleDef(
+            "miner_mk1", "Miner I", "MIN1", ModuleSlotType.HIGH, ModuleCategory.MINING_LASER,
+            price = 8_500L, cycleSeconds = 14f, capCost = 14f, rangeKm = 12f, powerValue = 16f,
+            description = "Basic civilian mining laser. Extracts 16 m³ per 14s cycle."
+        ),
+        ModuleDef(
+            "miner_mk2", "Deep Core Miner II", "MIN2", ModuleSlotType.HIGH, ModuleCategory.MINING_LASER,
+            price = 185_000L, cycleSeconds = 14f, capCost = 22f, rangeKm = 16f, powerValue = 36f,
+            description = "High-efficiency mining laser. Extracts 36 m³ per 14s cycle."
+        ),
+        ModuleDef(
+            "strip_mk1", "Strip Miner I", "STR1", ModuleSlotType.HIGH, ModuleCategory.STRIP_MINER,
+            price = 1_450_000L, cycleSeconds = 22f, capCost = 48f, rangeKm = 20f, powerValue = 145f,
+            requiresBarge = true,
+            description = "Industrial strip miner for Barges & Exhumers. 145 m³ per 22s cycle."
+        ),
+        ModuleDef(
+            "strip_mk2", "Sovereign Strip Miner II", "STR2", ModuleSlotType.HIGH, ModuleCategory.STRIP_MINER,
+            price = 14_500_000L, cycleSeconds = 20f, capCost = 62f, rangeKm = 26f, powerValue = 310f,
+            requiresBarge = true,
+            description = "Top-tier crystal-modulated strip miner. 310 m³ per 20s cycle."
+        ),
+
+        // Combat High Slots
+        ModuleDef(
+            "laser_mk1", "Light Pulse Laser I", "PLS1", ModuleSlotType.HIGH, ModuleCategory.TURRET,
+            price = 12_000L, cycleSeconds = 3.2f, capCost = 10f, rangeKm = 18f, powerValue = 28f,
+            description = "Rapid-fire pulse laser turret for frigates."
+        ),
+        ModuleDef(
+            "rail_mk2", "Medium Railgun II", "RAL2", ModuleSlotType.HIGH, ModuleCategory.TURRET,
+            price = 420_000L, cycleSeconds = 4.2f, capCost = 24f, rangeKm = 32f, powerValue = 98f,
+            description = "Long-range magnetic railgun with high volley damage."
+        ),
+        ModuleDef(
+            "missile_mk2", "Heavy Assault Launcher", "MSL2", ModuleSlotType.HIGH, ModuleCategory.MISSILE,
+            price = 1_850_000L, cycleSeconds = 5.0f, capCost = 16f, rangeKm = 36f, powerValue = 185f,
+            description = "Guided heavy missiles effective against cruisers and battleships."
+        ),
+        ModuleDef(
+            "tachyon_mk3", "Siege Tachyon Beam", "TCH3", ModuleSlotType.HIGH, ModuleCategory.TURRET,
+            price = 18_000_000L, cycleSeconds = 6.0f, capCost = 65f, rangeKm = 48f, powerValue = 460f,
+            description = "Capital-grade beam cannon for Null-Sec ratting & conquest."
+        ),
+
+        // Mid Slots
+        ModuleDef(
+            "shield_mk1", "Small Shield Booster", "SHB1", ModuleSlotType.MID, ModuleCategory.SHIELD_BOOSTER,
+            price = 18_000L, cycleSeconds = 4.5f, capCost = 22f, rangeKm = 0f, powerValue = 75f,
+            description = "Restores 75 Shield HP per cycle."
+        ),
+        ModuleDef(
+            "shield_mk2", "Large Shield Booster II", "SHB2", ModuleSlotType.MID, ModuleCategory.SHIELD_BOOSTER,
+            price = 950_000L, cycleSeconds = 5.0f, capCost = 58f, rangeKm = 0f, powerValue = 360f,
+            description = "Heavy shield booster restoring 360 Shield HP per cycle."
+        ),
+        ModuleDef(
+            "auto_loot_mk1", "Area Tractor Collector", "LOOT", ModuleSlotType.MID, ModuleCategory.AUTO_LOOT,
+            price = 45_000L, cycleSeconds = 4.0f, capCost = 6f, rangeKm = 100f, powerValue = 1f,
+            description = "Automated wide-area tractor beam. Scans the grid every cycle and automatically loots all pirate wrecks in range."
+        ),
+        ModuleDef(
+            "ab_mk1", "1MN Afterburner", "AB1", ModuleSlotType.MID, ModuleCategory.AFTERBURNER,
+            price = 25_000L, cycleSeconds = 6.0f, capCost = 14f, rangeKm = 0f, powerValue = 0.75f,
+            description = "Boosts ship sub-warp thrust by +75% while active."
+        ),
+        ModuleDef(
+            "mwd_mk1", "5MN Microwarpdrive", "MWD", ModuleSlotType.MID, ModuleCategory.MICROWARPDRIVE,
+            price = 180_000L, cycleSeconds = 8.0f, capCost = 42f, rangeKm = 0f, powerValue = 2.2f,
+            description = "Massive +220% speed burst to escape Interdiction Bubbles and gatecamps."
+        ),
+        ModuleDef(
+            "cap_mk1", "Capacitor Battery I", "CAP1", ModuleSlotType.MID, ModuleCategory.CAP_BATTERY,
+            price = 65_000L, cycleSeconds = 8.0f, capCost = 0f, rangeKm = 0f, powerValue = 60f,
+            description = "Injects +60 Capacitor energy per cycle."
+        ),
+        ModuleDef(
+            "analyzer_mk1", "Relic & Data Analyzer", "ANLZ", ModuleSlotType.MID, ModuleCategory.STASH_ANALYZER,
+            price = 95_000L, cycleSeconds = 5.0f, capCost = 18f, rangeKm = 18f, powerValue = 1.5f,
+            description = "Boosts stash decryption speed and rare drop chance."
+        ),
+        ModuleDef(
+            "entosis_mk1", "Sovereignty Entosis Link", "SOV", ModuleSlotType.MID, ModuleCategory.ENTOSIS_LINK,
+            price = 2_500_000L, cycleSeconds = 10.0f, capCost = 35f, rangeKm = 25f, powerValue = 2.0f,
+            description = "Doubles Low-Sec & Null-Sec sovereignty capture speed on cleared beacons."
+        ),
+
+        // Low Slots
+        ModuleDef(
+            "armor_mk1", "Small Armor Repairer", "ARM1", ModuleSlotType.LOW, ModuleCategory.ARMOR_REPAIRER,
+            price = 22_000L, cycleSeconds = 5.0f, capCost = 20f, rangeKm = 0f, powerValue = 70f,
+            description = "Repairs 70 Armor HP per cycle."
+        ),
+        ModuleDef(
+            "mlu_mk1", "Mining Laser Upgrade I", "MLU1", ModuleSlotType.LOW, ModuleCategory.MINING_UPGRADE,
+            price = 110_000L, cycleSeconds = 0f, capCost = 0f, rangeKm = 0f, powerValue = 0.15f,
+            description = "Passive: +15% mining laser & strip miner yield."
+        ),
+        ModuleDef(
+            "mlu_mk2", "Mining Laser Upgrade II", "MLU2", ModuleSlotType.LOW, ModuleCategory.MINING_UPGRADE,
+            price = 1_600_000L, cycleSeconds = 0f, capCost = 0f, rangeKm = 0f, powerValue = 0.30f,
+            description = "Passive: +30% mining laser & strip miner yield."
+        ),
+        ModuleDef(
+            "dmg_mk1", "Ballistic & Heat Sink", "DMG1", ModuleSlotType.LOW, ModuleCategory.WEAPON_UPGRADE,
+            price = 240_000L, cycleSeconds = 0f, capCost = 0f, rangeKm = 0f, powerValue = 0.18f,
+            description = "Passive: +18% turret & missile damage."
+        ),
+        ModuleDef(
+            "wcs_mk1", "Warp Core Stabilizer I", "WCS1", ModuleSlotType.LOW, ModuleCategory.WARP_STABILIZER,
+            price = 140_000L, cycleSeconds = 0f, capCost = 0f, rangeKm = 0f, powerValue = 2f,
+            description = "Passive: +2 Warp Core Stability to break pirate warp scramblers."
+        ),
+        ModuleDef(
+            "wcs_mk2", "Covert Warp Stabilizer II", "WCS2", ModuleSlotType.LOW, ModuleCategory.WARP_STABILIZER,
+            price = 1_850_000L, cycleSeconds = 0f, capCost = 0f, rangeKm = 0f, powerValue = 3f,
+            description = "Passive: +3 Warp Core Stability against heavy Null-Sec tacklers."
+        )
+    )
+
+    val moduleById: Map<String, ModuleDef> = modules.associateBy { it.id }
+
+    val ships: List<ShipDef> = listOf(
+        ShipDef(
+            id = "corvette_drifter", name = "Drifter Mk I", shipClass = ShipClass.CORVETTE,
+            price = 0L, maxShield = 220f, maxArmor = 180f, maxHull = 160f,
+            maxCap = 140f, capRechargeSec = 28f, maxSpeedMs = 310f, warpSpeedAu = 4.5f,
+            oreHoldM3 = 180.0, maxTargets = 2, highSlots = 2, midSlots = 1, lowSlots = 1,
+            droneBandwidth = 2, miningBonusPct = 0f, combatBonusPct = 0f, hullShapeId = 0,
+            defaultModules = listOf("miner_mk1", "laser_mk1", "shield_mk1", "armor_mk1"),
+            description = "Starter utility corvette with active shield defense and twin combat/mining drones.",
+            alignTimeSec = 2.2f
+        ),
+        ShipDef(
+            id = "miner_prospector", name = "Prospector", shipClass = ShipClass.MINING_FRIGATE,
+            price = 350_000L, maxShield = 480f, maxArmor = 360f, maxHull = 320f,
+            maxCap = 240f, capRechargeSec = 32f, maxSpeedMs = 280f, warpSpeedAu = 4.2f,
+            oreHoldM3 = 1_500.0, maxTargets = 3, highSlots = 2, midSlots = 3, lowSlots = 2,
+            droneBandwidth = 2, miningBonusPct = 25f, hullShapeId = 1,
+            defaultModules = listOf("miner_mk1", "miner_mk1", "shield_mk1", "auto_loot_mk1", "ab_mk1", "mlu_mk1"),
+            mineralBuildCost = mapOf(MineralType.FERRITE to 24_000, MineralType.PYROCLITE to 6_500, MineralType.CORUNDUM to 1_600),
+            description = "Dedicated mining frigate with twin laser hardpoints and a 1,500 m³ ore bay.",
+            alignTimeSec = 2.4f
+        ),
+        ShipDef(
+            id = "combat_viper", name = "Viper", shipClass = ShipClass.FRIGATE,
+            price = 450_000L, maxShield = 640f, maxArmor = 520f, maxHull = 420f,
+            maxCap = 260f, capRechargeSec = 26f, maxSpeedMs = 420f, warpSpeedAu = 5.0f,
+            oreHoldM3 = 120.0, maxTargets = 4, highSlots = 3, midSlots = 2, lowSlots = 2,
+            droneBandwidth = 2, combatBonusPct = 20f, hullShapeId = 3,
+            defaultModules = listOf("laser_mk1", "laser_mk1", "laser_mk1", "shield_mk1", "ab_mk1", "dmg_mk1"),
+            mineralBuildCost = mapOf(MineralType.FERRITE to 30_000, MineralType.PYROCLITE to 8_200, MineralType.CORUNDUM to 2_200),
+            description = "Agile combat frigate built for High-Sec and Low-Sec pirate anomalies.",
+            alignTimeSec = 2.0f
+        ),
+        ShipDef(
+            id = "explorer_specter", name = "Specter", shipClass = ShipClass.EXPLORER,
+            price = 1_650_000L, maxShield = 580f, maxArmor = 460f, maxHull = 400f,
+            maxCap = 320f, capRechargeSec = 24f, maxSpeedMs = 490f, warpSpeedAu = 6.5f,
+            oreHoldM3 = 450.0, maxTargets = 4, highSlots = 2, midSlots = 3, lowSlots = 2,
+            droneBandwidth = 2, scanBonusPct = 60f, hullShapeId = 6,
+            defaultModules = listOf("laser_mk1", "miner_mk2", "analyzer_mk1", "auto_loot_mk1", "ab_mk1", "shield_mk1"),
+            mineralBuildCost = mapOf(MineralType.FERRITE to 65_000, MineralType.PYROCLITE to 18_000, MineralType.CORUNDUM to 6_500, MineralType.CRYOLITE to 1_400),
+            description = "Fast covert exploration frigate. Rapid system scanning and +60% stash value.",
+            alignTimeSec = 1.8f, baseWarpStability = 2
+        ),
+        ShipDef(
+            id = "miner_harvester", name = "Harvester Mk II", shipClass = ShipClass.MINING_FRIGATE,
+            price = 2_400_000L, maxShield = 920f, maxArmor = 720f, maxHull = 600f,
+            maxCap = 380f, capRechargeSec = 30f, maxSpeedMs = 260f, warpSpeedAu = 4.0f,
+            oreHoldM3 = 4_200.0, maxTargets = 4, highSlots = 3, midSlots = 3, lowSlots = 2,
+            droneBandwidth = 2, miningBonusPct = 45f, hullShapeId = 1,
+            defaultModules = listOf("miner_mk2", "miner_mk2", "miner_mk2", "shield_mk1", "auto_loot_mk1", "cap_mk1", "mlu_mk1", "mlu_mk1"),
+            mineralBuildCost = mapOf(MineralType.FERRITE to 95_000, MineralType.PYROCLITE to 26_000, MineralType.CORUNDUM to 9_000, MineralType.CRYOLITE to 2_200),
+            description = "Upgraded tri-laser mining frigate for extended Low-Sec belt runs.",
+            alignTimeSec = 2.4f
+        ),
+        ShipDef(
+            id = "combat_talon", name = "Talon", shipClass = ShipClass.DESTROYER,
+            price = 3_200_000L, maxShield = 1_350f, maxArmor = 1_100f, maxHull = 950f,
+            maxCap = 460f, capRechargeSec = 28f, maxSpeedMs = 340f, warpSpeedAu = 4.5f,
+            oreHoldM3 = 220.0, maxTargets = 5, highSlots = 4, midSlots = 2, lowSlots = 3,
+            droneBandwidth = 2, combatBonusPct = 35f, hullShapeId = 3,
+            defaultModules = listOf("rail_mk2", "rail_mk2", "laser_mk1", "laser_mk1", "shield_mk1", "ab_mk1", "dmg_mk1"),
+            mineralBuildCost = mapOf(MineralType.FERRITE to 125_000, MineralType.PYROCLITE to 34_000, MineralType.CORUNDUM to 11_500, MineralType.CRYOLITE to 2_800),
+            description = "Heavy gunship destroyer that shreds frigate and destroyer pirate fleets.",
+            alignTimeSec = 2.8f
+        ),
+        ShipDef(
+            id = "hauler_mammoth", name = "Titan Hauler", shipClass = ShipClass.HAULER,
+            price = 6_500_000L, maxShield = 2_400f, maxArmor = 2_100f, maxHull = 2_600f,
+            maxCap = 540f, capRechargeSec = 36f, maxSpeedMs = 190f, warpSpeedAu = 3.8f,
+            oreHoldM3 = 36_000.0, maxTargets = 2, highSlots = 1, midSlots = 3, lowSlots = 3,
+            droneBandwidth = 2, hullShapeId = 7,
+            defaultModules = listOf("miner_mk1", "shield_mk2", "ab_mk1", "cap_mk1"),
+            mineralBuildCost = mapOf(MineralType.FERRITE to 280_000, MineralType.PYROCLITE to 65_000, MineralType.CORUNDUM to 18_000, MineralType.CRYOLITE to 5_500),
+            description = "Massive 36,000 m³ industrial ore & moon-chunk freighter.",
+            alignTimeSec = 4.8f
+        ),
+        ShipDef(
+            id = "barge_excavator", name = "Excavator", shipClass = ShipClass.MINING_BARGE,
+            price = 18_500_000L, maxShield = 4_200f, maxArmor = 3_200f, maxHull = 2_800f,
+            maxCap = 900f, capRechargeSec = 32f, maxSpeedMs = 175f, warpSpeedAu = 3.2f,
+            oreHoldM3 = 24_000.0, maxTargets = 4, highSlots = 2, midSlots = 3, lowSlots = 3,
+            droneBandwidth = 4, miningBonusPct = 85f, hullShapeId = 2,
+            defaultModules = listOf("strip_mk1", "strip_mk1", "shield_mk2", "auto_loot_mk1", "cap_mk1", "mlu_mk1", "mlu_mk1"),
+            mineralBuildCost = mapOf(MineralType.FERRITE to 650_000, MineralType.PYROCLITE to 160_000, MineralType.CORUNDUM to 48_000, MineralType.CRYOLITE to 16_000, MineralType.NEBULITE to 4_200),
+            description = "Armored Harvest Barge with dual Strip Miners, 4 defense drones for Low-Sec AFK mining, and a 24,000 m³ hold.",
+            alignTimeSec = 4.0f
+        ),
+        ShipDef(
+            id = "combat_valkyrie", name = "Valkyrie", shipClass = ShipClass.CRUISER,
+            price = 24_000_000L, maxShield = 4_800f, maxArmor = 3_900f, maxHull = 3_400f,
+            maxCap = 1_100f, capRechargeSec = 30f, maxSpeedMs = 265f, warpSpeedAu = 3.6f,
+            oreHoldM3 = 450.0, maxTargets = 5, highSlots = 4, midSlots = 3, lowSlots = 4,
+            droneBandwidth = 3, combatBonusPct = 55f, hullShapeId = 4,
+            defaultModules = listOf("missile_mk2", "missile_mk2", "rail_mk2", "rail_mk2", "shield_mk2", "ab_mk1", "cap_mk1", "dmg_mk1", "dmg_mk1"),
+            mineralBuildCost = mapOf(MineralType.FERRITE to 820_000, MineralType.PYROCLITE to 210_000, MineralType.CORUNDUM to 62_000, MineralType.CRYOLITE to 22_000, MineralType.NEBULITE to 6_000),
+            description = "Versatile combat cruiser capable of clearing Low-Sec & early Null-Sec anomalies.",
+            alignTimeSec = 3.6f
+        ),
+        ShipDef(
+            id = "barge_retriever", name = "Vanguard Harvester", shipClass = ShipClass.MINING_BARGE,
+            price = 68_000_000L, maxShield = 8_500f, maxArmor = 6_800f, maxHull = 5_800f,
+            maxCap = 1_650f, capRechargeSec = 30f, maxSpeedMs = 160f, warpSpeedAu = 3.0f,
+            oreHoldM3 = 52_000.0, maxTargets = 5, highSlots = 3, midSlots = 4, lowSlots = 3,
+            droneBandwidth = 5, miningBonusPct = 135f, hullShapeId = 2,
+            defaultModules = listOf("strip_mk1", "strip_mk1", "strip_mk1", "shield_mk2", "auto_loot_mk1", "cap_mk1", "ab_mk1", "mlu_mk2", "mlu_mk2"),
+            mineralBuildCost = mapOf(MineralType.FERRITE to 1_800_000, MineralType.PYROCLITE to 480_000, MineralType.CORUNDUM to 140_000, MineralType.CRYOLITE to 52_000, MineralType.NEBULITE to 16_000, MineralType.AETHERIUM to 3_800),
+            description = "Heavy Low/Null-Sec harvest barge with triple Strip Miners, 5 combat drones, and a 52,000 m³ hold.",
+            alignTimeSec = 4.2f
+        ),
+        ShipDef(
+            id = "combat_bastion", name = "Bastion", shipClass = ShipClass.BATTLECRUISER,
+            price = 85_000_000L, maxShield = 11_500f, maxArmor = 9_400f, maxHull = 8_200f,
+            maxCap = 2_200f, capRechargeSec = 32f, maxSpeedMs = 215f, warpSpeedAu = 3.1f,
+            oreHoldM3 = 650.0, maxTargets = 6, highSlots = 5, midSlots = 4, lowSlots = 4,
+            droneBandwidth = 5, combatBonusPct = 85f, hullShapeId = 4,
+            defaultModules = listOf("missile_mk2", "missile_mk2", "missile_mk2", "rail_mk2", "rail_mk2", "shield_mk2", "cap_mk1", "entosis_mk1", "ab_mk1", "dmg_mk1", "dmg_mk1"),
+            mineralBuildCost = mapOf(MineralType.FERRITE to 2_400_000, MineralType.PYROCLITE to 620_000, MineralType.CORUNDUM to 190_000, MineralType.CRYOLITE to 68_000, MineralType.NEBULITE to 22_000, MineralType.AETHERIUM to 6_200),
+            description = "Frontline Null-Sec battlecruiser engineered for ratting and sovereignty conquest.",
+            alignTimeSec = 4.8f
+        ),
+        ShipDef(
+            id = "exhumer_sovereign", name = "Sovereign Excavator", shipClass = ShipClass.EXHUMER,
+            price = 380_000_000L, maxShield = 24_000f, maxArmor = 18_500f, maxHull = 15_000f,
+            maxCap = 4_000f, capRechargeSec = 28f, maxSpeedMs = 150f, warpSpeedAu = 2.8f,
+            oreHoldM3 = 160_000.0, maxTargets = 6, highSlots = 4, midSlots = 4, lowSlots = 4,
+            droneBandwidth = 6, miningBonusPct = 240f, hullShapeId = 2,
+            defaultModules = listOf("strip_mk2", "strip_mk2", "strip_mk2", "strip_mk2", "shield_mk2", "auto_loot_mk1", "cap_mk1", "ab_mk1", "mlu_mk2", "mlu_mk2", "mlu_mk2"),
+            mineralBuildCost = mapOf(MineralType.FERRITE to 8_500_000, MineralType.PYROCLITE to 2_400_000, MineralType.CORUNDUM to 720_000, MineralType.CRYOLITE to 260_000, MineralType.NEBULITE to 85_000, MineralType.AETHERIUM to 24_000, MineralType.ASTRALITE to 8_500, MineralType.XENONITE to 1_200),
+            description = "Pinnacle Deep-Null mining fortress: Quad Strip Miners, 6 heavy defense drones, and a massive 160,000 m³ ore bay.",
+            alignTimeSec = 5.4f, baseWarpStability = 1
+        ),
+        ShipDef(
+            id = "combat_leviathan", name = "Leviathan", shipClass = ShipClass.BATTLESHIP,
+            price = 420_000_000L, maxShield = 34_000f, maxArmor = 28_000f, maxHull = 24_000f,
+            maxCap = 5_400f, capRechargeSec = 32f, maxSpeedMs = 165f, warpSpeedAu = 2.6f,
+            oreHoldM3 = 1_500.0, maxTargets = 6, highSlots = 6, midSlots = 4, lowSlots = 5,
+            droneBandwidth = 6, combatBonusPct = 165f, hullShapeId = 5,
+            defaultModules = listOf("tachyon_mk3", "tachyon_mk3", "tachyon_mk3", "missile_mk2", "missile_mk2", "missile_mk2", "shield_mk2", "shield_mk2", "cap_mk1", "entosis_mk1", "dmg_mk1", "dmg_mk1", "dmg_mk1"),
+            mineralBuildCost = mapOf(MineralType.FERRITE to 10_000_000, MineralType.PYROCLITE to 2_900_000, MineralType.CORUNDUM to 850_000, MineralType.CRYOLITE to 310_000, MineralType.NEBULITE to 98_000, MineralType.AETHERIUM to 28_000, MineralType.ASTRALITE to 11_000, MineralType.XENONITE to 1_500),
+            description = "Sovereign-class flagship battleship built to crush Deep Null dreadnoughts, break gatecamps, and conquer sectors.",
+            alignTimeSec = 5.8f, baseWarpStability = 1
+        )
+    )
+
+    val shipById: Map<String, ShipDef> = ships.associateBy { it.id }
+}

@@ -35,7 +35,8 @@ public enum ModuleCategory
     MiningUpgrade,
     WeaponUpgrade,
     WarpStabilizer,
-    EntosisLink
+    EntosisLink,
+    AutoLoot
 }
 
 public sealed record ModuleDef(
@@ -138,6 +139,9 @@ public static class GameCatalog
         new("shield_mk2", "Large Shield Booster II", "SHB2", ModuleSlotType.Mid, ModuleCategory.ShieldBooster,
             950_000L, 5.0f, 58f, 0f, 360f, false,
             "Heavy shield booster restoring 360 Shield HP per cycle."),
+        new("auto_loot_mk1", "Area Tractor Collector", "LOOT", ModuleSlotType.Mid, ModuleCategory.AutoLoot,
+            45_000L, 4.0f, 6f, 100f, 1f, false,
+            "Automated wide-area tractor beam. Scans the grid every cycle and automatically loots all pirate wrecks in range."),
         new("ab_mk1", "1MN Afterburner", "AB1", ModuleSlotType.Mid, ModuleCategory.Afterburner,
             25_000L, 6.0f, 14f, 0f, 0.75f, false,
             "Boosts ship sub-warp thrust by +75% while active."),
@@ -187,8 +191,8 @@ public static class GameCatalog
             "Starter utility corvette with active shield defense and twin combat/mining drones.", 2.2f, 0),
 
         new("miner_prospector", "Prospector", ShipClass.MiningFrigate, 350_000L,
-            480f, 360f, 320f, 240f, 32f, 280f, 4.2f, 1_500.0, 3, 2, 2, 2, 2, 25f, 0f, 0f, 1,
-            new[] { "miner_mk1", "miner_mk1", "shield_mk1", "ab_mk1", "mlu_mk1" },
+            480f, 360f, 320f, 240f, 32f, 280f, 4.2f, 1_500.0, 3, 2, 3, 2, 2, 25f, 0f, 0f, 1,
+            new[] { "miner_mk1", "miner_mk1", "shield_mk1", "auto_loot_mk1", "ab_mk1", "mlu_mk1" },
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 24_000, [MineralType.Pyroclite] = 6_500, [MineralType.Corundum] = 1_600 },
             "Dedicated mining frigate with twin laser hardpoints and a 1,500 m3 ore bay.", 2.4f, 0),
 
@@ -200,13 +204,13 @@ public static class GameCatalog
 
         new("explorer_specter", "Specter", ShipClass.Explorer, 1_650_000L,
             580f, 460f, 400f, 320f, 24f, 490f, 6.5f, 450.0, 4, 2, 3, 2, 2, 0f, 0f, 60f, 6,
-            new[] { "laser_mk1", "miner_mk2", "analyzer_mk1", "ab_mk1", "shield_mk1" },
+            new[] { "laser_mk1", "miner_mk2", "analyzer_mk1", "auto_loot_mk1", "ab_mk1", "shield_mk1" },
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 65_000, [MineralType.Pyroclite] = 18_000, [MineralType.Corundum] = 6_500, [MineralType.Cryolite] = 1_400 },
             "Fast covert exploration frigate. Rapid system scanning and +60% stash value.", 1.8f, 2),
 
         new("miner_harvester", "Harvester Mk II", ShipClass.MiningFrigate, 2_400_000L,
-            920f, 720f, 600f, 380f, 30f, 260f, 4.0f, 4_200.0, 4, 3, 2, 2, 2, 45f, 0f, 0f, 1,
-            new[] { "miner_mk2", "miner_mk2", "miner_mk2", "shield_mk1", "cap_mk1", "mlu_mk1", "mlu_mk1" },
+            920f, 720f, 600f, 380f, 30f, 260f, 4.0f, 4_200.0, 4, 3, 3, 2, 2, 45f, 0f, 0f, 1,
+            new[] { "miner_mk2", "miner_mk2", "miner_mk2", "shield_mk1", "auto_loot_mk1", "cap_mk1", "mlu_mk1", "mlu_mk1" },
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 95_000, [MineralType.Pyroclite] = 26_000, [MineralType.Corundum] = 9_000, [MineralType.Cryolite] = 2_200 },
             "Upgraded tri-laser mining frigate for extended Low-Sec belt runs.", 2.4f, 0),
 
@@ -223,8 +227,8 @@ public static class GameCatalog
             "Massive 36,000 m3 industrial ore & moon-chunk freighter.", 4.8f, 0),
 
         new("barge_excavator", "Excavator", ShipClass.MiningBarge, 18_500_000L,
-            4_200f, 3_200f, 2_800f, 900f, 32f, 175f, 3.2f, 24_000.0, 4, 2, 2, 3, 4, 85f, 0f, 0f, 2,
-            new[] { "strip_mk1", "strip_mk1", "shield_mk2", "cap_mk1", "mlu_mk1", "mlu_mk1" },
+            4_200f, 3_200f, 2_800f, 900f, 32f, 175f, 3.2f, 24_000.0, 4, 2, 3, 3, 4, 85f, 0f, 0f, 2,
+            new[] { "strip_mk1", "strip_mk1", "shield_mk2", "auto_loot_mk1", "cap_mk1", "mlu_mk1", "mlu_mk1" },
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 650_000, [MineralType.Pyroclite] = 160_000, [MineralType.Corundum] = 48_000, [MineralType.Cryolite] = 16_000, [MineralType.Nebulite] = 4_200 },
             "Armored Harvest Barge with dual Strip Miners, 4 defense drones, and a 24,000 m3 hold.", 4.0f, 0),
 
@@ -235,8 +239,8 @@ public static class GameCatalog
             "Versatile combat cruiser capable of clearing Low-Sec & early Null-Sec anomalies.", 3.6f, 0),
 
         new("barge_retriever", "Vanguard Harvester", ShipClass.MiningBarge, 68_000_000L,
-            8_500f, 6_800f, 5_800f, 1_650f, 30f, 160f, 3.0f, 52_000.0, 5, 3, 3, 3, 5, 135f, 0f, 0f, 2,
-            new[] { "strip_mk1", "strip_mk1", "strip_mk1", "shield_mk2", "cap_mk1", "ab_mk1", "mlu_mk2", "mlu_mk2" },
+            8_500f, 6_800f, 5_800f, 1_650f, 30f, 160f, 3.0f, 52_000.0, 5, 3, 4, 3, 5, 135f, 0f, 0f, 2,
+            new[] { "strip_mk1", "strip_mk1", "strip_mk1", "shield_mk2", "auto_loot_mk1", "cap_mk1", "ab_mk1", "mlu_mk2", "mlu_mk2" },
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 1_800_000, [MineralType.Pyroclite] = 480_000, [MineralType.Corundum] = 140_000, [MineralType.Cryolite] = 52_000, [MineralType.Nebulite] = 16_000, [MineralType.Aetherium] = 3_800 },
             "Heavy Low/Null-Sec harvest barge with triple Strip Miners, 5 combat drones, and a 52,000 m3 hold.", 4.2f, 0),
 
@@ -247,8 +251,8 @@ public static class GameCatalog
             "Frontline Null-Sec battlecruiser engineered for ratting and sovereignty conquest.", 4.8f, 0),
 
         new("exhumer_sovereign", "Sovereign Excavator", ShipClass.Exhumer, 380_000_000L,
-            24_000f, 18_500f, 15_000f, 4_000f, 28f, 150f, 2.8f, 160_000.0, 6, 4, 3, 4, 6, 240f, 0f, 0f, 2,
-            new[] { "strip_mk2", "strip_mk2", "strip_mk2", "strip_mk2", "shield_mk2", "cap_mk1", "ab_mk1", "mlu_mk2", "mlu_mk2", "mlu_mk2" },
+            24_000f, 18_500f, 15_000f, 4_000f, 28f, 150f, 2.8f, 160_000.0, 6, 4, 4, 4, 6, 240f, 0f, 0f, 2,
+            new[] { "strip_mk2", "strip_mk2", "strip_mk2", "strip_mk2", "shield_mk2", "auto_loot_mk1", "cap_mk1", "ab_mk1", "mlu_mk2", "mlu_mk2", "mlu_mk2" },
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 8_500_000, [MineralType.Pyroclite] = 2_400_000, [MineralType.Corundum] = 720_000, [MineralType.Cryolite] = 260_000, [MineralType.Nebulite] = 85_000, [MineralType.Aetherium] = 24_000, [MineralType.Astralite] = 8_500, [MineralType.Xenonite] = 1_200 },
             "Pinnacle Deep-Null mining fortress: Quad Strip Miners, 6 heavy defense drones, and a massive 160,000 m3 ore bay.", 5.4f, 1),
 

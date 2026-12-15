@@ -1,0 +1,528 @@
+package com.xconflict.game.engine
+
+import android.content.Context
+import com.xconflict.game.model.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+interface SaveStorage {
+    fun save(state: GameState)
+    fun load(): GameState?
+}
+
+class SaveManager(private val context: Context) : SaveStorage {
+    private val saveFile: File get() = File(context.filesDir, "xconflict_save_v1.json")
+
+    override fun save(state: GameState) {
+        try {
+            val root = serializeToJson(state)
+            val tmp = File(context.filesDir, "xconflict_save_v1.tmp")
+            tmp.writeText(root.toString())
+            tmp.renameTo(saveFile)
+        } catch (_: Exception) {
+            // Ignore transient write errors
+        }
+    }
+
+    override fun load(): GameState? {
+        if (!saveFile.exists()) return null
+        return try {
+            val root = JSONObject(saveFile.readText())
+            deserializeFromJson(root)?.let { loaded ->
+                if (loaded.settings.deviceId.isBlank()) {
+                    val generatedId = "dev_" + UUID.randomUUID().toString().replace("-", "").take(10)
+                    loaded.copy(settings = loaded.settings.copy(deviceId = generatedId))
+                } else {
+                    loaded
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    companion object {
+        fun serializeToJson(state: GameState, includeSettings: Boolean = true): JSONObject {
+            return JSONObject().apply {
+                put("credits", state.credits)
+                put("currentSystemId", state.currentSystemId)
+                put("homeCitadelSystemId", state.homeCitadelSystemId)
+                put("currentSiteId", state.currentSiteId)
+                put("currentSiteName", state.currentSiteName)
+                put("flightMode", state.flightMode.name)
+                put("shipX", state.shipX.toDouble())
+                put("shipY", state.shipY.toDouble())
+                put("shipZ", state.shipZ.toDouble())
+                put("shipYaw", state.shipYaw.toDouble())
+                put("dronesDeployed", state.dronesDeployed)
+                put("afkMiningActive", state.afkMiningActive)
+                put("lastActiveAtMs", if (state.lastActiveAtMs > 0L) state.lastActiveAtMs else System.currentTimeMillis())
+                put("activeShipId", state.activeShipId)
+                put("ownedShipIds", JSONArray(state.ownedShipIds.toList()))
+                put("ownedModuleIds", JSONArray(state.ownedModuleIds))
+                put("saveUpdatedAtMs", state.saveUpdatedAtMs)
+                put("syncRevision", state.syncRevision)
+
+                put("shipFittings", JSONObject().apply {
+                    state.shipFittings.forEach { (shipId, mods) ->
+                        put(shipId, JSONArray(mods))
+                    }
+                })
+
+                put("oreHold", mapToJson(state.oreHold.mapKeys { it.key.name }))
+                put("moonHold", mapToJson(state.moonHold.mapKeys { it.key.name }))
+                put("lootHold", mapToJson(state.lootHold.mapKeys { it.key.name }))
+                put("hangarOres", mapToJson(state.hangarOres.mapKeys { it.key.name }))
+                put("hangarMinerals", mapToJson(state.hangarMinerals.mapKeys { it.key.name }))
+                put("hangarMoonOres", mapToJson(state.hangarMoonOres.mapKeys { it.key.name }))
+                put("hangarLoot", mapToJson(state.hangarLoot.mapKeys { it.key.name }))
+
+                put("skillLevels", mapToJson(state.skillLevels.mapKeys { it.key.name }))
+                put("activeTrainings", JSONArray().apply {
+                    state.activeTrainings.forEach { tr ->
+                        put(JSONObject().apply {
+                            put("skill", tr.skill.name)
+                            put("targetLevel", tr.targetLevel)
+                            put("endsAtMs", tr.endsAtMs)
+                        })
+                    }
+                })
+                state.activeTrainings.firstOrNull()?.let { tr ->
+                    put("activeTraining", JSONObject().apply {
+                        put("skill", tr.skill.name)
+                        put("targetLevel", tr.targetLevel)
+                        put("endsAtMs", tr.endsAtMs)
+                    })
+                }
+
+                put("manufacturingJobs", JSONArray().apply {
+                    state.manufacturingJobs.forEach { job ->
+                        put(JSONObject().apply {
+                            put("id", job.id)
+                            put("recipeId", job.recipeId)
+                            put("quantity", job.quantity)
+                            put("startedAtMs", job.startedAtMs)
+                            put("endsAtMs", job.endsAtMs)
+                            put("completed", job.completed)
+                        })
+                    }
+                })
+
+                put("scannedMoonIds", JSONArray(state.scannedMoonIds.toList()))
+                put("moonExtractors", JSONArray().apply {
+                    state.moonExtractors.values.forEach { ex ->
+                        put(JSONObject().apply {
+                            put("moonId", ex.moonId)
+                            put("systemId", ex.systemId)
+                            put("moonName", ex.moonName)
+                            put("oreType", ex.oreType.name)
+                            put("richness", ex.richness.toDouble())
+                            put("level", ex.level)
+                            put("storedUnits", ex.storedUnits)
+                            put("maxStorageUnits", ex.maxStorageUnits)
+                            put("lastTickMs", ex.lastTickMs)
+                        })
+                    }
+                })
+
+                put("conqueredSystems", JSONArray().apply {
+                    state.conqueredSystems.values.forEach { cs ->
+                        put(JSONObject().apply {
+                            put("systemId", cs.systemId)
+                            put("hasOutpost", cs.hasOutpost)
+                            put("oreUpgradeLevel", cs.oreUpgradeLevel)
+                            put("anomalyUpgradeLevel", cs.anomalyUpgradeLevel)
+                            put("defenseLevel", cs.defenseLevel)
+                            put("lastTaxMs", cs.lastTaxMs)
+                        })
+                    }
+                })
+
+                put("wealth", JSONObject().apply {
+                    put("lifetimeMiningCr", state.wealth.lifetimeMiningCr)
+                    put("lifetimeRattingCr", state.wealth.lifetimeRattingCr)
+                    put("lifetimeMoonCr", state.wealth.lifetimeMoonCr)
+                    put("lifetimeStashCr", state.wealth.lifetimeStashCr)
+                    put("lifetimeConquestCr", state.wealth.lifetimeConquestCr)
+                    put("lifetimeIndustryCr", state.wealth.lifetimeIndustryCr)
+                    put("totalOreMinedM3", state.wealth.totalOreMinedM3)
+                    put("totalRatsDestroyed", state.wealth.totalRatsDestroyed)
+                    put("totalStashesCracked", state.wealth.totalStashesCracked)
+                })
+
+                if (includeSettings) {
+                    put("settings", JSONObject().apply {
+                        put("hudScale", state.settings.hudScale.toDouble())
+                        put("targetFps", state.settings.targetFps)
+                        put("batterySaver", state.settings.batterySaver)
+                        put("autoMineNext", state.settings.autoMineNext)
+                        put("orbitRangeKm", state.settings.orbitRangeKm.toDouble())
+                        put("syncServerUrl", state.settings.syncServerUrl)
+                        put("syncProfileId", state.settings.syncProfileId)
+                        put("syncKey", state.settings.syncKey)
+                        put("autoSyncEnabled", state.settings.autoSyncEnabled)
+                        put("deviceId", state.settings.deviceId)
+                    })
+                }
+            }
+        }
+
+        fun deserializeFromJson(root: JSONObject): GameState? {
+            return try {
+                val ownedShips = mutableSetOf<String>()
+                root.optJSONArray("ownedShipIds")?.let { arr ->
+                    for (i in 0 until arr.length()) ownedShips.add(arr.getString(i))
+                }
+                if (ownedShips.isEmpty()) ownedShips.add("corvette_drifter")
+
+                val ownedMods = mutableListOf<String>()
+                root.optJSONArray("ownedModuleIds")?.let { arr ->
+                    for (i in 0 until arr.length()) ownedMods.add(arr.getString(i))
+                }
+
+                val fittings = mutableMapOf<String, List<String>>()
+                root.optJSONObject("shipFittings")?.let { obj ->
+                    obj.keys().forEach { shipId ->
+                        val arr = obj.getJSONArray(shipId)
+                        val list = mutableListOf<String>()
+                        for (i in 0 until arr.length()) list.add(arr.getString(i))
+                        fittings[shipId] = list
+                    }
+                }
+
+                val skills = SkillType.entries.associateWith { 1 }.toMutableMap()
+                root.optJSONObject("skillLevels")?.let { obj ->
+                    obj.keys().forEach { k ->
+                        runCatching { SkillType.valueOf(k) }.getOrNull()?.let { st ->
+                            skills[st] = obj.optInt(k, 1).coerceIn(1, 5)
+                        }
+                    }
+                }
+
+                val trainings = mutableListOf<SkillTrainingState>()
+                val trainingsArr = root.optJSONArray("activeTrainings")
+                if (trainingsArr != null) {
+                    for (i in 0 until trainingsArr.length()) {
+                        val obj = trainingsArr.optJSONObject(i) ?: continue
+                        runCatching {
+                            SkillTrainingState(
+                                skill = SkillType.valueOf(obj.getString("skill")),
+                                targetLevel = obj.getInt("targetLevel"),
+                                endsAtMs = obj.getLong("endsAtMs")
+                            )
+                        }.getOrNull()?.let { trainings.add(it) }
+                    }
+                } else {
+                    root.optJSONObject("activeTraining")?.let { obj ->
+                        runCatching {
+                            SkillTrainingState(
+                                skill = SkillType.valueOf(obj.getString("skill")),
+                                targetLevel = obj.getInt("targetLevel"),
+                                endsAtMs = obj.getLong("endsAtMs")
+                            )
+                        }.getOrNull()?.let { trainings.add(it) }
+                    }
+                }
+
+                val mfgJobs = mutableListOf<ManufacturingJob>()
+                root.optJSONArray("manufacturingJobs")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val recipeId = o.optString("recipeId", "")
+                        if (!ManufacturingCatalog.recipeById.containsKey(recipeId)) continue
+                        mfgJobs.add(
+                            ManufacturingJob(
+                                id = o.optString("id", "job_$i"),
+                                recipeId = recipeId,
+                                quantity = o.optInt("quantity", 1).coerceAtLeast(1),
+                                startedAtMs = o.optLong("startedAtMs", System.currentTimeMillis()),
+                                endsAtMs = o.optLong("endsAtMs", System.currentTimeMillis()),
+                                completed = o.optBoolean("completed", false)
+                            )
+                        )
+                    }
+                }
+
+                val scannedMoons = mutableSetOf<String>()
+                root.optJSONArray("scannedMoonIds")?.let { arr ->
+                    for (i in 0 until arr.length()) scannedMoons.add(arr.getString(i))
+                }
+
+                val extractors = mutableMapOf<String, MoonExtractorState>()
+                root.optJSONArray("moonExtractors")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        val ore = runCatching { MoonOreType.valueOf(o.getString("oreType")) }.getOrNull() ?: continue
+                        val ex = MoonExtractorState(
+                            moonId = o.getString("moonId"),
+                            systemId = o.getString("systemId"),
+                            moonName = o.getString("moonName"),
+                            oreType = ore,
+                            richness = o.optDouble("richness", 1.0).toFloat(),
+                            level = o.optInt("level", 1),
+                            storedUnits = o.optInt("storedUnits", 0),
+                            maxStorageUnits = o.optInt("maxStorageUnits", 250),
+                            lastTickMs = o.optLong("lastTickMs", System.currentTimeMillis())
+                        )
+                        extractors[ex.moonId] = ex
+                    }
+                }
+
+                val conquered = mutableMapOf<String, ConqueredSystemState>()
+                root.optJSONArray("conqueredSystems")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        val cs = ConqueredSystemState(
+                            systemId = o.getString("systemId"),
+                            hasOutpost = o.optBoolean("hasOutpost", false),
+                            oreUpgradeLevel = o.optInt("oreUpgradeLevel", 0),
+                            anomalyUpgradeLevel = o.optInt("anomalyUpgradeLevel", 0),
+                            defenseLevel = o.optInt("defenseLevel", 0),
+                            lastTaxMs = o.optLong("lastTaxMs", System.currentTimeMillis())
+                        )
+                        conquered[cs.systemId] = cs
+                    }
+                }
+
+                val wObj = root.optJSONObject("wealth")
+                val wealth = if (wObj != null) {
+                    WealthStats(
+                        lifetimeMiningCr = wObj.optLong("lifetimeMiningCr", 0L),
+                        lifetimeRattingCr = wObj.optLong("lifetimeRattingCr", 0L),
+                        lifetimeMoonCr = wObj.optLong("lifetimeMoonCr", 0L),
+                        lifetimeStashCr = wObj.optLong("lifetimeStashCr", 0L),
+                        lifetimeConquestCr = wObj.optLong("lifetimeConquestCr", 0L),
+                        lifetimeIndustryCr = wObj.optLong("lifetimeIndustryCr", 0L),
+                        sessionEarnedCr = 0L,
+                        sessionStartMs = System.currentTimeMillis(),
+                        totalOreMinedM3 = wObj.optDouble("totalOreMinedM3", 0.0),
+                        totalRatsDestroyed = wObj.optInt("totalRatsDestroyed", 0),
+                        totalStashesCracked = wObj.optInt("totalStashesCracked", 0)
+                    )
+                } else WealthStats()
+
+                val sObj = root.optJSONObject("settings")
+                val settings = if (sObj != null) {
+                    GameSettings(
+                        hudScale = sObj.optDouble("hudScale", 1.05).toFloat().coerceIn(0.75f, 1.75f),
+                        targetFps = sObj.optInt("targetFps", 60).coerceIn(24, 60),
+                        batterySaver = sObj.optBoolean("batterySaver", true),
+                        autoMineNext = sObj.optBoolean("autoMineNext", true),
+                        orbitRangeKm = sObj.optDouble("orbitRangeKm", 10.0).toFloat(),
+                        syncServerUrl = sObj.optString("syncServerUrl", ""),
+                        syncProfileId = sObj.optString("syncProfileId", "default").ifBlank { "default" },
+                        syncKey = sObj.optString("syncKey", ""),
+                        autoSyncEnabled = sObj.optBoolean("autoSyncEnabled", true),
+                        deviceId = sObj.optString("deviceId", "")
+                    )
+                } else GameSettings()
+
+                val activeShipId = root.optString("activeShipId", "corvette_drifter")
+                    .takeIf { GameCatalog.shipById.containsKey(it) } ?: "corvette_drifter"
+                val sysId = root.optString("currentSystemId", "helios_prime")
+                    .takeIf { GalaxyMap.systemById.containsKey(it) } ?: "helios_prime"
+                val homeId = root.optString("homeCitadelSystemId", "helios_prime")
+                    .takeIf { GalaxyMap.systemById.containsKey(it) } ?: "helios_prime"
+
+                val savedSiteId = root.optString("currentSiteId", "")
+                val savedSiteName = root.optString("currentSiteName", "")
+                val savedFlightMode = runCatching {
+                    FlightMode.valueOf(root.optString("flightMode", FlightMode.IDLE.name))
+                }.getOrDefault(FlightMode.IDLE)
+
+                GameState(
+                    credits = root.optLong("credits", 5_000L),
+                    currentSystemId = sysId,
+                    homeCitadelSystemId = homeId,
+                    currentSiteId = savedSiteId.ifBlank { "station_$sysId" },
+                    currentSiteName = savedSiteName,
+                    flightMode = savedFlightMode,
+                    shipX = root.optDouble("shipX", 0.0).toFloat(),
+                    shipY = root.optDouble("shipY", 0.0).toFloat(),
+                    shipZ = root.optDouble("shipZ", 4.5).toFloat(),
+                    shipYaw = root.optDouble("shipYaw", 0.0).toFloat(),
+                    dronesDeployed = root.optBoolean("dronesDeployed", true),
+                    afkMiningActive = root.optBoolean("afkMiningActive", false),
+                    lastActiveAtMs = root.optLong("lastActiveAtMs", root.optLong("saveUpdatedAtMs", 0L)),
+                    activeShipId = activeShipId,
+                    ownedShipIds = ownedShips,
+                    ownedModuleIds = ownedMods,
+                    shipFittings = fittings,
+                    oreHold = jsonToEnumMap(root.optJSONObject("oreHold")) { OreType.valueOf(it) },
+                    moonHold = jsonToEnumMap(root.optJSONObject("moonHold")) { MoonOreType.valueOf(it) },
+                    lootHold = jsonToEnumMap(root.optJSONObject("lootHold")) { LootItemType.valueOf(it) },
+                    hangarOres = jsonToEnumMap(root.optJSONObject("hangarOres")) { OreType.valueOf(it) },
+                    hangarMinerals = jsonToEnumMap(root.optJSONObject("hangarMinerals")) { MineralType.valueOf(it) },
+                    hangarMoonOres = jsonToEnumMap(root.optJSONObject("hangarMoonOres")) { MoonOreType.valueOf(it) },
+                    hangarLoot = jsonToEnumMap(root.optJSONObject("hangarLoot")) { LootItemType.valueOf(it) },
+                    skillLevels = skills,
+                    activeTrainings = trainings,
+                    manufacturingJobs = mfgJobs,
+                    scannedMoonIds = scannedMoons,
+                    moonExtractors = extractors,
+                    conqueredSystems = conquered,
+                    wealth = wealth,
+                    settings = settings,
+                    saveUpdatedAtMs = root.optLong("saveUpdatedAtMs", 0L),
+                    syncRevision = root.optInt("syncRevision", 0)
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun mergeStates(a: GameState, b: GameState): GameState {
+            val primary = if (b.saveUpdatedAtMs > a.saveUpdatedAtMs) b else a
+
+            val mergedSkills = SkillType.entries.associateWith { st ->
+                maxOf(a.skillLevels[st] ?: 1, b.skillLevels[st] ?: 1)
+            }
+
+            fun <K> mergeMapMax(m1: Map<K, Int>, m2: Map<K, Int>): Map<K, Int> {
+                val keys = m1.keys + m2.keys
+                return keys.associateWith { k -> maxOf(m1[k] ?: 0, m2[k] ?: 0) }.filterValues { it > 0 }
+            }
+
+            val mergedFittings = (a.shipFittings.keys + b.shipFittings.keys).associateWith { shipId ->
+                b.shipFittings[shipId] ?: a.shipFittings[shipId] ?: emptyList()
+            }
+
+            val mergedMoons = (a.moonExtractors.keys + b.moonExtractors.keys).associateWith { moonId ->
+                val exA = a.moonExtractors[moonId]
+                val exB = b.moonExtractors[moonId]
+                when {
+                    exA == null -> exB!!
+                    exB == null -> exA
+                    else -> exA.copy(
+                        level = maxOf(exA.level, exB.level),
+                        storedUnits = maxOf(exA.storedUnits, exB.storedUnits),
+                        lastTickMs = maxOf(exA.lastTickMs, exB.lastTickMs)
+                    )
+                }
+            }
+
+            val mergedConquered = (a.conqueredSystems.keys + b.conqueredSystems.keys).associateWith { sysId ->
+                val csA = a.conqueredSystems[sysId]
+                val csB = b.conqueredSystems[sysId]
+                when {
+                    csA == null -> csB!!
+                    csB == null -> csA
+                    else -> csA.copy(
+                        hasOutpost = csA.hasOutpost || csB.hasOutpost,
+                        oreUpgradeLevel = maxOf(csA.oreUpgradeLevel, csB.oreUpgradeLevel),
+                        anomalyUpgradeLevel = maxOf(csA.anomalyUpgradeLevel, csB.anomalyUpgradeLevel),
+                        defenseLevel = maxOf(csA.defenseLevel, csB.defenseLevel),
+                        lastTaxMs = maxOf(csA.lastTaxMs, csB.lastTaxMs)
+                    )
+                }
+            }
+
+            val now = System.currentTimeMillis()
+            val mergedTrainings = (a.activeTrainings + b.activeTrainings)
+                .filter { it.endsAtMs > now }
+                .distinctBy { it.skill }
+
+            val mergedJobs = (a.manufacturingJobs + b.manufacturingJobs)
+                .distinctBy { it.id }
+
+            val mergedWealth = WealthStats(
+                lifetimeMiningCr = maxOf(a.wealth.lifetimeMiningCr, b.wealth.lifetimeMiningCr),
+                lifetimeRattingCr = maxOf(a.wealth.lifetimeRattingCr, b.wealth.lifetimeRattingCr),
+                lifetimeMoonCr = maxOf(a.wealth.lifetimeMoonCr, b.wealth.lifetimeMoonCr),
+                lifetimeStashCr = maxOf(a.wealth.lifetimeStashCr, b.wealth.lifetimeStashCr),
+                lifetimeConquestCr = maxOf(a.wealth.lifetimeConquestCr, b.wealth.lifetimeConquestCr),
+                lifetimeIndustryCr = maxOf(a.wealth.lifetimeIndustryCr, b.wealth.lifetimeIndustryCr),
+                sessionEarnedCr = maxOf(a.wealth.sessionEarnedCr, b.wealth.sessionEarnedCr),
+                sessionStartMs = minOf(a.wealth.sessionStartMs, b.wealth.sessionStartMs),
+                totalOreMinedM3 = maxOf(a.wealth.totalOreMinedM3, b.wealth.totalOreMinedM3),
+                totalRatsDestroyed = maxOf(a.wealth.totalRatsDestroyed, b.wealth.totalRatsDestroyed),
+                totalStashesCracked = maxOf(a.wealth.totalStashesCracked, b.wealth.totalStashesCracked)
+            )
+
+            return primary.copy(
+                credits = maxOf(a.credits, b.credits),
+                ownedShipIds = a.ownedShipIds + b.ownedShipIds,
+                ownedModuleIds = (a.ownedModuleIds + b.ownedModuleIds).distinct(),
+                shipFittings = mergedFittings,
+                oreHold = mergeMapMax(a.oreHold, b.oreHold),
+                moonHold = mergeMapMax(a.moonHold, b.moonHold),
+                lootHold = mergeMapMax(a.lootHold, b.lootHold),
+                hangarOres = mergeMapMax(a.hangarOres, b.hangarOres),
+                hangarMinerals = mergeMapMax(a.hangarMinerals, b.hangarMinerals),
+                hangarMoonOres = mergeMapMax(a.hangarMoonOres, b.hangarMoonOres),
+                hangarLoot = mergeMapMax(a.hangarLoot, b.hangarLoot),
+                skillLevels = mergedSkills,
+                activeTrainings = mergedTrainings,
+                manufacturingJobs = mergedJobs,
+                scannedMoonIds = a.scannedMoonIds + b.scannedMoonIds,
+                moonExtractors = mergedMoons,
+                conqueredSystems = mergedConquered,
+                wealth = mergedWealth,
+                saveUpdatedAtMs = maxOf(a.saveUpdatedAtMs, b.saveUpdatedAtMs, now),
+                syncRevision = maxOf(a.syncRevision, b.syncRevision),
+                lastActiveAtMs = maxOf(a.lastActiveAtMs, b.lastActiveAtMs, now)
+            )
+        }
+
+        fun computeProgressScore(state: GameState): Long {
+            val shipBonus = (state.ownedShipIds.size - 1).coerceAtLeast(0) * 25_000L
+            val skillBonus = state.skillLevels.values.sumOf { ((it - 1).coerceAtLeast(0)) * 5_000L }
+            val extBonus = state.moonExtractors.size * 50_000L
+            val sovBonus = state.conqueredSystems.size * 200_000L
+            val lifetime = state.wealth.lifetimeMiningCr +
+                state.wealth.lifetimeRattingCr +
+                state.wealth.lifetimeMoonCr +
+                state.wealth.lifetimeStashCr +
+                state.wealth.lifetimeConquestCr +
+                state.wealth.lifetimeIndustryCr
+            val mfgBonus = state.manufacturingJobs.size * 20_000L
+            val cargoCount = state.oreHold.values.sum() +
+                state.moonHold.values.sum() +
+                state.lootHold.values.sum() +
+                state.hangarOres.values.sum() +
+                state.hangarMinerals.values.sum() +
+                state.hangarMoonOres.values.sum() +
+                state.hangarLoot.values.sum()
+            return (state.credits + shipBonus + skillBonus + extBonus + sovBonus + mfgBonus + lifetime + cargoCount * 10L)
+                .coerceAtLeast(0L)
+        }
+
+        fun hasMeaningfulProgress(state: GameState): Boolean {
+            val lifetime = state.wealth.lifetimeMiningCr +
+                state.wealth.lifetimeRattingCr +
+                state.wealth.lifetimeMoonCr +
+                state.wealth.lifetimeStashCr +
+                state.wealth.lifetimeConquestCr +
+                state.wealth.lifetimeIndustryCr
+            return computeProgressScore(state) > 5_000L ||
+                state.ownedShipIds.size > 1 ||
+                lifetime > 0L ||
+                state.activeTrainings.isNotEmpty() ||
+                state.manufacturingJobs.isNotEmpty() ||
+                state.moonExtractors.isNotEmpty() ||
+                state.conqueredSystems.isNotEmpty() ||
+                state.oreHold.isNotEmpty() ||
+                state.hangarOres.isNotEmpty() ||
+                state.hangarMinerals.isNotEmpty() ||
+                state.currentSystemId != "helios_prime"
+        }
+
+        private fun mapToJson(map: Map<String, Int>): JSONObject = JSONObject().apply {
+            map.forEach { (k, v) -> if (v > 0) put(k, v) }
+        }
+
+        private fun <T> jsonToEnumMap(obj: JSONObject?, parser: (String) -> T): Map<T, Int> {
+            if (obj == null) return emptyMap()
+            val out = mutableMapOf<T, Int>()
+            obj.keys().forEach { k ->
+                runCatching { parser(k) }.getOrNull()?.let { key ->
+                    val v = obj.optInt(k, 0)
+                    if (v > 0) out[key] = v
+                }
+            }
+            return out
+        }
+    }
+}

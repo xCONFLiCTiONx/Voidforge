@@ -1,0 +1,399 @@
+package com.xconflict.game.model
+
+enum class EntityType {
+    ASTEROID,
+    PIRATE_RAT,
+    WRECK,
+    STASH,
+    MOON_NODE,
+    SOV_BEACON,
+    STATION,
+    STARGATE,
+    SENTRY_TURRET,
+    WARP_BUBBLE
+}
+
+enum class FlightMode {
+    DOCKED,
+    IDLE,
+    APPROACH,
+    ORBIT,
+    KEEP_AT_RANGE,
+    ALIGNING,
+    WARPING,
+    JUMPING,
+    MANUAL_FORWARD
+}
+
+enum class WarpSiteType {
+    STATION,
+    ASTEROID_BELT,
+    COMBAT_ANOMALY,
+    MOON,
+    STASH_SITE,
+    SOV_CONQUEST,
+    STARGATE
+}
+
+data class WarpSite(
+    val id: String,
+    val name: String,
+    val type: WarpSiteType,
+    val subtitle: String,
+    val distanceAu: Float,
+    val targetSystemId: String? = null,
+    val moonId: String? = null,
+    val difficultyTier: Int = 1,
+    val discovered: Boolean = true
+)
+
+data class SpaceEntity(
+    val id: String,
+    val name: String,
+    val type: EntityType,
+    val x: Float,
+    val y: Float,
+    val z: Float,
+    val radius: Float,
+    val oreType: OreType? = null,
+    val remainingUnits: Int = 0,
+    val maxUnits: Int = 0,
+    val shield: Float = 0f,
+    val maxShield: Float = 0f,
+    val armor: Float = 0f,
+    val maxArmor: Float = 0f,
+    val hull: Float = 0f,
+    val maxHull: Float = 0f,
+    val dps: Float = 0f,
+    val attackRangeKm: Float = 16f,
+    val bountyCr: Long = 0L,
+    val speedMs: Float = 0f,
+    val lootItems: Map<LootItemType, Int> = emptyMap(),
+    val lootCredits: Long = 0L,
+    val crackProgress: Float = 0f, // 0..1 for stashes & sov beacon
+    val moonId: String? = null,
+    val targetSystemId: String? = null,
+    val shipShapeId: Int = 3,
+    val seed: Float = 0f,
+    val scramStrength: Int = 0,
+    val bubbleRadius: Float = 0f
+)
+
+data class FittedModuleState(
+    val slotIndex: Int,
+    val moduleId: String,
+    val active: Boolean = false,
+    val cycleProgress: Float = 0f, // 0..1
+    val targetEntityId: String? = null
+)
+
+data class ActiveBeamVfx(
+    val id: String,
+    val fromX: Float, val fromY: Float, val fromZ: Float,
+    val toX: Float, val toY: Float, val toZ: Float,
+    val r: Float, val g: Float, val b: Float,
+    val width: Float,
+    val isMining: Boolean,
+    val ttl: Float
+)
+
+data class ExplosionVfx(
+    val x: Float, val y: Float, val z: Float,
+    val radius: Float,
+    val r: Float, val g: Float, val b: Float,
+    val age: Float,
+    val maxAge: Float
+)
+
+data class MoonExtractorState(
+    val moonId: String,
+    val systemId: String,
+    val moonName: String,
+    val oreType: MoonOreType,
+    val richness: Float,
+    val level: Int = 1,
+    val storedUnits: Int = 0,
+    val maxStorageUnits: Int = 250,
+    val lastTickMs: Long = System.currentTimeMillis()
+)
+
+data class ConqueredSystemState(
+    val systemId: String,
+    val hasOutpost: Boolean = false,
+    val oreUpgradeLevel: Int = 0,     // 0..3
+    val anomalyUpgradeLevel: Int = 0, // 0..3
+    val defenseLevel: Int = 0,        // 0..3
+    val lastTaxMs: Long = System.currentTimeMillis()
+)
+
+data class SkillTrainingState(
+    val skill: SkillType,
+    val targetLevel: Int,
+    val endsAtMs: Long
+)
+
+data class ManufacturingJob(
+    val id: String,
+    val recipeId: String,
+    val quantity: Int = 1,
+    val startedAtMs: Long = System.currentTimeMillis(),
+    val endsAtMs: Long = System.currentTimeMillis(),
+    val completed: Boolean = false
+)
+
+data class OfflineProgressSummary(
+    val elapsedSeconds: Long,
+    val minedOreM3: Double = 0.0,
+    val minedOreSummary: String? = null,
+    val ratsRepelled: Int = 0,
+    val ratBountiesCr: Long = 0L,
+    val retreatedToCitadel: Boolean = false,
+    val retreatReason: String? = null,
+    val moonOreUnits: Int = 0,
+    val jobsCompleted: Int = 0,
+    val skillsCompleted: List<String> = emptyList(),
+    val sovTaxCr: Long = 0L
+)
+
+data class WealthStats(
+    val lifetimeMiningCr: Long = 0L,
+    val lifetimeRattingCr: Long = 0L,
+    val lifetimeMoonCr: Long = 0L,
+    val lifetimeStashCr: Long = 0L,
+    val lifetimeConquestCr: Long = 0L,
+    val lifetimeIndustryCr: Long = 0L,
+    val sessionEarnedCr: Long = 0L,
+    val sessionStartMs: Long = System.currentTimeMillis(),
+    val totalOreMinedM3: Double = 0.0,
+    val totalRatsDestroyed: Int = 0,
+    val totalStashesCracked: Int = 0
+)
+
+data class GameSettings(
+    val hudScale: Float = 1.05f,       // 0.75f .. 1.75f
+    val targetFps: Int = 60,           // 30 (Eco), 45 (Balanced), 60 (Smooth)
+    val batterySaver: Boolean = true,  // Low-power mode in menus/docked
+    val autoMineNext: Boolean = true,
+    val orbitRangeKm: Float = 10f,
+    val syncServerUrl: String = "",    // User-configured hostname or IP:port (never hardcoded)
+    val syncProfileId: String = "default",
+    val syncKey: String = "",
+    val autoSyncEnabled: Boolean = true,
+    val deviceId: String = ""
+)
+
+data class CombatLogEntry(
+    val timestampMs: Long,
+    val message: String,
+    val colorHex: Long = 0xFFF4F4F5
+)
+
+enum class ActiveOverlay {
+    NONE,
+    STATION,
+    STAR_MAP,
+    SKILLS,
+    MOONS,
+    CONQUEST,
+    WEALTH,
+    CARGO,
+    SETTINGS
+}
+
+data class GameState(
+    val credits: Long = 5_000L,
+    val currentSystemId: String = "helios_prime",
+    val homeCitadelSystemId: String = "helios_prime",
+    val currentSiteId: String = "station_helios_prime",
+    val currentSiteName: String = "Helios Prime Keepstar",
+    val activeShipId: String = "corvette_drifter",
+    val ownedShipIds: Set<String> = setOf("corvette_drifter"),
+    val ownedModuleIds: List<String> = emptyList(),
+    val shipFittings: Map<String, List<String>> = mapOf(
+        "corvette_drifter" to GameCatalog.shipById["corvette_drifter"]!!.defaultModules
+    ),
+    val modules: List<FittedModuleState> = emptyList(),
+    val dronesDeployed: Boolean = true,
+
+    // Ship live telemetry
+    val flightMode: FlightMode = FlightMode.IDLE,
+    val shipX: Float = 0f,
+    val shipY: Float = 0f,
+    val shipZ: Float = 0f,
+    val shipYaw: Float = 0f,
+    val shipSpeedMs: Float = 0f,
+    val shield: Float = 220f,
+    val maxShield: Float = 220f,
+    val armor: Float = 180f,
+    val maxArmor: Float = 180f,
+    val hull: Float = 160f,
+    val maxHull: Float = 160f,
+    val capacitor: Float = 140f,
+    val maxCapacitor: Float = 140f,
+
+    // Warp & Autopilot
+    val alignProgress: Float = 0f,
+    val warpProgress: Float = 0f,
+    val warpDistanceTotalAu: Float = 0f,
+    val warpDistanceRemainingAu: Float = 0f,
+    val warpCurrentSpeedAu: Float = 0f,
+    val warpTargetSiteName: String? = null,
+    val jumpProgress: Float = 0f,
+    val jumpTargetSystemName: String? = null,
+    val autoDockOnArrival: Boolean = false,
+    val autopilotRoute: List<String> = emptyList(),
+    val autopilotActive: Boolean = false,
+
+    // Safety, Cloak & Interdiction
+    val gateCloakRemainingSec: Float = 0f,
+    val isInCitadelTether: Boolean = false,
+    val warpScrambleStrength: Int = 0,
+    val inWarpBubble: Boolean = false,
+    val dangerAlertText: String? = null,
+
+    // Targeting & Scanning
+    val selectedEntityId: String? = null,
+    val lockedEntityIds: List<String> = emptyList(),
+    val scanWaveProgress: Float = -1f, // -1 inactive, 0..1 expanding wave
+
+    // Space contents
+    val warpSites: List<WarpSite> = emptyList(),
+    val entities: List<SpaceEntity> = emptyList(),
+    val beams: List<ActiveBeamVfx> = emptyList(),
+    val explosions: List<ExplosionVfx> = emptyList(),
+
+    // Inventory (Ore Hold on ship + Station Hangar)
+    val oreHold: Map<OreType, Int> = emptyMap(),
+    val moonHold: Map<MoonOreType, Int> = emptyMap(),
+    val lootHold: Map<LootItemType, Int> = emptyMap(),
+    val hangarOres: Map<OreType, Int> = emptyMap(),
+    val hangarMinerals: Map<MineralType, Int> = emptyMap(),
+    val hangarMoonOres: Map<MoonOreType, Int> = emptyMap(),
+    val hangarLoot: Map<LootItemType, Int> = emptyMap(),
+
+    // Progression
+    val skillLevels: Map<SkillType, Int> = SkillType.entries.associateWith { 1 },
+    val activeTrainings: List<SkillTrainingState> = emptyList(),
+    val manufacturingJobs: List<ManufacturingJob> = emptyList(),
+    val scannedMoonIds: Set<String> = emptySet(),
+    val moonExtractors: Map<String, MoonExtractorState> = emptyMap(),
+    val conqueredSystems: Map<String, ConqueredSystemState> = emptyMap(),
+
+    // Offline / AFK Field Persistence
+    val afkMiningActive: Boolean = false,
+    val lastActiveAtMs: Long = 0L,
+    val offlineSummary: OfflineProgressSummary? = null,
+
+    // Wealth, Logs, UI & Cloud Sync
+    val wealth: WealthStats = WealthStats(),
+    val settings: GameSettings = GameSettings(),
+    val logs: List<CombatLogEntry> = emptyList(),
+    val activeOverlay: ActiveOverlay = ActiveOverlay.NONE,
+    val statusToast: String? = null,
+    val saveUpdatedAtMs: Long = 0L,
+    val syncRevision: Int = 0,
+    val syncStatusText: String = "Not configured",
+    val isSyncing: Boolean = false,
+    val lastSyncedAtMs: Long = 0L
+) {
+    val activeShip: ShipDef get() = GameCatalog.shipById[activeShipId] ?: GameCatalog.ships.first()
+    val currentSystem: StarSystemDef get() = GalaxyMap.systemById[currentSystemId] ?: GalaxyMap.systems.first()
+    val activeTraining: SkillTrainingState? get() = activeTrainings.firstOrNull()
+
+    fun maxConcurrentSkillTrainings(): Int =
+        (skillLevels[SkillType.NEURAL_MULTITASKING] ?: 1).coerceIn(1, 5)
+
+    fun maxManufacturingSlots(): Int =
+        (skillLevels[SkillType.MANUFACTURING] ?: 1).coerceIn(1, 5)
+
+    fun manufacturingValueMultiplier(): Double {
+        val lvl = skillLevels[SkillType.MANUFACTURING] ?: 1
+        return 1.0 + (lvl - 1) * 0.10
+    }
+
+    fun manufacturingTimeMultiplier(): Double {
+        val lvl = skillLevels[SkillType.MANUFACTURING] ?: 1
+        return (1.0 - (lvl - 1) * 0.10).coerceAtLeast(0.55)
+    }
+
+    /** Effective drone + tank defense score for holding off belt pirates while AFK mining. */
+    fun beltAfkDefensePower(): Float {
+        if (!dronesDeployed || activeShip.droneBandwidth <= 0) return 0f
+        val droneSkill = 1f + ((skillLevels[SkillType.DRONE_OPS] ?: 1) - 1) * 0.10f
+        val shieldSkill = 1f + ((skillLevels[SkillType.SHIELD_OPS] ?: 1) - 1) * 0.08f
+        val armorSkill = 1f + ((skillLevels[SkillType.ARMOR_OPS] ?: 1) - 1) * 0.08f
+        val droneDps = (26f * activeShip.droneBandwidth * droneSkill) / 2.2f
+        val repSustain = modules.sumOf { m ->
+            val d = GameCatalog.moduleById[m.moduleId]
+            when (d?.category) {
+                ModuleCategory.SHIELD_BOOSTER -> ((d.powerValue * shieldSkill) / d.cycleSeconds.coerceAtLeast(1f)).toDouble()
+                ModuleCategory.ARMOR_REPAIRER -> ((d.powerValue * armorSkill) / d.cycleSeconds.coerceAtLeast(1f)).toDouble()
+                else -> 0.0
+            }
+        }.toFloat()
+        val hullBuffer = (maxShield + maxArmor) / 260f
+        return droneDps * 1.15f + repSustain * 0.35f + hullBuffer
+    }
+
+    fun beltAfkThreatRequired(security: Double = currentSystem.security): Float {
+        val sovDef = conqueredSystems[currentSystemId]?.defenseLevel ?: 0
+        val base = when {
+            security >= 0.5 -> 20f
+            security >= 0.1 -> 55f
+            security >= -0.5 -> 130f
+            else -> 220f
+        }
+        return (base * (1f - sovDef * 0.15f)).coerceAtLeast(10f)
+    }
+
+    fun hasMiningModuleFitted(): Boolean = modules.any { m ->
+        val c = GameCatalog.moduleById[m.moduleId]?.category
+        c == ModuleCategory.MINING_LASER || c == ModuleCategory.STRIP_MINER
+    }
+
+    fun oreHoldUsedM3(): Double {
+        val oreM3 = oreHold.entries.sumOf { (ore, qty) -> ore.volumeM3 * qty }
+        val moonM3 = moonHold.entries.sumOf { (moon, qty) -> moon.volumeM3 * qty }
+        val lootM3 = lootHold.values.sum() * 2.0
+        return oreM3 + moonM3 + lootM3
+    }
+
+    fun oreHoldCapacityM3(): Double {
+        val skillLvl = skillLevels[SkillType.ORE_COMPRESSION] ?: 1
+        return activeShip.oreHoldM3 * (1.0 + (skillLvl - 1) * 0.08)
+    }
+
+    fun playerWarpStability(): Int {
+        val modStab = modules.sumOf { m ->
+            val def = GameCatalog.moduleById[m.moduleId]
+            if (def?.category == ModuleCategory.WARP_STABILIZER) def.powerValue.toInt() else 0
+        }
+        return activeShip.baseWarpStability + modStab
+    }
+
+    fun estimateCargoValue(): Long {
+        val mult = currentSystem.marketPriceMultiplier
+        val oreVal = oreHold.entries.sumOf { (o, q) -> (o.basePrice * q * mult).toLong() }
+        val moonVal = moonHold.entries.sumOf { (m, q) -> (m.basePrice * q * mult).toLong() }
+        val lootVal = lootHold.entries.sumOf { (l, q) -> (l.basePrice * q * mult).toLong() }
+        return oreVal + moonVal + lootVal
+    }
+
+    fun estimateHangarValue(): Long {
+        val oreVal = hangarOres.entries.sumOf { (o, q) -> o.basePrice * q }
+        val minVal = hangarMinerals.entries.sumOf { (m, q) -> m.basePrice * q }
+        val moonVal = hangarMoonOres.entries.sumOf { (m, q) -> m.basePrice * q }
+        val lootVal = hangarLoot.entries.sumOf { (l, q) -> l.basePrice * q }
+        return oreVal + minVal + moonVal + lootVal
+    }
+
+    fun estimateNetWorth(): Long {
+        val shipsVal = ownedShipIds.sumOf { GameCatalog.shipById[it]?.price ?: 0L }
+        val extractorsVal = moonExtractors.values.sumOf { 500_000L * it.level }
+        val sovVal = conqueredSystems.values.sumOf {
+            5_000_000L + (if (it.hasOutpost) 12_000_000L else 0L) +
+                (it.oreUpgradeLevel + it.anomalyUpgradeLevel + it.defenseLevel) * 4_000_000L
+        }
+        return credits + estimateCargoValue() + estimateHangarValue() + shipsVal + extractorsVal + sovVal
+    }
+}

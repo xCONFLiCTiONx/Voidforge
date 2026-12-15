@@ -1,0 +1,1751 @@
+package com.xconflict.game.ui
+
+import com.xconflict.game.engine.formatDuration
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.xconflict.game.engine.GameEngine
+import com.xconflict.game.engine.formatCr
+import com.xconflict.game.engine.formatSec
+import com.xconflict.game.model.*
+import com.xconflict.game.render.ProjectedEntity
+import com.xconflict.game.render.SpaceGLRenderer
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+@Composable
+fun SpaceHud(
+    state: GameState,
+    engine: GameEngine,
+    rendererProvider: () -> SpaceGLRenderer?,
+    onResetCamera: () -> Unit
+) {
+    // 1. Live 3D-Projected Tactical Brackets Layer (in raw pixel space, always behind HUD!)
+    if (state.activeOverlay == ActiveOverlay.NONE && state.flightMode != FlightMode.WARPING && state.flightMode != FlightMode.JUMPING) {
+        TacticalBracketsLayer(
+            state = state,
+            rendererProvider = rendererProvider
+        )
+    }
+
+    if (state.activeOverlay != ActiveOverlay.NONE) return
+
+    val baseDensity = LocalDensity.current
+    val hudScale = state.settings.hudScale.coerceIn(0.75f, 1.75f)
+    var overviewTab by remember { mutableIntStateOf(0) } // 0 = Local, 1 = Warp
+    var overviewFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Ore, 2=Hostiles, 3=Gates/Nav
+    var overviewCollapsed by remember { mutableStateOf(false) }
+
+    val pulseTransition = rememberInfiniteTransition(label = "hudPulse")
+    val pulseAlpha by pulseTransition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulseAlpha"
+    )
+
+    CompositionLocalProvider(
+        LocalDensity provides Density(
+            density = baseDensity.density * hudScale,
+            fontScale = baseDensity.fontScale
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .displayCutoutPadding()
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            // === TOP-LEFT: SCULPTED TELEMETRY POD, STATUS PILL & 2x3 NEOCOM POD ===
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .widthIn(max = 226.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                val secColor = Color(state.currentSystem.securityBand.colorHex)
+                TacticalGlassSurface(
+                    cornerRadius = 10.dp,
+                    accentColor = secColor,
+                    topGlowAlpha = 0.55f,
+                    showCornerTicks = true
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(secColor.copy(alpha = 0.20f), RoundedCornerShape(4.dp))
+                                        .border(1.dp, secColor.copy(alpha = 0.85f), RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 4.5.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = formatSec(state.currentSystem.security),
+                                        color = secColor,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        style = TnumStyle
+                                    )
+                                }
+                                Text(
+                                    text = state.currentSystem.name,
+                                    color = XColors.TextPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (state.conqueredSystems.containsKey(state.currentSystemId)) {
+                                    Text(
+                                        text = "SOV",
+                                        color = XColors.OrangeBright,
+                                        fontSize = 7.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.4.sp,
+                                        modifier = Modifier
+                                            .background(XColors.OrangeTint, RoundedCornerShape(3.dp))
+                                            .border(1.dp, XColors.Orange.copy(alpha = 0.7f), RoundedCornerShape(3.dp))
+                                            .padding(horizontal = 3.5.dp, vertical = 0.5.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = formatCr(state.credits),
+                                color = XColors.Gold,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                style = TnumStyle,
+                                modifier = Modifier.clickable { engine.setOverlay(ActiveOverlay.WEALTH) }
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${state.currentSystem.region} • ${state.currentSiteName}",
+                                color = XColors.TextMuted,
+                                fontSize = 8.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "NW ${formatCr(state.estimateNetWorth())}",
+                                color = XColors.TextSubtle,
+                                fontSize = 7.5.sp,
+                                style = TnumStyle,
+                                modifier = Modifier.clickable { engine.setOverlay(ActiveOverlay.WEALTH) }
+                            )
+                        }
+                    }
+                }
+
+                // Live Safety / Danger / Cloak / Tether / AFK Belt Guard Status Pill
+                val inBelt = state.currentSiteId.startsWith("belt_") && state.flightMode != FlightMode.DOCKED
+                val afkDef = state.beltAfkDefensePower().toInt()
+                val afkThreat = state.beltAfkThreatRequired().toInt()
+                val afkSafe = state.dronesDeployed && afkDef >= afkThreat
+                val statusBadge: Triple<String, Color, Color>? = when {
+                    state.dangerAlertText != null -> Triple(state.dangerAlertText, XColors.Red, XColors.RedTint)
+                    state.isInCitadelTether -> Triple("CITADEL TETHER • SAFE", XColors.Green, XColors.GreenTint)
+                    state.gateCloakRemainingSec > 0f -> Triple("GATE CLOAK ${ceil(state.gateCloakRemainingSec).toInt()}s", XColors.Cyan, XColors.CyanTint)
+                    inBelt && state.hasMiningModuleFitted() && afkSafe -> Triple("AFK MINING SAFE • DRONES GUARD", XColors.Green, XColors.GreenTint)
+                    inBelt && state.hasMiningModuleFitted() -> Triple(
+                        if (!state.dronesDeployed) "DEPLOY DRONES FOR AFK GUARD" else "AFK RISK (DEF $afkDef/$afkThreat)",
+                        XColors.OrangeBright,
+                        XColors.OrangeTint
+                    )
+                    state.currentSystem.security >= 0.5 -> Triple("CONCORD SECURE", XColors.Cyan, XColors.CardGlass)
+                    else -> null
+                }
+                if (statusBadge != null) {
+                    Surface(
+                        color = statusBadge.third.copy(alpha = 0.90f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, statusBadge.second.copy(alpha = 0.85f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .alpha(pulseAlpha)
+                                    .clip(CircleShape)
+                                    .background(statusBadge.second)
+                            )
+                            Text(
+                                text = statusBadge.first,
+                                color = statusBadge.second,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Sleek 2x3 NeoCom Command Pod
+                TacticalGlassSurface(
+                    cornerRadius = 10.dp,
+                    topGlowAlpha = 0.30f
+                ) {
+                    Column(
+                        modifier = Modifier.padding(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) {
+                                engine.setOverlay(ActiveOverlay.STAR_MAP)
+                            }
+                            NeoComItem(Icons.Rounded.Brightness3, "MOONS", XColors.OrangeBright) {
+                                engine.setOverlay(ActiveOverlay.MOONS)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) {
+                                engine.setOverlay(ActiveOverlay.CONQUEST)
+                            }
+                            NeoComItem(
+                                icon = Icons.Rounded.School,
+                                label = if (state.activeTrainings.isNotEmpty()) "SKL ${state.activeTrainings.size}/${state.maxConcurrentSkillTrainings()}" else "SKILLS",
+                                accent = if (state.activeTrainings.isNotEmpty()) XColors.Green else XColors.TextPrimary,
+                                showDot = state.activeTrainings.isNotEmpty()
+                            ) {
+                                engine.setOverlay(ActiveOverlay.SKILLS)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) {
+                                engine.setOverlay(ActiveOverlay.WEALTH)
+                            }
+                            NeoComItem(Icons.Rounded.Settings, "SET", XColors.TextMuted) {
+                                engine.setOverlay(ActiveOverlay.SETTINGS)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // === TOP-CENTER: AUTOPILOT ROUTE RIBBON, OFFLINE REPORT, WARP/JUMP BANNER & LOCKED TARGETS ===
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .widthIn(max = 320.dp)
+                    .padding(top = 1.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                state.offlineSummary?.let { rep ->
+                    TacticalGlassSurface(
+                        cornerRadius = 10.dp,
+                        accentColor = if (rep.retreatedToCitadel) XColors.OrangeBright else XColors.Green,
+                        showCornerTicks = true
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "WELCOME BACK • ${formatDuration(rep.elapsedSeconds)} OFFLINE",
+                                    color = XColors.OrangeBright,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    style = TnumStyle
+                                )
+                                HudPillButton("OK", XColors.Green, XColors.BgDark) {
+                                    engine.dismissOfflineSummary()
+                                }
+                            }
+                            if (rep.minedOreM3 > 0.0) {
+                                Text(
+                                    "AFK Mined: +${rep.minedOreM3.toInt()} m³ (${rep.minedOreSummary ?: "Ore"})",
+                                    color = XColors.Green,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    style = TnumStyle
+                                )
+                            }
+                            if (rep.ratsRepelled > 0) {
+                                Text(
+                                    "Drones repelled ${rep.ratsRepelled} belt pirates (+${formatCr(rep.ratBountiesCr)})",
+                                    color = XColors.Cyan,
+                                    fontSize = 8.5.sp,
+                                    style = TnumStyle
+                                )
+                            }
+                            if (rep.retreatedToCitadel && rep.retreatReason != null) {
+                                Text(rep.retreatReason, color = XColors.OrangeBright, fontSize = 8.sp)
+                            }
+                            if (rep.moonOreUnits > 0) {
+                                Text("Moon Extractors: +${rep.moonOreUnits} units ready", color = XColors.OrangeBright, fontSize = 8.5.sp, style = TnumStyle)
+                            }
+                            if (rep.jobsCompleted > 0) {
+                                Text("Manufacturing: ${rep.jobsCompleted} job(s) ready at Station!", color = XColors.Green, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                            if (rep.skillsCompleted.isNotEmpty()) {
+                                Text("Skills Completed: ${rep.skillsCompleted.joinToString(", ")}", color = XColors.Cyan, fontSize = 8.5.sp)
+                            }
+                            if (rep.sovTaxCr > 0L) {
+                                Text("Sov Taxes: +${formatCr(rep.sovTaxCr)}", color = XColors.OrangeBright, fontSize = 8.5.sp, style = TnumStyle)
+                            }
+                        }
+                    }
+                }
+                if (state.autopilotRoute.isNotEmpty()) {
+                    val nextSysName = GalaxyMap.systemById[state.autopilotRoute.first()]?.name ?: "Next"
+                    TacticalGlassSurface(
+                        cornerRadius = 10.dp,
+                        accentColor = XColors.Orange,
+                        backgroundBrush = Brush.verticalGradient(
+                            listOf(XColors.OrangeTint.copy(alpha = 0.94f), XColors.GlassBottom)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                state.autopilotRoute.take(5).forEach { hopId ->
+                                    val hopSys = GalaxyMap.systemById[hopId]
+                                    Box(
+                                        modifier = Modifier
+                                            .size(5.5.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(hopSys?.securityBand?.colorHex ?: 0xFFA1A1AA))
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "${state.autopilotRoute.size}j → $nextSysName",
+                                color = XColors.OrangeBright,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = TnumStyle,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            HudPillButton(
+                                text = if (state.autopilotActive) "AUTO" else "MANUAL",
+                                bg = if (state.autopilotActive) XColors.Green else XColors.RaisedDark,
+                                fg = if (state.autopilotActive) XColors.BgDark else XColors.TextPrimary,
+                                border = if (state.autopilotActive) XColors.Green else XColors.BorderHover
+                            ) { engine.toggleAutopilot() }
+                            HudPillButton("JUMP", XColors.Orange, XColors.BgDark) {
+                                engine.jumpNextAutopilotHop()
+                            }
+                            HudPillButton("✕", XColors.RaisedDark, XColors.TextMuted, XColors.BorderDark) {
+                                engine.cancelAutopilot()
+                            }
+                        }
+                    }
+                }
+
+                when (state.flightMode) {
+                    FlightMode.ALIGNING -> {
+                        TravelBanner(
+                            title = "ALIGNING • ${(state.alignProgress * 100).toInt()}%",
+                            subtitle = state.warpTargetSiteName ?: "Destination",
+                            progress = state.alignProgress,
+                            accent = XColors.OrangeBright,
+                            bg = XColors.OrangeTint,
+                            actionLabel = "ABORT",
+                            onAction = { engine.cancelWarp() }
+                        )
+                    }
+                    FlightMode.WARPING -> {
+                        TravelBanner(
+                            title = "WARP • ${String.format("%.1f", state.warpDistanceRemainingAu)} AU • ${String.format("%.1f", state.warpCurrentSpeedAu)} AU/s",
+                            subtitle = state.warpTargetSiteName ?: "Destination",
+                            progress = state.warpProgress,
+                            accent = XColors.Cyan,
+                            bg = XColors.CyanTint
+                        )
+                    }
+                    FlightMode.JUMPING -> {
+                        TravelBanner(
+                            title = "STARGATE TRANSIT • ${(state.jumpProgress * 100).toInt()}%",
+                            subtitle = state.jumpTargetSystemName ?: "System",
+                            progress = state.jumpProgress,
+                            accent = XColors.OrangeBright,
+                            bg = XColors.CyanTint
+                        )
+                    }
+                    else -> {}
+                }
+
+                if (state.lockedEntityIds.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(state.lockedEntityIds) { id ->
+                            val e = state.entities.firstOrNull { it.id == id } ?: return@items
+                            val selected = state.selectedEntityId == id
+                            LockedTargetMedallion(
+                                entity = e,
+                                selected = selected,
+                                onSelect = { engine.selectEntity(id) },
+                                onUnlock = { engine.toggleLockEntity(id) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // === TOP-RIGHT: SCANNER & CITADEL DOCK BUTTONS ===
+            Row(
+                modifier = Modifier.align(Alignment.TopEnd),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val scanning = state.scanWaveProgress >= 0f
+                HudIconPillButton(
+                    icon = Icons.Rounded.Radar,
+                    text = if (scanning) "SCANNING" else "SCAN",
+                    bg = XColors.CyanTint.copy(alpha = 0.92f),
+                    fg = XColors.Cyan,
+                    border = if (scanning) XColors.Cyan else XColors.Cyan.copy(alpha = 0.72f)
+                ) { engine.triggerSystemScan() }
+
+                val atCitadel = state.currentSiteId.startsWith("station_")
+                val disrupted = !state.isInCitadelTether && (state.warpScrambleStrength > state.playerWarpStability() || state.inWarpBubble)
+                val dockBg = when {
+                    disrupted -> XColors.RedTint
+                    atCitadel -> XColors.GreenTint
+                    else -> XColors.CyanTint
+                }
+                val dockFg = when {
+                    disrupted -> XColors.Red
+                    atCitadel -> XColors.Green
+                    else -> XColors.Cyan
+                }
+                val dockLabel = when {
+                    disrupted -> "SCRAMBLED"
+                    atCitadel -> "DOCK CITADEL"
+                    else -> "WARP & DOCK"
+                }
+                HudIconPillButton(
+                    icon = Icons.Rounded.HomeWork,
+                    text = dockLabel,
+                    bg = dockBg.copy(alpha = 0.92f),
+                    fg = dockFg,
+                    border = dockFg
+                ) { engine.dockAtCurrentStation() }
+            }
+
+            // === RIGHT SIDE: TRANSLUCENT OVERVIEW & WARP PANEL ===
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(top = 32.dp, bottom = 54.dp)
+                    .width(if (overviewCollapsed) 34.dp else 198.dp)
+                    .fillMaxHeight()
+            ) {
+                TacticalGlassSurface(
+                    cornerRadius = 11.dp,
+                    accentColor = if (overviewCollapsed) XColors.Orange else null,
+                    showCornerTicks = !overviewCollapsed,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    if (overviewCollapsed) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable { overviewCollapsed = false },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Rounded.ChevronLeft, null, tint = XColors.OrangeBright, modifier = Modifier.size(18.dp))
+                                Text("OVW", color = XColors.OrangeBright, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp)
+                            }
+                        }
+                    } else {
+                        Column(modifier = Modifier.fillMaxSize().padding(7.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OverviewTabButton("LOCAL (${state.entities.size})", overviewTab == 0, Modifier.weight(1f)) {
+                                    overviewTab = 0
+                                }
+                                OverviewTabButton("WARP", overviewTab == 1, Modifier.weight(1f)) {
+                                    overviewTab = 1
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = "Collapse",
+                                    tint = XColors.TextMuted,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .clickable { overviewCollapsed = true }
+                                )
+                            }
+
+                            if (overviewTab == 0) {
+                                Spacer(Modifier.height(4.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    listOf("ALL", "ORE", "HOSTILES", "NAV").forEachIndexed { idx, lbl ->
+                                        val active = overviewFilter == idx
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(5.dp))
+                                                .background(if (active) XColors.OrangeTint else Color(0x80181D2B))
+                                                .border(1.dp, if (active) XColors.Orange.copy(alpha = 0.85f) else Color(0x18FFFFFF), RoundedCornerShape(5.dp))
+                                                .clickable { overviewFilter = idx }
+                                                .padding(vertical = 2.5.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = lbl,
+                                                color = if (active) XColors.OrangeBright else XColors.TextSubtle,
+                                                fontSize = 7.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.3.sp
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(5.dp))
+
+                                val filteredEntities = remember(state.entities, overviewFilter) {
+                                    when (overviewFilter) {
+                                        1 -> state.entities.filter { it.type == EntityType.ASTEROID || it.type == EntityType.MOON_NODE }
+                                        2 -> state.entities.filter { it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE }
+                                        3 -> state.entities.filter {
+                                            it.type == EntityType.STATION || it.type == EntityType.STARGATE ||
+                                                it.type == EntityType.STASH || it.type == EntityType.WRECK || it.type == EntityType.SOV_BEACON
+                                        }
+                                        else -> state.entities
+                                    }
+                                }
+
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.5.dp)
+                                ) {
+                                    items(filteredEntities, key = { it.id }) { entity ->
+                                        val distKm = hypot(entity.x - state.shipX, entity.z - state.shipZ) * 1.6f
+                                        OverviewEntityRow(
+                                            entity = entity,
+                                            distKm = distKm,
+                                            isSelected = state.selectedEntityId == entity.id,
+                                            isLocked = entity.id in state.lockedEntityIds,
+                                            onClick = { engine.selectEntity(entity.id) }
+                                        )
+                                    }
+                                }
+
+                                val sel = state.entities.firstOrNull { it.id == state.selectedEntityId }
+                                if (sel != null) {
+                                    HorizontalDivider(color = XColors.BorderDark, modifier = Modifier.padding(vertical = 4.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        val isLocked = sel.id in state.lockedEntityIds
+                                        HudActionSmall(
+                                            if (isLocked) "UNLOCK" else "LOCK",
+                                            if (isLocked) XColors.OrangeTint else XColors.RaisedDark,
+                                            if (isLocked) XColors.OrangeBright else XColors.TextPrimary,
+                                            Modifier.weight(1f)
+                                        ) { engine.toggleLockEntity(sel.id) }
+
+                                        HudActionSmall("ORBIT", XColors.RaisedDark, XColors.TextPrimary, Modifier.weight(1f)) {
+                                            engine.setFlightMode(FlightMode.ORBIT)
+                                        }
+
+                                        val ctxLabel = when (sel.type) {
+                                            EntityType.WRECK -> "LOOT"
+                                            EntityType.STASH -> "CRACK"
+                                            EntityType.SOV_BEACON -> "CLAIM"
+                                            EntityType.STATION -> "DOCK"
+                                            EntityType.STARGATE -> "JUMP"
+                                            EntityType.MOON_NODE -> "MOON"
+                                            else -> "APPR"
+                                        }
+                                        HudActionSmall(ctxLabel, XColors.Orange, XColors.BgDark, Modifier.weight(1f)) {
+                                            if (sel.type == EntityType.ASTEROID || sel.type == EntityType.PIRATE_RAT || sel.type == EntityType.WARP_BUBBLE) {
+                                                engine.setFlightMode(FlightMode.APPROACH)
+                                            } else {
+                                                engine.interactWithEntity(sel.id)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Spacer(Modifier.height(5.dp))
+                                val visibleSites = state.warpSites.filter { it.discovered }
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.5.dp)
+                                ) {
+                                    items(visibleSites, key = { it.id }) { site ->
+                                        WarpSiteRow(
+                                            site = site,
+                                            isCurrent = site.id == state.currentSiteId,
+                                            onWarp = { engine.warpToSite(site.id) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // === BOTTOM BAR: LEFT LOG/CARGO + CENTER SHIP CONSOLE + RIGHT MODULE RACK (HUGGING SHIP CONSOLE) ===
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.BottomStart
+                ) {
+                    Column(
+                        modifier = Modifier.widthIn(max = 222.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val cargoPct = (state.oreHoldUsedM3() / state.oreHoldCapacityM3().coerceAtLeast(1.0) * 100).toInt()
+                            HudIconPillButton(
+                                icon = Icons.Rounded.Inventory2,
+                                text = "CARGO $cargoPct%",
+                                bg = XColors.CardGlass,
+                                fg = if (cargoPct >= 90) XColors.Red else XColors.OrangeBright,
+                                border = if (cargoPct >= 90) XColors.Red.copy(alpha = 0.8f) else XColors.BorderHover
+                            ) { engine.setOverlay(ActiveOverlay.CARGO) }
+                            HudPillButton("CAM", XColors.CardGlass, XColors.TextMuted, XColors.BorderDark) {
+                                onResetCamera()
+                            }
+                            HudPillButton("Z-", XColors.CardGlass, XColors.TextMuted, XColors.BorderDark) {
+                                rendererProvider()?.let { r ->
+                                    r.targetDist = (r.targetDist + 3.0f).coerceIn(4.5f, 42.0f)
+                                }
+                            }
+                            HudPillButton("Z+", XColors.CardGlass, XColors.OrangeBright, XColors.BorderDark) {
+                                rendererProvider()?.let { r ->
+                                    r.targetDist = (r.targetDist - 3.0f).coerceIn(4.5f, 42.0f)
+                                }
+                            }
+                        }
+                        TacticalGlassSurface(cornerRadius = 8.dp, topGlowAlpha = 0.25f) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp),
+                                verticalArrangement = Arrangement.spacedBy(1.5.dp)
+                            ) {
+                                state.logs.take(2).forEach { entry ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(4.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(entry.colorHex))
+                                        )
+                                        Text(
+                                            text = entry.message,
+                                            color = Color(entry.colorHex),
+                                            fontSize = 7.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Center: Sculpted Radial Ship Console
+                ShipStatusWheel(
+                    state = state,
+                    onBurnForward = { engine.burnForward(rendererProvider()?.targetYaw) },
+                    onStop = { engine.setFlightMode(FlightMode.IDLE) }
+                )
+
+                // Right: Luminous Holographic Module Rack starting immediately beside Ship Console
+                LazyRow(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(bottom = 1.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.Start),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    if (state.activeShip.droneBandwidth > 0) {
+                        item(key = "drn") {
+                            ModuleButton(
+                                icon = Icons.Rounded.FlightTakeoff,
+                                label = "DRN",
+                                active = state.dronesDeployed,
+                                progress = if (state.dronesDeployed) 1f else 0f,
+                                accent = XColors.Cyan,
+                                onClick = { engine.toggleDrones() }
+                            )
+                        }
+                    }
+                    items(state.modules.filter { (GameCatalog.moduleById[it.moduleId]?.cycleSeconds ?: 0f) > 0f }, key = { it.slotIndex }) { mod ->
+                        val def = GameCatalog.moduleById[mod.moduleId] ?: return@items
+                        val (accent, icon) = when (def.category) {
+                            ModuleCategory.MINING_LASER, ModuleCategory.STRIP_MINER -> XColors.Orange to Icons.Rounded.Bolt
+                            ModuleCategory.TURRET -> XColors.Red to Icons.Rounded.GpsFixed
+                            ModuleCategory.MISSILE -> XColors.Red to Icons.Rounded.RocketLaunch
+                            ModuleCategory.SHIELD_BOOSTER -> XColors.Cyan to Icons.Rounded.Security
+                            ModuleCategory.ARMOR_REPAIRER -> XColors.OrangeBright to Icons.Rounded.Build
+                            ModuleCategory.AUTO_LOOT -> XColors.Cyan to Icons.Rounded.Archive
+                            ModuleCategory.AFTERBURNER, ModuleCategory.MICROWARPDRIVE -> XColors.Cyan to Icons.Rounded.Speed
+                            ModuleCategory.CAP_BATTERY -> XColors.Green to Icons.Rounded.BatteryChargingFull
+                            ModuleCategory.STASH_ANALYZER -> XColors.Purple to Icons.Rounded.Memory
+                            ModuleCategory.ENTOSIS_LINK -> XColors.Orange to Icons.Rounded.Flag
+                            else -> XColors.Purple to Icons.Rounded.Adjust
+                        }
+                        ModuleButton(
+                            icon = icon,
+                            label = def.shortName,
+                            active = mod.active,
+                            progress = mod.cycleProgress,
+                            accent = accent,
+                            onClick = { engine.toggleModule(mod.slotIndex) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TacticalBracketsLayer(
+    state: GameState,
+    rendererProvider: () -> SpaceGLRenderer?
+) {
+    var projected by remember { mutableStateOf<List<ProjectedEntity>>(emptyList()) }
+    LaunchedEffect(rendererProvider) {
+        while (true) {
+            delay(33L) // ~30 Hz battery-friendly bracket refresh instead of 60-120 Hz VSync recomposition
+            val latest = rendererProvider()?.projectedEntities ?: emptyList()
+            val changed = latest.size != projected.size || latest.indices.any { i ->
+                val a = latest[i]; val b = projected[i]
+                a.id != b.id || a.inFront != b.inFront || abs(a.screenX - b.screenX) > 0.75f || abs(a.screenY - b.screenY) > 0.75f
+            }
+            if (changed) {
+                projected = latest
+            }
+        }
+    }
+
+    val labelPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 20f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+    }
+    val subPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 15.5f
+        }
+    }
+
+    val entityMap = remember(state.entities) { state.entities.associateBy { it.id } }
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        for (p in projected) {
+            if (!p.inFront) continue
+            val e = entityMap[p.id] ?: continue
+            val isSelected = e.id == state.selectedEntityId
+            val isLocked = e.id in state.lockedEntityIds
+
+            val color = when (e.type) {
+                EntityType.ASTEROID -> Color(e.oreType?.colorHex ?: 0xFFFAAD3F)
+                EntityType.PIRATE_RAT -> XColors.Red
+                EntityType.STATION -> XColors.Green
+                EntityType.STARGATE -> XColors.Cyan
+                EntityType.SENTRY_TURRET -> XColors.Cyan
+                EntityType.WARP_BUBBLE -> XColors.BubblePink
+                EntityType.STASH -> XColors.Cyan
+                EntityType.MOON_NODE -> XColors.OrangeBright
+                EntityType.SOV_BEACON -> XColors.Purple
+                EntityType.WRECK -> XColors.TextMuted
+            }
+
+            val cx = p.screenX
+            val cy = p.screenY
+            val sz = if (e.type == EntityType.STATION || e.type == EntityType.STARGATE) 17f else 11.5f
+
+            // Subtle dark halo behind reticle so it stays sharp against bright nebulas
+            drawCircle(
+                color = Color(0x66060910),
+                radius = sz + 4f,
+                center = Offset(cx, cy)
+            )
+
+            when (e.type) {
+                EntityType.PIRATE_RAT -> {
+                    val path = Path().apply {
+                        moveTo(cx, cy - sz)
+                        lineTo(cx + sz, cy + sz * 0.72f)
+                        lineTo(cx, cy + sz * 0.22f)
+                        lineTo(cx - sz, cy + sz * 0.72f)
+                        close()
+                    }
+                    drawPath(path, color.copy(alpha = 0.92f), style = Stroke(2.4f))
+                }
+                EntityType.STATION, EntityType.STARGATE -> {
+                    drawRect(
+                        color = color.copy(alpha = 0.90f),
+                        topLeft = Offset(cx - sz, cy - sz),
+                        size = Size(sz * 2, sz * 2),
+                        style = Stroke(2.4f)
+                    )
+                    drawRect(
+                        color = color.copy(alpha = 0.40f),
+                        topLeft = Offset(cx - sz * 0.55f, cy - sz * 0.55f),
+                        size = Size(sz * 1.1f, sz * 1.1f),
+                        style = Stroke(1.4f)
+                    )
+                }
+                else -> {
+                    val path = Path().apply {
+                        moveTo(cx, cy - sz)
+                        lineTo(cx + sz, cy)
+                        lineTo(cx, cy + sz)
+                        lineTo(cx - sz, cy)
+                        close()
+                    }
+                    drawPath(path, color.copy(alpha = 0.85f), style = Stroke(2.1f))
+                }
+            }
+
+            // Crisp tactical corner brackets on selected or locked entities
+            if (isSelected || isLocked) {
+                val br = sz + 11f
+                val corner = 9f
+                val brCol = if (isLocked) XColors.Orange else Color.White
+                val sw = if (isLocked) 3.2f else 2.2f
+                drawLine(brCol, Offset(cx - br, cy - br), Offset(cx - br + corner, cy - br), sw)
+                drawLine(brCol, Offset(cx - br, cy - br), Offset(cx - br, cy - br + corner), sw)
+                drawLine(brCol, Offset(cx + br, cy - br), Offset(cx + br - corner, cy - br), sw)
+                drawLine(brCol, Offset(cx + br, cy - br), Offset(cx + br, cy - br + corner), sw)
+                drawLine(brCol, Offset(cx - br, cy + br), Offset(cx - br + corner, cy + br), sw)
+                drawLine(brCol, Offset(cx - br, cy + br), Offset(cx - br, cy + br - corner), sw)
+                drawLine(brCol, Offset(cx + br, cy + br), Offset(cx + br - corner, cy + br), sw)
+                drawLine(brCol, Offset(cx + br, cy + br), Offset(cx + br, cy + br - corner), sw)
+            }
+
+            val showLabel = isSelected || isLocked ||
+                e.type == EntityType.STATION || e.type == EntityType.STARGATE ||
+                e.type == EntityType.PIRATE_RAT || e.type == EntityType.WARP_BUBBLE || e.type == EntityType.SOV_BEACON
+
+            if (showLabel) {
+                val distKm = (p.distWorld * 1.6f).toInt()
+                val shortName = if (e.name.length > 22) e.name.take(20) + "…" else e.name
+                val extra = if (e.scramStrength > 0) " • SCRAM" else ""
+                val textW = labelPaint.measureText(shortName).coerceAtLeast(98f)
+                val safeLeft = (size.width - 248.dp.toPx() - textW).coerceAtLeast(80f)
+                val lx = (cx + sz + 14f).coerceIn(18f, safeLeft)
+                val ly = cy.coerceIn(72f, size.height - 92f)
+
+                drawRoundRect(
+                    color = Color(0xCC080C14),
+                    topLeft = Offset(lx - 10f, ly - 24f),
+                    size = Size(textW + 20f, 48f),
+                    cornerRadius = CornerRadius(9f, 9f)
+                )
+                drawRoundRect(
+                    color = color.copy(alpha = 0.42f),
+                    topLeft = Offset(lx - 10f, ly - 24f),
+                    size = Size(textW + 20f, 48f),
+                    cornerRadius = CornerRadius(9f, 9f),
+                    style = Stroke(1.3f)
+                )
+                // Left colored tactical bar inside floating tag
+                drawLine(
+                    color = color,
+                    start = Offset(lx - 5f, ly - 17f),
+                    end = Offset(lx - 5f, ly + 17f),
+                    strokeWidth = 3f,
+                    cap = StrokeCap.Round
+                )
+                labelPaint.color = android.graphics.Color.argb(
+                    248,
+                    (color.red * 255).toInt(),
+                    (color.green * 255).toInt(),
+                    (color.blue * 255).toInt()
+                )
+                subPaint.color = android.graphics.Color.argb(220, 214, 220, 232)
+                drawContext.canvas.nativeCanvas.drawText(shortName, lx + 2f, ly - 3f, labelPaint)
+                drawContext.canvas.nativeCanvas.drawText("${distKm}km$extra", lx + 2f, ly + 17f, subPaint)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TravelBanner(
+    title: String,
+    subtitle: String,
+    progress: Float,
+    accent: Color,
+    bg: Color,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    TacticalGlassSurface(
+        cornerRadius = 11.dp,
+        accentColor = accent,
+        backgroundBrush = Brush.verticalGradient(listOf(bg.copy(alpha = 0.92f), XColors.GlassBottom)),
+        modifier = Modifier.widthIn(min = 220.dp, max = 310.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        color = accent,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TnumStyle
+                    )
+                    Text(
+                        text = subtitle,
+                        color = XColors.TextPrimary,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (actionLabel != null && onAction != null) {
+                    HudPillButton(actionLabel, XColors.RedTint, XColors.Red, XColors.Red, onAction)
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color(0xFF080B10))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(progress.coerceIn(0.02f, 1f))
+                        .background(
+                            Brush.horizontalGradient(listOf(accent.copy(alpha = 0.65f), accent))
+                        )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NeoComItem(
+    icon: ImageVector,
+    label: String,
+    accent: Color,
+    showDot: Boolean = false,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .width(36.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(Color(0x66161C2B))
+            .border(0.8.dp, Color(0x1EFFFFFF), RoundedCornerShape(7.dp))
+            .clickable { onClick() }
+            .padding(vertical = 3.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.5.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(12.dp))
+                if (showDot) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(XColors.Green)
+                            .align(Alignment.TopEnd)
+                    )
+                }
+            }
+            Text(
+                text = label,
+                color = XColors.TextMuted,
+                fontSize = 6.2.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.4.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShipStatusWheel(
+    state: GameState,
+    modifier: Modifier = Modifier,
+    onBurnForward: () -> Unit,
+    onStop: () -> Unit
+) {
+    val shieldFrac = (state.shield / state.maxShield.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val armorFrac = (state.armor / state.maxArmor.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val hullFrac = (state.hull / state.maxHull.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val capFrac = (state.capacitor / state.maxCapacitor.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val oreFrac = (state.oreHoldUsedM3() / state.oreHoldCapacityM3().coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f)
+
+    TacticalGlassSurface(
+        cornerRadius = 15.dp,
+        accentColor = if (state.flightMode == FlightMode.WARPING) XColors.Cyan else XColors.Orange,
+        topGlowAlpha = 0.42f,
+        showCornerTicks = true,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Concentric Radial Shield / Armor / Hull Gauge + STOP Core & FWD Button
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clickable { onStop() },
+                    contentAlignment = Alignment.Center
+                ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokeW = 3.5.dp.toPx()
+                    val rOuter = size.width * 0.5f
+
+                    // Subtle outer compass ticks
+                    for (t in 0..8) {
+                        val a = Math.toRadians(145.0 + t * (250.0 / 8.0))
+                        val ca = cos(a).toFloat(); val sa = sin(a).toFloat()
+                        drawLine(
+                            color = Color(0x36FFFFFF),
+                            start = Offset(rOuter + ca * (rOuter - 1f), rOuter + sa * (rOuter - 1f)),
+                            end = Offset(rOuter + ca * (rOuter + 2.5f), rOuter + sa * (rOuter + 2.5f)),
+                            strokeWidth = 1.2f
+                        )
+                    }
+
+                    // Shield Arc (Cyan + soft glow)
+                    drawArc(Color(0xFF141B29), 145f, 250f, false, style = Stroke(strokeW, cap = StrokeCap.Round))
+                    drawArc(XColors.Cyan.copy(alpha = 0.25f), 145f, 250f * shieldFrac, false, style = Stroke(strokeW * 2.1f, cap = StrokeCap.Round))
+                    drawArc(XColors.Cyan, 145f, 250f * shieldFrac, false, style = Stroke(strokeW, cap = StrokeCap.Round))
+
+                    // Armor Arc (Amber + soft glow)
+                    val pad1 = 5.2.dp.toPx()
+                    drawArc(
+                        Color(0xFF141B29), 145f, 250f, false,
+                        topLeft = Offset(pad1, pad1),
+                        size = Size(size.width - pad1 * 2, size.height - pad1 * 2),
+                        style = Stroke(strokeW, cap = StrokeCap.Round)
+                    )
+                    drawArc(
+                        XColors.OrangeBright.copy(alpha = 0.22f), 145f, 250f * armorFrac, false,
+                        topLeft = Offset(pad1, pad1),
+                        size = Size(size.width - pad1 * 2, size.height - pad1 * 2),
+                        style = Stroke(strokeW * 1.9f, cap = StrokeCap.Round)
+                    )
+                    drawArc(
+                        XColors.OrangeBright, 145f, 250f * armorFrac, false,
+                        topLeft = Offset(pad1, pad1),
+                        size = Size(size.width - pad1 * 2, size.height - pad1 * 2),
+                        style = Stroke(strokeW, cap = StrokeCap.Round)
+                    )
+
+                    // Hull Arc (Red)
+                    val pad2 = 10.4.dp.toPx()
+                    drawArc(
+                        Color(0xFF141B29), 145f, 250f, false,
+                        topLeft = Offset(pad2, pad2),
+                        size = Size(size.width - pad2 * 2, size.height - pad2 * 2),
+                        style = Stroke(strokeW, cap = StrokeCap.Round)
+                    )
+                    drawArc(
+                        XColors.Red, 145f, 250f * hullFrac, false,
+                        topLeft = Offset(pad2, pad2),
+                        size = Size(size.width - pad2 * 2, size.height - pad2 * 2),
+                        style = Stroke(strokeW, cap = StrokeCap.Round)
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "${(capFrac * 100).toInt()}%",
+                        color = XColors.OrangeBright,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        style = TnumStyle
+                    )
+                    Text(
+                        text = "STOP",
+                        color = XColors.TextMuted,
+                        fontSize = 6.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.5.sp
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (state.flightMode == FlightMode.MANUAL_FORWARD) XColors.OrangeTint else Color(0x80181D2B))
+                    .border(1.dp, if (state.flightMode == FlightMode.MANUAL_FORWARD) XColors.OrangeBright else Color(0x28FFFFFF), RoundedCornerShape(6.dp))
+                    .clickable { onBurnForward() }
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        Icons.Rounded.RocketLaunch,
+                        contentDescription = "Burn Forward",
+                        tint = if (state.flightMode == FlightMode.MANUAL_FORWARD) XColors.OrangeBright else XColors.TextPrimary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "FWD",
+                        color = if (state.flightMode == FlightMode.MANUAL_FORWARD) XColors.OrangeBright else XColors.TextPrimary,
+                        fontSize = 7.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.4.sp
+                    )
+                }
+            }
+        }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = state.activeShip.name,
+                        color = XColors.TextPrimary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = state.activeShip.shipClass.label.uppercase(),
+                        color = XColors.OrangeBright,
+                        fontSize = 6.8.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.4.sp,
+                        modifier = Modifier
+                            .background(XColors.OrangeTint, RoundedCornerShape(4.dp))
+                            .border(0.8.dp, XColors.Orange.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 4.dp, vertical = 0.5.dp)
+                    )
+                }
+                val speedText = if (state.flightMode == FlightMode.WARPING) {
+                    "${String.format("%.1f", state.warpCurrentSpeedAu)} AU/s"
+                } else {
+                    "${state.shipSpeedMs.toInt()} m/s"
+                }
+                val modeColor = when (state.flightMode) {
+                    FlightMode.WARPING, FlightMode.JUMPING -> XColors.Cyan
+                    FlightMode.ORBIT, FlightMode.APPROACH -> XColors.Green
+                    FlightMode.ALIGNING -> XColors.OrangeBright
+                    else -> XColors.TextMuted
+                }
+                Text(
+                    text = "$speedText • ${state.flightMode.name}",
+                    color = modeColor,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = TnumStyle
+                )
+                // Luminous 10-cell Capacitor Energy Bar
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text("CAP", color = XColors.Orange, fontSize = 7.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.4.sp)
+                    val litCells = (capFrac * 10f).toInt()
+                    for (c in 0 until 10) {
+                        val lit = c < litCells
+                        Box(
+                            modifier = Modifier
+                                .width(6.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(1.5.dp))
+                                .background(
+                                    if (lit) {
+                                        Brush.verticalGradient(listOf(XColors.Gold, XColors.Orange))
+                                    } else {
+                                        Brush.verticalGradient(listOf(Color(0xFF141925), Color(0xFF0E121B)))
+                                    }
+                                )
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text("ORE", color = XColors.OrangeBright, fontSize = 7.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.4.sp)
+                    Box(
+                        modifier = Modifier
+                            .width(66.dp)
+                            .height(4.5.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color(0xFF0D111A))
+                            .border(0.5.dp, Color(0x22FFFFFF), RoundedCornerShape(3.dp))
+                    ) {
+                        val barCol = if (oreFrac > 0.9f) XColors.Red else XColors.Orange
+                        if (oreFrac > 0.005f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(oreFrac)
+                                    .background(Brush.horizontalGradient(listOf(barCol.copy(alpha = 0.7f), barCol)))
+                            )
+                        }
+                    }
+                    Text(
+                        text = "${state.oreHoldUsedM3().toInt()}/${state.oreHoldCapacityM3().toInt()}m³",
+                        color = XColors.TextMuted,
+                        fontSize = 7.sp,
+                        style = TnumStyle
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModuleButton(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    progress: Float,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(
+                if (active) {
+                    Brush.radialGradient(listOf(accent.copy(alpha = 0.34f), Color(0xCC0A0E17)))
+                } else {
+                    Brush.radialGradient(listOf(Color(0xCC131926), Color(0xDD080B12)))
+                }
+            )
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val sw = 2.6.dp.toPx()
+            val inset = 2.dp.toPx()
+            val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
+            val topLeft = Offset(inset, inset)
+
+            // Outer ambient glow ring when active
+            if (active) {
+                drawCircle(
+                    color = accent.copy(alpha = 0.22f),
+                    radius = size.width * 0.48f,
+                    style = Stroke(4.dp.toPx())
+                )
+            }
+            drawArc(
+                color = if (active) accent.copy(alpha = 0.32f) else Color(0x30FFFFFF),
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(sw)
+            )
+            if (active) {
+                val sweep = 360f * progress.coerceIn(0.08f, 1f)
+                drawArc(
+                    color = accent,
+                    startAngle = -90f,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(sw, cap = StrokeCap.Round)
+                )
+                // Bright leading head pip
+                val endRad = Math.toRadians((-90f + sweep).toDouble())
+                val r = arcSize.width * 0.5f
+                val cx = size.width * 0.5f + cos(endRad).toFloat() * r
+                val cy = size.height * 0.5f + sin(endRad).toFloat() * r
+                drawCircle(Color.White, radius = 2.dp.toPx(), center = Offset(cx, cy))
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (active) accent else XColors.TextMuted,
+                modifier = Modifier.size(14.5.dp)
+            )
+            Text(
+                text = label,
+                color = if (active) XColors.TextPrimary else XColors.TextSubtle,
+                fontSize = 6.8.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.3.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun LockedTargetMedallion(
+    entity: SpaceEntity,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onUnlock: () -> Unit
+) {
+    TacticalGlassSurface(
+        cornerRadius = 10.dp,
+        accentColor = if (selected) XColors.Orange else null,
+        backgroundBrush = Brush.verticalGradient(
+            if (selected) listOf(XColors.OrangeTint.copy(alpha = 0.94f), XColors.GlassBottom)
+            else listOf(XColors.GlassTop, XColors.GlassBottom)
+        ),
+        modifier = Modifier.clickable { onSelect() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (entity.type == EntityType.PIRATE_RAT || entity.type == EntityType.WARP_BUBBLE) {
+                val sh = (entity.shield / entity.maxShield.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                val ar = (entity.armor / entity.maxArmor.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                val hu = (entity.hull / entity.maxHull.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                Canvas(modifier = Modifier.size(21.dp)) {
+                    drawArc(XColors.Cyan, -90f, 360f * sh, false, style = Stroke(2.3f))
+                    drawArc(XColors.OrangeBright, -90f, 360f * ar, false, topLeft = Offset(3f, 3f), size = Size(size.width - 6f, size.height - 6f), style = Stroke(2.3f))
+                    drawArc(XColors.Red, -90f, 360f * hu, false, topLeft = Offset(6f, 6f), size = Size(size.width - 12f, size.height - 12f), style = Stroke(2.3f))
+                }
+            }
+            Column {
+                Text(
+                    text = entity.name,
+                    color = XColors.TextPrimary,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                when (entity.type) {
+                    EntityType.ASTEROID -> {
+                        Text(
+                            text = "${entity.remainingUnits} units",
+                            color = Color(entity.oreType?.colorHex ?: 0xFFFAAD3F),
+                            fontSize = 8.sp,
+                            style = TnumStyle
+                        )
+                    }
+                    EntityType.PIRATE_RAT -> {
+                        val hpPct = (((entity.shield + entity.armor + entity.hull) /
+                            (entity.maxShield + entity.maxArmor + entity.maxHull).coerceAtLeast(1f)) * 100).toInt()
+                        Text(
+                            text = if (entity.scramStrength > 0) "HP $hpPct% • SCRAM" else "HP $hpPct%",
+                            color = XColors.Red,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            style = TnumStyle
+                        )
+                    }
+                    EntityType.WARP_BUBBLE -> {
+                        val maxHp = (entity.maxShield + entity.maxArmor + entity.maxHull).coerceAtLeast(1f)
+                        val curHp = entity.shield + entity.armor + entity.hull
+                        val hpPct = ((curHp / maxHp) * 100).toInt()
+                        Text(
+                            text = "HP $hpPct% • BUBBLE",
+                            color = XColors.BubblePink,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            style = TnumStyle
+                        )
+                    }
+                    else -> {
+                        Text("${(entity.crackProgress * 100).toInt()}%", color = XColors.Cyan, fontSize = 8.sp, style = TnumStyle)
+                    }
+                }
+            }
+            Text(
+                text = "✕",
+                color = XColors.TextMuted,
+                fontSize = 9.sp,
+                modifier = Modifier.clickable { onUnlock() }.padding(2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverviewEntityRow(
+    entity: SpaceEntity,
+    distKm: Float,
+    isSelected: Boolean,
+    isLocked: Boolean,
+    onClick: () -> Unit
+) {
+    val (dotColor, icon) = when (entity.type) {
+        EntityType.ASTEROID -> Color(entity.oreType?.colorHex ?: 0xFFFAAD3F) to Icons.Rounded.Hexagon
+        EntityType.PIRATE_RAT -> XColors.Red to Icons.Rounded.Warning
+        EntityType.WRECK -> XColors.TextMuted to Icons.Rounded.BuildCircle
+        EntityType.STASH -> XColors.Cyan to Icons.Rounded.Inventory
+        EntityType.MOON_NODE -> XColors.OrangeBright to Icons.Rounded.Brightness3
+        EntityType.SOV_BEACON -> XColors.Purple to Icons.Rounded.Flag
+        EntityType.STATION -> XColors.Green to Icons.Rounded.HomeWork
+        EntityType.STARGATE -> XColors.Cyan to Icons.Rounded.TripOrigin
+        EntityType.SENTRY_TURRET -> XColors.Cyan to Icons.Rounded.Security
+        EntityType.WARP_BUBBLE -> XColors.BubblePink to Icons.Rounded.BlurCircular
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(7.dp))
+            .background(
+                if (isSelected) XColors.OrangeTint.copy(alpha = 0.90f)
+                else Color(0x8A151B28)
+            )
+            .border(
+                width = 1.dp,
+                color = if (isLocked) XColors.Orange else if (isSelected) XColors.Orange.copy(alpha = 0.55f) else Color(0x16FFFFFF),
+                shape = RoundedCornerShape(7.dp)
+            )
+            .clickable { onClick() }
+            .padding(start = 5.dp, end = 7.dp, top = 4.5.dp, bottom = 4.5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        // Colored tactical edge bar
+        Box(
+            modifier = Modifier
+                .width(2.5.dp)
+                .height(20.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(dotColor)
+        )
+        Icon(icon, contentDescription = null, tint = dotColor, modifier = Modifier.size(13.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = entity.name,
+                color = XColors.TextPrimary,
+                fontSize = 9.5.sp,
+                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val sub = when (entity.type) {
+                EntityType.ASTEROID -> "${entity.remainingUnits}u • ${formatCr(entity.oreType?.basePrice ?: 0L)}/u"
+                EntityType.PIRATE_RAT -> "Bounty ${formatCr(entity.bountyCr)}${if (entity.scramStrength > 0) " • SCRAM" else ""}"
+                EntityType.WRECK -> "Lootable Wreck"
+                EntityType.STASH -> "Decrypt ${(entity.crackProgress * 100).toInt()}%"
+                EntityType.SOV_BEACON -> "Capture ${(entity.crackProgress * 100).toInt()}%"
+                EntityType.STATION -> "Citadel Safe Tether"
+                EntityType.WARP_BUBBLE -> "Blocks Warp (${(entity.bubbleRadius * 1.6f).toInt()}km)"
+                EntityType.SENTRY_TURRET -> "Defense Sentry"
+                else -> entity.type.name
+            }
+            Text(
+                text = sub,
+                color = if (entity.scramStrength > 0 || entity.type == EntityType.WARP_BUBBLE) XColors.Red else XColors.TextSubtle,
+                fontSize = 7.8.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (entity.type == EntityType.PIRATE_RAT) {
+                val hpFrac = ((entity.shield + entity.armor + entity.hull) /
+                    (entity.maxShield + entity.maxArmor + entity.maxHull).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color(0xFF0A0D14))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(hpFrac)
+                            .background(XColors.Red)
+                    )
+                }
+            }
+        }
+        Text(
+            text = "${distKm.toInt()}km",
+            color = XColors.TextMuted,
+            fontSize = 8.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            style = TnumStyle
+        )
+    }
+}
+
+@Composable
+private fun WarpSiteRow(
+    site: WarpSite,
+    isCurrent: Boolean,
+    onWarp: () -> Unit
+) {
+    val (accent, icon) = when (site.type) {
+        WarpSiteType.ASTEROID_BELT -> XColors.OrangeBright to Icons.Rounded.Hexagon
+        WarpSiteType.COMBAT_ANOMALY -> XColors.Red to Icons.Rounded.Warning
+        WarpSiteType.MOON -> XColors.Orange to Icons.Rounded.Brightness3
+        WarpSiteType.STASH_SITE -> XColors.Cyan to Icons.Rounded.Inventory
+        WarpSiteType.SOV_CONQUEST -> XColors.Purple to Icons.Rounded.Flag
+        WarpSiteType.STATION -> XColors.Green to Icons.Rounded.HomeWork
+        WarpSiteType.STARGATE -> XColors.Cyan to Icons.Rounded.TripOrigin
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (isCurrent) XColors.OrangeTint.copy(alpha = 0.88f) else Color(0x8A151B28))
+            .border(1.dp, if (isCurrent) XColors.Orange.copy(alpha = 0.65f) else Color(0x16FFFFFF), RoundedCornerShape(7.dp))
+            .clickable { onWarp() }
+            .padding(start = 5.dp, end = 7.dp, top = 4.5.dp, bottom = 4.5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(2.5.dp)
+                .height(20.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(accent)
+        )
+        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = site.name,
+                color = XColors.TextPrimary,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${String.format("%.1f", site.distanceAu)} AU • ${site.subtitle}",
+                color = XColors.TextSubtle,
+                fontSize = 7.8.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TnumStyle
+            )
+        }
+        Text(
+            text = if (isCurrent && site.type == WarpSiteType.STATION) "DOCK"
+            else if (isCurrent && site.type == WarpSiteType.STARGATE) "JUMP"
+            else if (isCurrent) "HERE"
+            else "WARP",
+            color = accent,
+            fontSize = 8.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.4.sp
+        )
+    }
+}
+
+@Composable
+private fun OverviewTabButton(text: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(
+                if (active) Brush.verticalGradient(listOf(XColors.Orange.copy(alpha = 0.25f), XColors.OrangeTint))
+                else Brush.verticalGradient(listOf(Color(0x90171D2B), Color(0x9010141F)))
+            )
+            .border(1.dp, if (active) XColors.Orange.copy(alpha = 0.85f) else Color(0x1CFFFFFF), RoundedCornerShape(6.dp))
+            .clickable { onClick() }
+            .padding(vertical = 3.5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = if (active) XColors.OrangeBright else XColors.TextMuted,
+            fontSize = 8.2.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.4.sp
+        )
+    }
+}
+
+@Composable
+private fun HudPillButton(
+    text: String,
+    bg: Color,
+    fg: Color,
+    border: Color = bg,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, border),
+        modifier = Modifier.clickable { onClick() }
+    ) {
+        Text(
+            text = text,
+            color = fg,
+            fontSize = 8.8.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.3.sp,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun HudIconPillButton(
+    icon: ImageVector,
+    text: String,
+    bg: Color,
+    fg: Color,
+    border: Color = bg,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(9.dp),
+        border = BorderStroke(1.dp, border),
+        modifier = Modifier.clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(12.5.dp))
+            Text(
+                text = text,
+                color = fg,
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.4.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun HudActionSmall(
+    text: String,
+    bg: Color,
+    fg: Color,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg)
+            .border(0.8.dp, Color(0x1EFFFFFF), RoundedCornerShape(6.dp))
+            .clickable { onClick() }
+            .padding(vertical = 4.5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = fg, fontSize = 8.2.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.3.sp)
+    }
+}

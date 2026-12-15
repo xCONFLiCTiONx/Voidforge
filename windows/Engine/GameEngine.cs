@@ -55,7 +55,7 @@ public sealed class GameEngine
         {
             var id = fitting[i];
             bool autoOn = GameCatalog.ModuleById.TryGetValue(id, out var d) &&
-                          (d.Category == ModuleCategory.ShieldBooster || d.Category == ModuleCategory.ArmorRepairer);
+                          (d.Category == ModuleCategory.ShieldBooster || d.Category == ModuleCategory.AutoLoot);
             list.Add(new FittedModuleState
             {
                 SlotIndex = i,
@@ -978,6 +978,36 @@ public sealed class GameEngine
                     break;
                 }
 
+                case ModuleCategory.AutoLoot:
+                {
+                    var wrecks = s.Entities.Where(e => e.Type == EntityType.Wreck).ToList();
+                    if (wrecks.Count > 0)
+                    {
+                        long totalCr = 0L;
+                        int count = 0;
+                        foreach (var w in wrecks)
+                        {
+                            count++;
+                            totalCr += w.LootCredits;
+                            foreach (var (item, qty) in w.LootItems)
+                            {
+                                s.LootHold[item] = s.LootHold.GetValueOrDefault(item, 0) + qty;
+                            }
+                            UpsertBeam(s, $"trac_{w.Id}", s.ShipX, s.ShipY, s.ShipZ, w.X, w.Y, w.Z,
+                                0.22f, 0.85f, 1.0f, 0.35f, true, 0.45f);
+                            s.Entities.Remove(w);
+                            s.LockedEntityIds.Remove(w.Id);
+                            if (s.SelectedEntityId == w.Id) s.SelectedEntityId = null;
+                        }
+                        s.Credits += totalCr;
+                        s.Wealth.LifetimeRattingCr += totalCr;
+                        s.Wealth.SessionEarnedCr += totalCr;
+                        AppendLog($"Area Tractor Beam: Auto-looted {count} wreck(s) (+{totalCr:N0} Cr).", 0xFF38BDF8);
+                        _dirty = true;
+                    }
+                    break;
+                }
+
                 case ModuleCategory.ShieldBooster:
                     if (s.Shield < s.MaxShield)
                         s.Shield = Math.Min(s.MaxShield, s.Shield + def.PowerValue * shieldSkill);
@@ -1136,23 +1166,26 @@ public sealed class GameEngine
             }
         }
 
-        // Occasional pirate belt spawn (safe in High-Sec > 0.5; paced in border/Low/Null)
-        if (s.CurrentSiteId.StartsWith("belt_") && s.CurrentSystem.Security <= 0.5)
+        // Occasional belt pirate pop-in (random 2.5 to 4.5 minutes pause)
+        if (s.CurrentSiteId.StartsWith("belt_"))
         {
             _beltRatRespawnTimer -= dt;
             if (_beltRatRespawnTimer <= 0f)
             {
-                _beltRatRespawnTimer = s.CurrentSystem.Security >= 0.5 ? 210f
-                    : s.CurrentSystem.Security >= 0.1 ? 140f : 105f;
+                _beltRatRespawnTimer = 150f + (float)_rng.NextDouble() * 120f;
                 int existing = s.Entities.Count(e => e.Type == EntityType.PirateRat);
-                int maxBeltRats = s.CurrentSystem.Security >= 0.5 ? 1 : 2;
-                if (existing < maxBeltRats)
+                if (existing < 2)
                 {
-                    float angle = (float)(_rng.NextDouble() * Math.PI * 2.0);
-                    float dist = 24f + (float)_rng.NextDouble() * 10f;
-                    var rat = CreatePirateRat(s.CurrentSystem, MathF.Cos(angle) * dist, ((float)_rng.NextDouble() - 0.5f) * 4f, MathF.Sin(angle) * dist, 1, false);
-                    s.Entities.Add(rat);
-                    AppendLog($"Hostile signature detected: {rat.Name} warped into belt!", 0xFFEF4444);
+                    int spawnCount = _rng.NextDouble() < 0.40 ? 2 : 1;
+                    for (int k = 0; k < spawnCount && (existing + k) < 2; k++)
+                    {
+                        float angle = (float)(_rng.NextDouble() * Math.PI * 2.0);
+                        float dist = 24f + (float)_rng.NextDouble() * 10f;
+                        var rat = CreatePirateRat(s.CurrentSystem, MathF.Cos(angle) * dist, ((float)_rng.NextDouble() - 0.5f) * 4f, MathF.Sin(angle) * dist, 1, false);
+                        rat.Dps = MathF.Min(7f, rat.Dps); // Tuned non-lethal DPS so drones clear them safely while AFK mining
+                        s.Entities.Add(rat);
+                        AppendLog($"Hostile signature detected: {rat.Name} warped into belt!", 0xFFEF4444);
+                    }
                 }
             }
         }
@@ -2027,7 +2060,18 @@ public sealed class GameEngine
         s.ShipSpeedMs = 24f;
         s.IsInCitadelTether = citadel != null;
         s.SelectedEntityId = citadel?.Id;
-        AppendLog($"Undocked from {s.CurrentSystem.StationName}. Safe Tether active.", 0xFF38BDF8);
+
+        foreach (var m in s.Modules)
+        {
+            if (GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def) &&
+                (def.Category is ModuleCategory.ShieldBooster or ModuleCategory.AutoLoot))
+            {
+                m.Active = true;
+                m.CycleProgress = 0f;
+            }
+        }
+
+        AppendLog($"Undocked from {s.CurrentSystem.StationName}. Safe Tether & Defense Systems active.", 0xFF38BDF8);
     }
 
     public void SetHomeCitadel()
@@ -2921,13 +2965,16 @@ public sealed class GameEngine
             {
                 var ores = sys.AvailableOres();
                 int count = 14 + sys.CitadelTier * 2;
+                double sizeBoost = 1.0 + (sov?.OreUpgradeLevel ?? 0) * 0.35;
                 for (int i = 0; i < count; i++)
                 {
                     float arc = -MathF.PI * 0.72f + (i / (float)(count - 1)) * MathF.PI * 1.44f;
                     float rad = 16f + (float)r.NextDouble() * 14f;
                     var ore = ores[r.Next(ores.Count)];
                     var oreInfo = ResourceCatalog.Ore(ore);
-                    int units = (int)((650 + r.Next(900)) / Math.Max(0.15, Math.Sqrt(oreInfo.VolumeM3)));
+                    double baseVolumeM3 = 16_000.0 + r.NextDouble() * 8_000.0;
+                    double totalVolumeM3 = baseVolumeM3 * sizeBoost;
+                    int units = (int)Math.Max(100, Math.Round(totalVolumeM3 / oreInfo.VolumeM3));
                     list.Add(new SpaceEntity
                     {
                         Id = $"rock_{site.Id}_{i}",
@@ -2936,7 +2983,7 @@ public sealed class GameEngine
                         X = MathF.Cos(arc) * rad,
                         Y = ((float)r.NextDouble() - 0.5f) * 6.5f,
                         Z = MathF.Sin(arc) * rad - 8f,
-                        Radius = 1.6f + (float)r.NextDouble() * 1.9f,
+                        Radius = 1.8f + (float)r.NextDouble() * 2.2f,
                         OreType = ore,
                         RemainingUnits = units,
                         MaxUnits = units,
