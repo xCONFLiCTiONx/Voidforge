@@ -129,7 +129,16 @@ public sealed class GameHud
                 UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), e.Name);
                 ImGui.Separator();
                 if (ImGui.MenuItem(locked ? "Unlock Target" : "Lock Target")) _engine.ToggleLockEntity(e.Id);
-                if (ImGui.MenuItem("Orbit")) { _engine.SelectEntity(e.Id); _engine.SetFlightMode(FlightMode.Orbit); }
+                if (ImGui.MenuItem($"Orbit ({s.Settings.OrbitRangeKm:0} km)")) { _engine.SelectEntity(e.Id); _engine.SetFlightMode(FlightMode.Orbit); }
+                if (ImGui.BeginMenu("Orbit At..."))
+                {
+                    foreach (float km in GameEngine.OrbitRangePresetsKm)
+                    {
+                        if (ImGui.MenuItem($"{km:0} km"))
+                            _engine.OrbitEntityAtRange(e.Id, km);
+                    }
+                    ImGui.EndMenu();
+                }
                 if (ImGui.MenuItem("Approach")) { _engine.SelectEntity(e.Id); _engine.SetFlightMode(FlightMode.Approach); }
                 if (ImGui.MenuItem("Keep at Range")) { _engine.SelectEntity(e.Id); _engine.SetFlightMode(FlightMode.KeepAtRange); }
                 if (e.Type is EntityType.Station or EntityType.Stargate or EntityType.Wreck or EntityType.Stash or EntityType.SovBeacon or EntityType.MoonNode)
@@ -530,7 +539,11 @@ public sealed class GameHud
                     UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), sel.Name);
                     if (ImGui.SmallButton(locked ? "UNLOCK" : "LOCK")) { _sound.PlayClick(1.15f); _engine.ToggleLockEntity(sel.Id); }
                     ImGui.SameLine();
-                    if (ImGui.SmallButton("ORBIT")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Orbit); }
+                    if (ImGui.SmallButton($"ORBIT {s.Settings.OrbitRangeKm:0}km##ov")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Orbit); }
+                    ImGui.SameLine(0f, 2f);
+                    if (ImGui.SmallButton("-##orbov")) { _sound.PlayClick(0.95f); _engine.StepOrbitRange(-1); }
+                    ImGui.SameLine(0f, 2f);
+                    if (ImGui.SmallButton("+##orbov")) { _sound.PlayClick(1.05f); _engine.StepOrbitRange(1); }
                     ImGui.SameLine();
                     if (ImGui.SmallButton("APPR")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Approach); }
                     ImGui.SameLine();
@@ -718,7 +731,11 @@ public sealed class GameHud
         // Row 3: Flight & Drone Controls
         if (ImGui.SmallButton("STOP")) { _sound.PlayClick(0.85f); _engine.SetFlightMode(FlightMode.Idle); }
         ImGui.SameLine();
-        if (ImGui.SmallButton("ORBIT")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Orbit); }
+        if (ImGui.SmallButton($"ORBIT {s.Settings.OrbitRangeKm:0}km##hud")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Orbit); }
+        ImGui.SameLine(0f, 2f);
+        if (ImGui.SmallButton("-##orbhud")) { _sound.PlayClick(0.95f); _engine.StepOrbitRange(-1); }
+        ImGui.SameLine(0f, 2f);
+        if (ImGui.SmallButton("+##orbhud")) { _sound.PlayClick(1.05f); _engine.StepOrbitRange(1); }
         ImGui.SameLine();
         if (ImGui.SmallButton("APPR")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Approach); }
         ImGui.SameLine();
@@ -1720,6 +1737,14 @@ public sealed class GameHud
                 ImGui.SameLine();
                 if (ImGui.SmallButton($"UPGRADE ({GameEngine.FormatCr(500_000L * (ext.Level + 1))})##{ext.MoonId}")) _engine.UpgradeMoonExtractor(ext.MoonId);
             }
+            ImGui.SameLine();
+            if (DangerSmallButton($"TAKE OFFLINE##{ext.MoonId}"))
+            {
+                _sound.PlayClick(0.9f);
+                _engine.TakeMoonExtractorOffline(ext.MoonId);
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Take extractor offline to free up a slot. Stored ore is collected to Hangar.");
         }
         ImGui.End();
     }
@@ -1827,7 +1852,7 @@ public sealed class GameHud
         bool autoMine = s.Settings.AutoMineNext;
         if (ImGui.Checkbox("Auto-Mine Next Asteroid When Depleted", ref autoMine)) { s.Settings.AutoMineNext = autoMine; _engine.SaveSettings(); }
         float orbitKm = s.Settings.OrbitRangeKm;
-        if (ImGui.SliderFloat("Default Orbit Range (km)", ref orbitKm, 5f, 25f)) { s.Settings.OrbitRangeKm = orbitKm; _engine.SaveSettings(); }
+        if (ImGui.SliderFloat("Default Orbit Range (km)", ref orbitKm, 5f, 60f)) { _engine.SetOrbitRange(orbitKm); }
 
         ImGui.Separator();
         UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), "100% LOCAL PC SAVE STORAGE");
@@ -1933,6 +1958,16 @@ public sealed class GameHud
         ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
         ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
+        bool clicked = ImGui.SmallButton(label);
+        ImGui.PopStyleColor(3);
+        return clicked;
+    }
+
+    private static bool DangerSmallButton(string label)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.200f, 0.078f, 0.090f, 1f));        // #331417
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.937f, 0.267f, 0.267f, 1f)); // #EF4444
+        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.957f, 0.957f, 0.961f, 1f));          // #F4F4F5
         bool clicked = ImGui.SmallButton(label);
         ImGui.PopStyleColor(3);
         return clicked;

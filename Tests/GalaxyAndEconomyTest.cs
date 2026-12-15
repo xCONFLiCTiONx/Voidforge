@@ -372,4 +372,70 @@ public class GalaxyAndEconomyTest
         // 7. Total credits match exact sum of sales
         Assert.Equal(1_000L + p1 + p2 + p3 + p4 + p5, s.Credits);
     }
+
+    [Fact]
+    public void TakeMoonExtractorOffline_RemovesExtractorFreesSlotAndCollectsStoredOre()
+    {
+        var engine = new GameEngine();
+        var s = engine.State;
+        s.MoonExtractors.Clear();
+        s.HangarMoonOres.Clear();
+        s.SkillLevels[SkillType.MoonHarvesting] = 1;
+        s.Credits = 2_000_000L;
+
+        var moonSys = GalaxyMap.Systems.First(sys => sys.Moons.Count > 0);
+        var moon = moonSys.Moons[0];
+
+        engine.DeployMoonExtractor(moonSys.Id, moon);
+        Assert.True(s.MoonExtractors.ContainsKey(moon.Id));
+        s.MoonExtractors[moon.Id].StoredUnits = 42;
+
+        // Taking offline removes the extractor and transfers stored ore to Hangar
+        engine.TakeMoonExtractorOffline(moon.Id);
+        Assert.False(s.MoonExtractors.ContainsKey(moon.Id));
+        Assert.Equal(42, s.HangarMoonOres.GetValueOrDefault(moon.OreType, 0));
+
+        // Slot is now free so another extractor can be deployed
+        var moon2 = moonSys.Moons.Count > 1 ? moonSys.Moons[1] : moon;
+        engine.DeployMoonExtractor(moonSys.Id, moon2);
+        Assert.True(s.MoonExtractors.ContainsKey(moon2.Id));
+
+        // Calling TakeMoonExtractorOffline on a non-existent moon is a safe no-op
+        engine.TakeMoonExtractorOffline("non_existent_moon");
+    }
+
+    [Fact]
+    public void OrbitRangeControls_ClampStepAndApplyOrbitAtRange()
+    {
+        var engine = new GameEngine();
+        var s = engine.State;
+        if (s.FlightMode == FlightMode.Docked) engine.Undock();
+
+        // SetOrbitRange clamps between 5 and 60 km
+        engine.SetOrbitRange(100f);
+        Assert.Equal(60f, s.Settings.OrbitRangeKm);
+        engine.SetOrbitRange(1f);
+        Assert.Equal(5f, s.Settings.OrbitRangeKm);
+
+        // StepOrbitRange walks through presets up and down
+        engine.StepOrbitRange(1);
+        Assert.Equal(10f, s.Settings.OrbitRangeKm);
+        engine.StepOrbitRange(1);
+        Assert.Equal(15f, s.Settings.OrbitRangeKm);
+        engine.StepOrbitRange(1);
+        Assert.Equal(25f, s.Settings.OrbitRangeKm);
+        engine.StepOrbitRange(1);
+        Assert.Equal(35f, s.Settings.OrbitRangeKm);
+        engine.StepOrbitRange(1);
+        Assert.Equal(50f, s.Settings.OrbitRangeKm);
+        engine.StepOrbitRange(-1);
+        Assert.Equal(35f, s.Settings.OrbitRangeKm);
+
+        // OrbitEntityAtRange selects target, sets range, and engages Orbit
+        var target = s.Entities.First();
+        engine.OrbitEntityAtRange(target.Id, 45f);
+        Assert.Equal(target.Id, s.SelectedEntityId);
+        Assert.Equal(45f, s.Settings.OrbitRangeKm);
+        Assert.Equal(FlightMode.Orbit, s.FlightMode);
+    }
 }

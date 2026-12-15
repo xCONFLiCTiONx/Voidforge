@@ -1340,6 +1340,59 @@ public sealed class GameEngine
         }
     }
 
+    public static readonly float[] OrbitRangePresetsKm = { 5f, 10f, 15f, 25f, 35f, 50f };
+
+    public void SetOrbitRange(float rangeKm)
+    {
+        lock (_lock)
+        {
+            float clamped = Math.Clamp(rangeKm, 5f, 60f);
+            State.Settings.OrbitRangeKm = clamped;
+            _dirty = true;
+            SaveSettings();
+        }
+    }
+
+    public void StepOrbitRange(int direction)
+    {
+        lock (_lock)
+        {
+            float cur = State.Settings.OrbitRangeKm;
+            float next = cur;
+            if (direction > 0)
+            {
+                foreach (float p in OrbitRangePresetsKm)
+                {
+                    if (p > cur + 0.01f) { next = p; break; }
+                }
+            }
+            else if (direction < 0)
+            {
+                for (int i = OrbitRangePresetsKm.Length - 1; i >= 0; i--)
+                {
+                    if (OrbitRangePresetsKm[i] < cur - 0.01f) { next = OrbitRangePresetsKm[i]; break; }
+                }
+            }
+            State.Settings.OrbitRangeKm = next;
+            _dirty = true;
+            SaveSettings();
+            ShowToast($"Orbit range: {next:0} km");
+        }
+    }
+
+    public void OrbitEntityAtRange(string entityId, float rangeKm)
+    {
+        lock (_lock)
+        {
+            SelectEntity(entityId);
+            State.Settings.OrbitRangeKm = Math.Clamp(rangeKm, 5f, 60f);
+            _dirty = true;
+            SaveSettings();
+            SetFlightMode(FlightMode.Orbit);
+            ShowToast($"Orbiting at {State.Settings.OrbitRangeKm:0} km");
+        }
+    }
+
     public void ToggleModule(int slotIndex)
     {
         lock (_lock)
@@ -2579,6 +2632,26 @@ public sealed class GameEngine
             int amt = ext.StoredUnits;
             ext.StoredUnits = 0;
             ShowToast($"Collected {amt:N0} {ResourceCatalog.MoonOre(ext.OreType).DisplayName} to Hangar.");
+            _dirty = true;
+        }
+    }
+
+    public void TakeMoonExtractorOffline(string moonId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!s.MoonExtractors.TryGetValue(moonId, out var ext)) return;
+            int collected = ext.StoredUnits;
+            if (collected > 0)
+                s.HangarMoonOres[ext.OreType] = s.HangarMoonOres.GetValueOrDefault(ext.OreType, 0) + collected;
+
+            s.MoonExtractors.Remove(moonId);
+            string oreMsg = collected > 0
+                ? $" Collected {collected:N0} {ResourceCatalog.MoonOre(ext.OreType).DisplayName} to Hangar."
+                : "";
+            AppendLog($"Moon Extractor on {ext.MoonName} taken offline.{oreMsg}", 0xFFFAAD3F);
+            ShowToast($"Took {ext.MoonName} extractor offline.{oreMsg}");
             _dirty = true;
         }
     }
