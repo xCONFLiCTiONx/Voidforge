@@ -580,9 +580,13 @@ void main() {
     } else if (uMode < 2.5) {
         float a = uFxColor.a * (0.45 + 0.55 * fresnel);
         FragColor = vec4(uFxColor.rgb * 3.6, a);
-    } else {
+    } else if (uMode < 3.5) {
         float pulse = 0.82 + 0.18 * sin(vUv.y * 24.0 - uTime * 18.0);
         FragColor = vec4(uFxColor.rgb * 2.8 * pulse, uFxColor.a);
+    } else {
+        // Tactical Ecliptic / Interdiction Perimeter Line Ring
+        float pulse = 0.80 + 0.20 * sin(uTime * 3.2 + vLocalPos.x * 2.0);
+        FragColor = vec4(uFxColor.rgb * 1.45 * pulse, uFxColor.a);
     }
 }";
 

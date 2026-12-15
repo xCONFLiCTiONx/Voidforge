@@ -62,7 +62,7 @@ fun OverlayHost(state: GameState, engine: GameEngine) {
             label = "dockPulseAlpha"
         )
 
-        // Docked Citadel view leaves the left 28% open to showcase the 3D Citadel & ship!
+        // Docked Starport view leaves the left 28% open to showcase the 3D Starport & ship!
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -71,7 +71,7 @@ fun OverlayHost(state: GameState, engine: GameEngine) {
                 .padding(8.dp)
         ) {
             Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Left 3D Citadel Showcase Callout
+                // Left 3D Starport Showcase Callout
                 Box(
                     modifier = Modifier
                         .weight(0.28f)
@@ -94,7 +94,7 @@ fun OverlayHost(state: GameState, engine: GameEngine) {
                                         .background(XColors.Green)
                                 )
                                 Text(
-                                    text = "CITADEL SANCTUARY",
+                                    text = "STARPORT SANCTUARY",
                                     color = XColors.Green,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -123,7 +123,7 @@ fun OverlayHost(state: GameState, engine: GameEngine) {
                     }
                 }
 
-                // Right Citadel Services Panel
+                // Right Starport Services Panel
                 TacticalGlassSurface(
                     cornerRadius = 14.dp,
                     accentColor = XColors.Orange,
@@ -311,7 +311,7 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             TacticalSegmentedTabBar(
-                tabs = listOf("HANGAR & REFINE", mfgTabTitle, "SHIPYARD", "FITTING", "CITADEL"),
+                tabs = listOf("HANGAR & REFINE", mfgTabTitle, "SHIPYARD", "FITTING", "STARPORT"),
                 selectedIndex = tab,
                 onSelect = { tab = it }
             )
@@ -352,7 +352,7 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                             item {
                                 TacticalGlassSurface(cornerRadius = 10.dp) {
                                     Text(
-                                        text = "Citadel Hangar is empty. Undock, mine asteroid belts, harvest moons, or crack stashes & pirate wrecks!",
+                                        text = "Starport Hangar is empty. Undock, mine asteroid belts, harvest moons, or crack stashes & pirate wrecks!",
                                         color = XColors.TextMuted,
                                         fontSize = 11.5.sp,
                                         modifier = Modifier.padding(14.dp)
@@ -794,9 +794,9 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                 val sys = state.currentSystem
                 val isHome = state.homeCitadelSystemId == sys.id
                 val tierLabel = when (sys.citadelTier) {
-                    3 -> "Keepstar Citadel (Class III Imperial Hub)"
-                    2 -> "Fortizar Citadel (Class II Armored Freeport)"
-                    else -> "Astrahus Sanctuary (Class I Safe Anchorage)"
+                    3 -> "Starforge Hub (Class III Imperial Hub)"
+                    2 -> "Bulwark Bastion (Class II Armored Freeport)"
+                    else -> "Sanctuary Outpost (Class I Safe Anchorage)"
                 }
                 Column(
                     modifier = Modifier
@@ -807,7 +807,7 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                 ) {
                     TacticalGlassSurface(cornerRadius = 11.dp, accentColor = XColors.Green, showCornerTicks = true) {
                         Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(sys.stationName ?: "${sys.name} Citadel", color = XColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(sys.stationName ?: "${sys.name} Starport", color = XColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                             Text(tierLabel, color = XColors.Green, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 "Provides full Safe Tether invulnerability within 32km outside, instant Shield/Armor/Hull restoration on dock, Refining Bay, and Regional Market ($marketPct%).",
@@ -828,9 +828,9 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("MEDICAL CLONE & POD RESPAWN", color = XColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                                val homeName = GalaxyMap.systemById[state.homeCitadelSystemId]?.stationName ?: "Helios Prime Keepstar"
+                                val homeName = GalaxyMap.systemById[state.homeCitadelSystemId]?.stationName ?: "Helios Prime Starforge"
                                 Text(
-                                    if (isHome) "Your Clone Bay is bound to this Citadel." else "Current Home Clone: $homeName",
+                                    if (isHome) "Your Clone Bay is bound to this Starport." else "Current Home Clone: $homeName",
                                     color = if (isHome) XColors.Green else XColors.TextMuted,
                                     fontSize = 10.sp
                                 )
@@ -860,7 +860,7 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                                     Text("SOVEREIGNTY & DEFENSE STATUS", color = XColors.OrangeBright, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                     Text(
                                         if (sov != null) "Owned by You • Outpost: ${if (sov.hasOutpost) "Active (+8% Refine, +10% Market)" else "None"} • Gate Defense Lv ${sov.defenseLevel}/3"
-                                        else "Unclaimed ${if (sys.security > 0.0) "Low-Sec" else "Null-Sec"} System — Capture the Sovereignty Beacon to upgrade Citadel bonuses & cut gatecamp risk.",
+                                        else "Unclaimed ${if (sys.security > 0.0) "Border-Sec" else "Void-Sec"} System — Capture the Sovereignty Beacon to upgrade Starport bonuses & cut gatecamp risk.",
                                         color = XColors.TextMuted,
                                         fontSize = 10.sp
                                     )
@@ -928,7 +928,7 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
     Column(modifier = Modifier.fillMaxSize()) {
         OverlayHeader(
             title = "NEW SECTOR STAR MAP",
-            subtitle = "${GalaxyMap.systems.size} Systems • Safe Citadels in Every System • High-Sec (Green) • Low-Sec (Amber) • Null-Sec (Red)",
+            subtitle = "${GalaxyMap.systems.size} Systems • Safe Starports in Every System • Core-Sec (Green) • Border-Sec (Amber) • Void-Sec (Red)",
             credits = state.credits,
             icon = Icons.Rounded.Public,
             onClose = { engine.setOverlay(ActiveOverlay.NONE) }
@@ -1105,9 +1105,9 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
                         )
 
                         val threatLabel = when {
-                            selectedSys.security >= 0.5 -> "CONCORD Patrolled • Safe Stargate Travel"
-                            selectedSys.security >= 0.1 -> "Low-Sec • Pirate Gatecamp & Scrambler Risk"
-                            else -> "Null-Sec • Interdiction Bubbles & Heavy Gatecamps!"
+                            selectedSys.security >= 0.5 -> "Aegis Patrolled • Safe Jump Gate Travel"
+                            selectedSys.security >= 0.1 -> "Border-Sec • Pirate Gatecamp & Scrambler Risk"
+                            else -> "Void-Sec • Interdiction Bubbles & Heavy Gatecamps!"
                         }
                         Surface(
                             color = Color(selectedSys.securityBand.colorHex).copy(alpha = 0.14f),
@@ -1124,13 +1124,13 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
                         }
 
                         HorizontalDivider(color = XColors.BorderDark)
-                        Text("Citadel: ${selectedSys.stationName ?: "${selectedSys.name} Sanctuary"}", color = XColors.Green, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("Starport: ${selectedSys.stationName ?: "${selectedSys.name} Sanctuary"}", color = XColors.Green, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Text("Belts: ${selectedSys.beltCount} • Ores: ${selectedSys.availableOres().joinToString { it.displayName }}", color = XColors.TextMuted, fontSize = 9.5.sp)
                         Text("Moons: ${if (selectedSys.moons.isEmpty()) "None" else selectedSys.moons.joinToString { "${it.name} (${it.oreType.displayName})" }}", color = XColors.OrangeBright, fontSize = 9.5.sp)
                         if (selectedSys.isConquerable) {
                             val owned = state.conqueredSystems.containsKey(selectedSys.id)
                             Text(
-                                if (owned) "Sovereignty: OWNED BY YOU" else "Sovereignty: Unclaimed ${if (selectedSys.security > 0.0) "Low-Sec" else "Null-Sec"}",
+                                if (owned) "Sovereignty: OWNED BY YOU" else "Sovereignty: Unclaimed ${if (selectedSys.security > 0.0) "Border-Sec" else "Void-Sec"}",
                                 color = if (owned) XColors.Orange else XColors.Purple,
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold
@@ -1149,7 +1149,7 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
                             contentPadding = PaddingValues(vertical = 8.dp)
                         ) {
                             Text(
-                                text = if (route.size <= 1) "WARP TO STARGATE & JUMP" else "ENGAGE AUTOPILOT (${route.size} JUMPS)",
+                                text = if (route.size <= 1) "WARP TO JUMP GATE & JUMP" else "ENGAGE AUTOPILOT (${route.size} JUMPS)",
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 10.5.sp
                             )
@@ -1199,7 +1199,7 @@ private fun MoonFarmingOverlay(state: GameState, engine: GameEngine) {
                 item {
                     TacticalGlassSurface(cornerRadius = 10.dp) {
                         Text(
-                            text = "No extractable moons in High-Sec. Travel to Low-Sec (0.4–0.1) or Null-Sec (0.0 to -1.0) to deploy Moon Extractors!",
+                            text = "No extractable moons in Core-Sec. Travel to Border-Sec (0.4–0.1) or Void-Sec (0.0 to -1.0) to deploy Moon Extractors!",
                             color = XColors.TextMuted,
                             fontSize = 11.sp,
                             modifier = Modifier.padding(12.dp)
@@ -1322,7 +1322,7 @@ private fun MoonFarmingOverlay(state: GameState, engine: GameEngine) {
 private fun ConquestOverlay(state: GameState, engine: GameEngine) {
     Column(modifier = Modifier.fillMaxSize()) {
         OverlayHeader(
-            title = "LOW-SEC & NULL-SEC CONQUEST",
+            title = "BORDER-SEC & VOID-SEC CONQUEST",
             subtitle = "Conquered Systems: ${state.conqueredSystems.size} / ${GalaxyMap.systems.count { it.isConquerable }}",
             credits = state.credits,
             icon = Icons.Rounded.Shield,
@@ -1336,7 +1336,7 @@ private fun ConquestOverlay(state: GameState, engine: GameEngine) {
                 item {
                     TacticalGlassSurface(cornerRadius = 10.dp) {
                         Text(
-                            text = "You have not conquered any systems yet. Travel to any Low-Sec (0.4 to 0.1) or Null-Sec (0.0 to -1.0) system, warp to its Sovereignty Conquest Beacon, defeat the pirate defenders, and claim sovereignty!",
+                            text = "You have not conquered any systems yet. Travel to any Border-Sec (0.4 to 0.1) or Void-Sec (0.0 to -1.0) system, warp to its Sovereignty Conquest Beacon, defeat the pirate defenders, and claim sovereignty!",
                             color = XColors.TextMuted,
                             fontSize = 11.5.sp,
                             modifier = Modifier.padding(14.dp)
@@ -1350,7 +1350,7 @@ private fun ConquestOverlay(state: GameState, engine: GameEngine) {
                     Column(modifier = Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text("${sys.name} (${formatSec(sys.security)}) — SOVEREIGN TERRITORY", color = XColors.OrangeBright, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                         Text(
-                            "Citadel Sov Hub: ${if (cs.hasOutpost) "BUILT (+8% Refine, +10% Market)" else "None"} • Ore Array Lv ${cs.oreUpgradeLevel}/3 • Anomaly Hub Lv ${cs.anomalyUpgradeLevel}/3 • Gate Defense Lv ${cs.defenseLevel}/3",
+                            "Starport Sov Hub: ${if (cs.hasOutpost) "BUILT (+8% Refine, +10% Market)" else "None"} • Ore Array Lv ${cs.oreUpgradeLevel}/3 • Anomaly Hub Lv ${cs.anomalyUpgradeLevel}/3 • Gate Defense Lv ${cs.defenseLevel}/3",
                             color = XColors.TextMuted,
                             fontSize = 10.sp
                         )
@@ -1522,7 +1522,7 @@ private fun WealthOverlay(state: GameState, engine: GameEngine) {
                     WealthBarRow("Ratting Bounties (${state.wealth.totalRatsDestroyed} kills)", state.wealth.lifetimeRattingCr, totalLifetime, XColors.Red)
                     WealthBarRow("Moon Farming", state.wealth.lifetimeMoonCr, totalLifetime, XColors.OrangeBright)
                     WealthBarRow("Exploration Stashes (${state.wealth.totalStashesCracked} cracked)", state.wealth.lifetimeStashCr, totalLifetime, XColors.Cyan)
-                    WealthBarRow("Null-Sec Conquest Tax", state.wealth.lifetimeConquestCr, totalLifetime, XColors.Purple)
+                    WealthBarRow("Void-Sec Conquest Tax", state.wealth.lifetimeConquestCr, totalLifetime, XColors.Purple)
                 }
             }
         }
@@ -1670,7 +1670,7 @@ private fun SettingsOverlay(state: GameState, engine: GameEngine) {
                             value = serverInput,
                             onValueChange = { serverInput = it },
                             label = { Text("Sync Server (Hostname or IP)", fontSize = 10.sp) },
-                            placeholder = { Text("e.g. voidforge.local or 192.168.1.50:8795", color = XColors.TextSubtle, fontSize = 10.5.sp) },
+                            placeholder = { Text("e.g. voidforge.local:8799", color = XColors.TextSubtle, fontSize = 10.5.sp) },
                             singleLine = true,
                             colors = inputColors,
                             modifier = Modifier.weight(1.7f)

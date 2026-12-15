@@ -4,45 +4,75 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Glowing Orbital Ring -->
+    <!-- Tilted Molten Orbital Ring (Safe-Zone Centered) -->
     <path
-        android:strokeColor="#55F38020"
-        android:strokeWidth="4.5"
-        android:pathData="M24,62 C26,42 82,36 84,54 C86,70 22,78 24,62 Z" />
+        android:strokeColor="#48F38020"
+        android:strokeWidth="4.8"
+        android:pathData="M21,64 C23,44 85,37 87,53 C89,69 19,79 21,64 Z" />
     <path
-        android:strokeColor="#FAAD3F"
-        android:strokeWidth="2.0"
-        android:pathData="M24,62 C26,42 82,36 84,54 C86,70 22,78 24,62 Z" />
-    <!-- Outer Thruster Flame Aura -->
+        android:strokeColor="#F38020"
+        android:strokeWidth="2.5"
+        android:pathData="M21,64 C23,44 85,37 87,53 C89,69 19,79 21,64 Z" />
     <path
-        android:fillColor="#6638BDF8"
-        android:pathData="M48,69 L60,69 L54,88 Z" />
+        android:strokeColor="#99FFF7ED"
+        android:strokeWidth="0.8"
+        android:pathData="M21,64 C23,44 85,37 87,53 C89,69 19,79 21,64 Z" />
+
+    <!-- Twin Plasma Thruster Plumes -->
     <path
-        android:fillColor="#FAAD3F"
-        android:pathData="M50,69 L58,69 L54,83 Z" />
-    <!-- Swept Delta Wings -->
+        android:fillColor="#8838BDF8"
+        android:pathData="M44,69 L50,69 L47,86 Z" />
     <path
-        android:fillColor="#3A4356"
-        android:pathData="M54,40 L74,62 L66,68 L54,60 L42,68 L34,62 Z" />
-    <!-- Starship Main Hull (Lit Left / Shadowed Right) -->
+        android:fillColor="#8838BDF8"
+        android:pathData="M58,69 L64,69 L61,86 Z" />
     <path
-        android:fillColor="#E4E8F0"
-        android:pathData="M54,22 L54,65 L47,71 L42,54 Z" />
+        android:fillColor="#B8FAAD3F"
+        android:pathData="M50,68 L58,68 L54,89 Z" />
+
+    <!-- Swept Delta Wings & Anvil-V Armor -->
     <path
-        android:fillColor="#9AA4B8"
-        android:pathData="M54,22 L66,54 L61,71 L54,65 Z" />
-    <!-- Orange Core Spine & Cyan Canopy Glint -->
+        android:fillColor="#2D374B"
+        android:pathData="M54,34 L80,58 L71,67 L54,56 L37,67 L28,58 Z" />
+    <!-- Orange Wingtip Accents -->
     <path
         android:fillColor="#F38020"
-        android:pathData="M54,36 L59,54 L54,60 L49,54 Z" />
+        android:pathData="M29,58 L37,66 L35,60 Z" />
+    <path
+        android:fillColor="#F38020"
+        android:pathData="M79,58 L71,66 L73,60 Z" />
+
+    <!-- Forged Anvil-V Lower Chevron -->
+    <path
+        android:fillColor="#F38020"
+        android:pathData="M54,79 L72,58 L64,57 L54,68 L44,57 L36,58 Z" />
+
+    <!-- Sculpted Titanium Starship Prow (Lit Left / Shaded Right) -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M54,20 L54,65 L45,69 L40,54 Z" />
+    <path
+        android:fillColor="#8B96AC"
+        android:pathData="M54,20 L68,54 L63,69 L54,65 Z" />
+
+    <!-- Cyan Plasma Reactor Canopy & Forge Core -->
     <path
         android:fillColor="#38BDF8"
-        android:pathData="M54,29 L57,38 L54,40 L51,38 Z" />
-    <!-- Orbital Ore Moon Beacon -->
+        android:pathData="M54,30 L58,40 L54,43 L50,40 Z" />
+    <path
+        android:fillColor="#FAAD3F"
+        android:pathData="M54,45 L59.5,58 L54,63 L48.5,58 Z" />
+    <path
+        android:fillColor="#FFF7ED"
+        android:pathData="M54,50 L56.8,57 L54,60 L51.2,57 Z" />
+
+    <!-- Orbiting Cyan Beacon Moon -->
+    <path
+        android:fillColor="#4838BDF8"
+        android:pathData="M79,32 m-3.4,0 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" />
     <path
         android:fillColor="#38BDF8"
-        android:pathData="M78,34 m-4.5,0 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0" />
+        android:pathData="M79,32 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M77,33 m-1.5,0 a1.5,1.5 0 1,0 3,0 a1.5,1.5 0 1,0 -3,0" />
+        android:pathData="M78.3,31.3 m-0.8,0 a0.8,0.8 0 1,0 1.6,0 a0.8,0.8 0 1,0 -1.6,0" />
 </vector>

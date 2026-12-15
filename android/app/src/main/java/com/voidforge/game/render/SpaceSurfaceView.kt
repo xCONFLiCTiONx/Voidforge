@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.opengl.GLSurfaceView
 import android.view.GestureDetector
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import com.voidforge.game.model.GameState
@@ -12,6 +13,7 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.pow
 
 @SuppressLint("ViewConstructor")
 class SpaceSurfaceView(
@@ -79,18 +81,21 @@ class SpaceSurfaceView(
     fun zoomCameraByStep(vScroll: Float) {
         // vScroll > 0: Scroll Up -> Zoom IN (reduce camera distance targetDist)
         // vScroll < 0: Scroll Down -> Zoom OUT (increase camera distance targetDist)
-        val delta = if (vScroll > 0f) -1.8f * vScroll else -1.8f * vScroll
-        spaceRenderer.targetDist = (spaceRenderer.targetDist + delta).coerceIn(4.5f, 42.0f)
+        if (vScroll == 0f) return
+        val factor = 0.86.pow(vScroll.toDouble()).toFloat()
+        spaceRenderer.targetDist = (spaceRenderer.targetDist * factor).coerceIn(4.5f, 48.0f)
     }
 
     fun zoomCameraByFactor(factor: Float) {
         if (factor > 0f) {
-            spaceRenderer.targetDist = (spaceRenderer.targetDist / factor).coerceIn(4.5f, 42.0f)
+            spaceRenderer.targetDist = (spaceRenderer.targetDist / factor).coerceIn(4.5f, 48.0f)
         }
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
+        val isPointer = event.isFromSource(InputDevice.SOURCE_CLASS_POINTER) ||
+            event.isFromSource(InputDevice.SOURCE_MOUSE)
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL && isPointer) {
             val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
             if (vScroll != 0f) {
                 zoomCameraByStep(vScroll)

@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Nodes;
 using Voidforge.Engine;
 using Voidforge.Model;
 using Xunit;
@@ -437,5 +440,134 @@ public class GalaxyAndEconomyTest
         Assert.Equal(target.Id, s.SelectedEntityId);
         Assert.Equal(45f, s.Settings.OrbitRangeKm);
         Assert.Equal(FlightMode.Orbit, s.FlightMode);
+    }
+
+    [Fact]
+    public void WarpBubble_CanBeTargetedLockedDamagedAndDestroyed()
+    {
+        var engine = new GameEngine(persistToDisk: false);
+        var s = engine.State;
+        if (s.FlightMode == FlightMode.Docked) engine.Undock();
+
+        s.Entities.Clear();
+        var bubble = new SpaceEntity
+        {
+            Id = "bubble_test",
+            Name = "Warp Disruption Bubble",
+            Type = EntityType.WarpBubble,
+            X = 0f, Y = 0f, Z = -4f,
+            Radius = 15f,
+            BubbleRadius = 15f,
+            Shield = 50f, MaxShield = 50f,
+            Armor = 50f, MaxArmor = 50f,
+            Hull = 60f, MaxHull = 60f,
+            BountyCr = 25_000L
+        };
+        s.Entities.Add(bubble);
+        s.ShipX = 0f; s.ShipY = 0f; s.ShipZ = 0f;
+        s.DronesDeployed = true;
+        long startCr = s.Credits;
+
+        engine.SelectEntity(bubble.Id);
+        engine.ToggleLockEntity(bubble.Id);
+        Assert.Contains(bubble.Id, s.LockedEntityIds);
+
+        // Find laser/turret module slot and activate it against the selected bubble
+        int wpnSlot = s.Modules.FindIndex(m => GameCatalog.ModuleById[m.ModuleId].Category is ModuleCategory.Turret or ModuleCategory.Missile);
+        Assert.True(wpnSlot >= 0);
+        engine.ToggleModule(wpnSlot);
+        Assert.True(s.Modules[wpnSlot].Active);
+        Assert.Equal(bubble.Id, s.Modules[wpnSlot].TargetEntityId);
+
+        // Tick until drones/weapons destroy the bubble
+        for (int i = 0; i < 120 && s.Entities.Any(e => e.Id == bubble.Id); i++)
+            engine.Tick(0.1f);
+
+        Assert.DoesNotContain(s.Entities, e => e.Id == bubble.Id);
+        Assert.False(s.InWarpBubble);
+        Assert.True(s.Credits >= startCr + 25_000L);
+    }
+
+    [Fact]
+    public void BurnForwardAndBurnOutOfBubble_MoveShipWithoutSelectedTarget()
+    {
+        var engine = new GameEngine(persistToDisk: false);
+        var s = engine.State;
+        if (s.FlightMode == FlightMode.Docked) engine.Undock();
+
+        s.Entities.Clear();
+        s.Entities.Add(new SpaceEntity
+        {
+            Id = "bubble_escape",
+            Name = "Warp Disruption Bubble",
+            Type = EntityType.WarpBubble,
+            X = 0f, Y = 0f, Z = 0f,
+            Radius = 12f,
+            BubbleRadius = 12f,
+            Shield = 400f, MaxShield = 400f,
+            Armor = 400f, MaxArmor = 400f,
+            Hull = 600f, MaxHull = 600f
+        });
+        s.ShipX = 0f; s.ShipY = 0f; s.ShipZ = 2f;
+        engine.SelectEntity(null);
+        Assert.Null(s.SelectedEntityId);
+
+        engine.BurnOutOfBubble();
+        Assert.Equal(FlightMode.ManualForward, s.FlightMode);
+
+        for (int i = 0; i < 150; i++)
+            engine.Tick(0.1f);
+
+        Assert.True(GameEngine.Dist(s.ShipX, s.ShipY, s.ShipZ, 0f, 0f, 0f) > 12f,
+            "Ship should have burned outside the bubble radius without any target selected");
+        Assert.False(s.InWarpBubble);
+    }
+
+    [Fact]
+    public void SaveManager_LegacyAliasesAndSyncMerge_PreserveAllResources()
+    {
+        var json = JsonNode.Parse("""
+        {
+          "credits": 9507599,
+          "currentSystemId": "vanguard_zero",
+          "currentSiteName": "Vanguard Null Keepstar",
+          "flightMode": "MANUAL_FORWARD",
+          "ownedShipIds": ["corvette_drifter", "barge_retriever"],
+          "oreHold": { "VELDSPAR": 120, "MERCOXIT": 15 },
+          "hangarMinerals": { "TRITANIUM": 5000, "MORPHITE": 42 },
+          "skillLevels": { "STRIP_MINING": 4, "MOON_HARVESTING": 3 },
+          "moonExtractors": [
+            { "moonId": "m1", "systemId": "cinder_entry", "moonName": "Moon 1", "oreType": "COESITE", "level": 3, "storedUnits": 88 },
+            { "moonId": "m2", "systemId": "vanguard_zero", "moonName": "Moon 2", "oreType": "ZEOLITES", "level": 2, "storedUnits": 55 }
+          ]
+        }
+        """)!.AsObject();
+
+        var parsed = SaveManager.DeserializeSyncJson(json);
+        Assert.NotNull(parsed);
+        Assert.Equal("Vanguard Null Starforge", parsed!.CurrentSiteName);
+        Assert.Equal(FlightMode.ManualForward, parsed.FlightMode);
+        Assert.Equal(120, parsed.OreHold[OreType.Veldite]);
+        Assert.Equal(15, parsed.OreHold[OreType.Mercoxium]);
+        Assert.Equal(5000, parsed.HangarMinerals[MineralType.Ferrite]);
+        Assert.Equal(42, parsed.HangarMinerals[MineralType.Xenonite]);
+        Assert.Equal(4, parsed.SkillLevels[SkillType.StripMining]);
+        Assert.Equal(MoonOreType.Quartzite, parsed.MoonExtractors["m1"].OreType);
+        Assert.Equal(MoonOreType.Zeolite, parsed.MoonExtractors["m2"].OreType);
+
+        var other = new GameState
+        {
+            Credits = 50_000_000L,
+            OwnedShipIds = new HashSet<string> { "corvette_drifter", "combat_leviathan" },
+            HangarMinerals = new Dictionary<MineralType, int> { [MineralType.Ferrite] = 2000, [MineralType.Pyroclite] = 900 }
+        };
+
+        var merged = SaveManager.MergeStates(parsed, other);
+        Assert.Equal(50_000_000L, merged.Credits);
+        Assert.Contains("barge_retriever", merged.OwnedShipIds);
+        Assert.Contains("combat_leviathan", merged.OwnedShipIds);
+        Assert.Equal(5000, merged.HangarMinerals[MineralType.Ferrite]);
+        Assert.Equal(900, merged.HangarMinerals[MineralType.Pyroclite]);
+        Assert.Equal(4, merged.SkillLevels[SkillType.StripMining]);
     }
 }

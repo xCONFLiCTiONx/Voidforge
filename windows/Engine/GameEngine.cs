@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Voidforge.Model;
 
 namespace Voidforge.Engine;
@@ -9,8 +11,10 @@ public sealed class GameEngine
 {
     public const float UnitsPerKm = 1.0f;
     private readonly SaveManager _saveManager;
+    private readonly bool _persistToDisk;
     private readonly Random _rng = new();
     private readonly object _lock = new();
+    private readonly object _syncRunLock = new();
 
     public GameState State { get; private set; }
 
@@ -20,10 +24,15 @@ public sealed class GameEngine
     private float _sentryFireTimer;
     private float _beltRatRespawnTimer = 140f;
     private float _passiveTickTimer;
+    private float _syncDebounceTimer;
     private bool _dirty;
+    private bool _syncDirty;
+    private bool _initialSyncDone;
+    private bool _syncInFlight;
 
     public GameEngine(bool persistToDisk = true)
     {
+        _persistToDisk = persistToDisk;
         _saveManager = new SaveManager(persistToDisk);
         var loaded = _saveManager.Load();
         bool isFresh = loaded == null;
@@ -37,6 +46,9 @@ public sealed class GameEngine
         };
 
         State = HydrateShipAndSystem(baseState, warpToBeltOnFreshStart: isFresh);
+        if (!string.IsNullOrWhiteSpace(State.Settings.SyncServerUrl))
+            State.SyncStatusText = $"Configured (rev #{State.SyncRevision})";
+
         if (!isFresh)
         {
             ProcessOfflineProgress(State, isResumeFromOffline: true);
@@ -44,7 +56,7 @@ public sealed class GameEngine
         else
         {
             AppendLog("Welcome to Voidforge! Systems online in Helios Prime.", 0xFFFAAD3F);
-            AppendLog("Left-drag space to orbit camera, Scroll to zoom, Click/Right-click targets. 100% mouse playable!", 0xFF38BDF8);
+            AppendLog("Left-drag space to orbit camera, Scroll to zoom, Click/Right-click targets, F to burn forward.", 0xFF38BDF8);
         }
     }
 
@@ -172,8 +184,10 @@ public sealed class GameEngine
             State.AfkMiningActive = State.CurrentSiteId.StartsWith("belt_") &&
                                     State.FlightMode != FlightMode.Docked &&
                                     State.HasMiningModuleFitted();
+            State.SaveUpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             _saveManager.Save(State);
             _dirty = false;
+            _syncDirty = true;
         }
     }
 
@@ -183,6 +197,424 @@ public sealed class GameEngine
         {
             _saveManager.SaveSettings(State.Settings);
         }
+    }
+
+    public void UpdateSyncSettings(string serverUrl, string profileId, string syncKey, bool autoSync)
+    {
+        lock (_lock)
+        {
+            var cfg = State.Settings;
+            cfg.SyncServerUrl = (serverUrl ?? "").Trim();
+            cfg.SyncProfileId = CloudSyncClient.SanitizeProfileId(profileId);
+            cfg.SyncKey = (syncKey ?? "").Trim();
+            cfg.AutoSyncEnabled = autoSync;
+            State.SyncStatusText = string.IsNullOrWhiteSpace(cfg.SyncServerUrl)
+                ? "Not configured"
+                : $"Configured (rev #{State.SyncRevision})";
+            _saveManager.SaveSettings(cfg);
+            _dirty = true;
+        }
+    }
+
+    public void SyncOnStartup()
+    {
+        if (!_persistToDisk) { _initialSyncDone = true; return; }
+        string url;
+        bool autoSync;
+        lock (_lock)
+        {
+            url = State.Settings.SyncServerUrl;
+            autoSync = State.Settings.AutoSyncEnabled;
+        }
+        if (string.IsNullOrWhiteSpace(url) || !autoSync)
+        {
+            _initialSyncDone = true;
+            return;
+        }
+        _ = Task.Run(() => SyncBidirectionalAsync(quietIfUnreachable: true));
+    }
+
+    public void TestSyncServer()
+    {
+        string url, key;
+        lock (_lock)
+        {
+            url = State.Settings.SyncServerUrl;
+            key = State.Settings.SyncKey;
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                State.SyncStatusText = "Enter server IP or hostname first";
+                return;
+            }
+            State.IsSyncing = true;
+            State.SyncStatusText = "Testing connection...";
+        }
+        _ = Task.Run(async () =>
+        {
+            var res = await CloudSyncClient.TestHealthAsync(url, key).ConfigureAwait(false);
+            lock (_lock)
+            {
+                State.IsSyncing = false;
+                State.SyncStatusText = res.Ok ? $"Connected ({res.LatencyMs}ms)" : $"Failed: {res.Message}";
+                AppendLog(res.Ok ? $"Sync server reachable ({res.LatencyMs}ms)." : $"Sync test failed: {res.Message}",
+                    res.Ok ? 0xFF22C55Eu : 0xFFEF4444u);
+            }
+        });
+    }
+
+    public void SyncNow()
+    {
+        lock (_lock)
+        {
+            if (string.IsNullOrWhiteSpace(State.Settings.SyncServerUrl))
+            {
+                State.SyncStatusText = "Enter server IP or hostname first";
+                return;
+            }
+        }
+        _ = Task.Run(() => SyncBidirectionalAsync(quietIfUnreachable: false));
+    }
+
+    public void ForceUploadToServer()
+    {
+        lock (_lock)
+        {
+            if (string.IsNullOrWhiteSpace(State.Settings.SyncServerUrl))
+            {
+                State.SyncStatusText = "Enter server IP or hostname first";
+                return;
+            }
+        }
+        _ = Task.Run(() => PushCurrentSaveAsync(force: true));
+    }
+
+    public void ForceDownloadFromServer()
+    {
+        string url, profile, key;
+        lock (_lock)
+        {
+            url = State.Settings.SyncServerUrl;
+            profile = State.Settings.SyncProfileId;
+            key = State.Settings.SyncKey;
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                State.SyncStatusText = "Enter server IP or hostname first";
+                return;
+            }
+            State.IsSyncing = true;
+            State.SyncStatusText = "Downloading save...";
+        }
+        _ = Task.Run(async () =>
+        {
+            lock (_syncRunLock)
+            {
+                if (_syncInFlight) return;
+                _syncInFlight = true;
+            }
+            try
+            {
+                var remote = await CloudSyncClient.FetchRemoteAsync(url, profile, key).ConfigureAwait(false);
+                if (remote == null || remote.Error != null)
+                {
+                    lock (_lock)
+                    {
+                        State.IsSyncing = false;
+                        State.SyncStatusText = $"Download failed: {remote?.Error ?? "No response"}";
+                        AppendLog($"Cloud download failed: {remote?.Error ?? "No response"}", 0xFFEF4444);
+                    }
+                    return;
+                }
+                if (!remote.Exists || remote.StateJson == null)
+                {
+                    lock (_lock)
+                    {
+                        State.IsSyncing = false;
+                        State.SyncStatusText = $"No save on server for '{CloudSyncClient.SanitizeProfileId(profile)}'";
+                        AppendLog("No cloud save found on server yet.", 0xFFFAAD3F);
+                    }
+                    return;
+                }
+                ApplyRemoteEnvelopeAndPush(remote);
+            }
+            finally
+            {
+                lock (_syncRunLock) { _syncInFlight = false; }
+            }
+        });
+    }
+
+    public void PushSyncOnExit()
+    {
+        if (!_persistToDisk) return;
+        string url, profile, key, devId;
+        bool autoSync, meaningful;
+        int baseRev;
+        long stampedMs;
+        System.Text.Json.Nodes.JsonObject json;
+        lock (_lock)
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            State.AfkMiningActive = State.CurrentSiteId.StartsWith("belt_") &&
+                                    State.FlightMode != FlightMode.Docked &&
+                                    State.HasMiningModuleFitted();
+            State.SaveUpdatedAtMs = now;
+            State.LastActiveAtMs = now;
+            _saveManager.Save(State);
+            url = State.Settings.SyncServerUrl;
+            profile = State.Settings.SyncProfileId;
+            key = State.Settings.SyncKey;
+            devId = string.IsNullOrWhiteSpace(State.Settings.DeviceId) ? "pc" : State.Settings.DeviceId;
+            autoSync = State.Settings.AutoSyncEnabled;
+            meaningful = SaveManager.HasMeaningfulProgress(State) || State.SyncRevision > 0;
+            baseRev = State.SyncRevision;
+            stampedMs = now;
+            json = SaveManager.SerializeSyncJson(State, includeSettings: false);
+        }
+        if (string.IsNullOrWhiteSpace(url) || !autoSync || !meaningful) return;
+        try
+        {
+            var res = CloudSyncClient.UploadSaveAsync(url, profile, key, devId, baseRev, stampedMs, json, force: false)
+                .Wait(TimeSpan.FromMilliseconds(2500));
+            _ = res;
+        }
+        catch { }
+    }
+
+    private async Task SyncBidirectionalAsync(bool quietIfUnreachable)
+    {
+        lock (_syncRunLock)
+        {
+            if (_syncInFlight) return;
+            _syncInFlight = true;
+        }
+        try
+        {
+            string url, profile, key;
+            bool localMeaningful;
+            long localScore, localUpdated;
+            int localRev;
+            lock (_lock)
+            {
+                url = State.Settings.SyncServerUrl;
+                profile = State.Settings.SyncProfileId;
+                key = State.Settings.SyncKey;
+                if (string.IsNullOrWhiteSpace(url)) return;
+                State.IsSyncing = true;
+                State.SyncStatusText = "Checking server...";
+                localMeaningful = SaveManager.HasMeaningfulProgress(State);
+                localScore = SaveManager.ComputeProgressScore(State);
+                localRev = State.SyncRevision;
+                localUpdated = State.SaveUpdatedAtMs;
+            }
+
+            var remote = await CloudSyncClient.FetchRemoteAsync(url, profile, key).ConfigureAwait(false);
+            if (remote == null || remote.Error != null)
+            {
+                var err = remote?.Error ?? "Unreachable";
+                lock (_lock)
+                {
+                    State.IsSyncing = false;
+                    State.SyncStatusText = $"Offline ({err})";
+                    if (!quietIfUnreachable) AppendLog($"Cloud sync error: {err}", 0xFFEF4444);
+                }
+                return;
+            }
+
+            if (!remote.Exists || remote.StateJson == null)
+            {
+                _initialSyncDone = true;
+                if (localMeaningful)
+                {
+                    await PushCurrentSaveInternalAsync(force: false).ConfigureAwait(false);
+                }
+                else
+                {
+                    lock (_lock)
+                    {
+                        State.IsSyncing = false;
+                        State.SyncStatusText = "Connected (no remote save yet)";
+                    }
+                }
+                return;
+            }
+
+            bool remoteAheadByRev = remote.Revision > localRev;
+            bool remoteAheadByTime = remote.Revision == localRev && remote.SavedAtMs > localUpdated + 1_500L;
+            bool remoteMuchRicher = localRev == 0 && remote.ProgressScore > localScore + 10_000L;
+
+            if ((!localMeaningful && remote.ProgressScore > 5_000L) || remoteAheadByRev || remoteAheadByTime || remoteMuchRicher)
+            {
+                ApplyRemoteEnvelopeAndPush(remote);
+            }
+            else if (remote.Revision == localRev && !_syncDirty && localUpdated <= remote.SavedAtMs)
+            {
+                lock (_lock)
+                {
+                    State.IsSyncing = false;
+                    State.SyncRevision = remote.Revision;
+                    State.LastSyncedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    State.SyncStatusText = $"Up to date (rev #{remote.Revision})";
+                }
+                _initialSyncDone = true;
+            }
+            else if (localMeaningful)
+            {
+                _initialSyncDone = true;
+                await PushCurrentSaveInternalAsync(force: false).ConfigureAwait(false);
+            }
+            else
+            {
+                lock (_lock)
+                {
+                    State.IsSyncing = false;
+                    State.SyncRevision = remote.Revision;
+                    State.LastSyncedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    State.SyncStatusText = $"Up to date (rev #{remote.Revision})";
+                }
+                _initialSyncDone = true;
+            }
+        }
+        finally
+        {
+            lock (_syncRunLock) { _syncInFlight = false; }
+        }
+    }
+
+    private async Task PushCurrentSaveAsync(bool force)
+    {
+        lock (_syncRunLock)
+        {
+            if (_syncInFlight) return;
+            _syncInFlight = true;
+        }
+        try
+        {
+            await PushCurrentSaveInternalAsync(force).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_syncRunLock) { _syncInFlight = false; }
+        }
+    }
+
+    private async Task PushCurrentSaveInternalAsync(bool force)
+    {
+        string url, profile, key, devId;
+        int baseRev;
+        long stampedMs;
+        System.Text.Json.Nodes.JsonObject json;
+
+        lock (_lock)
+        {
+            url = State.Settings.SyncServerUrl;
+            profile = State.Settings.SyncProfileId;
+            key = State.Settings.SyncKey;
+            devId = string.IsNullOrWhiteSpace(State.Settings.DeviceId) ? "pc" : State.Settings.DeviceId;
+            if (string.IsNullOrWhiteSpace(url)) return;
+            if (!force && !SaveManager.HasMeaningfulProgress(State) && State.SyncRevision == 0)
+            {
+                State.IsSyncing = false;
+                State.SyncStatusText = "Ready (local starter untouched)";
+                return;
+            }
+            State.IsSyncing = true;
+            State.SyncStatusText = "Uploading save...";
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            stampedMs = State.SaveUpdatedAtMs > 0 ? State.SaveUpdatedAtMs : now;
+            baseRev = State.SyncRevision;
+            json = SaveManager.SerializeSyncJson(State, includeSettings: false);
+        }
+
+        var res = await CloudSyncClient.UploadSaveAsync(url, profile, key, devId, baseRev, stampedMs, json, force).ConfigureAwait(false);
+        if (res.Ok)
+        {
+            lock (_lock)
+            {
+                State.IsSyncing = false;
+                State.SyncRevision = res.Revision;
+                State.SaveUpdatedAtMs = stampedMs;
+                State.LastSyncedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                State.SyncStatusText = $"Synced rev #{res.Revision}";
+                _syncDirty = false;
+                _saveManager.Save(State);
+            }
+        }
+        else if (res.ServerEnvelope != null && res.ConflictReason != null)
+        {
+            var srv = res.ServerEnvelope;
+            bool shouldPull = false;
+            lock (_lock)
+            {
+                shouldPull = srv.StateJson != null && (
+                    srv.Revision > State.SyncRevision ||
+                    res.ConflictReason == "stale_revision" ||
+                    res.ConflictReason == "progress_regression_blocked" ||
+                    !SaveManager.HasMeaningfulProgress(State));
+                if (!shouldPull)
+                {
+                    State.IsSyncing = false;
+                    State.SyncStatusText = $"Conflict ({res.ConflictReason}) — server rev #{srv.Revision}";
+                    AppendLog($"Sync conflict ({res.ConflictReason}). Use Upload or Download in Settings.", 0xFFFAAD3F);
+                }
+            }
+            if (shouldPull)
+                ApplyRemoteEnvelopeAndPush(srv);
+        }
+        else
+        {
+            lock (_lock)
+            {
+                State.IsSyncing = false;
+                State.SyncStatusText = $"Sync failed: {res.Error ?? "Unknown error"}";
+            }
+        }
+    }
+
+    private void ApplyRemoteEnvelopeAndPush(RemoteSaveEnvelope remote)
+    {
+        if (remote.StateJson == null) return;
+        var parsed = SaveManager.DeserializeSyncJson(remote.StateJson);
+        if (parsed == null) return;
+
+        bool pushMerged = false;
+        lock (_lock)
+        {
+            var overlay = State.ActiveOverlay;
+            var curSettings = State.Settings;
+            var curLogs = State.Logs;
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+            parsed.Settings = curSettings;
+            var remoteHydrated = HydrateShipAndSystem(parsed, warpToBeltOnFreshStart: false);
+            ProcessOfflineProgress(remoteHydrated, isResumeFromOffline: true);
+
+            var merged = SaveManager.MergeStates(State, remoteHydrated);
+            merged.Settings = curSettings;
+            merged.SaveUpdatedAtMs = now;
+            merged.SyncRevision = Math.Max(remote.Revision, State.SyncRevision);
+            merged.LastSyncedAtMs = now;
+            merged.IsSyncing = false;
+            merged.SyncStatusText = $"Synced rev #{merged.SyncRevision}";
+
+            var finalState = HydrateShipAndSystem(merged, warpToBeltOnFreshStart: false);
+            finalState.ActiveOverlay = overlay;
+            finalState.Logs = curLogs;
+            finalState.SyncRevision = merged.SyncRevision;
+            finalState.LastSyncedAtMs = merged.LastSyncedAtMs;
+            finalState.IsSyncing = false;
+            finalState.SyncStatusText = merged.SyncStatusText;
+
+            State = finalState;
+            AppendLog($"Cloud sync merged rev #{remote.Revision} ({State.CurrentSystem.Name}).", 0xFF38BDF8);
+            _dirty = false;
+            _syncDirty = true;
+            _initialSyncDone = true;
+            _saveManager.Save(State);
+            pushMerged = !string.IsNullOrWhiteSpace(State.Settings.SyncServerUrl);
+        }
+
+        if (pushMerged)
+            _ = Task.Run(() => PushCurrentSaveInternalAsync(force: true));
     }
 
     public void DismissOfflineSummary()
@@ -416,13 +848,31 @@ public sealed class GameEngine
                 ProcessOfflineProgress(s, isResumeFromOffline: false);
             }
 
-            // Auto-save every 15s
+            // Auto-save every 15s & debounced cloud push
             _autoSaveTimer += dt;
+            if (_dirty) _syncDirty = true;
             if (_autoSaveTimer >= 15f && _dirty)
             {
                 _autoSaveTimer = 0f;
+                s.SaveUpdatedAtMs = now;
                 _saveManager.Save(s);
                 _dirty = false;
+            }
+
+            if (_persistToDisk && _initialSyncDone && _syncDirty &&
+                s.Settings.AutoSyncEnabled && !string.IsNullOrWhiteSpace(s.Settings.SyncServerUrl))
+            {
+                _syncDebounceTimer += dt;
+                if (_syncDebounceTimer >= 8f)
+                {
+                    _syncDebounceTimer = 0f;
+                    _syncDirty = false;
+                    _ = Task.Run(() => PushCurrentSaveAsync(force: false));
+                }
+            }
+            else
+            {
+                _syncDebounceTimer = 0f;
             }
 
             // Update VFX lifetimes
@@ -781,6 +1231,13 @@ public sealed class GameEngine
                 }
             }
         }
+        else if (s.FlightMode == FlightMode.ManualForward)
+        {
+            s.ShipSpeedMs = Lerp(s.ShipSpeedMs, maxSpeedMs, dt * 2.4f);
+            s.ShipX += MathF.Sin(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
+            s.ShipZ += MathF.Cos(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
+            if (s.ShipSpeedMs > 15f) s.GateCloakRemainingSec = 0f;
+        }
         else
         {
             s.ShipSpeedMs = Lerp(s.ShipSpeedMs, 0f, dt * 2.6f);
@@ -913,7 +1370,7 @@ public sealed class GameEngine
                     if (freeM3 < oreInfo.VolumeM3)
                     {
                         m.Active = false;
-                        ShowToast("Ore hold full! Dock at Citadel to store & refine.");
+                        ShowToast("Ore hold full! Dock at Starport to store & refine.");
                         AppendLog("Ore hold full — mining laser deactivated.", 0xFFFAAD3F);
                         break;
                     }
@@ -947,12 +1404,12 @@ public sealed class GameEngine
                 case ModuleCategory.Missile:
                 {
                     var rat = m.TargetEntityId != null
-                        ? s.Entities.FirstOrDefault(e => e.Id == m.TargetEntityId && e.Type == EntityType.PirateRat)
+                        ? s.Entities.FirstOrDefault(e => e.Id == m.TargetEntityId && IsHostileTarget(e))
                         : null;
                     if (rat == null)
                     {
                         rat = s.LockedEntityIds
-                            .Select(id => s.Entities.FirstOrDefault(e => e.Id == id && e.Type == EntityType.PirateRat))
+                            .Select(id => s.Entities.FirstOrDefault(e => e.Id == id && IsHostileTarget(e)))
                             .FirstOrDefault(e => e != null);
                         if (rat != null)
                             m.TargetEntityId = rat.Id;
@@ -965,7 +1422,8 @@ public sealed class GameEngine
                         }
                     }
                     float dist = Dist(s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z);
-                    if (dist > def.RangeKm + 6f) break;
+                    float effectiveDist = Math.Max(0f, dist - rat.Radius);
+                    if (effectiveDist > def.RangeKm + 6f) break;
 
                     float dmg = def.PowerValue * gunnerySkill * (1f + s.ActiveShip.CombatBonusPct / 100f) * dmgBonus;
                     bool isMissile = def.Category == ModuleCategory.Missile;
@@ -1036,18 +1494,18 @@ public sealed class GameEngine
         float droneSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.DroneOps, 1) - 1) * 0.10f;
         int count = s.ActiveShip.DroneBandwidth;
 
-        // Priority 1: Defend against selected Pirate Rat (or nearest Pirate Rat)
+        // Priority 1: Defend against selected hostile or Warp Bubble (or nearest locked/active target)
         var selRat = s.SelectedEntityId != null
-            ? s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId && e.Type == EntityType.PirateRat)
+            ? s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId && IsHostileTarget(e))
             : null;
-        var rat = (selRat != null && Dist(s.ShipX, s.ShipY, s.ShipZ, selRat.X, selRat.Y, selRat.Z) <= 38f)
+        var rat = (selRat != null && Math.Max(0f, Dist(s.ShipX, s.ShipY, s.ShipZ, selRat.X, selRat.Y, selRat.Z) - selRat.Radius) <= 38f)
             ? selRat
             : s.Entities
-                .Where(e => e.Type == EntityType.PirateRat)
-                .OrderBy(e => Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z))
+                .Where(e => IsHostileTarget(e))
+                .OrderBy(e => Math.Max(0f, Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z) - e.Radius))
                 .FirstOrDefault();
 
-        if (rat != null && Dist(s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z) <= 38f)
+        if (rat != null && Math.Max(0f, Dist(s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z) - rat.Radius) <= 38f)
         {
             float dmg = 26f * count * droneSkill;
             UpsertBeam(s, "drone_atk", s.ShipX + 1.4f, s.ShipY + 0.8f, s.ShipZ, rat.X, rat.Y, rat.Z,
@@ -1234,6 +1692,26 @@ public sealed class GameEngine
             rat.Hull = Math.Max(0f, rat.Hull - dmg);
             if (rat.Hull <= 0f)
             {
+                if (rat.Type == EntityType.WarpBubble)
+                {
+                    s.Explosions.Add(new ExplosionVfx { X = rat.X, Y = rat.Y, Z = rat.Z, Radius = rat.Radius * 1.4f, R = 0.95f, G = 0.24f, B = 0.60f, MaxAge = 1.25f });
+                    s.Entities.Remove(rat);
+                    s.LockedEntityIds.Remove(rat.Id);
+                    if (s.SelectedEntityId == rat.Id) s.SelectedEntityId = null;
+                    s.InWarpBubble = s.Entities.Any(e => e.Type == EntityType.WarpBubble &&
+                        Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z) <= e.BubbleRadius);
+                    if (rat.BountyCr > 0)
+                    {
+                        s.Credits += rat.BountyCr;
+                        s.Wealth.LifetimeRattingCr += rat.BountyCr;
+                        s.Wealth.SessionEarnedCr += rat.BountyCr;
+                    }
+                    AppendLog($"Destroyed {rat.Name}! Interdiction field collapsed (+{FormatCr(rat.BountyCr)}).", 0xFF22C55E);
+                    ShowToast("Interdiction bubble destroyed!");
+                    _dirty = true;
+                    return;
+                }
+
                 s.Explosions.Add(new ExplosionVfx { X = rat.X, Y = rat.Y, Z = rat.Z, Radius = rat.Radius * 2.6f, R = 1.0f, G = 0.52f, B = 0.14f, MaxAge = 1.35f });
                 s.Entities.Remove(rat);
                 s.LockedEntityIds.Remove(rat.Id);
@@ -1263,6 +1741,24 @@ public sealed class GameEngine
                     LootItems = loot,
                     LootCredits = rat.BountyCr / 3
                 });
+
+                // Collapse any remaining gatecamp warp bubbles if all hostile pirates were eliminated
+                if (!s.Entities.Any(e => e.Type == EntityType.PirateRat))
+                {
+                    var bubbles = s.Entities.Where(e => e.Type == EntityType.WarpBubble).ToList();
+                    if (bubbles.Count > 0)
+                    {
+                        foreach (var b in bubbles)
+                        {
+                            s.Explosions.Add(new ExplosionVfx { X = b.X, Y = b.Y, Z = b.Z, Radius = b.Radius * 1.1f, R = 0.95f, G = 0.24f, B = 0.60f, MaxAge = 1.0f });
+                            s.Entities.Remove(b);
+                            s.LockedEntityIds.Remove(b.Id);
+                            if (s.SelectedEntityId == b.Id) s.SelectedEntityId = null;
+                        }
+                        s.InWarpBubble = false;
+                        AppendLog("Hostiles cleared — Warp Disruption Bubble collapsed!", 0xFF22C55E);
+                    }
+                }
                 _dirty = true;
             }
         }
@@ -1282,8 +1778,8 @@ public sealed class GameEngine
         s.CurrentSiteName = station.Name;
         s.Entities = GenerateEntitiesForSite(s.CurrentSystem, station, sov);
         DockAtStationInternal(s);
-        AppendLog($"SHIP DESTROYED! Emergency pod escaped to {s.CurrentSystem.Name} Home Citadel.", 0xFFEF4444);
-        ShowToast("Pod escaped to Home Citadel!");
+        AppendLog($"SHIP DESTROYED! Emergency pod escaped to {s.CurrentSystem.Name} Home Starport.", 0xFFEF4444);
+        ShowToast("Pod escaped to Home Starport!");
         _dirty = true;
     }
 
@@ -1374,6 +1870,66 @@ public sealed class GameEngine
         }
     }
 
+    public void BurnForward(float? cameraYaw = null)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.FlightMode is FlightMode.Docked or FlightMode.Warping or FlightMode.Jumping) return;
+            if (cameraYaw.HasValue)
+                s.ShipYaw = NormalizeAngle(cameraYaw.Value + MathF.PI);
+            s.FlightMode = FlightMode.ManualForward;
+            s.AlignProgress = 0f;
+            s.PendingInteractEntityId = null;
+            s.GateCloakRemainingSec = 0f;
+            AppendLog("Sub-light engines engaged -> Burning forward along current heading.", 0xFF38BDF8);
+        }
+    }
+
+    public void BurnOutOfBubble()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.FlightMode is FlightMode.Docked or FlightMode.Warping or FlightMode.Jumping) return;
+
+            var bubble = s.Entities
+                .Where(e => e.Type == EntityType.WarpBubble)
+                .OrderBy(e => Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z))
+                .FirstOrDefault();
+            if (bubble != null)
+            {
+                float dx = s.ShipX - bubble.X;
+                float dz = s.ShipZ - bubble.Z;
+                if (dx * dx + dz * dz < 0.25f)
+                {
+                    dx = 0f;
+                    dz = 1f;
+                }
+                s.ShipYaw = MathF.Atan2(dx, dz);
+            }
+
+            s.FlightMode = FlightMode.ManualForward;
+            s.AlignProgress = 0f;
+            s.PendingInteractEntityId = null;
+            s.GateCloakRemainingSec = 0f;
+
+            // Activate fitted Surge Drive / Afterburner if inactive
+            foreach (var m in s.Modules)
+            {
+                if (!m.Active && GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var md) &&
+                    md.Category is ModuleCategory.Microwarpdrive or ModuleCategory.Afterburner)
+                {
+                    m.Active = true;
+                    break;
+                }
+            }
+
+            ShowToast("Burning out of interdiction bubble!");
+            AppendLog("Emergency Burn-Out engaged -> Steering clear of Warp Disruption Bubble!", 0xFFFAAD3F);
+        }
+    }
+
     public static readonly float[] OrbitRangePresetsKm = { 5f, 10f, 15f, 25f, 35f, 50f };
 
     public void SetOrbitRange(float rangeKm)
@@ -1451,14 +2007,14 @@ public sealed class GameEngine
 
             if (def.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.Turret or ModuleCategory.Missile)
             {
-                var desiredType = (def.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner)
-                    ? EntityType.Asteroid : EntityType.PirateRat;
-                // Always prefer the currently selected entity when activating a module
+                bool isMining = def.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner;
                 m.TargetEntityId = null;
-                var target = ResolveTarget(s, m, desiredType);
+                var target = isMining
+                    ? ResolveTarget(s, m, EntityType.Asteroid)
+                    : ResolveHostileTarget(s, m);
                 if (target == null)
                 {
-                    ShowToast(desiredType == EntityType.Asteroid ? "Select or lock an asteroid first." : "Select or lock a hostile target first.");
+                    ShowToast(isMining ? "Select or lock an asteroid first." : "Select or lock a hostile or bubble target first.");
                     return;
                 }
                 m.TargetEntityId = target.Id;
@@ -1563,7 +2119,7 @@ public sealed class GameEngine
                         s.SelectedEntityId = e.Id;
                         s.PendingInteractEntityId = e.Id;
                         s.FlightMode = FlightMode.Approach;
-                        ShowToast("Approaching Citadel to dock...");
+                        ShowToast("Approaching Starport to dock...");
                     }
                     break;
 
@@ -1578,7 +2134,7 @@ public sealed class GameEngine
                             s.SelectedEntityId = e.Id;
                             s.PendingInteractEntityId = e.Id;
                             s.FlightMode = FlightMode.Approach;
-                            ShowToast("Approaching Stargate to jump...");
+                            ShowToast("Approaching Jump Gate to jump...");
                         }
                     }
                     break;
@@ -1724,7 +2280,7 @@ public sealed class GameEngine
 
         float cruiseAu = Math.Max(1.5f, s.ActiveShip.WarpSpeedAu);
         float cruiseSec = Math.Clamp(distAu / cruiseAu, 2.0f, 9.5f);
-        s.WarpTotalSec = 2.0f + cruiseSec + 2.3f; // realistic EVE 3-phase warp (accel + cruise + decel)
+        s.WarpTotalSec = 2.0f + cruiseSec + 2.3f; // 3-phase warp (accel + cruise + decel)
 
         s.WarpTargetSiteId = site.Id;
         s.WarpTargetSiteName = site.Name;
@@ -1849,7 +2405,7 @@ public sealed class GameEngine
             var gate = s.Entities.FirstOrDefault(e => e.Type == EntityType.Stargate && e.TargetSystemId != null);
             if (gate == null || gate.TargetSystemId == null)
             {
-                ShowToast("No Stargate on grid.");
+                ShowToast("No Jump Gate on grid.");
                 return;
             }
             float dist = Dist(s.ShipX, s.ShipY, s.ShipZ, gate.X, gate.Y, gate.Z);
@@ -1862,7 +2418,7 @@ public sealed class GameEngine
                 s.SelectedEntityId = gate.Id;
                 s.PendingInteractEntityId = gate.Id;
                 s.FlightMode = FlightMode.Approach;
-                ShowToast("Approaching Stargate to jump...");
+                ShowToast("Approaching Jump Gate to jump...");
             }
         }
     }
@@ -1896,7 +2452,7 @@ public sealed class GameEngine
                 d.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.Turret or ModuleCategory.Missile)
                 m.Active = false;
         }
-        AppendLog($"Engaging Stargate jump to {targetSys.Name} ({FormatSec(targetSys.Security)})...", 0xFF38BDF8);
+        AppendLog($"Engaging Jump Gate transit to {targetSys.Name} ({FormatSec(targetSys.Security)})...", 0xFF38BDF8);
     }
 
     private void LoadJumpDestinationGrid(GameState s, string? targetSystemId)
@@ -1960,7 +2516,7 @@ public sealed class GameEngine
             var stationSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station);
             if (stationSite == null)
             {
-                ShowToast("No Citadel in this system.");
+                ShowToast("No Starport in this system.");
                 return;
             }
             if (s.CurrentSiteId == stationSite.Id)
@@ -2560,7 +3116,7 @@ public sealed class GameEngine
             c.CurrentAmount = Math.Min(c.TargetAmount, c.CurrentAmount + amount);
             if (c.Completed)
             {
-                AppendLog($"Contract complete: {c.Title}! Claim {FormatCr(c.RewardCr)} at any Citadel.", 0xFF22C55E);
+                AppendLog($"Contract complete: {c.Title}! Claim {FormatCr(c.RewardCr)} at any Starport.", 0xFF22C55E);
                 ShowToast($"Contract complete: {c.Title}!");
             }
         }
@@ -2809,7 +3365,7 @@ public sealed class GameEngine
             sites.Add(new WarpSite
             {
                 Id = $"station_{sys.Id}",
-                Name = sys.StationName ?? $"{sys.Name} Citadel",
+                Name = sys.StationName ?? $"{sys.Name} Starport",
                 Type = WarpSiteType.Station,
                 Subtitle = "Safe Tether & Full Station Services",
                 DistanceAu = r,
@@ -2918,7 +3474,7 @@ public sealed class GameEngine
             sites.Add(new WarpSite
             {
                 Id = $"gate_{sys.Id}_{conn}",
-                Name = $"Stargate -> {dest.Name}",
+                Name = $"Jump Gate -> {dest.Name}",
                 Type = WarpSiteType.Stargate,
                 Subtitle = $"{dest.Region} [{dest.SecurityBandLabel} {FormatSec(dest.Security)}]",
                 DistanceAu = r,
@@ -2953,7 +3509,7 @@ public sealed class GameEngine
                     list.Add(new SpaceEntity
                     {
                         Id = $"sentry_{i}",
-                        Name = $"Citadel Defense Sentry {i + 1}",
+                        Name = $"Starport Defense Sentry {i + 1}",
                         Type = EntityType.SentryTurret,
                         X = MathF.Cos(a) * 18f, Y = (i % 2 == 0 ? 3.5f : -3.5f), Z = -18f + MathF.Sin(a) * 18f,
                         Radius = 1.4f
@@ -3074,28 +3630,71 @@ public sealed class GameEngine
                     Radius = 6.2f,
                     TargetSystemId = site.TargetSystemId
                 });
-                // Low-Sec / Null-Sec Gatecamps & Interdiction Bubbles
-                if (sys.Security <= 0.3 && r.NextDouble() < (sys.Security <= 0.0 ? 0.55 : 0.30))
+                // Core-Sec Aegis protection OR Border-Sec / Void-Sec Gatecamps & Interdiction Bubbles
+                if (sys.Security >= 0.5)
                 {
-                    int campers = sys.Security <= 0.0 ? 3 : 2;
-                    for (int i = 0; i < campers; i++)
+                    list.Add(new SpaceEntity
                     {
-                        var rat = CreatePirateRat(sys, (i - 1) * 10f, 1.2f, -4f, 2, false);
-                        rat.ScramStrength = i == 0 ? 2 : 0;
-                        rat.Name = i == 0 ? "Gatecamp Tackler" : rat.Name;
-                        list.Add(rat);
+                        Id = $"aegis_l_{site.Id}",
+                        Name = "Aegis Gate Sentry I",
+                        Type = EntityType.SentryTurret,
+                        X = -9f, Y = 1.2f, Z = -14f,
+                        Radius = 1.4f
+                    });
+                    list.Add(new SpaceEntity
+                    {
+                        Id = $"aegis_r_{site.Id}",
+                        Name = "Aegis Gate Sentry II",
+                        Type = EntityType.SentryTurret,
+                        X = 9f, Y = -1.0f, Z = -14f,
+                        Radius = 1.4f
+                    });
+                }
+                else if (sys.Security >= 0.1)
+                {
+                    double defReduction = (sov?.DefenseLevel ?? 0) * 0.16;
+                    if (r.NextDouble() < (0.52 - defReduction))
+                    {
+                        var tackler = CreatePirateRat(sys, -5.5f, 1.0f, -6f, 2, false);
+                        tackler.ScramStrength = 2;
+                        tackler.Name = "Gatecamp Tackler";
+                        list.Add(tackler);
+                        list.Add(CreatePirateRat(sys, 6.5f, -0.5f, -8f, 3, false));
+                        if (r.NextDouble() < 0.5)
+                            list.Add(CreatePirateRat(sys, 0f, 1.5f, -15f, 3, false));
                     }
-                    if (sys.Security <= 0.0)
+                }
+                else
+                {
+                    double defReduction = (sov?.DefenseLevel ?? 0) * 0.25;
+                    double campChance = (sys.Security <= -0.6 ? 0.90 : 0.75) - defReduction;
+                    if (r.NextDouble() < campChance)
                     {
+                        bool deepVoid = sys.Security <= -0.6;
+                        float bubbleRad = deepVoid ? 16f : 14f;
                         list.Add(new SpaceEntity
                         {
-                            Id = $"bubble_{sys.Id}",
-                            Name = "Interdiction Warp Bubble",
+                            Id = $"bubble_{site.Id}",
+                            Name = "Warp Disruption Bubble",
                             Type = EntityType.WarpBubble,
                             X = 0f, Y = 0f, Z = -6f,
-                            Radius = 15f,
-                            BubbleRadius = 15f
+                            Radius = bubbleRad,
+                            BubbleRadius = bubbleRad,
+                            Shield = 400f, MaxShield = 400f,
+                            Armor = 400f, MaxArmor = 400f,
+                            Hull = 600f, MaxHull = 600f,
+                            BountyCr = 25_000L
                         });
+                        var tackler = CreatePirateRat(sys, -5.0f, 0.8f, -5.0f, deepVoid ? 4 : 2, false);
+                        tackler.ScramStrength = deepVoid ? 3 : 2;
+                        tackler.Name = "Gatecamp Tackler";
+                        list.Add(tackler);
+                        int campers = deepVoid ? 4 : 3;
+                        for (int i = 1; i <= campers; i++)
+                        {
+                            float ang = (i / (float)campers) * MathF.PI * 2f;
+                            list.Add(CreatePirateRat(sys, MathF.Cos(ang) * 9.5f, 1.0f, -8f + MathF.Sin(ang) * 8.5f, deepVoid ? 4 : 3, i == 1 && deepVoid));
+                        }
                     }
                 }
                 break;
@@ -3110,7 +3709,7 @@ public sealed class GameEngine
         float mult = danger * (1f + (tier - 1) * 0.45f) * (isBoss ? 2.6f : 1f);
         string name = isBoss
             ? (sys.Security <= -0.6 ? "Abyssal Dreadnought" : "Syndicate Commander")
-            : (sys.Security >= 0.5 ? "Serpentis Scout" : sys.Security >= 0.1 ? "Cinder Raider" : "Obsidian Enforcer");
+            : (sys.Security >= 0.5 ? "Onyx Raider" : sys.Security >= 0.1 ? "Cinder Raider" : "Obsidian Enforcer");
 
         return new SpaceEntity
         {
@@ -3131,6 +3730,32 @@ public sealed class GameEngine
     }
 
     // ===================== HELPERS =====================
+
+    private static bool IsHostileTarget(SpaceEntity e) =>
+        e.Type == EntityType.PirateRat || e.Type == EntityType.WarpBubble;
+
+    private SpaceEntity? ResolveHostileTarget(GameState s, FittedModuleState m)
+    {
+        if (m.TargetEntityId != null)
+        {
+            var t = s.Entities.FirstOrDefault(e => e.Id == m.TargetEntityId && IsHostileTarget(e));
+            if (t != null) return t;
+        }
+        if (s.SelectedEntityId != null)
+        {
+            var t = s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId && IsHostileTarget(e));
+            if (t != null) return t;
+        }
+        foreach (var id in s.LockedEntityIds)
+        {
+            var t = s.Entities.FirstOrDefault(e => e.Id == id && IsHostileTarget(e));
+            if (t != null) return t;
+        }
+        return s.Entities
+            .Where(e => IsHostileTarget(e))
+            .OrderBy(e => Math.Max(0f, Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z) - e.Radius))
+            .FirstOrDefault();
+    }
 
     private SpaceEntity? ResolveTarget(GameState s, FittedModuleState m, EntityType desiredType)
     {

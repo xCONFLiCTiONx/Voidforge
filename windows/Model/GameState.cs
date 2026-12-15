@@ -27,7 +27,8 @@ public enum FlightMode
     KeepAtRange,
     Aligning,
     Warping,
-    Jumping
+    Jumping,
+    ManualForward
 }
 
 public enum WarpSiteType
@@ -252,6 +253,11 @@ public sealed class GameSettings
     public int WindowTop { get; set; } = 80;
     public int WindowWidth { get; set; } = 1120;
     public int WindowHeight { get; set; } = 640;
+    public string SyncServerUrl { get; set; } = "";
+    public string SyncProfileId { get; set; } = "default";
+    public string SyncKey { get; set; } = "";
+    public bool AutoSyncEnabled { get; set; } = true;
+    public string DeviceId { get; set; } = "";
 }
 
 public sealed class CombatLogEntry
@@ -267,7 +273,7 @@ public sealed class GameState
     public string CurrentSystemId { get; set; } = "helios_prime";
     public string HomeCitadelSystemId { get; set; } = "helios_prime";
     public string CurrentSiteId { get; set; } = "station_helios_prime";
-    public string CurrentSiteName { get; set; } = "Helios Prime Keepstar";
+    public string CurrentSiteName { get; set; } = "Helios Prime Starforge";
     public string ActiveShipId { get; set; } = "corvette_drifter";
     public HashSet<string> OwnedShipIds { get; set; } = new() { "corvette_drifter" };
     public List<string> OwnedModuleIds { get; set; } = new();
@@ -382,6 +388,10 @@ public sealed class GameState
     public string? StatusToast { get; set; }
     public float StatusToastTtl { get; set; }
     public long SaveUpdatedAtMs { get; set; }
+    public int SyncRevision { get; set; }
+    public string SyncStatusText { get; set; } = "Not configured";
+    public bool IsSyncing { get; set; }
+    public long LastSyncedAtMs { get; set; }
 
     public ShipDef ActiveShip => GameCatalog.ShipById.TryGetValue(ActiveShipId, out var s) ? s : GameCatalog.Ships[0];
     public StarSystemDef CurrentSystem => GalaxyMap.SystemById.TryGetValue(CurrentSystemId, out var s) ? s : GalaxyMap.Systems[0];

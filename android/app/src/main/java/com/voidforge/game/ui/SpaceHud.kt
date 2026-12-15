@@ -73,6 +73,7 @@ fun SpaceHud(
     val hudScale = state.settings.hudScale.coerceIn(0.75f, 1.75f)
     var overviewTab by remember { mutableIntStateOf(0) } // 0 = Local, 1 = Warp
     var overviewFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Ore, 2=Hostiles, 3=Gates/Nav
+    var warpRangeKm by remember { mutableFloatStateOf(0f) }
     var overviewCollapsed by remember { mutableStateOf(false) }
 
     val pulseTransition = rememberInfiniteTransition(label = "hudPulse")
@@ -204,7 +205,7 @@ fun SpaceHud(
                 val afkSafe = state.dronesDeployed && afkDef >= afkThreat
                 val statusBadge: Triple<String, Color, Color>? = when {
                     state.dangerAlertText != null -> Triple(state.dangerAlertText, XColors.Red, XColors.RedTint)
-                    state.isInCitadelTether -> Triple("CITADEL TETHER • SAFE", XColors.Green, XColors.GreenTint)
+                    state.isInCitadelTether -> Triple("STARPORT TETHER • SAFE", XColors.Green, XColors.GreenTint)
                     state.gateCloakRemainingSec > 0f -> Triple("GATE CLOAK ${ceil(state.gateCloakRemainingSec).toInt()}s", XColors.Cyan, XColors.CyanTint)
                     inBelt && state.hasMiningModuleFitted() && afkSafe -> Triple("AFK MINING SAFE • DRONES GUARD", XColors.Green, XColors.GreenTint)
                     inBelt && state.hasMiningModuleFitted() -> Triple(
@@ -212,36 +213,49 @@ fun SpaceHud(
                         XColors.OrangeBright,
                         XColors.OrangeTint
                     )
-                    state.currentSystem.security >= 0.5 -> Triple("CONCORD SECURE", XColors.Cyan, XColors.CardGlass)
+                    state.currentSystem.security >= 0.5 -> Triple("AEGIS SECURE", XColors.Cyan, XColors.CardGlass)
                     else -> null
                 }
                 if (statusBadge != null) {
-                    Surface(
-                        color = statusBadge.third.copy(alpha = 0.90f),
-                        shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, statusBadge.second.copy(alpha = 0.85f))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        Surface(
+                            color = statusBadge.third.copy(alpha = 0.90f),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, statusBadge.second.copy(alpha = 0.85f))
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .alpha(pulseAlpha)
-                                    .clip(CircleShape)
-                                    .background(statusBadge.second)
-                            )
-                            Text(
-                                text = statusBadge.first,
-                                color = statusBadge.second,
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .alpha(pulseAlpha)
+                                        .clip(CircleShape)
+                                        .background(statusBadge.second)
+                                )
+                                Text(
+                                    text = statusBadge.first,
+                                    color = statusBadge.second,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (state.inWarpBubble) {
+                            HudPillButton(
+                                text = "BURN OUT",
+                                bg = XColors.Orange,
+                                fg = XColors.BgDark,
+                                border = XColors.OrangeBright
+                            ) { engine.burnOutOfBubble() }
                         }
                     }
                 }
@@ -432,7 +446,7 @@ fun SpaceHud(
                     }
                     FlightMode.JUMPING -> {
                         TravelBanner(
-                            title = "STARGATE TRANSIT • ${(state.jumpProgress * 100).toInt()}%",
+                            title = "JUMP GATE TRANSIT • ${(state.jumpProgress * 100).toInt()}%",
                             subtitle = state.jumpTargetSystemName ?: "System",
                             progress = state.jumpProgress,
                             accent = XColors.OrangeBright,
@@ -487,7 +501,7 @@ fun SpaceHud(
                 }
                 val dockLabel = when {
                     disrupted -> "SCRAMBLED"
-                    atCitadel -> "DOCK CITADEL"
+                    atCitadel -> "DOCK STARPORT"
                     else -> "WARP & DOCK"
                 }
                 HudIconPillButton(
@@ -622,8 +636,16 @@ fun SpaceHud(
                                             Modifier.weight(1f)
                                         ) { engine.toggleLockEntity(sel.id) }
 
-                                        HudActionSmall("ORBIT", XColors.RaisedDark, XColors.TextPrimary, Modifier.weight(1f)) {
+                                        HudActionSmall("ORBIT ${state.settings.orbitRangeKm.toInt()}km", XColors.RaisedDark, XColors.TextPrimary, Modifier.weight(1.1f)) {
                                             engine.setFlightMode(FlightMode.ORBIT)
+                                        }
+                                        HudActionSmall("-", XColors.RaisedDark, XColors.TextMuted, Modifier.width(22.dp)) {
+                                            val nextOrb = (state.settings.orbitRangeKm - 5f).coerceIn(5f, 60f)
+                                            engine.updateSettings { it.copy(orbitRangeKm = nextOrb) }
+                                        }
+                                        HudActionSmall("+", XColors.RaisedDark, XColors.TextMuted, Modifier.width(22.dp)) {
+                                            val nextOrb = (state.settings.orbitRangeKm + 5f).coerceIn(5f, 60f)
+                                            engine.updateSettings { it.copy(orbitRangeKm = nextOrb) }
                                         }
 
                                         val ctxLabel = when (sel.type) {
@@ -645,7 +667,33 @@ fun SpaceHud(
                                     }
                                 }
                             } else {
-                                Spacer(Modifier.height(5.dp))
+                                Spacer(Modifier.height(4.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    listOf(0f, 10f, 30f, 50f).forEach { km ->
+                                        val activeKm = abs(warpRangeKm - km) < 0.1f
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(5.dp))
+                                                .background(if (activeKm) XColors.OrangeTint else Color(0x80181D2B))
+                                                .border(1.dp, if (activeKm) XColors.Orange.copy(alpha = 0.85f) else Color(0x18FFFFFF), RoundedCornerShape(5.dp))
+                                                .clickable { warpRangeKm = km }
+                                                .padding(vertical = 2.5.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "${km.toInt()}km",
+                                                color = if (activeKm) XColors.OrangeBright else XColors.TextSubtle,
+                                                fontSize = 7.sp,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
                                 val visibleSites = state.warpSites.filter { it.discovered }
                                 LazyColumn(
                                     modifier = Modifier.weight(1f),
@@ -655,7 +703,8 @@ fun SpaceHud(
                                         WarpSiteRow(
                                             site = site,
                                             isCurrent = site.id == state.currentSiteId,
-                                            onWarp = { engine.warpToSite(site.id) }
+                                            warpRangeKm = warpRangeKm,
+                                            onWarp = { engine.warpToSite(site.id, warpRangeKm) }
                                         )
                                     }
                                 }
@@ -737,7 +786,10 @@ fun SpaceHud(
                 // Center: Sculpted Radial Ship Console
                 ShipStatusWheel(
                     state = state,
-                    onBurnForward = { engine.burnForward(rendererProvider()?.targetYaw) },
+                    onBurnForward = {
+                        val heading = rendererProvider()?.targetYaw?.let { it + kotlin.math.PI.toFloat() }
+                        engine.burnForward(heading)
+                    },
                     onStop = { engine.setFlightMode(FlightMode.IDLE) }
                 )
 
@@ -749,6 +801,18 @@ fun SpaceHud(
                     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.Start),
                     verticalAlignment = Alignment.Bottom
                 ) {
+                    if (state.modules.any { it.active }) {
+                        item(key = "all_off") {
+                            ModuleButton(
+                                icon = Icons.Rounded.Close,
+                                label = "OFF",
+                                active = false,
+                                progress = 0f,
+                                accent = XColors.Red,
+                                onClick = { engine.deactivateAllModules() }
+                            )
+                        }
+                    }
                     if (state.activeShip.droneBandwidth > 0) {
                         item(key = "drn") {
                             ModuleButton(
@@ -1542,7 +1606,7 @@ private fun OverviewEntityRow(
                 EntityType.WRECK -> "Lootable Wreck"
                 EntityType.STASH -> "Decrypt ${(entity.crackProgress * 100).toInt()}%"
                 EntityType.SOV_BEACON -> "Capture ${(entity.crackProgress * 100).toInt()}%"
-                EntityType.STATION -> "Citadel Safe Tether"
+                EntityType.STATION -> "Starport Safe Tether"
                 EntityType.WARP_BUBBLE -> "Blocks Warp (${(entity.bubbleRadius * 1.6f).toInt()}km)"
                 EntityType.SENTRY_TURRET -> "Defense Sentry"
                 else -> entity.type.name
@@ -1554,7 +1618,7 @@ private fun OverviewEntityRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (entity.type == EntityType.PIRATE_RAT) {
+            if (entity.type == EntityType.PIRATE_RAT || entity.type == EntityType.WARP_BUBBLE) {
                 val hpFrac = ((entity.shield + entity.armor + entity.hull) /
                     (entity.maxShield + entity.maxArmor + entity.maxHull).coerceAtLeast(1f)).coerceIn(0f, 1f)
                 Box(
@@ -1568,7 +1632,7 @@ private fun OverviewEntityRow(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(hpFrac)
-                            .background(XColors.Red)
+                            .background(if (entity.type == EntityType.WARP_BUBBLE) XColors.BubblePink else XColors.Red)
                     )
                 }
             }
@@ -1587,6 +1651,7 @@ private fun OverviewEntityRow(
 private fun WarpSiteRow(
     site: WarpSite,
     isCurrent: Boolean,
+    warpRangeKm: Float,
     onWarp: () -> Unit
 ) {
     val (accent, icon) = when (site.type) {
@@ -1639,6 +1704,7 @@ private fun WarpSiteRow(
             text = if (isCurrent && site.type == WarpSiteType.STATION) "DOCK"
             else if (isCurrent && site.type == WarpSiteType.STARGATE) "JUMP"
             else if (isCurrent) "HERE"
+            else if (warpRangeKm > 0.5f) "${warpRangeKm.toInt()}KM"
             else "WARP",
             color = accent,
             fontSize = 8.sp,

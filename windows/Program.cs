@@ -83,6 +83,7 @@ public sealed class VoidforgeWindow : GameWindow
         _sound.Enabled = _engine.State.Settings.AudioEnabled;
         _sound.MasterVolume = _engine.State.Settings.AudioVolume;
         _sound.Initialize();
+        _engine.SyncOnStartup();
     }
 
     private unsafe void ApplyDarkTitlebar()
@@ -365,12 +366,32 @@ public sealed class VoidforgeWindow : GameWindow
         }
     }
 
+    protected override void OnTextInput(TextInputEventArgs e)
+    {
+        base.OnTextInput(e);
+        _imgui?.OnTextInput((uint)e.Unicode);
+    }
+
+    protected override void OnKeyUp(KeyboardKeyEventArgs e)
+    {
+        base.OnKeyUp(e);
+        _imgui?.OnKey(e.Key, false);
+    }
+
     protected override void OnKeyDown(KeyboardKeyEventArgs e)
     {
         base.OnKeyDown(e);
+        _imgui?.OnKey(e.Key, true);
         if (e.Key == Keys.F11 || (e.Key == Keys.Enter && e.Alt))
         {
             ToggleFullscreen();
+            return;
+        }
+
+        if (_imgui != null && _imgui.WantCaptureKeyboard)
+        {
+            if (e.Key == Keys.Escape && _engine.State.ActiveOverlay != ActiveOverlay.None)
+                _engine.SetOverlay(ActiveOverlay.None);
             return;
         }
 
@@ -384,8 +405,6 @@ public sealed class VoidforgeWindow : GameWindow
             return;
         }
 
-        if (ImGui.GetIO().WantCaptureKeyboard) return;
-
         switch (e.Key)
         {
             case Keys.F1: _engine.ToggleModule(0); break;
@@ -397,6 +416,8 @@ public sealed class VoidforgeWindow : GameWindow
             case Keys.F7: _engine.ToggleModule(6); break;
             case Keys.F8: _engine.ToggleModule(7); break;
             case Keys.Space: _engine.SetFlightMode(FlightMode.Idle); break;
+            case Keys.F: _engine.BurnForward(_renderer.CamYaw); break;
+            case Keys.B: _engine.BurnOutOfBubble(); break;
             case Keys.W: _engine.SetFlightMode(FlightMode.Orbit); break;
             case Keys.Q: _engine.SetFlightMode(FlightMode.Approach); break;
             case Keys.D: _engine.ToggleDrones(); break;
@@ -446,7 +467,7 @@ public sealed class VoidforgeWindow : GameWindow
             cfg.WindowWidth = ClientSize.X;
             cfg.WindowHeight = ClientSize.Y;
         }
-        _engine.SaveNow();
+        _engine.PushSyncOnExit();
         _sound.Dispose();
         _imgui?.Dispose();
         _renderer.Dispose();

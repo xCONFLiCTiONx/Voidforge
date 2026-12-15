@@ -29,62 +29,62 @@ enum class OreType(
     val refineYieldPer100: Map<MineralType, Int>
 ) {
     VELDITE(
-        "Veldite", 1, 0.1, 14L, 0.5, 1.0,
+        "Ferrostone", 1, 0.1, 14L, 0.5, 1.0,
         0.85f, 0.62f, 0.32f, 0xFFD99E52,
         mapOf(MineralType.FERRITE to 415)
     ),
     SCORIAM(
-        "Scoriam", 1, 0.15, 24L, 0.4, 1.0,
+        "Cinderore", 1, 0.15, 24L, 0.4, 1.0,
         0.72f, 0.48f, 0.30f, 0xFFB87A4D,
         mapOf(MineralType.FERRITE to 346, MineralType.PYROCLITE to 173)
     ),
     PYROXENE(
-        "Pyroxene", 2, 0.3, 52L, 0.3, 0.9,
+        "Pyroclast", 2, 0.3, 52L, 0.3, 0.9,
         0.82f, 0.28f, 0.24f, 0xFFD1473D,
         mapOf(MineralType.FERRITE to 351, MineralType.PYROCLITE to 25, MineralType.CORUNDUM to 50, MineralType.NEBULITE to 5)
     ),
     PLAGIOITE(
-        "Plagioite", 2, 0.35, 64L, 0.3, 0.8,
+        "Aurite", 2, 0.35, 64L, 0.3, 0.8,
         0.92f, 0.78f, 0.28f, 0xFFEBC747,
         mapOf(MineralType.FERRITE to 107, MineralType.PYROCLITE to 213, MineralType.CORUNDUM to 107)
     ),
     KERNIFER(
-        "Kernifer", 3, 1.2, 230L, 0.0, 0.5,
+        "Veridite", 3, 1.2, 230L, 0.0, 0.5,
         0.24f, 0.78f, 0.48f, 0xFF3DC77A,
         mapOf(MineralType.FERRITE to 134, MineralType.CORUNDUM to 267, MineralType.CRYOLITE to 134)
     ),
     JASPIRITE(
-        "Jaspirite", 3, 2.0, 460L, -0.2, 0.4,
+        "Azurlite", 3, 2.0, 460L, -0.2, 0.4,
         0.22f, 0.76f, 0.88f, 0xFF38C2E0,
         mapOf(MineralType.CORUNDUM to 350, MineralType.NEBULITE to 75, MineralType.AETHERIUM to 8)
     ),
     HAEMATITE(
-        "Haematite", 4, 3.0, 790L, -0.4, 0.3,
+        "Crimsonite", 4, 3.0, 790L, -0.4, 0.3,
         0.86f, 0.30f, 0.68f, 0xFFDB4DAD,
         mapOf(MineralType.CRYOLITE to 240, MineralType.NEBULITE to 120, MineralType.AETHERIUM to 15)
     ),
     HEDBERGINE(
-        "Hedbergine", 4, 3.0, 920L, -0.5, 0.2,
+        "Indigolite", 4, 3.0, 920L, -0.5, 0.2,
         0.48f, 0.44f, 0.92f, 0xFF7A70EB,
         mapOf(MineralType.PYROCLITE to 350, MineralType.CRYOLITE to 200, MineralType.NEBULITE to 140, MineralType.AETHERIUM to 22)
     ),
     SPODUMITE(
-        "Spodumite", 5, 16.0, 3_600L, -1.0, 0.0,
+        "Voidstone", 5, 16.0, 3_600L, -1.0, 0.0,
         0.68f, 0.36f, 0.94f, 0xFFAD5CF0,
         mapOf(MineralType.FERRITE to 48_000, MineralType.PYROCLITE to 10_000, MineralType.CORUNDUM to 1_800, MineralType.CRYOLITE to 420)
     ),
     BISTORITE(
-        "Bistorite", 5, 16.0, 5_400L, -1.0, -0.1,
+        "Thalassite", 5, 16.0, 5_400L, -1.0, -0.1,
         0.16f, 0.84f, 0.72f, 0xFF29D6B8,
         mapOf(MineralType.PYROCLITE to 12_000, MineralType.AETHERIUM to 450, MineralType.ASTRALITE to 110)
     ),
     ARKONITE(
-        "Arkonite", 6, 16.0, 7_800L, -1.0, -0.3,
+        "Solarite", 6, 16.0, 7_800L, -1.0, -0.3,
         0.94f, 0.22f, 0.36f, 0xFFF0385C,
         mapOf(MineralType.FERRITE to 22_000, MineralType.CORUNDUM to 2_500, MineralType.ASTRALITE to 320)
     ),
     MERCOXIUM(
-        "Mercoxium", 7, 40.0, 26_000L, -1.0, -0.6,
+        "Abyssalite", 7, 40.0, 26_000L, -1.0, -0.6,
         0.98f, 0.48f, 0.12f, 0xFFFA7A1F,
         mapOf(MineralType.XENONITE to 280)
     )
@@ -98,12 +98,12 @@ enum class MoonOreType(
     val maxSec: Double,
     val colorHex: Long
 ) {
-    BITUMENITE("Bitumenite", 420L, 1.0, 0.1, 0.4, 0xFFA1A1AA),
-    QUARTZITE("Quartzite", 760L, 1.0, 0.0, 0.3, 0xFF60A5FA),
-    SYLVINITE("Sylvinite", 1_450L, 1.2, -0.3, 0.0, 0xFF34D399),
-    ZEOLITE("Zeolite", 2_800L, 1.4, -0.6, -0.2, 0xFFC084FC),
-    VANADITE("Vanadite", 5_600L, 1.8, -0.8, -0.4, 0xFFFB7185),
-    MONAZITE("Monazite", 12_500L, 2.0, -1.0, -0.7, 0xFFFAAD3F)
+    BITUMENITE("Lunar Shale", 420L, 1.0, 0.1, 0.4, 0xFFA1A1AA),
+    QUARTZITE("Selenite Crystal", 760L, 1.0, 0.0, 0.3, 0xFF60A5FA),
+    SYLVINITE("Helium-3 Ice", 1_450L, 1.2, -0.3, 0.0, 0xFF34D399),
+    ZEOLITE("Regolith Core", 2_800L, 1.4, -0.6, -0.2, 0xFFC084FC),
+    VANADITE("Tidal Alloy", 5_600L, 1.8, -0.8, -0.4, 0xFFFB7185),
+    MONAZITE("Eclipse Crystal", 12_500L, 2.0, -1.0, -0.7, 0xFFFAAD3F)
 }
 
 enum class LootItemType(
@@ -126,8 +126,8 @@ enum class SkillType(
     val baseTrainSeconds: Long,
     val bonusPerLevel: String
 ) {
-    MINING("Mining", "Industry", "Increases mining laser yield by +10% per level.", 45L, "+10% Mining Yield"),
-    STRIP_MINING("Strip Mining", "Industry", "Increases barge/exhumer strip miner yield by +12% per level.", 120L, "+12% Strip Yield"),
+    MINING("Ore Extraction", "Industry", "Increases ore cutter yield by +10% per level.", 45L, "+10% Cutter Yield"),
+    STRIP_MINING("Heavy Bore Ops", "Industry", "Increases barge/excavator plasma bore yield by +12% per level.", 120L, "+12% Bore Yield"),
     REPROCESSING("Refining Efficiency", "Industry", "Improves station ore refining efficiency by +4% per level.", 60L, "+4% Refine Efficiency"),
     ORE_COMPRESSION("Ore Hold Ops", "Industry", "Expands ship ore hold capacity by +8% per level.", 75L, "+8% Ore Hold"),
     MOON_HARVESTING("Moon Harvesting", "Industry", "Allows +1 active Moon Extractor & +12% moon yield per level.", 150L, "+1 Extractor, +12% Yield"),
@@ -137,7 +137,7 @@ enum class SkillType(
     ARMOR_OPS("Armor Repair", "Defense", "Increases max armor HP & repairer output by +8% per level.", 60L, "+8% Armor & Rep"),
     CAPACITOR("Capacitor Mgmt", "Engineering", "Increases capacitor capacity & recharge by +8% per level.", 60L, "+8% Cap & Recharge"),
     EXPLORATION("System Scanning", "Exploration", "Improves system scan speed & stash loot value by +12% per level.", 75L, "+12% Scan & Loot"),
-    SOVEREIGNTY("Sovereignty Command", "Conquest", "Boosts Low-Sec & Null-Sec conquest speed & tax income by +15% per level.", 180L, "+15% Sov Speed & Tax"),
+    SOVEREIGNTY("Sector Command", "Conquest", "Boosts Border-Sec & Void-Sec conquest speed & tax income by +15% per level.", 180L, "+15% Sector Speed & Tax"),
     MANUFACTURING("Industrial Production", "Industry", "Boosts crafted item sell value (+10%/lvl), speeds build time (-10%/lvl), and unlocks +1 crafting slot per level.", 90L, "+10% Profit, -10% Time, +1 Slot"),
     NEURAL_MULTITASKING("Neural Multitasking", "Engineering", "Train multiple skills simultaneously: unlocks 1 concurrent skill slot per level (max 5 total).", 110L, "+1 Skill Slot (Max 5)")
 }
@@ -166,7 +166,7 @@ object ManufacturingCatalog {
             id = "thruster_conduit",
             name = "Ion Thruster Conduit",
             tier = 1,
-            description = "Precision plasma manifold forged from refined High-Sec minerals. Fast turnaround, ~2.1x raw value.",
+            description = "Precision plasma manifold forged from refined Core-Sec minerals. Fast turnaround, ~2.1x raw value.",
             mineralCosts = mapOf(MineralType.FERRITE to 600, MineralType.PYROCLITE to 120),
             baseDurationSeconds = 120L,
             baseSellPrice = 8_200L,
@@ -186,7 +186,7 @@ object ManufacturingCatalog {
             id = "nanite_plate",
             name = "Reinforced Nanite Plating",
             tier = 2,
-            description = "Self-sealing hull armor composite sought by Low-Sec fleet outfitters.",
+            description = "Self-sealing hull armor composite sought by Border-Sec fleet outfitters.",
             mineralCosts = mapOf(MineralType.FERRITE to 2_400, MineralType.PYROCLITE to 800, MineralType.CORUNDUM to 260, MineralType.CRYOLITE to 45),
             baseDurationSeconds = 480L,
             baseSellPrice = 78_000L,
@@ -196,7 +196,7 @@ object ManufacturingCatalog {
             id = "moon_polymer",
             name = "Composite Moon Polymer",
             tier = 2,
-            description = "Refined Bitumenite & Corundum reaction alloy that doubles moon-harvest profits offline.",
+            description = "Refined Lunar Shale & Corundum reaction alloy that doubles moon-harvest profits offline.",
             mineralCosts = mapOf(MineralType.CORUNDUM to 120, MineralType.CRYOLITE to 60),
             moonOreCosts = mapOf(MoonOreType.BITUMENITE to 40),
             baseDurationSeconds = 600L,
@@ -223,7 +223,7 @@ object ManufacturingCatalog {
             id = "warp_matrix",
             name = "Warp Stabilizer Matrix",
             tier = 3,
-            description = "Counter-interdiction field core built from Low-Sec ores. High margin for overnight runs.",
+            description = "Counter-interdiction field core built from Border-Sec ores. High margin for overnight runs.",
             mineralCosts = mapOf(
                 MineralType.FERRITE to 5_500,
                 MineralType.PYROCLITE to 2_000,
@@ -240,7 +240,7 @@ object ManufacturingCatalog {
             id = "hyper_reactor",
             name = "Hyper-Core Reactor",
             tier = 4,
-            description = "Capital-grade fusion assembly forged from Null-Sec Astralite and Aetherium.",
+            description = "Capital-grade fusion assembly forged from Void-Sec Astralite and Aetherium.",
             mineralCosts = mapOf(
                 MineralType.FERRITE to 8_000,
                 MineralType.PYROCLITE to 3_200,
@@ -258,7 +258,7 @@ object ManufacturingCatalog {
             id = "quantum_nexus",
             name = "Quantum Sovereignty Core",
             tier = 5,
-            description = "Pinnacle Deep-Null Xenonite superstructure core. Massive offline industrial payout.",
+            description = "Pinnacle Deep-Void Xenonite superstructure core. Massive offline industrial payout.",
             mineralCosts = mapOf(
                 MineralType.FERRITE to 12_000,
                 MineralType.PYROCLITE to 5_000,

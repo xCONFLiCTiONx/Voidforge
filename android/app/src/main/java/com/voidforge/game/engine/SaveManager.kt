@@ -195,8 +195,9 @@ class SaveManager(private val context: Context) : SaveStorage {
                 val skills = SkillType.entries.associateWith { 1 }.toMutableMap()
                 root.optJSONObject("skillLevels")?.let { obj ->
                     obj.keys().forEach { k ->
-                        runCatching { SkillType.valueOf(k) }.getOrNull()?.let { st ->
-                            skills[st] = obj.optInt(k, 1).coerceIn(1, 5)
+                        val sk = parseSkillType(k)
+                        if (sk != null) {
+                            skills[sk] = obj.optInt(k, 1).coerceIn(1, 5)
                         }
                     }
                 }
@@ -206,9 +207,10 @@ class SaveManager(private val context: Context) : SaveStorage {
                 if (trainingsArr != null) {
                     for (i in 0 until trainingsArr.length()) {
                         val obj = trainingsArr.optJSONObject(i) ?: continue
+                        val sk = parseSkillType(obj.optString("skill", "")) ?: continue
                         runCatching {
                             SkillTrainingState(
-                                skill = SkillType.valueOf(obj.getString("skill")),
+                                skill = sk,
                                 targetLevel = obj.getInt("targetLevel"),
                                 endsAtMs = obj.getLong("endsAtMs")
                             )
@@ -216,13 +218,16 @@ class SaveManager(private val context: Context) : SaveStorage {
                     }
                 } else {
                     root.optJSONObject("activeTraining")?.let { obj ->
-                        runCatching {
-                            SkillTrainingState(
-                                skill = SkillType.valueOf(obj.getString("skill")),
-                                targetLevel = obj.getInt("targetLevel"),
-                                endsAtMs = obj.getLong("endsAtMs")
-                            )
-                        }.getOrNull()?.let { trainings.add(it) }
+                        val sk = parseSkillType(obj.optString("skill", ""))
+                        if (sk != null) {
+                            runCatching {
+                                SkillTrainingState(
+                                    skill = sk,
+                                    targetLevel = obj.getInt("targetLevel"),
+                                    endsAtMs = obj.getLong("endsAtMs")
+                                )
+                            }.getOrNull()?.let { trainings.add(it) }
+                        }
                     }
                 }
 
@@ -254,7 +259,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                 root.optJSONArray("moonExtractors")?.let { arr ->
                     for (i in 0 until arr.length()) {
                         val o = arr.getJSONObject(i)
-                        val ore = runCatching { MoonOreType.valueOf(o.getString("oreType")) }.getOrNull() ?: continue
+                        val ore = parseMoonOreType(o.optString("oreType", "")) ?: continue
                         val ex = MoonExtractorState(
                             moonId = o.getString("moonId"),
                             systemId = o.getString("systemId"),
@@ -327,10 +332,14 @@ class SaveManager(private val context: Context) : SaveStorage {
                     .takeIf { GalaxyMap.systemById.containsKey(it) } ?: "helios_prime"
 
                 val savedSiteId = root.optString("currentSiteId", "")
-                val savedSiteName = root.optString("currentSiteName", "")
-                val savedFlightMode = runCatching {
-                    FlightMode.valueOf(root.optString("flightMode", FlightMode.IDLE.name))
-                }.getOrDefault(FlightMode.IDLE)
+                val rawSiteName = root.optString("currentSiteName", "")
+                val savedSiteName = sanitizeSiteName(rawSiteName).ifBlank {
+                    GalaxyMap.systemById[sysId]?.stationName ?: ""
+                }
+                val savedFlightMode = parseEnumNormalized(
+                    root.optString("flightMode", FlightMode.IDLE.name),
+                    FlightMode.entries
+                ) ?: FlightMode.IDLE
 
                 GameState(
                     credits = root.optLong("credits", 5_000L),
@@ -350,13 +359,13 @@ class SaveManager(private val context: Context) : SaveStorage {
                     ownedShipIds = ownedShips,
                     ownedModuleIds = ownedMods,
                     shipFittings = fittings,
-                    oreHold = jsonToEnumMap(root.optJSONObject("oreHold")) { OreType.valueOf(it) },
-                    moonHold = jsonToEnumMap(root.optJSONObject("moonHold")) { MoonOreType.valueOf(it) },
-                    lootHold = jsonToEnumMap(root.optJSONObject("lootHold")) { LootItemType.valueOf(it) },
-                    hangarOres = jsonToEnumMap(root.optJSONObject("hangarOres")) { OreType.valueOf(it) },
-                    hangarMinerals = jsonToEnumMap(root.optJSONObject("hangarMinerals")) { MineralType.valueOf(it) },
-                    hangarMoonOres = jsonToEnumMap(root.optJSONObject("hangarMoonOres")) { MoonOreType.valueOf(it) },
-                    hangarLoot = jsonToEnumMap(root.optJSONObject("hangarLoot")) { LootItemType.valueOf(it) },
+                    oreHold = jsonToEnumMap(root.optJSONObject("oreHold")) { parseOreType(it) },
+                    moonHold = jsonToEnumMap(root.optJSONObject("moonHold")) { parseMoonOreType(it) },
+                    lootHold = jsonToEnumMap(root.optJSONObject("lootHold")) { parseEnumNormalized(it, LootItemType.entries) },
+                    hangarOres = jsonToEnumMap(root.optJSONObject("hangarOres")) { parseOreType(it) },
+                    hangarMinerals = jsonToEnumMap(root.optJSONObject("hangarMinerals")) { parseMineralType(it) },
+                    hangarMoonOres = jsonToEnumMap(root.optJSONObject("hangarMoonOres")) { parseMoonOreType(it) },
+                    hangarLoot = jsonToEnumMap(root.optJSONObject("hangarLoot")) { parseEnumNormalized(it, LootItemType.entries) },
                     skillLevels = skills,
                     activeTrainings = trainings,
                     manufacturingJobs = mfgJobs,
@@ -513,16 +522,74 @@ class SaveManager(private val context: Context) : SaveStorage {
             map.forEach { (k, v) -> if (v > 0) put(k, v) }
         }
 
-        private fun <T> jsonToEnumMap(obj: JSONObject?, parser: (String) -> T): Map<T, Int> {
+        private fun <T> jsonToEnumMap(obj: JSONObject?, parser: (String) -> T?): Map<T, Int> {
             if (obj == null) return emptyMap()
             val out = mutableMapOf<T, Int>()
             obj.keys().forEach { k ->
                 runCatching { parser(k) }.getOrNull()?.let { key ->
                     val v = obj.optInt(k, 0)
-                    if (v > 0) out[key] = v
+                    if (v > 0) out[key] = maxOf(out[key] ?: 0, v)
                 }
             }
             return out
+        }
+
+        private fun normToken(raw: String): String =
+            raw.trim().uppercase().replace("_", "").replace("-", "").replace(" ", "")
+
+        private fun <T : Enum<T>> parseEnumNormalized(raw: String, entries: List<T>): T? {
+            val n = normToken(raw)
+            if (n.isEmpty()) return null
+            return entries.firstOrNull { normToken(it.name) == n }
+        }
+
+        private fun parseOreType(raw: String): OreType? = when (normToken(raw)) {
+            "VELDITE", "VELDSPAR" -> OreType.VELDITE
+            "SCORIAM", "SCORDITE" -> OreType.SCORIAM
+            "PYROXENE", "PYROXERES" -> OreType.PYROXENE
+            "PLAGIOITE", "PLAGIOCLASE" -> OreType.PLAGIOITE
+            "KERNIFER", "KERNITE" -> OreType.KERNIFER
+            "JASPIRITE", "JASPET" -> OreType.JASPIRITE
+            "HAEMATITE", "HEMORPHITE" -> OreType.HAEMATITE
+            "HEDBERGINE", "HEDBERGITE" -> OreType.HEDBERGINE
+            "SPODUMITE", "SPODUMAIN" -> OreType.SPODUMITE
+            "BISTORITE", "BISTOT" -> OreType.BISTORITE
+            "ARKONITE", "ARKONOR" -> OreType.ARKONITE
+            "MERCOXIUM", "MERCOXIT" -> OreType.MERCOXIUM
+            else -> parseEnumNormalized(raw, OreType.entries)
+        }
+
+        private fun parseMoonOreType(raw: String): MoonOreType? = when (normToken(raw)) {
+            "BITUMENITE", "BITUMENS" -> MoonOreType.BITUMENITE
+            "QUARTZITE", "COESITE" -> MoonOreType.QUARTZITE
+            "SYLVINITE", "SYLVITE" -> MoonOreType.SYLVINITE
+            "ZEOLITE", "ZEOLITES" -> MoonOreType.ZEOLITE
+            "VANADITE", "VANADINITE" -> MoonOreType.VANADITE
+            "MONAZITE" -> MoonOreType.MONAZITE
+            else -> parseEnumNormalized(raw, MoonOreType.entries)
+        }
+
+        private fun parseMineralType(raw: String): MineralType? = when (normToken(raw)) {
+            "FERRITE", "TRITANIUM" -> MineralType.FERRITE
+            "PYROCLITE", "PYERITE" -> MineralType.PYROCLITE
+            "CORUNDUM", "MEXALLON" -> MineralType.CORUNDUM
+            "CRYOLITE", "ISOGEN" -> MineralType.CRYOLITE
+            "NEBULITE", "NOCXIUM" -> MineralType.NEBULITE
+            "AETHERIUM", "ZYDRINE" -> MineralType.AETHERIUM
+            "ASTRALITE", "MEGACYTE" -> MineralType.ASTRALITE
+            "XENONITE", "MORPHITE" -> MineralType.XENONITE
+            else -> parseEnumNormalized(raw, MineralType.entries)
+        }
+
+        private fun parseSkillType(raw: String): SkillType? = parseEnumNormalized(raw, SkillType.entries)
+
+        private fun sanitizeSiteName(name: String): String {
+            if (name.isBlank()) return ""
+            return name
+                .replace("Keepstar", "Starforge")
+                .replace("Fortizar", "Bulwark")
+                .replace("Astrahus", "Sanctuary")
+                .replace("Citadel", "Bastion")
         }
     }
 }

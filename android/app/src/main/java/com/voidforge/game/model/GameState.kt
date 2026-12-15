@@ -205,7 +205,7 @@ data class GameState(
     val currentSystemId: String = "helios_prime",
     val homeCitadelSystemId: String = "helios_prime",
     val currentSiteId: String = "station_helios_prime",
-    val currentSiteName: String = "Helios Prime Keepstar",
+    val currentSiteName: String = "Helios Prime Starforge",
     val activeShipId: String = "corvette_drifter",
     val ownedShipIds: Set<String> = setOf("corvette_drifter"),
     val ownedModuleIds: List<String> = emptyList(),

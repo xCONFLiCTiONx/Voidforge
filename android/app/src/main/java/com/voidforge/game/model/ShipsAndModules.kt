@@ -11,7 +11,7 @@ enum class ShipClass(val label: String) {
     BATTLECRUISER("Battlecruiser"),
     BATTLESHIP("Battleship"),
     EXPLORER("Covert Explorer"),
-    HAULER("Industrial Hauler")
+    HAULER("Heavy Freighter")
 }
 
 enum class ModuleSlotType { HIGH, MID, LOW }
@@ -82,26 +82,26 @@ object GameCatalog {
     val modules: List<ModuleDef> = listOf(
         // Mining High Slots (deliberate, tactile cycles for relaxed belt & AFK barge mining)
         ModuleDef(
-            "miner_mk1", "Miner I", "MIN1", ModuleSlotType.HIGH, ModuleCategory.MINING_LASER,
+            "miner_mk1", "Ore Cutter I", "CUT1", ModuleSlotType.HIGH, ModuleCategory.MINING_LASER,
             price = 8_500L, cycleSeconds = 14f, capCost = 14f, rangeKm = 12f, powerValue = 16f,
-            description = "Basic civilian mining laser. Extracts 16 m³ per 14s cycle."
+            description = "Basic civilian ore cutter. Extracts 16 m³ per 14s cycle."
         ),
         ModuleDef(
-            "miner_mk2", "Deep Core Miner II", "MIN2", ModuleSlotType.HIGH, ModuleCategory.MINING_LASER,
+            "miner_mk2", "Deep Core Cutter II", "CUT2", ModuleSlotType.HIGH, ModuleCategory.MINING_LASER,
             price = 185_000L, cycleSeconds = 14f, capCost = 22f, rangeKm = 16f, powerValue = 36f,
-            description = "High-efficiency mining laser. Extracts 36 m³ per 14s cycle."
+            description = "High-efficiency ore cutter. Extracts 36 m³ per 14s cycle."
         ),
         ModuleDef(
-            "strip_mk1", "Strip Miner I", "STR1", ModuleSlotType.HIGH, ModuleCategory.STRIP_MINER,
+            "strip_mk1", "Plasma Bore I", "BOR1", ModuleSlotType.HIGH, ModuleCategory.STRIP_MINER,
             price = 1_450_000L, cycleSeconds = 22f, capCost = 48f, rangeKm = 20f, powerValue = 145f,
             requiresBarge = true,
-            description = "Industrial strip miner for Barges & Exhumers. 145 m³ per 22s cycle."
+            description = "Industrial plasma bore for Barges & Excavators. 145 m³ per 22s cycle."
         ),
         ModuleDef(
-            "strip_mk2", "Sovereign Strip Miner II", "STR2", ModuleSlotType.HIGH, ModuleCategory.STRIP_MINER,
+            "strip_mk2", "Sovereign Plasma Bore II", "BOR2", ModuleSlotType.HIGH, ModuleCategory.STRIP_MINER,
             price = 14_500_000L, cycleSeconds = 20f, capCost = 62f, rangeKm = 26f, powerValue = 310f,
             requiresBarge = true,
-            description = "Top-tier crystal-modulated strip miner. 310 m³ per 20s cycle."
+            description = "Top-tier crystal-modulated plasma bore. 310 m³ per 20s cycle."
         ),
 
         // Combat High Slots
@@ -123,7 +123,7 @@ object GameCatalog {
         ModuleDef(
             "tachyon_mk3", "Siege Tachyon Beam", "TCH3", ModuleSlotType.HIGH, ModuleCategory.TURRET,
             price = 18_000_000L, cycleSeconds = 6.0f, capCost = 65f, rangeKm = 48f, powerValue = 460f,
-            description = "Capital-grade beam cannon for Null-Sec ratting & conquest."
+            description = "Capital-grade beam cannon for Void-Sec ratting & conquest."
         ),
 
         // Mid Slots
@@ -148,7 +148,7 @@ object GameCatalog {
             description = "Boosts ship sub-warp thrust by +75% while active."
         ),
         ModuleDef(
-            "mwd_mk1", "5MN Microwarpdrive", "MWD", ModuleSlotType.MID, ModuleCategory.MICROWARPDRIVE,
+            "mwd_mk1", "5MN Surge Drive", "SRG", ModuleSlotType.MID, ModuleCategory.MICROWARPDRIVE,
             price = 180_000L, cycleSeconds = 8.0f, capCost = 42f, rangeKm = 0f, powerValue = 2.2f,
             description = "Massive +220% speed burst to escape Interdiction Bubbles and gatecamps."
         ),
@@ -163,9 +163,9 @@ object GameCatalog {
             description = "Boosts stash decryption speed and rare drop chance."
         ),
         ModuleDef(
-            "entosis_mk1", "Sovereignty Entosis Link", "SOV", ModuleSlotType.MID, ModuleCategory.ENTOSIS_LINK,
+            "entosis_mk1", "Sector Claim Link", "CLM", ModuleSlotType.MID, ModuleCategory.ENTOSIS_LINK,
             price = 2_500_000L, cycleSeconds = 10.0f, capCost = 35f, rangeKm = 25f, powerValue = 2.0f,
-            description = "Doubles Low-Sec & Null-Sec sovereignty capture speed on cleared beacons."
+            description = "Doubles Border-Sec & Void-Sec sector capture speed on cleared beacons."
         ),
 
         // Low Slots
@@ -175,14 +175,14 @@ object GameCatalog {
             description = "Repairs 70 Armor HP per cycle."
         ),
         ModuleDef(
-            "mlu_mk1", "Mining Laser Upgrade I", "MLU1", ModuleSlotType.LOW, ModuleCategory.MINING_UPGRADE,
+            "mlu_mk1", "Ore Yield Amplifier I", "YLD1", ModuleSlotType.LOW, ModuleCategory.MINING_UPGRADE,
             price = 110_000L, cycleSeconds = 0f, capCost = 0f, rangeKm = 0f, powerValue = 0.15f,
-            description = "Passive: +15% mining laser & strip miner yield."
+            description = "Passive: +15% ore cutter & plasma bore yield."
         ),
         ModuleDef(
-            "mlu_mk2", "Mining Laser Upgrade II", "MLU2", ModuleSlotType.LOW, ModuleCategory.MINING_UPGRADE,
+            "mlu_mk2", "Ore Yield Amplifier II", "YLD2", ModuleSlotType.LOW, ModuleCategory.MINING_UPGRADE,
             price = 1_600_000L, cycleSeconds = 0f, capCost = 0f, rangeKm = 0f, powerValue = 0.30f,
-            description = "Passive: +30% mining laser & strip miner yield."
+            description = "Passive: +30% ore cutter & plasma bore yield."
         ),
         ModuleDef(
             "dmg_mk1", "Ballistic & Heat Sink", "DMG1", ModuleSlotType.LOW, ModuleCategory.WEAPON_UPGRADE,
@@ -190,14 +190,14 @@ object GameCatalog {
             description = "Passive: +18% turret & missile damage."
         ),
         ModuleDef(
-            "wcs_mk1", "Warp Core Stabilizer I", "WCS1", ModuleSlotType.LOW, ModuleCategory.WARP_STABILIZER,
+            "wcs_mk1", "Drive Stabilizer I", "STB1", ModuleSlotType.LOW, ModuleCategory.WARP_STABILIZER,
             price = 140_000L, cycleSeconds = 0f, capCost = 0f, rangeKm = 0f, powerValue = 2f,
-            description = "Passive: +2 Warp Core Stability to break pirate warp scramblers."
+            description = "Passive: +2 Warp Drive Stability to break pirate warp scramblers."
         ),
         ModuleDef(
-            "wcs_mk2", "Covert Warp Stabilizer II", "WCS2", ModuleSlotType.LOW, ModuleCategory.WARP_STABILIZER,
+            "wcs_mk2", "Covert Drive Stabilizer II", "STB2", ModuleSlotType.LOW, ModuleCategory.WARP_STABILIZER,
             price = 1_850_000L, cycleSeconds = 0f, capCost = 0f, rangeKm = 0f, powerValue = 3f,
-            description = "Passive: +3 Warp Core Stability against heavy Null-Sec tacklers."
+            description = "Passive: +3 Warp Drive Stability against heavy Void-Sec tacklers."
         )
     )
 
@@ -233,7 +233,7 @@ object GameCatalog {
             droneBandwidth = 2, combatBonusPct = 20f, hullShapeId = 3,
             defaultModules = listOf("laser_mk1", "laser_mk1", "laser_mk1", "shield_mk1", "ab_mk1", "dmg_mk1"),
             mineralBuildCost = mapOf(MineralType.FERRITE to 30_000, MineralType.PYROCLITE to 8_200, MineralType.CORUNDUM to 2_200),
-            description = "Agile combat frigate built for High-Sec and Low-Sec pirate anomalies.",
+            description = "Agile combat frigate built for Core-Sec and Border-Sec pirate anomalies.",
             alignTimeSec = 2.0f
         ),
         ShipDef(
@@ -255,7 +255,7 @@ object GameCatalog {
             droneBandwidth = 2, miningBonusPct = 45f, hullShapeId = 1,
             defaultModules = listOf("miner_mk2", "miner_mk2", "miner_mk2", "shield_mk1", "auto_loot_mk1", "cap_mk1", "mlu_mk1", "mlu_mk1"),
             mineralBuildCost = mapOf(MineralType.FERRITE to 95_000, MineralType.PYROCLITE to 26_000, MineralType.CORUNDUM to 9_000, MineralType.CRYOLITE to 2_200),
-            description = "Upgraded tri-laser mining frigate for extended Low-Sec belt runs.",
+            description = "Upgraded tri-cutter mining frigate for extended Border-Sec belt runs.",
             alignTimeSec = 2.4f
         ),
         ShipDef(
@@ -270,7 +270,7 @@ object GameCatalog {
             alignTimeSec = 2.8f
         ),
         ShipDef(
-            id = "hauler_mammoth", name = "Titan Hauler", shipClass = ShipClass.HAULER,
+            id = "hauler_mammoth", name = "Titan Freighter", shipClass = ShipClass.HAULER,
             price = 6_500_000L, maxShield = 2_400f, maxArmor = 2_100f, maxHull = 2_600f,
             maxCap = 540f, capRechargeSec = 36f, maxSpeedMs = 190f, warpSpeedAu = 3.8f,
             oreHoldM3 = 36_000.0, maxTargets = 2, highSlots = 1, midSlots = 3, lowSlots = 3,
@@ -288,18 +288,18 @@ object GameCatalog {
             droneBandwidth = 4, miningBonusPct = 85f, hullShapeId = 2,
             defaultModules = listOf("strip_mk1", "strip_mk1", "shield_mk2", "auto_loot_mk1", "cap_mk1", "mlu_mk1", "mlu_mk1"),
             mineralBuildCost = mapOf(MineralType.FERRITE to 650_000, MineralType.PYROCLITE to 160_000, MineralType.CORUNDUM to 48_000, MineralType.CRYOLITE to 16_000, MineralType.NEBULITE to 4_200),
-            description = "Armored Harvest Barge with dual Strip Miners, 4 defense drones for Low-Sec AFK mining, and a 24,000 m³ hold.",
+            description = "Armored Harvest Barge with dual Plasma Bores, 4 defense drones for Border-Sec AFK mining, and a 24,000 m³ hold.",
             alignTimeSec = 4.0f
         ),
         ShipDef(
-            id = "combat_valkyrie", name = "Valkyrie", shipClass = ShipClass.CRUISER,
+            id = "combat_valkyrie", name = "Corsair", shipClass = ShipClass.CRUISER,
             price = 24_000_000L, maxShield = 4_800f, maxArmor = 3_900f, maxHull = 3_400f,
             maxCap = 1_100f, capRechargeSec = 30f, maxSpeedMs = 265f, warpSpeedAu = 3.6f,
             oreHoldM3 = 450.0, maxTargets = 5, highSlots = 4, midSlots = 3, lowSlots = 4,
             droneBandwidth = 3, combatBonusPct = 55f, hullShapeId = 4,
             defaultModules = listOf("missile_mk2", "missile_mk2", "rail_mk2", "rail_mk2", "shield_mk2", "ab_mk1", "cap_mk1", "dmg_mk1", "dmg_mk1"),
             mineralBuildCost = mapOf(MineralType.FERRITE to 820_000, MineralType.PYROCLITE to 210_000, MineralType.CORUNDUM to 62_000, MineralType.CRYOLITE to 22_000, MineralType.NEBULITE to 6_000),
-            description = "Versatile combat cruiser capable of clearing Low-Sec & early Null-Sec anomalies.",
+            description = "Versatile combat cruiser capable of clearing Border-Sec & early Void-Sec anomalies.",
             alignTimeSec = 3.6f
         ),
         ShipDef(
@@ -310,7 +310,7 @@ object GameCatalog {
             droneBandwidth = 5, miningBonusPct = 135f, hullShapeId = 2,
             defaultModules = listOf("strip_mk1", "strip_mk1", "strip_mk1", "shield_mk2", "auto_loot_mk1", "cap_mk1", "ab_mk1", "mlu_mk2", "mlu_mk2"),
             mineralBuildCost = mapOf(MineralType.FERRITE to 1_800_000, MineralType.PYROCLITE to 480_000, MineralType.CORUNDUM to 140_000, MineralType.CRYOLITE to 52_000, MineralType.NEBULITE to 16_000, MineralType.AETHERIUM to 3_800),
-            description = "Heavy Low/Null-Sec harvest barge with triple Strip Miners, 5 combat drones, and a 52,000 m³ hold.",
+            description = "Heavy Border/Void-Sec harvest barge with triple Plasma Bores, 5 combat drones, and a 52,000 m³ hold.",
             alignTimeSec = 4.2f
         ),
         ShipDef(
@@ -321,29 +321,29 @@ object GameCatalog {
             droneBandwidth = 5, combatBonusPct = 85f, hullShapeId = 4,
             defaultModules = listOf("missile_mk2", "missile_mk2", "missile_mk2", "rail_mk2", "rail_mk2", "shield_mk2", "cap_mk1", "entosis_mk1", "ab_mk1", "dmg_mk1", "dmg_mk1"),
             mineralBuildCost = mapOf(MineralType.FERRITE to 2_400_000, MineralType.PYROCLITE to 620_000, MineralType.CORUNDUM to 190_000, MineralType.CRYOLITE to 68_000, MineralType.NEBULITE to 22_000, MineralType.AETHERIUM to 6_200),
-            description = "Frontline Null-Sec battlecruiser engineered for ratting and sovereignty conquest.",
+            description = "Frontline Void-Sec battlecruiser engineered for ratting and sector conquest.",
             alignTimeSec = 4.8f
         ),
         ShipDef(
-            id = "exhumer_sovereign", name = "Sovereign Excavator", shipClass = ShipClass.EXHUMER,
+            id = "exhumer_sovereign", name = "Sovereign Bore", shipClass = ShipClass.EXHUMER,
             price = 380_000_000L, maxShield = 24_000f, maxArmor = 18_500f, maxHull = 15_000f,
             maxCap = 4_000f, capRechargeSec = 28f, maxSpeedMs = 150f, warpSpeedAu = 2.8f,
             oreHoldM3 = 160_000.0, maxTargets = 6, highSlots = 4, midSlots = 4, lowSlots = 4,
             droneBandwidth = 6, miningBonusPct = 240f, hullShapeId = 2,
             defaultModules = listOf("strip_mk2", "strip_mk2", "strip_mk2", "strip_mk2", "shield_mk2", "auto_loot_mk1", "cap_mk1", "ab_mk1", "mlu_mk2", "mlu_mk2", "mlu_mk2"),
             mineralBuildCost = mapOf(MineralType.FERRITE to 8_500_000, MineralType.PYROCLITE to 2_400_000, MineralType.CORUNDUM to 720_000, MineralType.CRYOLITE to 260_000, MineralType.NEBULITE to 85_000, MineralType.AETHERIUM to 24_000, MineralType.ASTRALITE to 8_500, MineralType.XENONITE to 1_200),
-            description = "Pinnacle Deep-Null mining fortress: Quad Strip Miners, 6 heavy defense drones, and a massive 160,000 m³ ore bay.",
+            description = "Pinnacle Deep-Void mining fortress: Quad Plasma Bores, 6 heavy defense drones, and a massive 160,000 m³ ore bay.",
             alignTimeSec = 5.4f, baseWarpStability = 1
         ),
         ShipDef(
-            id = "combat_leviathan", name = "Leviathan", shipClass = ShipClass.BATTLESHIP,
+            id = "combat_leviathan", name = "Colossus", shipClass = ShipClass.BATTLESHIP,
             price = 420_000_000L, maxShield = 34_000f, maxArmor = 28_000f, maxHull = 24_000f,
             maxCap = 5_400f, capRechargeSec = 32f, maxSpeedMs = 165f, warpSpeedAu = 2.6f,
             oreHoldM3 = 1_500.0, maxTargets = 6, highSlots = 6, midSlots = 4, lowSlots = 5,
             droneBandwidth = 6, combatBonusPct = 165f, hullShapeId = 5,
             defaultModules = listOf("tachyon_mk3", "tachyon_mk3", "tachyon_mk3", "missile_mk2", "missile_mk2", "missile_mk2", "shield_mk2", "shield_mk2", "cap_mk1", "entosis_mk1", "dmg_mk1", "dmg_mk1", "dmg_mk1"),
             mineralBuildCost = mapOf(MineralType.FERRITE to 10_000_000, MineralType.PYROCLITE to 2_900_000, MineralType.CORUNDUM to 850_000, MineralType.CRYOLITE to 310_000, MineralType.NEBULITE to 98_000, MineralType.AETHERIUM to 28_000, MineralType.ASTRALITE to 11_000, MineralType.XENONITE to 1_500),
-            description = "Sovereign-class flagship battleship built to crush Deep Null dreadnoughts, break gatecamps, and conquer sectors.",
+            description = "Sovereign-class flagship battleship built to crush Deep Void dreadnoughts, break gatecamps, and conquer sectors.",
             alignTimeSec = 5.8f, baseWarpStability = 1
         )
     )

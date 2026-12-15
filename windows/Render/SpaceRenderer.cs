@@ -33,6 +33,8 @@ public sealed class SpaceRenderer : IDisposable
     private GpuMesh _sphereMesh, _ringDiskMesh, _sovMesh, _stashMesh, _wreckMesh, _sentryMesh, _droneMesh, _thrusterMesh;
     private int _emptyVao, _dustVao, _dustVbo, _dustCount;
     private int _beamVao, _beamVbo;
+    private int _ringLoopVao, _ringLoopVbo;
+    private const int RingLoopSegments = 72;
     private readonly float[] _beamScratch = new float[12 * 9];
 
     // HDR MSAA + Bloom FBOs
@@ -119,6 +121,25 @@ public sealed class SpaceRenderer : IDisposable
         GL.BindVertexArray(_beamVao);
         GL.BindBuffer(BufferTarget.ArrayBuffer, _beamVbo);
         GL.BufferData(BufferTarget.ArrayBuffer, 12 * 9 * sizeof(float), IntPtr.Zero, BufferUsageHint.DynamicDraw);
+        SetupPbrVertexLayout();
+
+        // Tactical Ecliptic / Perimeter Ring Loop VAO
+        var ringVerts = new float[RingLoopSegments * 9];
+        for (int i = 0; i < RingLoopSegments; i++)
+        {
+            float a = (i / (float)RingLoopSegments) * MathF.PI * 2f;
+            int o = i * 9;
+            ringVerts[o] = MathF.Cos(a);
+            ringVerts[o + 1] = 0f;
+            ringVerts[o + 2] = MathF.Sin(a);
+            ringVerts[o + 4] = 1f;
+            ringVerts[o + 8] = 4f;
+        }
+        _ringLoopVao = GL.GenVertexArray();
+        _ringLoopVbo = GL.GenBuffer();
+        GL.BindVertexArray(_ringLoopVao);
+        GL.BindBuffer(BufferTarget.ArrayBuffer, _ringLoopVbo);
+        GL.BufferData(BufferTarget.ArrayBuffer, ringVerts.Length * sizeof(float), ringVerts, BufferUsageHint.StaticDraw);
         SetupPbrVertexLayout();
         GL.BindVertexArray(0);
 
@@ -219,7 +240,10 @@ public sealed class SpaceRenderer : IDisposable
     {
         _time += dt;
 
-        // Smooth camera damping
+        // Smooth camera damping (gentle showcase orbit when docked)
+        if (s.FlightMode == FlightMode.Docked)
+            _targetYaw += dt * 0.09f;
+
         float damp = 1f - MathF.Exp(-dt * 11f);
         CamYaw += (_targetYaw - CamYaw) * damp;
         CamPitch += (_targetPitch - CamPitch) * damp;
@@ -604,6 +628,17 @@ public sealed class SpaceRenderer : IDisposable
                 DrawMesh(_sphereMesh);
                 break;
             }
+
+            case EntityType.WarpBubble:
+            {
+                var coreModel = Matrix4.CreateScale(1.65f)
+                    * Matrix4.CreateRotationY(_time * 0.9f)
+                    * Matrix4.CreateRotationX(0.35f)
+                    * Matrix4.CreateTranslation(pos);
+                DrawPbr(_sovMesh, coreModel, new Vector3(0.32f, 0.20f, 0.34f), new Vector3(0.98f, 0.24f, 0.62f),
+                    0.85f, 0.24f, false, e.HitFlash, 1f, nebulaCol, sunDir);
+                break;
+            }
         }
     }
 
@@ -623,14 +658,36 @@ public sealed class SpaceRenderer : IDisposable
         GL.DepthMask(true);
         GL.Disable(EnableCap.Blend);
 
-        // Interdiction Warp Bubbles
+        // Tactical Ecliptic & Safe Tether Perimeter Rings
+        if (!hideEntitiesInHyperspace && s.FlightMode is not (FlightMode.Warping or FlightMode.Jumping))
+        {
+            if (s.FlightMode != FlightMode.Docked)
+            {
+                DrawTacticalRing(new Vector3(shipPos.X, shipPos.Y - 0.65f, shipPos.Z), 9.5f, new Vector4(0.95f, 0.52f, 0.14f, 0.22f), 1.4f);
+                DrawTacticalRing(new Vector3(shipPos.X, shipPos.Y - 0.65f, shipPos.Z), 19.0f, new Vector4(0.24f, 0.78f, 0.98f, 0.14f), 1.0f);
+            }
+            if (s.IsInCitadelTether)
+            {
+                var citadel = s.Entities.Find(e => e.Type == EntityType.Station);
+                if (citadel != null)
+                {
+                    float pulse = 0.22f + 0.10f * MathF.Sin(_time * 2.4f);
+                    DrawTacticalRing(new Vector3(citadel.X, citadel.Y - 1.5f, citadel.Z) + entityOffset,
+                        citadel.Radius + 32f, new Vector4(0.16f, 0.92f, 0.58f, pulse), 1.8f);
+                }
+            }
+        }
+
+        // Interdiction Warp Bubbles (Hex Shell + Hazard Perimeter Ring)
         if (!hideEntitiesInHyperspace)
         {
             foreach (var e in s.Entities)
             {
                 if (e.Type != EntityType.WarpBubble) continue;
-                var model = Matrix4.CreateScale(e.BubbleRadius) * Matrix4.CreateTranslation(e.X + entityOffset.X, e.Y + entityOffset.Y, e.Z + entityOffset.Z);
-                DrawFx(_sphereMesh, model, new Vector4(0.95f, 0.25f, 0.35f, 0.42f), 0f, additive: true);
+                var bubblePos = new Vector3(e.X + entityOffset.X, e.Y + entityOffset.Y, e.Z + entityOffset.Z);
+                var model = Matrix4.CreateScale(e.BubbleRadius) * Matrix4.CreateTranslation(bubblePos);
+                DrawFx(_sphereMesh, model, new Vector4(0.95f, 0.24f, 0.60f, 0.34f), 0f, additive: true);
+                DrawTacticalRing(bubblePos, e.BubbleRadius, new Vector4(0.98f, 0.28f, 0.64f, 0.52f), 2.0f);
             }
         }
 
@@ -673,6 +730,26 @@ public sealed class SpaceRenderer : IDisposable
 
         // 3D GPU Particles (mining sparks, glowing ore shards, engine exhaust trails, explosion embers)
         _particles.Render(_particleProg, ref _viewProj);
+    }
+
+    private void DrawTacticalRing(Vector3 center, float radius, Vector4 color, float lineWidth)
+    {
+        var model = Matrix4.CreateScale(radius, 1f, radius) * Matrix4.CreateTranslation(center);
+        GL.Enable(EnableCap.Blend);
+        GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.One);
+        GL.DepthMask(false);
+        GL.LineWidth(lineWidth);
+        GL.UseProgram(_fxProg);
+        GL.UniformMatrix4(GL.GetUniformLocation(_fxProg, "uModel"), false, ref model);
+        GL.UniformMatrix4(GL.GetUniformLocation(_fxProg, "uViewProj"), false, ref _viewProj);
+        GL.Uniform3(GL.GetUniformLocation(_fxProg, "uCamPos"), _camPos);
+        GL.Uniform4(GL.GetUniformLocation(_fxProg, "uFxColor"), color);
+        GL.Uniform1(GL.GetUniformLocation(_fxProg, "uTime"), _time);
+        GL.Uniform1(GL.GetUniformLocation(_fxProg, "uMode"), 4f);
+        GL.BindVertexArray(_ringLoopVao);
+        GL.DrawArrays(PrimitiveType.LineLoop, 0, RingLoopSegments);
+        GL.DepthMask(true);
+        GL.Disable(EnableCap.Blend);
     }
 
     private void DrawVolumetricBeam(Vector3 from, Vector3 to, float width, Vector4 color)
@@ -895,6 +972,8 @@ public sealed class SpaceRenderer : IDisposable
         ReleaseFbos();
         _textures.Dispose();
         _particles.Dispose();
+        if (_ringLoopVao != 0) { GL.DeleteVertexArray(_ringLoopVao); _ringLoopVao = 0; }
+        if (_ringLoopVbo != 0) { GL.DeleteBuffer(_ringLoopVbo); _ringLoopVbo = 0; }
         GL.DeleteProgram(_skyboxProg);
         GL.DeleteProgram(_pbrProg);
         GL.DeleteProgram(_planetProg);

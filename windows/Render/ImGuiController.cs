@@ -83,36 +83,36 @@ void main() {
         style.ScrollbarSize = 10f * scale;
 
         var c = style.Colors;
-        // Voidforge Dark Gray + Warm Orange Design System
+        // Voidforge Deep Void Glass + Forge Orange Unified Design System
         c[(int)ImGuiCol.Text]                 = new(0.957f, 0.957f, 0.961f, 1.00f); // #F4F4F5
-        c[(int)ImGuiCol.TextDisabled]         = new(0.631f, 0.631f, 0.667f, 1.00f); // #A1A1AA
-        c[(int)ImGuiCol.WindowBg]             = new(0.039f, 0.039f, 0.047f, 0.92f); // deep void glass
-        c[(int)ImGuiCol.ChildBg]              = new(0.059f, 0.059f, 0.071f, 0.88f); // dark slate
-        c[(int)ImGuiCol.PopupBg]              = new(0.047f, 0.047f, 0.059f, 0.96f);
-        c[(int)ImGuiCol.Border]               = new(0.145f, 0.145f, 0.175f, 0.95f);
-        c[(int)ImGuiCol.FrameBg]              = new(0.133f, 0.133f, 0.153f, 0.95f); // #222227
+        c[(int)ImGuiCol.TextDisabled]         = new(0.631f, 0.651f, 0.706f, 1.00f); // cool slate muted
+        c[(int)ImGuiCol.WindowBg]             = new(0.035f, 0.051f, 0.086f, 0.90f); // Deep Void Glass (#090D16)
+        c[(int)ImGuiCol.ChildBg]              = new(0.055f, 0.078f, 0.129f, 0.88f); // Deep Panel Glass (#0E1421)
+        c[(int)ImGuiCol.PopupBg]              = new(0.043f, 0.063f, 0.106f, 0.96f);
+        c[(int)ImGuiCol.Border]               = new(0.145f, 0.212f, 0.302f, 0.88f); // #25364D subtle glass border
+        c[(int)ImGuiCol.FrameBg]              = new(0.098f, 0.129f, 0.192f, 0.95f); // #192131
         c[(int)ImGuiCol.FrameBgHovered]       = new(0.169f, 0.106f, 0.055f, 1.00f); // #2B1B0E
-        c[(int)ImGuiCol.FrameBgActive]        = new(0.953f, 0.502f, 0.125f, 0.45f); // #F38020
-        c[(int)ImGuiCol.TitleBg]              = new(0.082f, 0.082f, 0.094f, 1.00f);
-        c[(int)ImGuiCol.TitleBgActive]        = new(0.082f, 0.082f, 0.094f, 1.00f);
-        c[(int)ImGuiCol.Button]               = new(0.133f, 0.133f, 0.153f, 1.00f); // #222227
-        c[(int)ImGuiCol.ButtonHovered]        = new(0.953f, 0.502f, 0.125f, 0.85f); // #F38020
+        c[(int)ImGuiCol.FrameBgActive]        = new(0.953f, 0.502f, 0.125f, 0.48f); // #F38020
+        c[(int)ImGuiCol.TitleBg]              = new(0.051f, 0.075f, 0.122f, 1.00f);
+        c[(int)ImGuiCol.TitleBgActive]        = new(0.059f, 0.090f, 0.149f, 1.00f);
+        c[(int)ImGuiCol.Button]               = new(0.102f, 0.137f, 0.204f, 0.96f);
+        c[(int)ImGuiCol.ButtonHovered]        = new(0.953f, 0.502f, 0.125f, 0.86f); // #F38020
         c[(int)ImGuiCol.ButtonActive]         = new(0.980f, 0.678f, 0.247f, 1.00f); // #FAAD3F
-        c[(int)ImGuiCol.Header]               = new(0.169f, 0.106f, 0.055f, 0.95f); // #2B1B0E
+        c[(int)ImGuiCol.Header]               = new(0.169f, 0.106f, 0.055f, 0.92f);
         c[(int)ImGuiCol.HeaderHovered]        = new(0.953f, 0.502f, 0.125f, 0.55f);
         c[(int)ImGuiCol.HeaderActive]         = new(0.953f, 0.502f, 0.125f, 0.85f);
-        c[(int)ImGuiCol.Tab]                  = new(0.102f, 0.102f, 0.118f, 1.00f);
-        c[(int)ImGuiCol.TabHovered]           = new(0.953f, 0.502f, 0.125f, 0.75f);
+        c[(int)ImGuiCol.Tab]                  = new(0.075f, 0.102f, 0.161f, 1.00f);
+        c[(int)ImGuiCol.TabHovered]           = new(0.953f, 0.502f, 0.125f, 0.78f);
         c[(int)ImGuiCol.TabSelected]          = new(0.953f, 0.502f, 0.125f, 1.00f);
-        c[(int)ImGuiCol.CheckMark]            = new(0.953f, 0.502f, 0.125f, 1.00f);
+        c[(int)ImGuiCol.CheckMark]            = new(0.220f, 0.741f, 0.973f, 1.00f); // #38BDF8 cyan check
         c[(int)ImGuiCol.SliderGrab]           = new(0.953f, 0.502f, 0.125f, 1.00f);
         c[(int)ImGuiCol.SliderGrabActive]     = new(0.980f, 0.678f, 0.247f, 1.00f);
         c[(int)ImGuiCol.PlotHistogram]        = new(0.953f, 0.502f, 0.125f, 1.00f);
-        c[(int)ImGuiCol.ScrollbarBg]          = new(0.071f, 0.071f, 0.078f, 0.70f);
-        c[(int)ImGuiCol.ScrollbarGrab]        = new(0.173f, 0.173f, 0.200f, 1.00f);
-        c[(int)ImGuiCol.ScrollbarGrabHovered] = new(0.322f, 0.322f, 0.357f, 1.00f);
+        c[(int)ImGuiCol.ScrollbarBg]          = new(0.047f, 0.067f, 0.106f, 0.70f);
+        c[(int)ImGuiCol.ScrollbarGrab]        = new(0.165f, 0.224f, 0.314f, 1.00f);
+        c[(int)ImGuiCol.ScrollbarGrabHovered] = new(0.282f, 0.365f, 0.478f, 1.00f);
         c[(int)ImGuiCol.ScrollbarGrabActive]  = new(0.953f, 0.502f, 0.125f, 1.00f);
-        c[(int)ImGuiCol.Separator]            = new(0.173f, 0.173f, 0.200f, 0.90f);
+        c[(int)ImGuiCol.Separator]            = new(0.145f, 0.212f, 0.302f, 0.85f);
     }
 
     public float DpiScale => _dpiScale;
@@ -121,6 +121,53 @@ void main() {
     {
         _width = Math.Max(1, width);
         _height = Math.Max(1, height);
+    }
+
+    public bool WantCaptureKeyboard => ImGui.GetIO().WantCaptureKeyboard || ImGui.GetIO().WantTextInput;
+
+    public void OnTextInput(uint unicode)
+    {
+        ImGui.GetIO().AddInputCharacter(unicode);
+    }
+
+    public void OnKey(Keys key, bool down)
+    {
+        var io = ImGui.GetIO();
+        io.AddKeyEvent(ImGuiKey.ModCtrl,
+            key is Keys.LeftControl or Keys.RightControl ? down : io.KeyCtrl);
+        io.AddKeyEvent(ImGuiKey.ModShift,
+            key is Keys.LeftShift or Keys.RightShift ? down : io.KeyShift);
+        io.AddKeyEvent(ImGuiKey.ModAlt,
+            key is Keys.LeftAlt or Keys.RightAlt ? down : io.KeyAlt);
+
+        var mapped = key switch
+        {
+            Keys.Tab => ImGuiKey.Tab,
+            Keys.Left => ImGuiKey.LeftArrow,
+            Keys.Right => ImGuiKey.RightArrow,
+            Keys.Up => ImGuiKey.UpArrow,
+            Keys.Down => ImGuiKey.DownArrow,
+            Keys.PageUp => ImGuiKey.PageUp,
+            Keys.PageDown => ImGuiKey.PageDown,
+            Keys.Home => ImGuiKey.Home,
+            Keys.End => ImGuiKey.End,
+            Keys.Insert => ImGuiKey.Insert,
+            Keys.Delete => ImGuiKey.Delete,
+            Keys.Backspace => ImGuiKey.Backspace,
+            Keys.Space => ImGuiKey.Space,
+            Keys.Enter => ImGuiKey.Enter,
+            Keys.KeyPadEnter => ImGuiKey.KeypadEnter,
+            Keys.Escape => ImGuiKey.Escape,
+            Keys.A => ImGuiKey.A,
+            Keys.C => ImGuiKey.C,
+            Keys.V => ImGuiKey.V,
+            Keys.X => ImGuiKey.X,
+            Keys.Y => ImGuiKey.Y,
+            Keys.Z => ImGuiKey.Z,
+            _ => ImGuiKey.None
+        };
+        if (mapped != ImGuiKey.None)
+            io.AddKeyEvent(mapped, down);
     }
 
     public void Update(GameWindow wnd, float dt)

@@ -1,6 +1,8 @@
 package com.voidforge.game
 
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -15,6 +17,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.voidforge.game.engine.GameEngine
 import com.voidforge.game.engine.SaveManager
+import com.voidforge.game.model.ActiveOverlay
+import com.voidforge.game.model.FlightMode
 import com.voidforge.game.render.SpaceSurfaceView
 import com.voidforge.game.ui.OverlayHost
 import com.voidforge.game.ui.SpaceHud
@@ -66,6 +70,59 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_SCROLL) {
+            val vScroll = ev.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            if (vScroll != 0f) {
+                val st = engine.liveState
+                val density = resources.displayMetrics.density
+                val overviewWidthPx = 220f * density * st.settings.hudScale
+                val overOverview = ev.x >= (resources.displayMetrics.widthPixels - overviewWidthPx)
+                if (st.activeOverlay == ActiveOverlay.NONE && !overOverview) {
+                    glView?.zoomCameraByStep(vScroll)
+                    return true
+                }
+            }
+        }
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val st = engine.liveState
+            if (st.activeOverlay == ActiveOverlay.NONE) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_EQUALS, KeyEvent.KEYCODE_PLUS, KeyEvent.KEYCODE_NUMPAD_ADD -> {
+                        glView?.zoomCameraByStep(1.5f)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_MINUS, KeyEvent.KEYCODE_NUMPAD_SUBTRACT -> {
+                        glView?.zoomCameraByStep(-1.5f)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_R -> {
+                        glView?.spaceRenderer?.resetCamera()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_F -> {
+                        val yaw = glView?.spaceRenderer?.targetYaw?.let { it + kotlin.math.PI.toFloat() }
+                        engine.burnForward(yaw)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_B -> {
+                        engine.burnOutOfBubble()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_SPACE -> {
+                        engine.setFlightMode(FlightMode.IDLE)
+                        return true
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onResume() {

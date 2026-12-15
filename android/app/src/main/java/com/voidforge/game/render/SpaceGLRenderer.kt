@@ -53,12 +53,24 @@ class SpaceGLRenderer(
     private var renderShipY = 0f
     private var renderShipZ = 0f
     private var renderShipYaw = 0f
+    private var renderShipRoll = 0f
+    private var prevRenderShipYaw = 0f
     private var prevRenderShipX = 0f
     private var prevRenderShipY = 0f
     private var prevRenderShipZ = 0f
     private var renderShipInitialized = false
     private var lastRenderedSiteId: String? = null
     private var lastRenderedSystemId: String? = null
+
+    // Lightweight GPU spark/ember particle pool (zero per-frame allocations)
+    private val maxSparks = 200
+    private val sparkPos = FloatArray(maxSparks * 3)
+    private val sparkVel = FloatArray(maxSparks * 3)
+    private val sparkLife = FloatArray(maxSparks)
+    private val sparkMaxLife = FloatArray(maxSparks)
+    private var sparkCursor = 0
+    private var lastSeenExplosionCount = 0
+    private lateinit var sparkRenderBuffer: FloatBuffer
 
     // Shader programs
     private var bgProgram = 0
@@ -113,7 +125,7 @@ class SpaceGLRenderer(
     // Cached GLSL uniform & attribute locations (eliminates per-draw JNI string lookups)
     private var pbrUMvp = -1; private var pbrUModel = -1; private var pbrUSunDir = -1
     private var pbrUNebula = -1; private var pbrUEye = -1; private var pbrUTint = -1
-    private var pbrUAccent = -1; private var pbrUMatType = -1; private var pbrUAlpha = -1; private var pbrUTime = -1
+    private var pbrUAccent = -1; private var pbrUMatType = -1; private var pbrUAlpha = -1; private var pbrUTime = -1; private var pbrUHitFlash = -1
     private var pbrAPos = -1; private var pbrANorm = -1; private var pbrACol = -1; private var pbrAEm = -1
 
     private var fxUMvp = -1; private var fxUModel = -1; private var fxUColor = -1
@@ -185,6 +197,7 @@ class SpaceGLRenderer(
         pbrUMatType = GLES30.glGetUniformLocation(pbrProgram, "uMatType")
         pbrUAlpha = GLES30.glGetUniformLocation(pbrProgram, "uAlpha")
         pbrUTime = GLES30.glGetUniformLocation(pbrProgram, "uTime")
+        pbrUHitFlash = GLES30.glGetUniformLocation(pbrProgram, "uHitFlash")
         pbrAPos = GLES30.glGetAttribLocation(pbrProgram, "aPos")
         pbrANorm = GLES30.glGetAttribLocation(pbrProgram, "aNorm")
         pbrACol = GLES30.glGetAttribLocation(pbrProgram, "aColor")
@@ -256,6 +269,7 @@ class SpaceGLRenderer(
         dustBuffer = db
         dustVertexCount = dv
         dustStreakBuffer = ByteBuffer.allocateDirect(dv * 2 * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        sparkRenderBuffer = ByteBuffer.allocateDirect(maxSparks * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
         postProcessReady = false
     }
@@ -431,11 +445,14 @@ class SpaceGLRenderer(
         prevRenderShipX = renderShipX
         prevRenderShipY = renderShipY
         prevRenderShipZ = renderShipZ
+        prevRenderShipYaw = renderShipYaw
         if (shouldSnapShip) {
             renderShipX = state.shipX
             renderShipY = state.shipY
             renderShipZ = state.shipZ
             renderShipYaw = state.shipYaw
+            renderShipRoll = 0f
+            prevRenderShipYaw = renderShipYaw
             prevRenderShipX = renderShipX
             prevRenderShipY = renderShipY
             prevRenderShipZ = renderShipZ
@@ -448,6 +465,11 @@ class SpaceGLRenderer(
             renderShipY += (state.shipY - renderShipY) * shipAlpha
             renderShipZ += (state.shipZ - renderShipZ) * shipAlpha
             renderShipYaw = lerpAngle(renderShipYaw, state.shipYaw, shipAlpha)
+            var yawDelta = (renderShipYaw - prevRenderShipYaw) % (2f * PI.toFloat())
+            if (yawDelta > PI.toFloat()) yawDelta -= 2f * PI.toFloat()
+            if (yawDelta < -PI.toFloat()) yawDelta += 2f * PI.toFloat()
+            val desiredRoll = (-yawDelta * 14f).coerceIn(-0.48f, 0.48f)
+            renderShipRoll += (desiredRoll - renderShipRoll) * (frameDt * 6f).coerceAtMost(1f)
         }
 
         val usePost = postProcessReady && !state.settings.batterySaver.let {
@@ -581,7 +603,7 @@ class SpaceGLRenderer(
             mesh = shipMesh,
             x = renderShipX, y = renderShipY, z = renderShipZ,
             scaleX = shipScale, scaleY = shipScale, scaleZ = shipScale,
-            rotY = renderShipYaw,
+            rotY = renderShipYaw, rotZ = renderShipRoll,
             sunX = sx, sunY = sy, sunZ = sz,
             nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
             eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
@@ -769,7 +791,21 @@ class SpaceGLRenderer(
                             timeSec = timeSec
                         )
                     }
-                    EntityType.WARP_BUBBLE -> {}
+                    EntityType.WARP_BUBBLE -> {
+                        drawPbrMesh(
+                            mesh = sovHubMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = 1.35f, scaleY = 1.35f, scaleZ = 1.35f,
+                            rotY = timeSec * 0.95f, rotX = 0.30f,
+                            sunX = sx, sunY = sy, sunZ = sz,
+                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            tintR = 0.60f, tintG = 0.45f, tintB = 0.65f,
+                            accentR = 0.98f, accentG = 0.24f, accentB = 0.62f,
+                            matType = 3,
+                            timeSec = timeSec
+                        )
+                    }
                 }
 
                 val proj = projectToScreen(e.x, e.y, e.z)
@@ -901,6 +937,7 @@ class SpaceGLRenderer(
                         )
                     }
                     EntityType.WARP_BUBBLE -> {
+                        drawCircleRing(e.x, e.y, e.z, e.bubbleRadius, 0.98f, 0.28f, 0.64f, 0.58f, 2.0f)
                         drawFxMesh(
                             mesh = sphereMesh,
                             x = e.x, y = e.y, z = e.z,
@@ -955,6 +992,9 @@ class SpaceGLRenderer(
                     eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
                 )
             }
+
+            // 6d2. GPU Explosion & Impact Ember Bursts
+            updateAndDrawSparks(state, frameDt)
 
             // 6e. Expanding System Scanner Wave Dome
             if (state.scanWaveProgress >= 0f) {
@@ -1107,7 +1147,8 @@ class SpaceGLRenderer(
         accentR: Float = 1f, accentG: Float = 0.6f, accentB: Float = 0.2f,
         matType: Int = 0,
         alpha: Float = 1f,
-        timeSec: Float = 0f
+        timeSec: Float = 0f,
+        hitFlash: Float = 0f
     ) {
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.translateM(modelMatrix, 0, x, y, z)
@@ -1128,6 +1169,7 @@ class SpaceGLRenderer(
         GLES30.glUniform1i(pbrUMatType, matType)
         GLES30.glUniform1f(pbrUAlpha, alpha)
         GLES30.glUniform1f(pbrUTime, timeSec)
+        GLES30.glUniform1f(pbrUHitFlash, hitFlash)
 
         GLES30.glEnableVertexAttribArray(pbrAPos)
         GLES30.glEnableVertexAttribArray(pbrANorm)
@@ -1249,6 +1291,64 @@ class SpaceGLRenderer(
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         GLES30.glDisableVertexAttribArray(beamAPos)
         GLES30.glDisableVertexAttribArray(beamAUv)
+    }
+
+    private fun spawnSparkBurst(x: Float, y: Float, z: Float, count: Int, speed: Float) {
+        for (k in 0 until count) {
+            val i = sparkCursor
+            sparkCursor = (sparkCursor + 1) % maxSparks
+            val a = ((i * 1.6180339f) % 1f) * 2f * PI.toFloat()
+            val u = ((i * 0.7548777f) % 1f) * 2f - 1f
+            val r = sqrt((1f - u * u).coerceAtLeast(0f))
+            val spd = speed * (0.45f + ((k * 0.37f) % 1f) * 0.85f)
+            sparkPos[i * 3] = x
+            sparkPos[i * 3 + 1] = y
+            sparkPos[i * 3 + 2] = z
+            sparkVel[i * 3] = cos(a) * r * spd
+            sparkVel[i * 3 + 1] = u * spd
+            sparkVel[i * 3 + 2] = sin(a) * r * spd
+            sparkMaxLife[i] = 0.75f + ((k * 0.23f) % 0.55f)
+            sparkLife[i] = sparkMaxLife[i]
+        }
+    }
+
+    private fun updateAndDrawSparks(state: GameState, dt: Float) {
+        if (state.explosions.size > lastSeenExplosionCount) {
+            for (k in lastSeenExplosionCount until state.explosions.size) {
+                val ex = state.explosions[k]
+                spawnSparkBurst(ex.x, ex.y, ex.z, count = 24, speed = (ex.radius * 2.4f).coerceIn(2.5f, 10f))
+            }
+        }
+        lastSeenExplosionCount = state.explosions.size
+
+        var activeCount = 0
+        sparkRenderBuffer.position(0)
+        for (i in 0 until maxSparks) {
+            if (sparkLife[i] <= 0f) continue
+            sparkLife[i] -= dt
+            if (sparkLife[i] <= 0f) continue
+            sparkPos[i * 3] += sparkVel[i * 3] * dt
+            sparkPos[i * 3 + 1] += sparkVel[i * 3 + 1] * dt
+            sparkPos[i * 3 + 2] += sparkVel[i * 3 + 2] * dt
+            sparkVel[i * 3] *= 0.96f
+            sparkVel[i * 3 + 1] *= 0.96f
+            sparkVel[i * 3 + 2] *= 0.96f
+            sparkRenderBuffer.put(sparkPos[i * 3])
+            sparkRenderBuffer.put(sparkPos[i * 3 + 1])
+            sparkRenderBuffer.put(sparkPos[i * 3 + 2])
+            activeCount++
+        }
+        if (activeCount <= 0) return
+
+        sparkRenderBuffer.position(0)
+        GLES30.glUseProgram(lineProgram)
+        GLES30.glUniformMatrix4fv(lineUMvp, 1, false, vpMatrix, 0)
+        GLES30.glUniform4f(lineUColor, 1.0f, 0.72f, 0.26f, 0.90f)
+        GLES30.glUniform1i(lineUIsPoint, 1)
+        GLES30.glEnableVertexAttribArray(lineAPos)
+        GLES30.glVertexAttribPointer(lineAPos, 3, GLES30.GL_FLOAT, false, 0, sparkRenderBuffer)
+        GLES30.glDrawArrays(GLES30.GL_POINTS, 0, activeCount)
+        GLES30.glDisableVertexAttribArray(lineAPos)
     }
 
     private fun drawCircleRing(x: Float, y: Float, z: Float, radius: Float, r: Float, g: Float, b: Float, a: Float, widthPx: Float) {
@@ -1559,6 +1659,7 @@ class SpaceGLRenderer(
             uniform int uMatType;
             uniform float uAlpha;
             uniform float uTime;
+            uniform float uHitFlash;
             out vec4 fragColor;
 
             float ggxSpec(vec3 N, vec3 H, float rough) {
@@ -1718,6 +1819,7 @@ class SpaceGLRenderer(
 
                 // HDR Emissive elements (bridge slits, nav lights, hangar apertures, engine cores)
                 lit += vColor * vEmissive * 1.65;
+                lit += vec3(1.6, 0.55, 0.20) * uHitFlash;
                 lit = applySpaceHaze(lit, V, L, camDist);
 
                 fragColor = vec4(lit, uAlpha);

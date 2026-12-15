@@ -1,6 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Voidforge.Model;
 
@@ -20,8 +24,43 @@ public sealed class SaveManager
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true,
-        Converters = { new JsonStringEnumConverter() }
+        Converters =
+        {
+            new TolerantEnumConverter<OreType>(ParseOreType),
+            new TolerantEnumConverter<MoonOreType>(ParseMoonOreType),
+            new TolerantEnumConverter<MineralType>(ParseMineralType),
+            new TolerantEnumConverter<LootItemType>(s => ParseEnumNormalized<LootItemType>(s)),
+            new TolerantEnumConverter<SkillType>(s => ParseEnumNormalized<SkillType>(s)),
+            new TolerantEnumConverter<FlightMode>(s => ParseEnumNormalized<FlightMode>(s)),
+            new JsonStringEnumConverter()
+        }
     };
+
+    private sealed class TolerantEnumConverter<TEnum> : JsonConverter<TEnum> where TEnum : struct, Enum
+    {
+        private readonly Func<string, TEnum?> _parser;
+        public TolerantEnumConverter(Func<string, TEnum?> parser) => _parser = parser;
+
+        public override TEnum Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int num))
+                return (TEnum)Enum.ToObject(typeof(TEnum), num);
+            var raw = reader.GetString() ?? "";
+            return _parser(raw) ?? default;
+        }
+
+        public override void Write(Utf8JsonWriter writer, TEnum value, JsonSerializerOptions options)
+            => writer.WriteStringValue(value.ToString());
+
+        public override TEnum ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var raw = reader.GetString() ?? "";
+            return _parser(raw) ?? default;
+        }
+
+        public override void WriteAsPropertyName(Utf8JsonWriter writer, TEnum value, JsonSerializerOptions options)
+            => writer.WritePropertyName(value.ToString());
+    }
 
     private sealed class SavePayload
     {
@@ -54,10 +93,14 @@ public sealed class SaveManager
         public HashSet<string> ScannedMoonIds { get; set; } = new();
         public Dictionary<string, MoonExtractorState> MoonExtractors { get; set; } = new();
         public Dictionary<string, ConqueredSystemState> ConqueredSystems { get; set; } = new();
+        public List<AgentContract> Contracts { get; set; } = new();
+        public int CompletedContractsCount { get; set; }
+        public float AgentStanding { get; set; }
         public bool AfkMiningActive { get; set; }
         public long LastActiveAtMs { get; set; }
         public WealthStats Wealth { get; set; } = new();
         public long SaveUpdatedAtMs { get; set; }
+        public int SyncRevision { get; set; }
     }
 
     private readonly bool _persistToDisk;
@@ -71,18 +114,25 @@ public sealed class SaveManager
 
     public GameSettings LoadSettings()
     {
-        if (!_persistToDisk) return new GameSettings();
-        try
+        GameSettings? cfg = null;
+        if (_persistToDisk)
         {
-            if (File.Exists(SettingsPath))
+            try
             {
-                var json = File.ReadAllText(SettingsPath);
-                var cfg = JsonSerializer.Deserialize<GameSettings>(json, JsonOpts);
-                if (cfg != null) return cfg;
+                if (File.Exists(SettingsPath))
+                {
+                    var json = File.ReadAllText(SettingsPath);
+                    cfg = JsonSerializer.Deserialize<GameSettings>(json, JsonOpts);
+                }
             }
+            catch { }
         }
-        catch { }
-        return new GameSettings();
+        cfg ??= new GameSettings();
+        if (string.IsNullOrWhiteSpace(cfg.SyncProfileId))
+            cfg.SyncProfileId = "default";
+        if (string.IsNullOrWhiteSpace(cfg.DeviceId))
+            cfg.DeviceId = "pc_" + Guid.NewGuid().ToString("N")[..10];
+        return cfg;
     }
 
     public void SaveSettings(GameSettings settings)
@@ -91,6 +141,8 @@ public sealed class SaveManager
         try
         {
             Directory.CreateDirectory(AppDataDir);
+            if (string.IsNullOrWhiteSpace(settings.DeviceId))
+                settings.DeviceId = "pc_" + Guid.NewGuid().ToString("N")[..10];
             var tmp = SettingsPath + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(settings, JsonOpts));
             File.Move(tmp, SettingsPath, overwrite: true);
@@ -104,13 +156,19 @@ public sealed class SaveManager
         var payload = TryReadPayload(SavePath) ?? TryReadPayload(BackupSavePath);
         if (payload == null) return null;
 
+        var sysId = GalaxyMap.SystemById.ContainsKey(payload.CurrentSystemId) ? payload.CurrentSystemId : "helios_prime";
+        var homeId = GalaxyMap.SystemById.ContainsKey(payload.HomeCitadelSystemId) ? payload.HomeCitadelSystemId : "helios_prime";
+        var siteName = SanitizeSiteName(payload.CurrentSiteName);
+        if (string.IsNullOrWhiteSpace(siteName) && GalaxyMap.SystemById.TryGetValue(sysId, out var sysDef))
+            siteName = sysDef.StationName ?? "";
+
         var s = new GameState
         {
             Credits = payload.Credits,
-            CurrentSystemId = GalaxyMap.SystemById.ContainsKey(payload.CurrentSystemId) ? payload.CurrentSystemId : "helios_prime",
-            HomeCitadelSystemId = GalaxyMap.SystemById.ContainsKey(payload.HomeCitadelSystemId) ? payload.HomeCitadelSystemId : "helios_prime",
-            CurrentSiteId = payload.CurrentSiteId,
-            CurrentSiteName = payload.CurrentSiteName,
+            CurrentSystemId = sysId,
+            HomeCitadelSystemId = homeId,
+            CurrentSiteId = string.IsNullOrWhiteSpace(payload.CurrentSiteId) ? $"station_{sysId}" : payload.CurrentSiteId,
+            CurrentSiteName = siteName,
             ActiveShipId = GameCatalog.ShipById.ContainsKey(payload.ActiveShipId) ? payload.ActiveShipId : "corvette_drifter",
             OwnedShipIds = payload.OwnedShipIds.Count > 0 ? payload.OwnedShipIds : new HashSet<string> { "corvette_drifter" },
             OwnedModuleIds = payload.OwnedModuleIds ?? new List<string>(),
@@ -133,10 +191,14 @@ public sealed class SaveManager
             ScannedMoonIds = payload.ScannedMoonIds ?? new(),
             MoonExtractors = payload.MoonExtractors ?? new(),
             ConqueredSystems = payload.ConqueredSystems ?? new(),
+            Contracts = payload.Contracts ?? new(),
+            CompletedContractsCount = payload.CompletedContractsCount,
+            AgentStanding = payload.AgentStanding,
             AfkMiningActive = payload.AfkMiningActive,
             LastActiveAtMs = payload.LastActiveAtMs,
             Wealth = payload.Wealth ?? new(),
             SaveUpdatedAtMs = payload.SaveUpdatedAtMs,
+            SyncRevision = payload.SyncRevision,
             Settings = LoadSettings()
         };
 
@@ -159,6 +221,7 @@ public sealed class SaveManager
         try
         {
             Directory.CreateDirectory(AppDataDir);
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var payload = new SavePayload
             {
                 Credits = s.Credits,
@@ -189,10 +252,14 @@ public sealed class SaveManager
                 ScannedMoonIds = new HashSet<string>(s.ScannedMoonIds),
                 MoonExtractors = new Dictionary<string, MoonExtractorState>(s.MoonExtractors),
                 ConqueredSystems = new Dictionary<string, ConqueredSystemState>(s.ConqueredSystems),
+                Contracts = new List<AgentContract>(s.Contracts),
+                CompletedContractsCount = s.CompletedContractsCount,
+                AgentStanding = s.AgentStanding,
                 AfkMiningActive = s.AfkMiningActive,
-                LastActiveAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                LastActiveAtMs = now,
                 Wealth = s.Wealth,
-                SaveUpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                SaveUpdatedAtMs = s.SaveUpdatedAtMs > 0 ? s.SaveUpdatedAtMs : now,
+                SyncRevision = s.SyncRevision
             };
 
             if (File.Exists(SavePath))
@@ -218,5 +285,743 @@ public sealed class SaveManager
         {
             return null;
         }
+    }
+
+    // === Cross-Platform Cloud Sync JSON Serialization & Merge (Android-Compatible) ===
+
+    public static JsonObject SerializeSyncJson(GameState state, bool includeSettings = false)
+    {
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var root = new JsonObject
+        {
+            ["credits"] = state.Credits,
+            ["currentSystemId"] = state.CurrentSystemId,
+            ["homeCitadelSystemId"] = state.HomeCitadelSystemId,
+            ["currentSiteId"] = state.CurrentSiteId,
+            ["currentSiteName"] = state.CurrentSiteName,
+            ["flightMode"] = ToSyncEnumName(state.FlightMode),
+            ["shipX"] = (double)state.ShipX,
+            ["shipY"] = (double)state.ShipY,
+            ["shipZ"] = (double)state.ShipZ,
+            ["shipYaw"] = (double)state.ShipYaw,
+            ["dronesDeployed"] = state.DronesDeployed,
+            ["afkMiningActive"] = state.AfkMiningActive,
+            ["lastActiveAtMs"] = state.LastActiveAtMs > 0 ? state.LastActiveAtMs : now,
+            ["activeShipId"] = state.ActiveShipId,
+            ["ownedShipIds"] = ToStringArray(state.OwnedShipIds),
+            ["ownedModuleIds"] = ToStringArray(state.OwnedModuleIds),
+            ["saveUpdatedAtMs"] = state.SaveUpdatedAtMs > 0 ? state.SaveUpdatedAtMs : now,
+            ["syncRevision"] = state.SyncRevision
+        };
+
+        var fittingsObj = new JsonObject();
+        foreach (var (shipId, mods) in state.ShipFittings)
+            fittingsObj[shipId] = ToStringArray(mods);
+        root["shipFittings"] = fittingsObj;
+
+        root["oreHold"] = EnumMapToJson(state.OreHold);
+        root["moonHold"] = EnumMapToJson(state.MoonHold);
+        root["lootHold"] = EnumMapToJson(state.LootHold);
+        root["hangarOres"] = EnumMapToJson(state.HangarOres);
+        root["hangarMinerals"] = EnumMapToJson(state.HangarMinerals);
+        root["hangarMoonOres"] = EnumMapToJson(state.HangarMoonOres);
+        root["hangarLoot"] = EnumMapToJson(state.HangarLoot);
+        root["skillLevels"] = EnumMapToJson(state.SkillLevels);
+
+        var trainingsArr = new JsonArray();
+        foreach (var tr in state.ActiveTrainings)
+        {
+            trainingsArr.Add(new JsonObject
+            {
+                ["skill"] = ToSyncEnumName(tr.Skill),
+                ["targetLevel"] = tr.TargetLevel,
+                ["endsAtMs"] = tr.EndsAtMs
+            });
+        }
+        root["activeTrainings"] = trainingsArr;
+        if (state.ActiveTrainings.Count > 0)
+        {
+            var first = state.ActiveTrainings[0];
+            root["activeTraining"] = new JsonObject
+            {
+                ["skill"] = ToSyncEnumName(first.Skill),
+                ["targetLevel"] = first.TargetLevel,
+                ["endsAtMs"] = first.EndsAtMs
+            };
+        }
+
+        var jobsArr = new JsonArray();
+        foreach (var job in state.ManufacturingJobs)
+        {
+            jobsArr.Add(new JsonObject
+            {
+                ["id"] = job.Id,
+                ["recipeId"] = job.RecipeId,
+                ["quantity"] = job.Quantity,
+                ["startedAtMs"] = job.StartedAtMs,
+                ["endsAtMs"] = job.EndsAtMs,
+                ["completed"] = job.Completed
+            });
+        }
+        root["manufacturingJobs"] = jobsArr;
+        root["scannedMoonIds"] = ToStringArray(state.ScannedMoonIds);
+
+        var moonArr = new JsonArray();
+        foreach (var ex in state.MoonExtractors.Values)
+        {
+            moonArr.Add(new JsonObject
+            {
+                ["moonId"] = ex.MoonId,
+                ["systemId"] = ex.SystemId,
+                ["moonName"] = ex.MoonName,
+                ["oreType"] = ToSyncEnumName(ex.OreType),
+                ["richness"] = (double)ex.Richness,
+                ["level"] = ex.Level,
+                ["storedUnits"] = ex.StoredUnits,
+                ["maxStorageUnits"] = ex.MaxStorageUnits,
+                ["lastTickMs"] = ex.LastTickMs
+            });
+        }
+        root["moonExtractors"] = moonArr;
+
+        var sovArr = new JsonArray();
+        foreach (var cs in state.ConqueredSystems.Values)
+        {
+            sovArr.Add(new JsonObject
+            {
+                ["systemId"] = cs.SystemId,
+                ["hasOutpost"] = cs.HasOutpost,
+                ["oreUpgradeLevel"] = cs.OreUpgradeLevel,
+                ["anomalyUpgradeLevel"] = cs.AnomalyUpgradeLevel,
+                ["defenseLevel"] = cs.DefenseLevel,
+                ["lastTaxMs"] = cs.LastTaxMs
+            });
+        }
+        root["conqueredSystems"] = sovArr;
+
+        root["wealth"] = new JsonObject
+        {
+            ["lifetimeMiningCr"] = state.Wealth.LifetimeMiningCr,
+            ["lifetimeRattingCr"] = state.Wealth.LifetimeRattingCr,
+            ["lifetimeMoonCr"] = state.Wealth.LifetimeMoonCr,
+            ["lifetimeStashCr"] = state.Wealth.LifetimeStashCr,
+            ["lifetimeConquestCr"] = state.Wealth.LifetimeConquestCr,
+            ["lifetimeIndustryCr"] = state.Wealth.LifetimeIndustryCr,
+            ["totalOreMinedM3"] = state.Wealth.TotalOreMinedM3,
+            ["totalRatsDestroyed"] = state.Wealth.TotalRatsDestroyed,
+            ["totalStashesCracked"] = state.Wealth.TotalStashesCracked
+        };
+
+        if (includeSettings)
+        {
+            root["settings"] = new JsonObject
+            {
+                ["hudScale"] = (double)state.Settings.HudScale,
+                ["autoMineNext"] = state.Settings.AutoMineNext,
+                ["orbitRangeKm"] = (double)state.Settings.OrbitRangeKm,
+                ["syncServerUrl"] = state.Settings.SyncServerUrl,
+                ["syncProfileId"] = state.Settings.SyncProfileId,
+                ["syncKey"] = state.Settings.SyncKey,
+                ["autoSyncEnabled"] = state.Settings.AutoSyncEnabled,
+                ["deviceId"] = state.Settings.DeviceId
+            };
+        }
+
+        return root;
+    }
+
+    public static GameState? DeserializeSyncJson(JsonObject root)
+    {
+        try
+        {
+            var ownedShips = new HashSet<string>();
+            if (root["ownedShipIds"] is JsonArray shipsArr)
+            {
+                foreach (var n in shipsArr)
+                {
+                    var id = n?.GetValue<string>();
+                    if (!string.IsNullOrWhiteSpace(id)) ownedShips.Add(id);
+                }
+            }
+            if (ownedShips.Count == 0) ownedShips.Add("corvette_drifter");
+
+            var ownedMods = new List<string>();
+            if (root["ownedModuleIds"] is JsonArray modsArr)
+            {
+                foreach (var n in modsArr)
+                {
+                    var id = n?.GetValue<string>();
+                    if (!string.IsNullOrWhiteSpace(id)) ownedMods.Add(id);
+                }
+            }
+
+            var fittings = new Dictionary<string, List<string>>();
+            if (root["shipFittings"] is JsonObject fitObj)
+            {
+                foreach (var kv in fitObj)
+                {
+                    if (kv.Value is not JsonArray arr) continue;
+                    var list = new List<string>();
+                    foreach (var item in arr)
+                    {
+                        var mid = item?.GetValue<string>();
+                        if (!string.IsNullOrWhiteSpace(mid)) list.Add(mid);
+                    }
+                    fittings[kv.Key] = list;
+                }
+            }
+
+            var skills = Enum.GetValues<SkillType>().ToDictionary(s => s, _ => 1);
+            if (root["skillLevels"] is JsonObject skillObj)
+            {
+                foreach (var kv in skillObj)
+                {
+                    var st = ParseEnumNormalized<SkillType>(kv.Key);
+                    if (st.HasValue)
+                        skills[st.Value] = Math.Clamp(GetInt(kv.Value, 1), 1, 5);
+                }
+            }
+
+            var trainings = new List<SkillTrainingState>();
+            if (root["activeTrainings"] is JsonArray trArr)
+            {
+                foreach (var item in trArr)
+                {
+                    if (item is not JsonObject o) continue;
+                    var st = ParseEnumNormalized<SkillType>(GetString(o["skill"]));
+                    if (!st.HasValue) continue;
+                    trainings.Add(new SkillTrainingState
+                    {
+                        Skill = st.Value,
+                        TargetLevel = Math.Clamp(GetInt(o["targetLevel"], 1), 1, 5),
+                        EndsAtMs = GetLong(o["endsAtMs"])
+                    });
+                }
+            }
+            else if (root["activeTraining"] is JsonObject singleTr)
+            {
+                var st = ParseEnumNormalized<SkillType>(GetString(singleTr["skill"]));
+                if (st.HasValue)
+                {
+                    trainings.Add(new SkillTrainingState
+                    {
+                        Skill = st.Value,
+                        TargetLevel = Math.Clamp(GetInt(singleTr["targetLevel"], 1), 1, 5),
+                        EndsAtMs = GetLong(singleTr["endsAtMs"])
+                    });
+                }
+            }
+
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var mfgJobs = new List<ManufacturingJob>();
+            if (root["manufacturingJobs"] is JsonArray jobsArr)
+            {
+                int idx = 0;
+                foreach (var item in jobsArr)
+                {
+                    if (item is not JsonObject o) { idx++; continue; }
+                    var recipeId = GetString(o["recipeId"]);
+                    if (!ResourceCatalog.RecipeById.ContainsKey(recipeId)) { idx++; continue; }
+                    mfgJobs.Add(new ManufacturingJob
+                    {
+                        Id = GetString(o["id"], $"job_{idx}"),
+                        RecipeId = recipeId,
+                        Quantity = Math.Max(1, GetInt(o["quantity"], 1)),
+                        StartedAtMs = GetLong(o["startedAtMs"], now),
+                        EndsAtMs = GetLong(o["endsAtMs"], now),
+                        Completed = GetBool(o["completed"])
+                    });
+                    idx++;
+                }
+            }
+
+            var scannedMoons = new HashSet<string>();
+            if (root["scannedMoonIds"] is JsonArray scannedArr)
+            {
+                foreach (var item in scannedArr)
+                {
+                    var id = item?.GetValue<string>();
+                    if (!string.IsNullOrWhiteSpace(id)) scannedMoons.Add(id);
+                }
+            }
+
+            var extractors = new Dictionary<string, MoonExtractorState>();
+            void ReadExtractorObj(JsonObject o, string? fallbackId = null)
+            {
+                var ore = ParseMoonOreType(GetString(o["oreType"]));
+                if (!ore.HasValue) return;
+                var moonId = GetString(o["moonId"], fallbackId ?? "");
+                if (string.IsNullOrWhiteSpace(moonId)) return;
+                extractors[moonId] = new MoonExtractorState
+                {
+                    MoonId = moonId,
+                    SystemId = GetString(o["systemId"]),
+                    MoonName = GetString(o["moonName"]),
+                    OreType = ore.Value,
+                    Richness = GetFloat(o["richness"], 1.0f),
+                    Level = Math.Max(1, GetInt(o["level"], 1)),
+                    StoredUnits = Math.Max(0, GetInt(o["storedUnits"])),
+                    MaxStorageUnits = Math.Max(1, GetInt(o["maxStorageUnits"], 250)),
+                    LastTickMs = GetLong(o["lastTickMs"], now)
+                };
+            }
+            if (root["moonExtractors"] is JsonArray extArr)
+            {
+                foreach (var item in extArr)
+                    if (item is JsonObject o) ReadExtractorObj(o);
+            }
+            else if (root["moonExtractors"] is JsonObject extObj)
+            {
+                foreach (var kv in extObj)
+                    if (kv.Value is JsonObject o) ReadExtractorObj(o, kv.Key);
+            }
+
+            var conquered = new Dictionary<string, ConqueredSystemState>();
+            void ReadConqObj(JsonObject o, string? fallbackId = null)
+            {
+                var systemId = GetString(o["systemId"], fallbackId ?? "");
+                if (string.IsNullOrWhiteSpace(systemId)) return;
+                conquered[systemId] = new ConqueredSystemState
+                {
+                    SystemId = systemId,
+                    HasOutpost = GetBool(o["hasOutpost"]),
+                    OreUpgradeLevel = Math.Max(0, GetInt(o["oreUpgradeLevel"])),
+                    AnomalyUpgradeLevel = Math.Max(0, GetInt(o["anomalyUpgradeLevel"])),
+                    DefenseLevel = Math.Max(0, GetInt(o["defenseLevel"])),
+                    LastTaxMs = GetLong(o["lastTaxMs"], now)
+                };
+            }
+            if (root["conqueredSystems"] is JsonArray conqArr)
+            {
+                foreach (var item in conqArr)
+                    if (item is JsonObject o) ReadConqObj(o);
+            }
+            else if (root["conqueredSystems"] is JsonObject conqObj)
+            {
+                foreach (var kv in conqObj)
+                    if (kv.Value is JsonObject o) ReadConqObj(o, kv.Key);
+            }
+
+            var wealth = new WealthStats { SessionStartMs = now };
+            if (root["wealth"] is JsonObject wObj)
+            {
+                wealth.LifetimeMiningCr = GetLong(wObj["lifetimeMiningCr"]);
+                wealth.LifetimeRattingCr = GetLong(wObj["lifetimeRattingCr"]);
+                wealth.LifetimeMoonCr = GetLong(wObj["lifetimeMoonCr"]);
+                wealth.LifetimeStashCr = GetLong(wObj["lifetimeStashCr"]);
+                wealth.LifetimeConquestCr = GetLong(wObj["lifetimeConquestCr"]);
+                wealth.LifetimeIndustryCr = GetLong(wObj["lifetimeIndustryCr"]);
+                wealth.TotalOreMinedM3 = GetDouble(wObj["totalOreMinedM3"]);
+                wealth.TotalRatsDestroyed = GetInt(wObj["totalRatsDestroyed"]);
+                wealth.TotalStashesCracked = GetInt(wObj["totalStashesCracked"]);
+            }
+
+            var rawSysId = GetString(root["currentSystemId"], "helios_prime");
+            var sysId = GalaxyMap.SystemById.ContainsKey(rawSysId) ? rawSysId : "helios_prime";
+            var rawHomeId = GetString(root["homeCitadelSystemId"], "helios_prime");
+            var homeId = GalaxyMap.SystemById.ContainsKey(rawHomeId) ? rawHomeId : "helios_prime";
+            var rawShipId = GetString(root["activeShipId"], "corvette_drifter");
+            var activeShipId = GameCatalog.ShipById.ContainsKey(rawShipId) ? rawShipId : "corvette_drifter";
+
+            var siteId = GetString(root["currentSiteId"]);
+            if (string.IsNullOrWhiteSpace(siteId)) siteId = $"station_{sysId}";
+            var siteName = SanitizeSiteName(GetString(root["currentSiteName"]));
+            if (string.IsNullOrWhiteSpace(siteName) && GalaxyMap.SystemById.TryGetValue(sysId, out var sysDef))
+                siteName = sysDef.StationName ?? "";
+
+            var flightMode = ParseEnumNormalized<FlightMode>(GetString(root["flightMode"])) ?? FlightMode.Idle;
+
+            if (!ownedShips.Contains(activeShipId))
+                ownedShips.Add(activeShipId);
+
+            return new GameState
+            {
+                Credits = GetLong(root["credits"], 5_000L),
+                CurrentSystemId = sysId,
+                HomeCitadelSystemId = homeId,
+                CurrentSiteId = siteId,
+                CurrentSiteName = siteName,
+                FlightMode = flightMode,
+                ShipX = GetFloat(root["shipX"]),
+                ShipY = GetFloat(root["shipY"]),
+                ShipZ = GetFloat(root["shipZ"], 4.5f),
+                ShipYaw = GetFloat(root["shipYaw"]),
+                DronesDeployed = GetBool(root["dronesDeployed"], true),
+                AfkMiningActive = GetBool(root["afkMiningActive"]),
+                LastActiveAtMs = GetLong(root["lastActiveAtMs"], GetLong(root["saveUpdatedAtMs"])),
+                ActiveShipId = activeShipId,
+                OwnedShipIds = ownedShips,
+                OwnedModuleIds = ownedMods,
+                ShipFittings = fittings,
+                OreHold = JsonToEnumMap(root["oreHold"] as JsonObject, ParseOreType),
+                MoonHold = JsonToEnumMap(root["moonHold"] as JsonObject, ParseMoonOreType),
+                LootHold = JsonToEnumMap(root["lootHold"] as JsonObject, s => ParseEnumNormalized<LootItemType>(s)),
+                HangarOres = JsonToEnumMap(root["hangarOres"] as JsonObject, ParseOreType),
+                HangarMinerals = JsonToEnumMap(root["hangarMinerals"] as JsonObject, ParseMineralType),
+                HangarMoonOres = JsonToEnumMap(root["hangarMoonOres"] as JsonObject, ParseMoonOreType),
+                HangarLoot = JsonToEnumMap(root["hangarLoot"] as JsonObject, s => ParseEnumNormalized<LootItemType>(s)),
+                SkillLevels = skills,
+                ActiveTrainings = trainings,
+                ManufacturingJobs = mfgJobs,
+                ScannedMoonIds = scannedMoons,
+                MoonExtractors = extractors,
+                ConqueredSystems = conquered,
+                Wealth = wealth,
+                SaveUpdatedAtMs = GetLong(root["saveUpdatedAtMs"]),
+                SyncRevision = GetInt(root["syncRevision"])
+            };
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static GameState MergeStates(GameState a, GameState b)
+    {
+        var primary = b.SaveUpdatedAtMs > a.SaveUpdatedAtMs ? b : a;
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        var merged = new GameState
+        {
+            Credits = Math.Max(a.Credits, b.Credits),
+            CurrentSystemId = primary.CurrentSystemId,
+            HomeCitadelSystemId = primary.HomeCitadelSystemId,
+            CurrentSiteId = primary.CurrentSiteId,
+            CurrentSiteName = primary.CurrentSiteName,
+            ActiveShipId = primary.ActiveShipId,
+            DronesDeployed = primary.DronesDeployed,
+            FlightMode = primary.FlightMode,
+            ShipX = primary.ShipX,
+            ShipY = primary.ShipY,
+            ShipZ = primary.ShipZ,
+            ShipYaw = primary.ShipYaw,
+            AfkMiningActive = primary.AfkMiningActive,
+            OwnedShipIds = a.OwnedShipIds.Union(b.OwnedShipIds).ToHashSet(),
+            OwnedModuleIds = a.OwnedModuleIds.Concat(b.OwnedModuleIds).Distinct().ToList(),
+            OreHold = MergeMapMax(a.OreHold, b.OreHold),
+            MoonHold = MergeMapMax(a.MoonHold, b.MoonHold),
+            LootHold = MergeMapMax(a.LootHold, b.LootHold),
+            HangarOres = MergeMapMax(a.HangarOres, b.HangarOres),
+            HangarMinerals = MergeMapMax(a.HangarMinerals, b.HangarMinerals),
+            HangarMoonOres = MergeMapMax(a.HangarMoonOres, b.HangarMoonOres),
+            HangarLoot = MergeMapMax(a.HangarLoot, b.HangarLoot),
+            ScannedMoonIds = a.ScannedMoonIds.Union(b.ScannedMoonIds).ToHashSet(),
+            Contracts = primary.Contracts.Count > 0 ? primary.Contracts : a.Contracts,
+            CompletedContractsCount = Math.Max(a.CompletedContractsCount, b.CompletedContractsCount),
+            AgentStanding = Math.Max(a.AgentStanding, b.AgentStanding),
+            Settings = a.Settings,
+            SaveUpdatedAtMs = Math.Max(Math.Max(a.SaveUpdatedAtMs, b.SaveUpdatedAtMs), now),
+            SyncRevision = Math.Max(a.SyncRevision, b.SyncRevision),
+            LastActiveAtMs = Math.Max(Math.Max(a.LastActiveAtMs, b.LastActiveAtMs), now)
+        };
+
+        foreach (var shipId in a.ShipFittings.Keys.Union(b.ShipFittings.Keys))
+        {
+            if (b.ShipFittings.TryGetValue(shipId, out var bFit))
+                merged.ShipFittings[shipId] = new List<string>(bFit);
+            else if (a.ShipFittings.TryGetValue(shipId, out var aFit))
+                merged.ShipFittings[shipId] = new List<string>(aFit);
+        }
+
+        foreach (var sk in Enum.GetValues<SkillType>())
+        {
+            int la = a.SkillLevels.GetValueOrDefault(sk, 1);
+            int lb = b.SkillLevels.GetValueOrDefault(sk, 1);
+            merged.SkillLevels[sk] = Math.Clamp(Math.Max(la, lb), 1, 5);
+        }
+
+        merged.ActiveTrainings = a.ActiveTrainings
+            .Concat(b.ActiveTrainings)
+            .Where(t => t.EndsAtMs > now)
+            .GroupBy(t => t.Skill)
+            .Select(g => g.OrderByDescending(t => t.EndsAtMs).First())
+            .ToList();
+
+        merged.ManufacturingJobs = a.ManufacturingJobs
+            .Concat(b.ManufacturingJobs)
+            .GroupBy(j => j.Id)
+            .Select(g => g.First())
+            .ToList();
+
+        foreach (var moonId in a.MoonExtractors.Keys.Union(b.MoonExtractors.Keys))
+        {
+            var hasA = a.MoonExtractors.TryGetValue(moonId, out var exA);
+            var hasB = b.MoonExtractors.TryGetValue(moonId, out var exB);
+            if (hasA && hasB && exA != null && exB != null)
+            {
+                merged.MoonExtractors[moonId] = new MoonExtractorState
+                {
+                    MoonId = moonId,
+                    SystemId = exB.SystemId.Length > 0 ? exB.SystemId : exA.SystemId,
+                    MoonName = exB.MoonName.Length > 0 ? exB.MoonName : exA.MoonName,
+                    OreType = exA.OreType,
+                    Richness = Math.Max(exA.Richness, exB.Richness),
+                    Level = Math.Max(exA.Level, exB.Level),
+                    StoredUnits = Math.Max(exA.StoredUnits, exB.StoredUnits),
+                    MaxStorageUnits = Math.Max(exA.MaxStorageUnits, exB.MaxStorageUnits),
+                    LastTickMs = Math.Max(exA.LastTickMs, exB.LastTickMs)
+                };
+            }
+            else if (hasB && exB != null) merged.MoonExtractors[moonId] = exB;
+            else if (hasA && exA != null) merged.MoonExtractors[moonId] = exA;
+        }
+
+        foreach (var sysId in a.ConqueredSystems.Keys.Union(b.ConqueredSystems.Keys))
+        {
+            var hasA = a.ConqueredSystems.TryGetValue(sysId, out var csA);
+            var hasB = b.ConqueredSystems.TryGetValue(sysId, out var csB);
+            if (hasA && hasB && csA != null && csB != null)
+            {
+                merged.ConqueredSystems[sysId] = new ConqueredSystemState
+                {
+                    SystemId = sysId,
+                    HasOutpost = csA.HasOutpost || csB.HasOutpost,
+                    OreUpgradeLevel = Math.Max(csA.OreUpgradeLevel, csB.OreUpgradeLevel),
+                    AnomalyUpgradeLevel = Math.Max(csA.AnomalyUpgradeLevel, csB.AnomalyUpgradeLevel),
+                    DefenseLevel = Math.Max(csA.DefenseLevel, csB.DefenseLevel),
+                    LastTaxMs = Math.Max(csA.LastTaxMs, csB.LastTaxMs)
+                };
+            }
+            else if (hasB && csB != null) merged.ConqueredSystems[sysId] = csB;
+            else if (hasA && csA != null) merged.ConqueredSystems[sysId] = csA;
+        }
+
+        merged.Wealth = new WealthStats
+        {
+            LifetimeMiningCr = Math.Max(a.Wealth.LifetimeMiningCr, b.Wealth.LifetimeMiningCr),
+            LifetimeRattingCr = Math.Max(a.Wealth.LifetimeRattingCr, b.Wealth.LifetimeRattingCr),
+            LifetimeMoonCr = Math.Max(a.Wealth.LifetimeMoonCr, b.Wealth.LifetimeMoonCr),
+            LifetimeStashCr = Math.Max(a.Wealth.LifetimeStashCr, b.Wealth.LifetimeStashCr),
+            LifetimeConquestCr = Math.Max(a.Wealth.LifetimeConquestCr, b.Wealth.LifetimeConquestCr),
+            LifetimeIndustryCr = Math.Max(a.Wealth.LifetimeIndustryCr, b.Wealth.LifetimeIndustryCr),
+            SessionEarnedCr = Math.Max(a.Wealth.SessionEarnedCr, b.Wealth.SessionEarnedCr),
+            SessionStartMs = Math.Min(a.Wealth.SessionStartMs, b.Wealth.SessionStartMs),
+            TotalOreMinedM3 = Math.Max(a.Wealth.TotalOreMinedM3, b.Wealth.TotalOreMinedM3),
+            TotalRatsDestroyed = Math.Max(a.Wealth.TotalRatsDestroyed, b.Wealth.TotalRatsDestroyed),
+            TotalStashesCracked = Math.Max(a.Wealth.TotalStashesCracked, b.Wealth.TotalStashesCracked)
+        };
+
+        return merged;
+    }
+
+    public static long ComputeProgressScore(GameState state)
+    {
+        long shipBonus = Math.Max(0, state.OwnedShipIds.Count - 1) * 25_000L;
+        long skillBonus = state.SkillLevels.Values.Sum(v => Math.Max(0, v - 1) * 5_000L);
+        long extBonus = state.MoonExtractors.Count * 50_000L;
+        long sovBonus = state.ConqueredSystems.Count * 200_000L;
+        long lifetime = state.Wealth.LifetimeMiningCr +
+                        state.Wealth.LifetimeRattingCr +
+                        state.Wealth.LifetimeMoonCr +
+                        state.Wealth.LifetimeStashCr +
+                        state.Wealth.LifetimeConquestCr +
+                        state.Wealth.LifetimeIndustryCr;
+        long mfgBonus = state.ManufacturingJobs.Count * 20_000L;
+        long cargoCount = state.OreHold.Values.Sum() +
+                          state.MoonHold.Values.Sum() +
+                          state.LootHold.Values.Sum() +
+                          state.HangarOres.Values.Sum() +
+                          state.HangarMinerals.Values.Sum() +
+                          state.HangarMoonOres.Values.Sum() +
+                          state.HangarLoot.Values.Sum();
+        return Math.Max(0L, state.Credits + shipBonus + skillBonus + extBonus + sovBonus + mfgBonus + lifetime + cargoCount * 10L);
+    }
+
+    public static bool HasMeaningfulProgress(GameState state)
+    {
+        long lifetime = state.Wealth.LifetimeMiningCr +
+                        state.Wealth.LifetimeRattingCr +
+                        state.Wealth.LifetimeMoonCr +
+                        state.Wealth.LifetimeStashCr +
+                        state.Wealth.LifetimeConquestCr +
+                        state.Wealth.LifetimeIndustryCr;
+        return ComputeProgressScore(state) > 5_000L ||
+               state.OwnedShipIds.Count > 1 ||
+               lifetime > 0L ||
+               state.ActiveTrainings.Count > 0 ||
+               state.ManufacturingJobs.Count > 0 ||
+               state.MoonExtractors.Count > 0 ||
+               state.ConqueredSystems.Count > 0 ||
+               state.OreHold.Count > 0 ||
+               state.HangarOres.Count > 0 ||
+               state.HangarMinerals.Count > 0 ||
+               state.CurrentSystemId != "helios_prime";
+    }
+
+    // === Enum & Alias Helpers ===
+
+    public static string ToSyncEnumName<TEnum>(TEnum value) where TEnum : struct, Enum
+    {
+        var name = value.ToString();
+        var sb = new StringBuilder(name.Length + 4);
+        for (int i = 0; i < name.Length; i++)
+        {
+            char c = name[i];
+            if (i > 0 && char.IsUpper(c) && !char.IsUpper(name[i - 1]))
+                sb.Append('_');
+            sb.Append(char.ToUpperInvariant(c));
+        }
+        return sb.ToString();
+    }
+
+    private static string NormToken(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        var sb = new StringBuilder(raw.Length);
+        foreach (char c in raw.Trim())
+        {
+            if (c is '_' or '-' or ' ') continue;
+            sb.Append(char.ToUpperInvariant(c));
+        }
+        return sb.ToString();
+    }
+
+    private static TEnum? ParseEnumNormalized<TEnum>(string? raw) where TEnum : struct, Enum
+    {
+        var n = NormToken(raw);
+        if (n.Length == 0) return null;
+        foreach (var val in Enum.GetValues<TEnum>())
+        {
+            if (NormToken(val.ToString()) == n)
+                return val;
+        }
+        return null;
+    }
+
+    public static OreType? ParseOreType(string? raw) => NormToken(raw) switch
+    {
+        "VELDITE" or "VELDSPAR" => OreType.Veldite,
+        "SCORIAM" or "SCORDITE" => OreType.Scoriam,
+        "PYROXENE" or "PYROXERES" => OreType.Pyroxene,
+        "PLAGIOITE" or "PLAGIOCLASE" => OreType.Plagioite,
+        "KERNIFER" or "KERNITE" => OreType.Kernifer,
+        "JASPIRITE" or "JASPET" => OreType.Jaspirite,
+        "HAEMATITE" or "HEMORPHITE" => OreType.Haematite,
+        "HEDBERGINE" or "HEDBERGITE" => OreType.Hedbergine,
+        "SPODUMITE" or "SPODUMAIN" => OreType.Spodumite,
+        "BISTORITE" or "BISTOT" => OreType.Bistorite,
+        "ARKONITE" or "ARKONOR" => OreType.Arkonite,
+        "MERCOXIUM" or "MERCOXIT" => OreType.Mercoxium,
+        _ => ParseEnumNormalized<OreType>(raw)
+    };
+
+    public static MoonOreType? ParseMoonOreType(string? raw) => NormToken(raw) switch
+    {
+        "BITUMENITE" or "BITUMENS" => MoonOreType.Bitumenite,
+        "QUARTZITE" or "COESITE" => MoonOreType.Quartzite,
+        "SYLVINITE" or "SYLVITE" => MoonOreType.Sylvinite,
+        "ZEOLITE" or "ZEOLITES" => MoonOreType.Zeolite,
+        "VANADITE" or "VANADINITE" => MoonOreType.Vanadite,
+        "MONAZITE" => MoonOreType.Monazite,
+        _ => ParseEnumNormalized<MoonOreType>(raw)
+    };
+
+    public static MineralType? ParseMineralType(string? raw) => NormToken(raw) switch
+    {
+        "FERRITE" or "TRITANIUM" => MineralType.Ferrite,
+        "PYROCLITE" or "PYERITE" => MineralType.Pyroclite,
+        "CORUNDUM" or "MEXALLON" => MineralType.Corundum,
+        "CRYOLITE" or "ISOGEN" => MineralType.Cryolite,
+        "NEBULITE" or "NOCXIUM" => MineralType.Nebulite,
+        "AETHERIUM" or "ZYDRINE" => MineralType.Aetherium,
+        "ASTRALITE" or "MEGACYTE" => MineralType.Astralite,
+        "XENONITE" or "MORPHITE" => MineralType.Xenonite,
+        _ => ParseEnumNormalized<MineralType>(raw)
+    };
+
+    private static string SanitizeSiteName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "";
+        return name
+            .Replace("Keepstar", "Starforge", StringComparison.OrdinalIgnoreCase)
+            .Replace("Fortizar", "Bulwark", StringComparison.OrdinalIgnoreCase)
+            .Replace("Astrahus", "Sanctuary", StringComparison.OrdinalIgnoreCase)
+            .Replace("Citadel", "Bastion", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static JsonArray ToStringArray(IEnumerable<string> items)
+    {
+        var arr = new JsonArray();
+        foreach (var item in items) arr.Add(item);
+        return arr;
+    }
+
+    private static JsonObject EnumMapToJson<TEnum>(IReadOnlyDictionary<TEnum, int> map) where TEnum : struct, Enum
+    {
+        var obj = new JsonObject();
+        foreach (var (k, v) in map)
+        {
+            if (v > 0) obj[ToSyncEnumName(k)] = v;
+        }
+        return obj;
+    }
+
+    private static Dictionary<TEnum, int> JsonToEnumMap<TEnum>(JsonObject? obj, Func<string, TEnum?> parser)
+        where TEnum : struct, Enum
+    {
+        var result = new Dictionary<TEnum, int>();
+        if (obj == null) return result;
+        foreach (var kv in obj)
+        {
+            var key = parser(kv.Key);
+            if (!key.HasValue) continue;
+            int v = GetInt(kv.Value, 0);
+            if (v > 0)
+                result[key.Value] = Math.Max(result.GetValueOrDefault(key.Value, 0), v);
+        }
+        return result;
+    }
+
+    private static Dictionary<TKey, int> MergeMapMax<TKey>(
+        IReadOnlyDictionary<TKey, int> m1,
+        IReadOnlyDictionary<TKey, int> m2) where TKey : notnull
+    {
+        var outMap = new Dictionary<TKey, int>();
+        foreach (var (k, v) in m1)
+            if (v > 0) outMap[k] = Math.Max(outMap.GetValueOrDefault(k, 0), v);
+        foreach (var (k, v) in m2)
+            if (v > 0) outMap[k] = Math.Max(outMap.GetValueOrDefault(k, 0), v);
+        return outMap;
+    }
+
+    private static string GetString(JsonNode? node, string fallback = "")
+    {
+        if (node == null) return fallback;
+        try { return node.GetValue<string>() ?? fallback; } catch { return fallback; }
+    }
+
+    private static int GetInt(JsonNode? node, int fallback = 0)
+    {
+        if (node == null) return fallback;
+        try { return Convert.ToInt32(node.GetValue<double>()); } catch { return fallback; }
+    }
+
+    private static long GetLong(JsonNode? node, long fallback = 0L)
+    {
+        if (node == null) return fallback;
+        try { return node.GetValue<long>(); }
+        catch
+        {
+            try { return Convert.ToInt64(node.GetValue<double>()); } catch { return fallback; }
+        }
+    }
+
+    private static float GetFloat(JsonNode? node, float fallback = 0f)
+    {
+        if (node == null) return fallback;
+        try { return (float)node.GetValue<double>(); } catch { return fallback; }
+    }
+
+    private static double GetDouble(JsonNode? node, double fallback = 0.0)
+    {
+        if (node == null) return fallback;
+        try { return node.GetValue<double>(); } catch { return fallback; }
+    }
+
+    private static bool GetBool(JsonNode? node, bool fallback = false)
+    {
+        if (node == null) return fallback;
+        try { return node.GetValue<bool>(); } catch { return fallback; }
     }
 }

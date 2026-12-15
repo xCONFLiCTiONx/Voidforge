@@ -5,6 +5,7 @@ import com.voidforge.game.engine.GameEngine
 import com.voidforge.game.engine.SaveManager
 import com.voidforge.game.engine.SaveStorage
 import com.voidforge.game.engine.formatCr
+import com.voidforge.game.model.EntityType
 import com.voidforge.game.model.FlightMode
 import com.voidforge.game.model.GalaxyMap
 import com.voidforge.game.model.GameCatalog
@@ -18,6 +19,7 @@ import com.voidforge.game.model.MoonExtractorState
 import com.voidforge.game.model.MoonOreType
 import com.voidforge.game.model.OreType
 import com.voidforge.game.model.SkillType
+import com.voidforge.game.model.SpaceEntity
 import com.voidforge.game.model.WealthStats
 import org.junit.Assert.*
 import org.junit.Test
@@ -42,24 +44,24 @@ class GalaxyAndEconomyTest {
     }
 
     @Test
-    fun everySystemHasASafeCitadelSanctuary() {
+    fun everySystemHasASafeStarportSanctuary() {
         assertEquals(23, GalaxyMap.systems.size)
         for (sys in GalaxyMap.systems) {
-            assertTrue("Expected Citadel in ${sys.name}", sys.hasStation)
-            assertFalse("Expected Citadel name in ${sys.name}", sys.stationName.isNullOrBlank())
+            assertTrue("Expected Starport in ${sys.name}", sys.hasStation)
+            assertFalse("Expected Starport name in ${sys.name}", sys.stationName.isNullOrBlank())
         }
     }
 
     @Test
-    fun highSecAndNullSecHaveDistinctOres() {
+    fun coreSecAndVoidSecHaveDistinctOres() {
         val high = GalaxyMap.systemById["helios_prime"]!!
         val low = GalaxyMap.systemById["cinder_entry"]!!
-        val deepNull = GalaxyMap.systemById["apex_throne"]!!
+        val deepVoid = GalaxyMap.systemById["apex_throne"]!!
         assertTrue(OreType.VELDITE in high.availableOres())
         assertFalse(OreType.MERCOXIUM in high.availableOres())
-        assertTrue(OreType.MERCOXIUM in deepNull.availableOres())
-        assertTrue("Expected Low-Sec systems to be conquerable", low.isConquerable)
-        assertTrue(deepNull.isConquerable)
+        assertTrue(OreType.MERCOXIUM in deepVoid.availableOres())
+        assertTrue("Expected Border-Sec systems to be conquerable", low.isConquerable)
+        assertTrue(deepVoid.isConquerable)
         assertFalse(high.isConquerable)
     }
 
@@ -82,7 +84,7 @@ class GalaxyAndEconomyTest {
         try {
             val initial = engine.state.value
             assertEquals("helios_prime", initial.currentSystemId)
-            assertTrue("Expected player to start inside Citadel Safe Tether", initial.isInCitadelTether)
+            assertTrue("Expected player to start inside Starport Safe Tether", initial.isInCitadelTether)
 
             engine.jumpToSystem("solaris_gate")
             val afterRequest = engine.state.value
@@ -283,7 +285,7 @@ class GalaxyAndEconomyTest {
             assertEquals("belt_cinder_entry_1", s.currentSiteId)
             assertTrue("Expected ship to mine ore offline", s.oreHoldUsedM3() > 500.0)
             assertNotNull("Expected offline progress summary", s.offlineSummary)
-            assertFalse("Expected Excavator Barge + drones to hold Low-Sec belt without retreating", s.offlineSummary!!.retreatedToCitadel)
+            assertFalse("Expected Excavator Barge + drones to hold Border-Sec belt without retreating", s.offlineSummary!!.retreatedToCitadel)
             assertTrue("Expected drones to repel belt pirates offline", s.offlineSummary!!.ratsRepelled > 0)
         } finally {
             engine.shutdown()
@@ -291,11 +293,11 @@ class GalaxyAndEconomyTest {
     }
 
     @Test
-    fun afkBeltMiningSafelyRetreatsWhenUnderTankedForNullSec() {
+    fun afkBeltMiningSafelyRetreatsWhenUnderTankedForVoidSec() {
         val now = System.currentTimeMillis()
         val storage = InMemorySaveStorage()
         storage.saved = GameState(
-            currentSystemId = "apex_throne", // Deep Null -1.0
+            currentSystemId = "apex_throne", // Deep Void -1.0
             currentSiteId = "belt_apex_throne_1",
             currentSiteName = "Apex Throne Belt I",
             activeShipId = "corvette_drifter",
@@ -307,11 +309,93 @@ class GalaxyAndEconomyTest {
         val engine = GameEngine(storage)
         try {
             val s = engine.state.value
-            assertTrue("Expected under-tanked starter ship to retreat to Citadel in Deep Null", s.isInCitadelTether)
+            assertTrue("Expected under-tanked starter ship to retreat to Starport in Deep Void", s.isInCitadelTether)
             assertNotNull(s.offlineSummary)
             assertTrue(s.offlineSummary!!.retreatedToCitadel)
         } finally {
             engine.shutdown()
         }
+    }
+
+    @Test
+    fun warpBubbleCanBeTargetedDestroyedAndBurnedOutWithoutTarget() {
+        val storage = InMemorySaveStorage()
+        storage.saved = GameState(
+            currentSystemId = "cinder_entry",
+            currentSiteId = "gate_cinder_entry_ash_basin",
+            currentSiteName = "Jump Gate -> Ash Basin",
+            flightMode = FlightMode.IDLE,
+            shipX = 0f, shipY = 0f, shipZ = 0f
+        )
+        val engine = GameEngine(storage)
+        try {
+            val bubble = SpaceEntity(
+                id = "test_bubble",
+                name = "Warp Disruption Bubble",
+                type = EntityType.WARP_BUBBLE,
+                x = 0f, y = 0f, z = -3f,
+                radius = 12f,
+                bubbleRadius = 12f,
+                shield = 30f, maxShield = 30f,
+                armor = 30f, maxArmor = 30f,
+                hull = 40f, maxHull = 40f
+            )
+            engine.addTestEntity(bubble)
+            engine.selectEntity(null)
+            engine.burnOutOfBubble()
+            assertEquals(FlightMode.MANUAL_FORWARD, engine.state.value.flightMode)
+
+            engine.selectEntity(bubble.id)
+            engine.toggleLockEntity(bubble.id)
+            assertTrue(bubble.id in engine.state.value.lockedEntityIds)
+
+            val wpnIdx = engine.state.value.modules.indexOfFirst {
+                val cat = GameCatalog.moduleById[it.moduleId]?.category
+                cat == ModuleCategory.TURRET || cat == ModuleCategory.MISSILE
+            }
+            assertTrue(wpnIdx >= 0)
+            engine.toggleModule(wpnIdx)
+            assertTrue(engine.state.value.modules[wpnIdx].active)
+
+            // Wait briefly for 60 Hz sim weapons + drones to destroy test bubble
+            val deadline = System.currentTimeMillis() + 6_000L
+            while (System.currentTimeMillis() < deadline &&
+                engine.state.value.entities.any { it.id == bubble.id }
+            ) {
+                Thread.sleep(60L)
+            }
+            assertFalse("Expected WARP_BUBBLE to be destroyed", engine.state.value.entities.any { it.id == bubble.id })
+            assertFalse(engine.state.value.inWarpBubble)
+
+            engine.deactivateAllModules()
+            assertFalse(engine.state.value.modules.any { it.active })
+        } finally {
+            engine.shutdown()
+        }
+    }
+
+    @Test
+    fun mergeStatesNonDestructivelyCombinesResources() {
+        val local = GameState(
+            credits = 50_000_000L,
+            ownedShipIds = setOf("corvette_drifter", "barge_retriever"),
+            hangarMinerals = mapOf(MineralType.FERRITE to 5_000, MineralType.PYROCLITE to 1_200),
+            skillLevels = SkillType.entries.associateWith { if (it == SkillType.MINING) 4 else 1 }
+        )
+        val remote = GameState(
+            credits = 9_500_000L,
+            ownedShipIds = setOf("corvette_drifter", "combat_leviathan"),
+            hangarMinerals = mapOf(MineralType.FERRITE to 2_000, MineralType.XENONITE to 75),
+            skillLevels = SkillType.entries.associateWith { if (it == SkillType.STRIP_MINING) 5 else 1 }
+        )
+        val merged = SaveManager.mergeStates(local, remote)
+        assertEquals(50_000_000L, merged.credits)
+        assertTrue("barge_retriever" in merged.ownedShipIds)
+        assertTrue("combat_leviathan" in merged.ownedShipIds)
+        assertEquals(5_000, merged.hangarMinerals[MineralType.FERRITE])
+        assertEquals(1_200, merged.hangarMinerals[MineralType.PYROCLITE])
+        assertEquals(75, merged.hangarMinerals[MineralType.XENONITE])
+        assertEquals(4, merged.skillLevels[SkillType.MINING])
+        assertEquals(5, merged.skillLevels[SkillType.STRIP_MINING])
     }
 }
