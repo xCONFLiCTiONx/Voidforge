@@ -70,3 +70,4 @@ Desktop.ini
 # Installers
 # ==========================================
 *-Setup.exe
+/android/.kotlin/
