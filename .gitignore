@@ -1,28 +1,72 @@
-# Build outputs
+
+# ==========================================
+# Gradle & Android Build Outputs
+# ==========================================
+.gradle/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# ==========================================
+# Windows Build Outputs
+# ==========================================
 bin/
 obj/
 publish/
 out/
+dist/
 
-# IDE / OS
+# ==========================================
+# IDE & Editor Files
+# ==========================================
+.idea/
 .vs/
 .vscode/
+*.iml
 *.user
 *.suo
-Thumbs.db
-Desktop.ini
 
-# Local saves, logs, installers, secrets
+# ==========================================
+# Local Configuration & Secrets
+# ==========================================
+local.properties
 .env*
 settings.json
+*.keystore
+*.jks
+*.pfx
+*.key
+*.p12
+*.pem
+
+# ==========================================
+# Local Saves, Databases & Logs
+# ==========================================
 save.json
 save.bak.json
 *.db
 *.log
 *.pow
-*.pfx
-*.key
+
+# ==========================================
+# Backups, Downloads & Logs Directories
+# ==========================================
 Backups/
 Downloads/
 Logs/
+
+# ==========================================
+# Operating System Files
+# ==========================================
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ==========================================
+# Installers
+# ==========================================
 *-Setup.exe
