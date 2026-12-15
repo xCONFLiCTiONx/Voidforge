@@ -512,7 +512,7 @@ public sealed class SpaceRenderer : IDisposable
             case EntityType.Asteroid:
             {
                 int variant = Math.Abs((int)(e.Seed * 13f)) % 8;
-                var ore = e.OreType.HasValue ? ResourceCatalog.Ore(e.OreType.Value) : ResourceCatalog.Ore(OreType.Feldspar);
+                var ore = e.OreType.HasValue ? ResourceCatalog.Ore(e.OreType.Value) : ResourceCatalog.Ore(OreType.Veldite);
                 var model = Matrix4.CreateScale(e.Radius)
                           * Matrix4.CreateRotationY(_time * 0.08f + e.Seed)
                           * Matrix4.CreateRotationX(e.Seed * 0.7f + _time * 0.03f)
