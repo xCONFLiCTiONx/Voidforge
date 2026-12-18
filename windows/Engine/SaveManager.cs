@@ -20,6 +20,37 @@ public sealed class SaveManager
     public static readonly string BackupSavePath = Path.Combine(AppDataDir, "save.bak.json");
     public static readonly string SettingsPath = Path.Combine(AppDataDir, "settings.json");
 
+    public sealed record LocalProfileSummary(
+        string ProfileId,
+        long Credits,
+        string ActiveShipId,
+        string CurrentSystemId,
+        long UpdatedAtMs,
+        int ShipCount);
+
+    public static string SanitizeProfileId(string? profileId)
+    {
+        if (string.IsNullOrWhiteSpace(profileId)) return "default";
+        var cleaned = new string(profileId.Trim()
+            .Where(c => char.IsLetterOrDigit(c) || c == '_' || c == '-')
+            .Take(32)
+            .ToArray())
+            .ToLowerInvariant();
+        return string.IsNullOrWhiteSpace(cleaned) ? "default" : cleaned;
+    }
+
+    public static string GetSavePath(string? profileId)
+    {
+        var id = SanitizeProfileId(profileId);
+        return id == "default" ? SavePath : Path.Combine(AppDataDir, $"save_{id}.json");
+    }
+
+    public static string GetBackupSavePath(string? profileId)
+    {
+        var id = SanitizeProfileId(profileId);
+        return id == "default" ? BackupSavePath : Path.Combine(AppDataDir, $"save_{id}.bak.json");
+    }
+
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         WriteIndented = true,
@@ -101,6 +132,10 @@ public sealed class SaveManager
         public WealthStats Wealth { get; set; } = new();
         public long SaveUpdatedAtMs { get; set; }
         public int SyncRevision { get; set; }
+        public HashSet<string> InsuredShipIds { get; set; } = new();
+        public string LastLoginBonusDate { get; set; } = "";
+        public int LoginStreakDays { get; set; }
+        public int MiningTripsUntilAmbush { get; set; } = 28;
     }
 
     private readonly bool _persistToDisk;
@@ -150,10 +185,80 @@ public sealed class SaveManager
         catch { }
     }
 
-    public GameState? Load()
+    public List<LocalProfileSummary> ListLocalProfiles()
+    {
+        var list = new List<LocalProfileSummary>();
+        if (!_persistToDisk)
+        {
+            list.Add(new LocalProfileSummary("default", 5_000L, "corvette_drifter", "helios_prime", 0, 1));
+            return list;
+        }
+        try
+        {
+            Directory.CreateDirectory(AppDataDir);
+            void AddIfReadable(string id, string path, string bakPath)
+            {
+                var p = TryReadPayload(path) ?? TryReadPayload(bakPath);
+                if (p != null)
+                {
+                    list.Add(new LocalProfileSummary(
+                        id,
+                        p.Credits,
+                        string.IsNullOrWhiteSpace(p.ActiveShipId) ? "corvette_drifter" : p.ActiveShipId,
+                        string.IsNullOrWhiteSpace(p.CurrentSystemId) ? "helios_prime" : p.CurrentSystemId,
+                        p.SaveUpdatedAtMs > 0 ? p.SaveUpdatedAtMs : p.LastActiveAtMs,
+                        Math.Max(1, p.OwnedShipIds?.Count ?? 1)));
+                }
+            }
+
+            if (File.Exists(SavePath) || File.Exists(BackupSavePath))
+                AddIfReadable("default", SavePath, BackupSavePath);
+
+            foreach (var file in Directory.EnumerateFiles(AppDataDir, "save_*.json"))
+            {
+                var name = Path.GetFileNameWithoutExtension(file);
+                if (name.EndsWith(".bak", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!name.StartsWith("save_", StringComparison.OrdinalIgnoreCase)) continue;
+                var id = SanitizeProfileId(name["save_".Length..]);
+                if (id == "default") continue;
+                AddIfReadable(id, GetSavePath(id), GetBackupSavePath(id));
+            }
+        }
+        catch { }
+
+        if (list.Count == 0)
+            list.Add(new LocalProfileSummary("default", 5_000L, "corvette_drifter", "helios_prime", 0, 1));
+
+        return list
+            .OrderByDescending(p => p.ProfileId == "default")
+            .ThenByDescending(p => p.UpdatedAtMs)
+            .ToList();
+    }
+
+    public bool DeleteProfile(string profileId)
+    {
+        if (!_persistToDisk) return false;
+        var id = SanitizeProfileId(profileId);
+        try
+        {
+            bool removed = false;
+            var mainPath = GetSavePath(id);
+            var bakPath = GetBackupSavePath(id);
+            if (File.Exists(mainPath)) { File.Delete(mainPath); removed = true; }
+            if (File.Exists(bakPath)) { File.Delete(bakPath); removed = true; }
+            return removed;
+        }
+        catch { return false; }
+    }
+
+    public GameState? Load(string? profileId = null)
     {
         if (!_persistToDisk) return null;
-        var payload = TryReadPayload(SavePath) ?? TryReadPayload(BackupSavePath);
+        var settings = LoadSettings();
+        var effectiveProfile = SanitizeProfileId(profileId ?? settings.SyncProfileId);
+        var path = GetSavePath(effectiveProfile);
+        var bakPath = GetBackupSavePath(effectiveProfile);
+        var payload = TryReadPayload(path) ?? TryReadPayload(bakPath);
         if (payload == null) return null;
 
         var sysId = GalaxyMap.SystemById.ContainsKey(payload.CurrentSystemId) ? payload.CurrentSystemId : "helios_prime";
@@ -162,6 +267,7 @@ public sealed class SaveManager
         if (string.IsNullOrWhiteSpace(siteName) && GalaxyMap.SystemById.TryGetValue(sysId, out var sysDef))
             siteName = sysDef.StationName ?? "";
 
+        settings.SyncProfileId = effectiveProfile;
         var s = new GameState
         {
             Credits = payload.Credits,
@@ -199,7 +305,11 @@ public sealed class SaveManager
             Wealth = payload.Wealth ?? new(),
             SaveUpdatedAtMs = payload.SaveUpdatedAtMs,
             SyncRevision = payload.SyncRevision,
-            Settings = LoadSettings()
+            InsuredShipIds = payload.InsuredShipIds ?? new(),
+            LastLoginBonusDate = payload.LastLoginBonusDate ?? "",
+            LoginStreakDays = payload.LoginStreakDays,
+            MiningTripsUntilAmbush = payload.MiningTripsUntilAmbush > 0 ? payload.MiningTripsUntilAmbush : 28,
+            Settings = settings
         };
 
         foreach (var sk in Enum.GetValues<SkillType>())
@@ -221,6 +331,10 @@ public sealed class SaveManager
         try
         {
             Directory.CreateDirectory(AppDataDir);
+            var profileId = SanitizeProfileId(s.Settings.SyncProfileId);
+            s.Settings.SyncProfileId = profileId;
+            var savePath = GetSavePath(profileId);
+            var bakPath = GetBackupSavePath(profileId);
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var payload = new SavePayload
             {
@@ -259,15 +373,19 @@ public sealed class SaveManager
                 LastActiveAtMs = now,
                 Wealth = s.Wealth,
                 SaveUpdatedAtMs = s.SaveUpdatedAtMs > 0 ? s.SaveUpdatedAtMs : now,
-                SyncRevision = s.SyncRevision
+                SyncRevision = s.SyncRevision,
+                InsuredShipIds = new HashSet<string>(s.InsuredShipIds),
+                LastLoginBonusDate = s.LastLoginBonusDate,
+                LoginStreakDays = s.LoginStreakDays,
+                MiningTripsUntilAmbush = s.MiningTripsUntilAmbush
             };
 
-            if (File.Exists(SavePath))
-                File.Copy(SavePath, BackupSavePath, overwrite: true);
+            if (File.Exists(savePath))
+                File.Copy(savePath, bakPath, overwrite: true);
 
-            var tmp = SavePath + ".tmp";
+            var tmp = savePath + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(payload, JsonOpts));
-            File.Move(tmp, SavePath, overwrite: true);
+            File.Move(tmp, savePath, overwrite: true);
             SaveSettings(s.Settings);
         }
         catch { }
@@ -309,9 +427,13 @@ public sealed class SaveManager
             ["lastActiveAtMs"] = state.LastActiveAtMs > 0 ? state.LastActiveAtMs : now,
             ["activeShipId"] = state.ActiveShipId,
             ["ownedShipIds"] = ToStringArray(state.OwnedShipIds),
+            ["insuredShipIds"] = ToStringArray(state.InsuredShipIds),
             ["ownedModuleIds"] = ToStringArray(state.OwnedModuleIds),
             ["saveUpdatedAtMs"] = state.SaveUpdatedAtMs > 0 ? state.SaveUpdatedAtMs : now,
-            ["syncRevision"] = state.SyncRevision
+            ["syncRevision"] = state.SyncRevision,
+            ["lastLoginBonusDate"] = state.LastLoginBonusDate,
+            ["loginStreakDays"] = state.LoginStreakDays,
+            ["miningTripsUntilAmbush"] = state.MiningTripsUntilAmbush
         };
 
         var fittingsObj = new JsonObject();
@@ -651,6 +773,7 @@ public sealed class SaveManager
                 LastActiveAtMs = GetLong(root["lastActiveAtMs"], GetLong(root["saveUpdatedAtMs"])),
                 ActiveShipId = activeShipId,
                 OwnedShipIds = ownedShips,
+                InsuredShipIds = ReadStringSet(root["insuredShipIds"]),
                 OwnedModuleIds = ownedMods,
                 ShipFittings = fittings,
                 OreHold = JsonToEnumMap(root["oreHold"] as JsonObject, ParseOreType),
@@ -668,7 +791,10 @@ public sealed class SaveManager
                 ConqueredSystems = conquered,
                 Wealth = wealth,
                 SaveUpdatedAtMs = GetLong(root["saveUpdatedAtMs"]),
-                SyncRevision = GetInt(root["syncRevision"])
+                SyncRevision = GetInt(root["syncRevision"]),
+                LastLoginBonusDate = GetString(root["lastLoginBonusDate"]),
+                LoginStreakDays = GetInt(root["loginStreakDays"]),
+                MiningTripsUntilAmbush = GetInt(root["miningTripsUntilAmbush"], 28)
             };
         }
         catch
@@ -698,7 +824,11 @@ public sealed class SaveManager
             ShipYaw = primary.ShipYaw,
             AfkMiningActive = primary.AfkMiningActive,
             OwnedShipIds = a.OwnedShipIds.Union(b.OwnedShipIds).ToHashSet(),
-            OwnedModuleIds = a.OwnedModuleIds.Concat(b.OwnedModuleIds).Distinct().ToList(),
+            InsuredShipIds = a.InsuredShipIds.Union(b.InsuredShipIds).ToHashSet(),
+            OwnedModuleIds = MergeModuleBag(a.OwnedModuleIds, b.OwnedModuleIds),
+            LastLoginBonusDate = string.CompareOrdinal(a.LastLoginBonusDate, b.LastLoginBonusDate) >= 0 ? a.LastLoginBonusDate : b.LastLoginBonusDate,
+            LoginStreakDays = Math.Max(a.LoginStreakDays, b.LoginStreakDays),
+            MiningTripsUntilAmbush = Math.Clamp(primary.MiningTripsUntilAmbush, 1, 50),
             OreHold = MergeMapMax(a.OreHold, b.OreHold),
             MoonHold = MergeMapMax(a.MoonHold, b.MoonHold),
             LootHold = MergeMapMax(a.LootHold, b.LootHold),
@@ -971,6 +1101,35 @@ public sealed class SaveManager
                 result[key.Value] = Math.Max(result.GetValueOrDefault(key.Value, 0), v);
         }
         return result;
+    }
+
+    private static HashSet<string> ReadStringSet(JsonNode? node)
+    {
+        var set = new HashSet<string>();
+        if (node is not JsonArray arr) return set;
+        foreach (var item in arr)
+        {
+            var id = item?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(id)) set.Add(id);
+        }
+        return set;
+    }
+
+    private static List<string> MergeModuleBag(IReadOnlyList<string> a, IReadOnlyList<string> b)
+    {
+        var counts = new Dictionary<string, int>();
+        var aCounts = new Dictionary<string, int>();
+        var bCounts = new Dictionary<string, int>();
+        foreach (var id in a)
+            if (!string.IsNullOrWhiteSpace(id)) aCounts[id] = aCounts.GetValueOrDefault(id, 0) + 1;
+        foreach (var id in b)
+            if (!string.IsNullOrWhiteSpace(id)) bCounts[id] = bCounts.GetValueOrDefault(id, 0) + 1;
+        foreach (var id in aCounts.Keys.Union(bCounts.Keys))
+            counts[id] = Math.Max(aCounts.GetValueOrDefault(id, 0), bCounts.GetValueOrDefault(id, 0));
+        var merged = new List<string>();
+        foreach (var (id, n) in counts)
+            for (int i = 0; i < n; i++) merged.Add(id);
+        return merged;
     }
 
     private static Dictionary<TKey, int> MergeMapMax<TKey>(

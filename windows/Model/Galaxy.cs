@@ -70,31 +70,59 @@ public static class GalaxyMap
         // === REGION 1: AURELIA CORE (CORE-SEC 1.0 - 0.5) ===
         new("helios_prime", "Helios Prime", "Aurelia Core", 1.0, 0.14f, 0.48f,
             new[] { "solaris_gate", "veridian_belt", "kestrel_dock" },
-            true, "Helios Prime Starforge", 3, System.Array.Empty<MoonDef>(),
+            true, "Helios Prime Starforge", 3,
+            new[] {
+                new MoonDef("hel_m1", "Helios I - Moon 1", MoonOreType.Bitumenite, 0.90f),
+                new MoonDef("hel_m2", "Helios III - Moon 2", MoonOreType.Quartzite, 0.85f)
+            },
             0.16f, 0.24f, 0.42f, 1.00, 3, 0.65f),
         new("solaris_gate", "Solaris Gate", "Aurelia Core", 0.9, 0.23f, 0.30f,
             new[] { "helios_prime", "foundry_nine", "veridian_belt" },
-            true, "Solaris Bulwark Refinery", 3, System.Array.Empty<MoonDef>(),
+            true, "Solaris Bulwark Refinery", 3,
+            new[] {
+                new MoonDef("sol_m1", "Solaris II - Moon 1", MoonOreType.Bitumenite, 0.95f),
+                new MoonDef("sol_m2", "Solaris IV - Moon 1", MoonOreType.Quartzite, 0.90f)
+            },
             0.20f, 0.26f, 0.38f, 1.01, 2, 1.15f),
         new("veridian_belt", "Veridian Belt", "Aurelia Core", 0.8, 0.25f, 0.55f,
             new[] { "helios_prime", "solaris_gate", "kestrel_dock", "amber_cross" },
-            true, "Veridian Ore Starport", 4, System.Array.Empty<MoonDef>(),
+            true, "Veridian Ore Starport", 4,
+            new[] {
+                new MoonDef("ver_m1", "Veridian III - Moon 1", MoonOreType.Bitumenite, 1.00f),
+                new MoonDef("ver_m2", "Veridian V - Moon 2", MoonOreType.Quartzite, 0.95f)
+            },
             0.14f, 0.30f, 0.34f, 1.02, 2, 1.75f),
         new("kestrel_dock", "Kestrel Dock", "Aurelia Core", 0.7, 0.20f, 0.76f,
             new[] { "helios_prime", "veridian_belt", "bastion_watch" },
-            true, "Kestrel Shipyard Starforge", 3, System.Array.Empty<MoonDef>(),
+            true, "Kestrel Shipyard Starforge", 3,
+            new[] {
+                new MoonDef("kes_m1", "Kestrel II - Moon 1", MoonOreType.Bitumenite, 1.00f),
+                new MoonDef("kes_m2", "Kestrel IV - Moon 1", MoonOreType.Quartzite, 1.05f)
+            },
             0.24f, 0.22f, 0.36f, 1.03, 3, 2.30f),
         new("foundry_nine", "Foundry Nine", "Aurelia Core", 0.6, 0.34f, 0.22f,
             new[] { "solaris_gate", "amber_cross", "cinder_entry" },
-            true, "Foundry IX Bulwark", 4, System.Array.Empty<MoonDef>(),
+            true, "Foundry IX Bulwark", 4,
+            new[] {
+                new MoonDef("fnd_m1", "Foundry III - Moon 1", MoonOreType.Bitumenite, 1.10f),
+                new MoonDef("fnd_m2", "Foundry VI - Moon 1", MoonOreType.Quartzite, 1.05f)
+            },
             0.30f, 0.20f, 0.26f, 1.04, 2, 2.85f),
         new("amber_cross", "Amber Cross", "Aurelia Core", 0.5, 0.36f, 0.48f,
             new[] { "veridian_belt", "foundry_nine", "bastion_watch", "cinder_entry", "rust_hollow" },
-            true, "Amber Border Bulwark", 4, System.Array.Empty<MoonDef>(),
+            true, "Amber Border Bulwark", 4,
+            new[] {
+                new MoonDef("amb_m1", "Amber II - Moon 1", MoonOreType.Quartzite, 1.15f),
+                new MoonDef("amb_m2", "Amber V - Moon 1", MoonOreType.Sylvinite, 0.90f)
+            },
             0.34f, 0.22f, 0.18f, 1.05, 2, 3.40f),
         new("bastion_watch", "Bastion Watch", "Aurelia Core", 0.5, 0.33f, 0.74f,
             new[] { "kestrel_dock", "amber_cross", "pyre_rift" },
-            true, "Bastion Watch Outpost", 3, System.Array.Empty<MoonDef>(),
+            true, "Bastion Watch Outpost", 3,
+            new[] {
+                new MoonDef("bas_m1", "Bastion I - Moon 1", MoonOreType.Quartzite, 1.15f),
+                new MoonDef("bas_m2", "Bastion IV - Moon 2", MoonOreType.Sylvinite, 0.95f)
+            },
             0.28f, 0.22f, 0.30f, 1.05, 2, 3.95f),
 
         // === REGION 2: CINDER REACH (BORDER-SEC 0.4 - 0.1) ===
@@ -198,7 +226,7 @@ public static class GalaxyMap
             true, "Sovereign's End Bastion", 7,
             new[] { new MoonDef("sov_m1", "Sovereign V - Moon 1", MoonOreType.Monazite, 1.45f) },
             0.50f, 0.14f, 0.22f, 1.32, 1, 0.45f),
-        new("apex_throne", "Apex Throne", "Abyssal Crown", -1.0, 0.96f, 0.36f,
+        new("apex_throne", "Apex Throne", "Abyssal Crown", -0.9, 0.96f, 0.36f,
             new[] { "kronos_deep", "void_citadel", "sovereign_end" },
             true, "Apex Throne Abyssal Sanctuary", 8,
             new[] {

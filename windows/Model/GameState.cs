@@ -15,7 +15,8 @@ public enum EntityType
     Station,
     Stargate,
     SentryTurret,
-    WarpBubble
+    WarpBubble,
+    RiftExit
 }
 
 public enum FlightMode
@@ -123,6 +124,8 @@ public sealed class SpaceEntity
     public int ScramStrength { get; set; }
     public float BubbleRadius { get; set; }
     public float HitFlash { get; set; }
+    public bool IsDreadnought { get; set; }
+    public bool IsAlien { get; set; }
 }
 
 public sealed class FittedModuleState
@@ -202,6 +205,16 @@ public sealed class ManufacturingJob
     public long StartedAtMs { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public long EndsAtMs { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public bool Completed { get; set; }
+}
+
+public sealed class LoginBonusOffer
+{
+    public int DayStreak { get; set; }
+    public long CreditsReward { get; set; }
+    public Dictionary<MineralType, int> MineralsReward { get; set; } = new();
+    public Dictionary<LootItemType, int> LootReward { get; set; } = new();
+    public bool GrantsFreeInsurance { get; set; }
+    public string Summary { get; set; } = "";
 }
 
 public sealed class OfflineProgressSummary
@@ -379,6 +392,19 @@ public sealed class GameState
     public bool AfkMiningActive { get; set; }
     public long LastActiveAtMs { get; set; }
     public OfflineProgressSummary? OfflineSummary { get; set; }
+
+    // Insurance, Login Bonus, Mining Ambush & Alien Space
+    public HashSet<string> InsuredShipIds { get; set; } = new();
+    public string LastLoginBonusDate { get; set; } = "";
+    public int LoginStreakDays { get; set; }
+    public int MiningTripsUntilAmbush { get; set; } = 28;
+    public bool InAlienSpace { get; set; }
+    public int AlienWaveNumber { get; set; }
+    public string? ReturnSystemId { get; set; }
+    public string? ReturnSiteId { get; set; }
+    public LoginBonusOffer? PendingLoginBonus { get; set; }
+    public bool ShowAlienWarningModal { get; set; }
+    public bool ShowLoginScreen { get; set; }
 
     // Wealth, Logs, UI
     public WealthStats Wealth { get; set; } = new();

@@ -15,7 +15,8 @@ public enum ShipClass
     Battlecruiser,
     Battleship,
     Explorer,
-    Hauler
+    Hauler,
+    Dreadnought
 }
 
 public enum ModuleSlotType { High, Mid, Low }
@@ -36,7 +37,8 @@ public enum ModuleCategory
     WeaponUpgrade,
     WarpStabilizer,
     EntosisLink,
-    AutoLoot
+    AutoLoot,
+    RiftDrive
 }
 
 public sealed record ModuleDef(
@@ -51,7 +53,8 @@ public sealed record ModuleDef(
     float RangeKm,
     float PowerValue,
     bool RequiresBarge,
-    string Description
+    string Description,
+    bool RequiresDreadnought = false
 );
 
 public sealed record ShipDef(
@@ -96,6 +99,7 @@ public sealed record ShipDef(
         ShipClass.Battleship    => "Battleship",
         ShipClass.Explorer      => "Covert Explorer",
         ShipClass.Hauler        => "Industrial Freighter",
+        ShipClass.Dreadnought   => "Capital Dreadnought",
         _                       => "Vessel"
     };
 }
@@ -177,6 +181,13 @@ public static class GameCatalog
         new("wcs_mk2", "Covert Drive Stabilizer II", "STB2", ModuleSlotType.Low, ModuleCategory.WarpStabilizer,
             1_850_000L, 0f, 0f, 0f, 3f, false,
             "Passive: +3 Warp Drive Stability against heavy Void-Sec tacklers."),
+        new("capital_siege_mk1", "Capital Siege Lance I", "CSL1", ModuleSlotType.High, ModuleCategory.Turret,
+            48_000_000L, 4.5f, 180f, 55f, 2_850f, false,
+            "Capital spinal lance required to breach enemy Dreadnought plating. Dreadnought only.",
+            true),
+        new("rift_drive_mk1", "Xenorift Dimensional Drive", "RIFT", ModuleSlotType.Mid, ModuleCategory.RiftDrive,
+            18_000_000L, 0f, 0f, 0f, 1f, false,
+            "Opens a portal into Alien Space for massive Xenocrystal and XenoCore rewards. Going AFK guarantees ship loss."),
     };
 
     public static readonly IReadOnlyDictionary<string, ModuleDef> ModuleById =
@@ -260,7 +271,13 @@ public static class GameCatalog
             34_000f, 28_000f, 24_000f, 5_400f, 32f, 165f, 2.6f, 1_500.0, 6, 6, 4, 5, 6, 0f, 165f, 0f, 5,
             new[] { "tachyon_mk3", "tachyon_mk3", "tachyon_mk3", "missile_mk2", "missile_mk2", "missile_mk2", "shield_mk2", "shield_mk2", "cap_mk1", "entosis_mk1", "dmg_mk1", "dmg_mk1", "dmg_mk1" },
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 10_000_000, [MineralType.Pyroclite] = 2_900_000, [MineralType.Corundum] = 850_000, [MineralType.Cryolite] = 310_000, [MineralType.Nebulite] = 98_000, [MineralType.Aetherium] = 28_000, [MineralType.Astralite] = 11_000, [MineralType.Xenonite] = 1_500 },
-            "Sovereign-class flagship battleship built to crush Deep Void dreadnoughts, break gatecamps, and conquer sectors.", 5.8f, 1),
+            "Flagship battleship built for heavy Void-Sec fleets, gatecamps, and conquest. Cannot pierce Dreadnought capital armor solo.", 5.8f, 1),
+
+        new("dread_sovereign", "Aegis Sovereign", ShipClass.Dreadnought, 1_850_000_000L,
+            145_000f, 125_000f, 105_000f, 18_000f, 38f, 118f, 2.2f, 2_800.0, 7, 7, 5, 6, 8, 0f, 240f, 0f, 8,
+            new[] { "capital_siege_mk1", "capital_siege_mk1", "capital_siege_mk1", "tachyon_mk3", "tachyon_mk3", "missile_mk2", "missile_mk2", "shield_mk2", "shield_mk2", "cap_mk1", "cap_mk1", "entosis_mk1", "dmg_mk1", "dmg_mk1", "dmg_mk1", "wcs_mk2" },
+            new Dictionary<MineralType, int> { [MineralType.Ferrite] = 42_000_000, [MineralType.Pyroclite] = 11_000_000, [MineralType.Corundum] = 3_400_000, [MineralType.Cryolite] = 1_250_000, [MineralType.Nebulite] = 420_000, [MineralType.Aetherium] = 125_000, [MineralType.Astralite] = 46_000, [MineralType.Xenonite] = 8_500 },
+            "Apex Capital Dreadnought armed with Siege Lances. Required to destroy -0.6 to -0.9 Dreadnoughts and Apex Throne's twin capital guards.", 7.5f, 4),
     };
 
     public static readonly IReadOnlyDictionary<string, ShipDef> ShipById =

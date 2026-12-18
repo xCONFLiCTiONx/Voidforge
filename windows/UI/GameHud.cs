@@ -27,6 +27,8 @@ public sealed class GameHud
     private bool _openContextPopup;
     private bool _openSpaceContextPopup;
     private float _hudTime;
+    private string _newProfileName = "";
+    private bool _loginSyncBuffersInit;
 
     private enum HangarSellCategory { Ore, MoonOre, Loot, Mineral }
     private HangarSellCategory _customSellCategory;
@@ -62,6 +64,14 @@ public sealed class GameHud
     {
         _hudTime += ImGui.GetIO().DeltaTime;
         var s = _engine.State;
+
+        if (s.ShowLoginScreen)
+        {
+            DrawLoginScreen(s, width, height, scale);
+            if (!string.IsNullOrEmpty(s.StatusToast))
+                DrawToast(s.StatusToast, width, height, scale);
+            return;
+        }
 
         // 1. 3D-Projected Tactical Target Brackets
         if (s.FlightMode != FlightMode.Docked && s.ActiveOverlay == ActiveOverlay.None)
@@ -109,9 +119,13 @@ public sealed class GameHud
             case ActiveOverlay.Settings: DrawSettingsOverlay(s, width, height, scale); break;
         }
 
-        // 10. Offline Progress Summary Modal
+        // 10. Offline Progress Summary, Daily Login Bonus & Alien Space Warning Modals
         if (s.OfflineSummary != null)
             DrawOfflineSummaryModal(s.OfflineSummary, width, height, scale);
+        if (s.PendingLoginBonus != null)
+            DrawLoginBonusModal(s.PendingLoginBonus, width, height, scale);
+        if (s.ShowAlienWarningModal)
+            DrawAlienWarningModal(width, height, scale);
 
         // 11. Right-Click 3D Entity & Space Context Menus (100% Mouse EVE Tactical Control)
         DrawEntityContextPopup(s);
@@ -146,7 +160,7 @@ public sealed class GameHud
                 }
                 if (ImGui.MenuItem("Approach")) { _engine.SelectEntity(e.Id); _engine.SetFlightMode(FlightMode.Approach); }
                 if (ImGui.MenuItem("Keep at Range")) { _engine.SelectEntity(e.Id); _engine.SetFlightMode(FlightMode.KeepAtRange); }
-                if (e.Type is EntityType.Station or EntityType.Stargate or EntityType.Wreck or EntityType.Stash or EntityType.SovBeacon or EntityType.MoonNode)
+                if (e.Type is EntityType.Station or EntityType.Stargate or EntityType.Wreck or EntityType.Stash or EntityType.SovBeacon or EntityType.MoonNode or EntityType.RiftExit)
                 {
                     string act = e.Type switch
                     {
@@ -155,6 +169,7 @@ public sealed class GameHud
                         EntityType.Wreck     => "Loot Wreck",
                         EntityType.Stash     => "Crack Relic Vault",
                         EntityType.SovBeacon => "Claim Sovereignty",
+                        EntityType.RiftExit  => "Extract from Xenorift",
                         _                    => "Open Moon Menu"
                     };
                     if (ImGui.MenuItem(act)) _engine.InteractWithEntity(e.Id);
@@ -220,10 +235,11 @@ public sealed class GameHud
             bool isLocked = s.LockedEntityIds.Contains(e.Id);
             uint col = e.Type switch
             {
-                EntityType.PirateRat    => 0xFF4444EF, // ABGR red
+                EntityType.PirateRat    => e.IsDreadnought ? 0xFF2080FA : e.IsAlien ? 0xFF5EC522 : 0xFF4444EF, // Dread gold, Alien emerald, Pirate red
                 EntityType.WarpBubble   => 0xFF9E3DF5, // ABGR vibrant magenta
                 EntityType.Station      => 0xFF5EC522, // green
                 EntityType.Stargate     => 0xFFF8BD38, // cyan
+                EntityType.RiftExit     => 0xFF5EC522, // emerald rift conduit
                 EntityType.Stash        => 0xFFFC84C0, // purple
                 EntityType.SovBeacon    => 0xFF3FADFA, // gold
                 EntityType.Asteroid     => isLocked ? 0xFF2080F3 : 0xFFAABBCC,
@@ -256,7 +272,7 @@ public sealed class GameHud
                 }
             }
 
-            if (isSelected || isLocked || e.Type is EntityType.PirateRat or EntityType.WarpBubble or EntityType.Station or EntityType.Stargate or EntityType.SovBeacon)
+            if (isSelected || isLocked || e.Type is EntityType.PirateRat or EntityType.WarpBubble or EntityType.Station or EntityType.Stargate or EntityType.SovBeacon or EntityType.RiftExit)
             {
                 string label = $"{e.Name} [{p.DistanceKm:0.0} km]";
                 dl.AddText(new Vector2(c.X + r + 5f * scale, c.Y - 8f * scale), col, label);
@@ -411,6 +427,26 @@ public sealed class GameHud
         float cx = width * 0.5f;
         float y = 14f * scale;
 
+        if (s.InAlienSpace)
+        {
+            float pulse = 0.72f + 0.28f * MathF.Sin(_hudTime * 6f);
+            ImGui.SetNextWindowPos(new Vector2(cx, y), ImGuiCond.Always, new Vector2(0.5f, 0f));
+            ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.06f, 0.24f * pulse, 0.16f, 0.94f));
+            ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.20f, 0.96f, 0.60f, 1f));
+            ImGui.Begin("##AlienBanner", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
+            UiTextColored(new Vector4(0.32f, 1.0f, 0.68f, 1f),
+                $"ALIEN XENORIFT — WAVE {s.AlienWaveNumber}  |  DO NOT GO AFK OR YOU WILL DIE!");
+            ImGui.SameLine();
+            if (OrangeSmallButton("APPROACH EXIT CONDUIT"))
+            {
+                _sound.PlayClick(1.15f);
+                _engine.InteractWithEntity("rift_exit_conduit");
+            }
+            ImGui.End();
+            ImGui.PopStyleColor(2);
+            y += 42f * scale;
+        }
+
         if (!string.IsNullOrEmpty(s.DangerAlertText))
         {
             ImGui.SetNextWindowPos(new Vector2(cx, y), ImGuiCond.Always, new Vector2(0.5f, 0f));
@@ -545,41 +581,6 @@ public sealed class GameHud
                 if (OrangeSmallButton("UNDOCK##ov")) { _sound.PlayClick(1.1f); _engine.Undock(); }
                 ImGui.Separator();
             }
-            else
-            {
-                var sel = s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId);
-                if (sel != null)
-                {
-                    bool locked = s.LockedEntityIds.Contains(sel.Id);
-                    UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), sel.Name);
-                    if (ImGui.SmallButton(locked ? "UNLOCK" : "LOCK")) { _sound.PlayClick(1.15f); _engine.ToggleLockEntity(sel.Id); }
-                    ImGui.SameLine();
-                    if (ImGui.SmallButton($"ORBIT {s.Settings.OrbitRangeKm:0}km##ov")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Orbit); }
-                    ImGui.SameLine(0f, 2f);
-                    if (ImGui.SmallButton("-##orbov")) { _sound.PlayClick(0.95f); _engine.StepOrbitRange(-1); }
-                    ImGui.SameLine(0f, 2f);
-                    if (ImGui.SmallButton("+##orbov")) { _sound.PlayClick(1.05f); _engine.StepOrbitRange(1); }
-                    ImGui.SameLine();
-                    if (ImGui.SmallButton("APPR")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Approach); }
-                    ImGui.SameLine();
-                    if (ImGui.SmallButton("KEEP")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.KeepAtRange); }
-                    if (sel.Type is EntityType.Station or EntityType.Stargate or EntityType.Wreck or EntityType.Stash or EntityType.SovBeacon or EntityType.MoonNode)
-                    {
-                        ImGui.SameLine();
-                        string act = sel.Type switch
-                        {
-                            EntityType.Station   => "DOCK",
-                            EntityType.Stargate  => "JUMP",
-                            EntityType.Wreck     => "LOOT",
-                            EntityType.Stash     => "CRACK",
-                            EntityType.SovBeacon => "CLAIM",
-                            _                    => "OPEN"
-                        };
-                        if (OrangeSmallButton(act)) { _sound.PlayClick(1.2f); _engine.InteractWithEntity(sel.Id); }
-                    }
-                    ImGui.Separator();
-                }
-            }
 
             var filters = new (int Id, string Label)[] { (0, "ALL"), (1, "ORE"), (2, "HOSTILES"), (3, "NAV") };
             for (int fi = 0; fi < filters.Length; fi++)
@@ -595,6 +596,8 @@ public sealed class GameHud
                     if (ImGui.SmallButton($"{filters[fi].Label}##ovf{filters[fi].Id}")) _overviewFilter = filters[fi].Id;
                 }
             }
+            ImGui.SameLine();
+            UiTextDisabled("(Right-click row)");
             ImGui.Separator();
 
             ImGui.BeginChild("##SpaceList", Vector2.Zero, ImGuiChildFlags.None);
@@ -603,10 +606,10 @@ public sealed class GameHud
                 {
                     1 => e.Type == EntityType.Asteroid,
                     2 => e.Type is EntityType.PirateRat or EntityType.WarpBubble,
-                    3 => e.Type is EntityType.Station or EntityType.Stargate or EntityType.Stash or EntityType.SovBeacon or EntityType.MoonNode or EntityType.Wreck,
+                    3 => e.Type is EntityType.Station or EntityType.Stargate or EntityType.Stash or EntityType.SovBeacon or EntityType.MoonNode or EntityType.Wreck or EntityType.RiftExit,
                     _ => true
                 })
-                .OrderBy(e => e.Type is EntityType.PirateRat or EntityType.WarpBubble ? 0 : e.Type is EntityType.Station or EntityType.Stargate ? 1 : 2)
+                .OrderBy(e => e.Type is EntityType.PirateRat or EntityType.WarpBubble ? 0 : e.Type is EntityType.Station or EntityType.Stargate or EntityType.RiftExit ? 1 : 2)
                 .ThenBy(e => GameEngine.Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z))
                 .ToList();
             float iconW = 18f * scale;
@@ -616,7 +619,7 @@ public sealed class GameHud
                 float d = GameEngine.Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z);
                 bool isSel = s.SelectedEntityId == e.Id;
                 bool isLock = s.LockedEntityIds.Contains(e.Id);
-                string extra = e.Type == EntityType.Asteroid ? $" ({e.RemainingUnits})" : "";
+                string extra = e.Type == EntityType.Asteroid ? $" ({e.RemainingUnits})" : (e.IsDreadnought ? " [CAP]" : "");
                 var col = GetEntityColor(e);
 
                 var rowStart = ImGui.GetCursorScreenPos();
@@ -626,6 +629,45 @@ public sealed class GameHud
                 if (ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
                     _engine.InteractWithEntity(e.Id);
                 ImGui.PopStyleColor();
+
+                if (ImGui.BeginPopupContextItem($"ov_ent_{e.Id}"))
+                {
+                    _engine.SelectEntity(e.Id);
+                    UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), e.Name);
+                    if (e.IsDreadnought)
+                        UiTextColored(new Vector4(1f, 0.35f, 0.35f, 1f), "Capital Dreadnought (Glancing <10% dmg from sub-caps)");
+                    else if (e.MaxShield + e.MaxArmor + e.MaxHull > 0)
+                        UiTextDisabled($"S:{e.Shield:0}/{e.MaxShield:0}  A:{e.Armor:0}/{e.MaxArmor:0}  H:{e.Hull:0}/{e.MaxHull:0}");
+                    ImGui.Separator();
+                    if (ImGui.MenuItem(isLock ? "Unlock Target" : "Lock Target")) _engine.ToggleLockEntity(e.Id);
+                    if (ImGui.MenuItem($"Orbit ({s.Settings.OrbitRangeKm:0} km)")) { _engine.SelectEntity(e.Id); _engine.SetFlightMode(FlightMode.Orbit); }
+                    if (ImGui.BeginMenu("Orbit At..."))
+                    {
+                        foreach (float km in GameEngine.OrbitRangePresetsKm)
+                        {
+                            if (ImGui.MenuItem($"{km:0} km"))
+                                _engine.OrbitEntityAtRange(e.Id, km);
+                        }
+                        ImGui.EndMenu();
+                    }
+                    if (ImGui.MenuItem("Approach")) { _engine.SelectEntity(e.Id); _engine.SetFlightMode(FlightMode.Approach); }
+                    if (ImGui.MenuItem("Keep at Range")) { _engine.SelectEntity(e.Id); _engine.SetFlightMode(FlightMode.KeepAtRange); }
+                    if (e.Type is EntityType.Station or EntityType.Stargate or EntityType.Wreck or EntityType.Stash or EntityType.SovBeacon or EntityType.MoonNode or EntityType.RiftExit)
+                    {
+                        string act = e.Type switch
+                        {
+                            EntityType.Station   => "Dock at Starport",
+                            EntityType.Stargate  => "Jump Gate",
+                            EntityType.Wreck     => "Loot Wreck",
+                            EntityType.Stash     => "Crack Relic Vault",
+                            EntityType.SovBeacon => "Claim Sovereignty",
+                            EntityType.RiftExit  => "Extract from Xenorift",
+                            _                    => "Open Moon Menu"
+                        };
+                        if (ImGui.MenuItem(act)) _engine.InteractWithEntity(e.Id);
+                    }
+                    ImGui.EndPopup();
+                }
 
                 var iconCenter = new Vector2(rowStart.X + iconW * 0.55f, rowStart.Y + rowH * 0.48f);
                 DrawEntityIcon(ImGui.GetWindowDrawList(), iconCenter, 5.5f * scale, e.Type, col, isLock);
@@ -662,7 +704,34 @@ public sealed class GameHud
                 float lineH = ImGui.GetTextLineHeight();
                 DrawWarpSiteIcon(ImGui.GetWindowDrawList(), new Vector2(linePos.X + 8f * scale, linePos.Y + lineH * 0.52f), 5.5f * scale, site.Type, siteCol);
                 ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 20f * scale);
-                UiTextColored(here ? new Vector4(0.20f, 0.85f, 0.45f, 1f) : new Vector4(0.96f, 0.96f, 0.96f, 1f), site.Name);
+                ImGui.PushStyleColor(ImGuiCol.Text, here ? new Vector4(0.20f, 0.85f, 0.45f, 1f) : new Vector4(0.96f, 0.96f, 0.96f, 1f));
+                ImGui.Selectable($"{site.Name}##wsel_{site.Id}", here, ImGuiSelectableFlags.AllowDoubleClick);
+                ImGui.PopStyleColor();
+                if (!here && ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+                    _engine.WarpToSite(site.Id, _warpDistanceKm);
+                if (ImGui.BeginPopupContextItem($"ov_site_{site.Id}"))
+                {
+                    UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), site.Name);
+                    ImGui.Separator();
+                    if (!here)
+                    {
+                        if (ImGui.MenuItem("Warp To (0 km)")) _engine.WarpToSite(site.Id, 0f);
+                        if (ImGui.MenuItem("Warp To (15 km)")) _engine.WarpToSite(site.Id, 15f);
+                        if (ImGui.MenuItem("Warp To (35 km)")) _engine.WarpToSite(site.Id, 35f);
+                        if (ImGui.MenuItem("Warp To (50 km)")) _engine.WarpToSite(site.Id, 50f);
+                    }
+                    else if (site.Type == WarpSiteType.Station)
+                    {
+                        if (s.FlightMode == FlightMode.Docked && ImGui.MenuItem("Undock")) _engine.Undock();
+                        else if (s.FlightMode != FlightMode.Docked && ImGui.MenuItem("Dock at Starport")) _engine.DockAtCurrentStation();
+                    }
+                    else if (site.Type == WarpSiteType.Stargate)
+                    {
+                        if (ImGui.MenuItem("Jump Gate")) _engine.JumpCurrentStargate();
+                    }
+                    ImGui.EndPopup();
+                }
+
                 UiTextDisabled(here ? $"{site.Subtitle}  •  ON GRID" : $"{site.Subtitle}  •  {au:0.1} AU");
                 if (!here)
                 {
@@ -828,6 +897,17 @@ public sealed class GameHud
                 _engine.DeactivateAllModules();
             }
         }
+        if (_engine.HasRiftDriveFitted(s) && !s.InAlienSpace)
+        {
+            ImGui.SameLine();
+            if (OrangeSmallButton("XENORIFT##enterrift"))
+            {
+                _sound.PlayClick(1.2f);
+                _engine.RequestEnterAlienSpace();
+            }
+            if (ImGui.IsItemHovered())
+                UiTooltip("Enter Alien Space (Xenorift) for huge Xenocrystal & XenoCore loot. Going AFK will kill you!");
+        }
 
         var slotsByType = new (ModuleSlotType Slot, string Tag)[]
         {
@@ -864,13 +944,42 @@ public sealed class GameHud
 
                 if (ImGui.InvisibleButton($"###mod{m.SlotIndex}", new Vector2(sockSize, sockSize)))
                 {
-                    if (!isPassive)
+                    if (def.Category == ModuleCategory.RiftDrive && !s.InAlienSpace)
+                    {
+                        _sound.PlayClick(1.2f);
+                        _engine.RequestEnterAlienSpace();
+                    }
+                    else if (!isPassive)
                     {
                         _sound.PlayClick(isActive ? 0.85f : 1.25f);
                         _engine.ToggleModule(m.SlotIndex);
                     }
                 }
                 bool hovered = ImGui.IsItemHovered();
+                if (ImGui.BeginPopupContextItem($"mod_info_{m.SlotIndex}"))
+                {
+                    UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{def.Name} ({def.ShortName})");
+                    UiTextDisabled($"Slot: {def.Slot}  |  Category: {def.Category}  |  Value: {GameEngine.FormatCr(def.Price)}");
+                    ImGui.Separator();
+                    UiTextWrapped(def.Description);
+                    if (def.CycleSeconds > 0f)
+                        UiText($"Cycle: {def.CycleSeconds:0.1}s  |  Cap: {def.CapCost:0}  |  Range: {def.RangeKm:0} km  |  Power: {def.PowerValue:0.##}");
+                    else
+                        UiText($"Passive Bonus Value: {def.PowerValue:0.##}");
+                    if (def.RequiresDreadnought) UiTextColored(new Vector4(0.98f, 0.56f, 0.14f, 1f), "Requires: Capital Dreadnought");
+                    if (def.RequiresBarge) UiTextColored(new Vector4(0.98f, 0.56f, 0.14f, 1f), "Requires: Mining Barge or Exhumer");
+                    if (!isPassive)
+                    {
+                        ImGui.Separator();
+                        if (ImGui.MenuItem(isActive ? "Deactivate Module" : "Activate Module")) _engine.ToggleModule(m.SlotIndex);
+                    }
+                    else if (def.Category == ModuleCategory.RiftDrive && !s.InAlienSpace)
+                    {
+                        ImGui.Separator();
+                        if (ImGui.MenuItem("Enter Alien Xenorift")) _engine.RequestEnterAlienSpace();
+                    }
+                    ImGui.EndPopup();
+                }
 
                 var center = new Vector2(p0.X + sockSize * 0.5f, p0.Y + sockSize * 0.5f);
                 float rOuter = sockSize * 0.46f;
@@ -948,6 +1057,7 @@ public sealed class GameHud
         ModuleCategory.MiningUpgrade  => new Vector4(0.94f, 0.66f, 0.24f, 1f),
         ModuleCategory.WeaponUpgrade  => new Vector4(0.94f, 0.36f, 0.30f, 1f),
         ModuleCategory.WarpStabilizer => new Vector4(0.32f, 0.82f, 0.86f, 1f),
+        ModuleCategory.RiftDrive      => new Vector4(0.18f, 0.96f, 0.62f, 1f),
         _                             => new Vector4(0.85f, 0.85f, 0.90f, 1f)
     };
 
@@ -1075,6 +1185,12 @@ public sealed class GameHud
                 dl.AddLine(new Vector2(c.X, c.Y), new Vector2(c.X + r * 0.62f, c.Y + r * 0.62f), col, t * 1.4f);
                 break;
 
+            case ModuleCategory.RiftDrive:
+                dl.AddCircle(c, r * 0.92f, col, 20, t * 1.3f);
+                dl.AddCircle(c, r * 0.56f, dim, 16, t * 1.1f);
+                dl.AddCircleFilled(c, r * 0.28f, col, 12);
+                break;
+
             default:
                 dl.AddCircleFilled(c, r * 0.55f, col, 12);
                 break;
@@ -1112,21 +1228,64 @@ public sealed class GameHud
 
     private void DrawStationOverlay(GameState s, int width, int height, float scale)
     {
-        BeginCenteredModal($"STARPORT SERVICES — {s.CurrentSystem.StationName}", width, height, 0.82f, 0.82f);
+        BeginCenteredModal($"STARPORT SERVICES — {s.CurrentSystem.StationName}", width, height, 0.84f, 0.84f);
+        bool isHome = s.HomeCitadelSystemId == s.CurrentSystemId;
+        bool isInsured = _engine.IsShipInsured(s.ActiveShipId);
+        long insCost = _engine.GetInsuranceCost(s.ActiveShipId);
+
         UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"Credits: {GameEngine.FormatCr(s.Credits)}  |  Regional Market: {s.CurrentSystem.MarketPriceMultiplier:0.00}x  |  Ship: {s.ActiveShip.Name}");
         ImGui.SameLine();
         if (OrangeButton("UNDOCK")) { _sound.PlayClick(1.1f); _engine.Undock(); }
         ImGui.SameLine();
-        if (ImGui.Button("BIND HOME CLONE")) { _sound.PlayClick(); _engine.SetHomeCitadel(); }
+        if (isHome)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.06f, 0.22f, 0.12f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.20f, 0.92f, 0.50f, 1f));
+            ImGui.BeginDisabled();
+            ImGui.Button("HOME HUB ACTIVE");
+            ImGui.EndDisabled();
+            ImGui.PopStyleColor(2);
+        }
+        else
+        {
+            if (ImGui.Button("SET AS HOME HUB")) { _sound.PlayClick(1.1f); _engine.SetHomeCitadel(); }
+        }
         ImGui.SameLine();
         if (ImGui.Button("HIDE UI (STAY DOCKED)")) { _sound.PlayClick(0.9f); _engine.SetOverlay(ActiveOverlay.None); }
+
+        // Status strip: Home Hub badge + Hull Insurance coverage
+        if (isHome)
+            UiTextColored(new Vector4(0.20f, 0.90f, 0.48f, 1f), $"★ CURRENT HOME HUB ({s.CurrentSystem.StationName})");
+        else
+        {
+            string homeSys = GalaxyMap.SystemById.TryGetValue(s.HomeCitadelSystemId, out var hs) ? hs.Name : s.HomeCitadelSystemId;
+            UiTextDisabled($"Home Hub: {homeSys}");
+        }
+        ImGui.SameLine();
+        UiTextDisabled("  |  ");
+        ImGui.SameLine();
+        if (isInsured)
+        {
+            UiTextColored(new Vector4(0.20f, 0.88f, 0.48f, 1f),
+                s.ActiveShipId == "corvette_drifter" ? "HULL INSURED (Starter Coverage)" : "HULL INSURED (Replacement Protected)");
+        }
+        else
+        {
+            UiTextColored(new Vector4(0.96f, 0.32f, 0.32f, 1f), "UNINSURED (SHIP LOST FOREVER IF DESTROYED)");
+            ImGui.SameLine();
+            if (OrangeSmallButton($"INSURE HULL ({GameEngine.FormatCr(insCost)})##insship"))
+            {
+                _sound.PlayClick(1.15f);
+                _engine.BuyShipInsurance();
+            }
+        }
         ImGui.Separator();
 
         if (ImGui.BeginTabBar("##StationTabs"))
         {
             if (ImGui.BeginTabItem("Hangar & Market")) { _stationTab = 0; ImGui.EndTabItem(); }
-            if (ImGui.BeginTabItem("Shipyard (13 Ships)")) { _stationTab = 1; ImGui.EndTabItem(); }
-            if (ImGui.BeginTabItem("Module Fitting (22 Modules)")) { _stationTab = 2; ImGui.EndTabItem(); }
+            if (ImGui.BeginTabItem($"Shipyard ({GameCatalog.Ships.Count} Ships)")) { _stationTab = 1; ImGui.EndTabItem(); }
+            if (ImGui.BeginTabItem($"Fitting & Module Vault ({GameCatalog.Modules.Count} Modules)")) { _stationTab = 2; ImGui.EndTabItem(); }
             if (ImGui.BeginTabItem("Industrial Manufacturing")) { _stationTab = 3; ImGui.EndTabItem(); }
             if (ImGui.BeginTabItem("Agent Contracts")) { _stationTab = 4; ImGui.EndTabItem(); }
             ImGui.EndTabBar();
@@ -1178,18 +1337,57 @@ public sealed class GameHud
             UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f),
                 $"SLOTS: High {highUsed}/{ship.HighSlots}  |  Mid {midUsed}/{ship.MidSlots}  |  Low {lowUsed}/{ship.LowSlots}   ||   DPS: {wpnDps + drnDps:0.0} (Wpn {wpnDps:0.0} + Drn {drnDps:0.0})  |  Mining: {mineRate:0.1} m3/s  |  Total HP: {ehp:N0}  |  Warp: {ship.WarpSpeedAu:0.1} AU/s");
 
-            UiTextDisabled("Fitted Modules (click [X] to unfit):");
+            UiTextDisabled("Fitted Modules (Click to move to Vault  |  Right-click for Info):");
             var modsSnap = s.Modules.ToList();
             for (int i = 0; i < modsSnap.Count; i++)
             {
                 var fm = modsSnap[i];
-                string lbl = GameCatalog.ModuleById.TryGetValue(fm.ModuleId, out var d) ? $"[{d.Slot}] {d.ShortName}" : fm.ModuleId;
-                if (i > 0) ImGui.SameLine();
-                if (ImGui.SmallButton($"X {lbl}##unfit_{fm.SlotIndex}"))
+                bool hasDef = GameCatalog.ModuleById.TryGetValue(fm.ModuleId, out var d);
+                string lbl = hasDef ? $"[{d!.Slot}] {d.ShortName}" : fm.ModuleId;
+                if (i > 0 && i % 6 != 0) ImGui.SameLine();
+                if (ImGui.SmallButton($"TO VAULT: {lbl}##unfit_{fm.SlotIndex}"))
                 {
                     _sound.PlayClick(0.85f);
                     _engine.UnfitModule(fm.SlotIndex);
                 }
+                if (hasDef && ImGui.BeginPopupContextItem($"fit_info_{fm.SlotIndex}"))
+                {
+                    UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{d!.Name} ({d.ShortName})");
+                    UiTextDisabled($"Slot: {d.Slot}  |  Category: {d.Category}  |  Price: {GameEngine.FormatCr(d.Price)}");
+                    ImGui.Separator();
+                    UiTextWrapped(d.Description);
+                    ImGui.EndPopup();
+                }
+            }
+
+            ImGui.Separator();
+            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"SHIP MODULE VAULT ({s.OwnedModuleIds.Count} stored)");
+            if (s.OwnedModuleIds.Count == 0)
+            {
+                UiTextDisabled("Vault is empty. Unfit fitted gear or buy spare modules (+ VAULT) below — never lose bought modules again!");
+            }
+            else
+            {
+                ImGui.BeginChild("##ModuleVaultBox", new Vector2(0f, 128f * scale), ImGuiChildFlags.Borders);
+                var grouped = s.OwnedModuleIds.GroupBy(id => id).ToList();
+                foreach (var g in grouped)
+                {
+                    if (!GameCatalog.ModuleById.TryGetValue(g.Key, out var vd)) continue;
+                    int qty = g.Count();
+                    long sellPrice = Math.Max(1_000L, (long)Math.Round(vd.Price * 0.70));
+                    UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"[{vd.Slot}] {vd.Name} x{qty}");
+                    if (ImGui.BeginPopupContextItem($"vlt_info_{vd.Id}"))
+                    {
+                        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{vd.Name} ({vd.ShortName})");
+                        UiTextWrapped(vd.Description);
+                        ImGui.EndPopup();
+                    }
+                    ImGui.SameLine();
+                    if (OrangeSmallButton($"FIT##vfit_{vd.Id}")) { _sound.PlayClick(1.1f); _engine.FitModuleFromVault(vd.Id); }
+                    ImGui.SameLine();
+                    if (DangerSmallButton($"SELL 70% ({GameEngine.FormatCr(sellPrice)})##vsell_{vd.Id}")) { _sound.PlayClick(0.9f); _engine.SellVaultModule(vd.Id); }
+                }
+                ImGui.EndChild();
             }
 
             ImGui.Separator();
@@ -1197,11 +1395,23 @@ public sealed class GameHud
             foreach (var mod in GameCatalog.Modules)
             {
                 UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"[{mod.Slot}] {mod.Name} ({mod.ShortName})");
+                if (ImGui.BeginPopupContextItem($"mkt_mod_info_{mod.Id}"))
+                {
+                    UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), mod.Name);
+                    UiTextWrapped(mod.Description);
+                    ImGui.EndPopup();
+                }
                 ImGui.SameLine();
                 if (OrangeSmallButton($"BUY & FIT ({GameEngine.FormatCr(mod.Price)})##{mod.Id}"))
                 {
                     _sound.PlayClick(1.15f);
                     _engine.BuyAndFitModule(mod.Id);
+                }
+                ImGui.SameLine();
+                if (ImGui.SmallButton($"+ VAULT##buyv_{mod.Id}"))
+                {
+                    _sound.PlayClick(1.05f);
+                    _engine.BuyModuleToVault(mod.Id);
                 }
                 UiTextDisabled(mod.Description);
                 ImGui.Separator();
@@ -1764,12 +1974,12 @@ public sealed class GameHud
         BeginCenteredModal("MOON HARVESTING & PASSIVE EXTRACTORS", width, height, 0.70f, 0.75f);
         if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
         ImGui.SameLine();
-        UiTextDisabled($"Active Extractors: {s.MoonExtractors.Count}/{s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 1)}");
+        UiTextDisabled($"Active Extractors: {s.MoonExtractors.Count}  |  All 23 Systems Mineable!  |  Moon Harvesting Lv.{s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 1)} (+{(s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 1) - 1) * 14}% yield)");
         ImGui.Separator();
 
         UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), $"MOONS IN {s.CurrentSystem.Name.ToUpperInvariant()}");
         if (s.CurrentSystem.Moons.Count == 0)
-            UiTextDisabled("No harvestable moons in Core-Sec. Travel to Border-Sec or Void-Sec and press SCAN [S].");
+            UiTextDisabled("No moons detected in this sector.");
         foreach (var moon in s.CurrentSystem.Moons)
         {
             bool scanned = s.ScannedMoonIds.Contains(moon.Id);
@@ -1801,7 +2011,7 @@ public sealed class GameHud
                 _engine.TakeMoonExtractorOffline(ext.MoonId);
             }
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("Take extractor offline to free up a slot. Stored ore is collected to Hangar.");
+                ImGui.SetTooltip("Take extractor offline. Any stored moon ore is collected into Hangar.");
         }
         ImGui.End();
     }
@@ -1810,6 +2020,9 @@ public sealed class GameHud
     {
         BeginCenteredModal("SOVEREIGNTY & SECTOR CONQUEST", width, height, 0.68f, 0.72f);
         if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
+        ImGui.SameLine();
+        UiTextColored(new Vector4(0.20f, 0.90f, 0.48f, 1f),
+            $"PASSIVE SOV TAX INCOME: +{GameEngine.FormatCr(_engine.EstimateSovIncomePerHour(s))} / hr  (Earned automatically online & while AFK/offline!)");
         ImGui.Separator();
         if (s.ConqueredSystems.Count == 0)
         {
@@ -1968,9 +2181,11 @@ public sealed class GameHud
         }
 
         ImGui.Separator();
-        UiTextColored(new Vector4(0.65f, 0.72f, 0.82f, 1f), "LOCAL SAVE FILE");
-        UiTextWrapped($"Save File: {SaveManager.SavePath}");
+        UiTextColored(new Vector4(0.65f, 0.72f, 0.82f, 1f), $"LOCAL SAVE PROFILE: {s.Settings.SyncProfileId}");
+        UiTextWrapped($"Save File: {SaveManager.GetSavePath(s.Settings.SyncProfileId)}");
         if (OrangeButton("SAVE PROGRESS NOW")) { _engine.SaveNow(); }
+        ImGui.SameLine();
+        if (ImGui.Button("PROFILES / LOGIN SCREEN")) { _engine.SaveNow(); s.ActiveOverlay = ActiveOverlay.None; s.ShowLoginScreen = true; }
         ImGui.SameLine();
         if (ImGui.Button("EXIT TO DESKTOP")) { _engine.SaveNow(); ExitRequested?.Invoke(); }
         ImGui.End();
@@ -1991,6 +2206,141 @@ public sealed class GameHud
         ImGui.Spacing();
         if (OrangeButton("ACKNOWLEDGE")) _engine.DismissOfflineSummary();
         ImGui.End();
+    }
+
+    private void DrawLoginScreen(GameState s, int width, int height, float scale)
+    {
+        if (!_loginSyncBuffersInit)
+        {
+            _syncUrlInput = s.Settings.SyncServerUrl ?? "";
+            _syncProfileInput = s.Settings.SyncProfileId ?? "default";
+            _syncKeyInput = s.Settings.SyncKey ?? "";
+            _loginSyncBuffersInit = true;
+        }
+
+        BeginCenteredModal("VOIDFORGE — PILOT LOGIN & SAVE MANAGER", width, height, 0.60f, 0.68f);
+        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), "VOIDFORGE: DEEP SPACE SANDBOX");
+        UiTextDisabled("Select a pilot save profile, start a new save, or sync via xServer before undocking.");
+        ImGui.Separator();
+
+        UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), "LOCAL PILOT SAVES");
+        ImGui.BeginChild("##LoginProfilesBox", new Vector2(0f, 170f * scale), ImGuiChildFlags.Borders);
+        var profiles = _engine.GetLocalProfiles();
+        foreach (var prof in profiles)
+        {
+            bool isActive = string.Equals(prof.ProfileId, s.Settings.SyncProfileId, StringComparison.OrdinalIgnoreCase);
+            string shipName = GameCatalog.ShipById.TryGetValue(prof.ActiveShipId, out var sd) ? sd.Name : prof.ActiveShipId;
+            string sysName = GalaxyMap.SystemById.TryGetValue(prof.CurrentSystemId, out var sys) ? sys.Name : prof.CurrentSystemId;
+            UiTextColored(isActive ? new Vector4(0.20f, 0.90f, 0.48f, 1f) : new Vector4(0.96f, 0.96f, 0.96f, 1f),
+                $"{(isActive ? "★ " : "")}{prof.ProfileId}  |  {shipName}  |  {sysName}  |  {GameEngine.FormatCr(prof.Credits)}  ({prof.ShipCount} ships)");
+            ImGui.SameLine();
+            if (OrangeSmallButton(isActive ? $"CONTINUE##lp_{prof.ProfileId}" : $"LOAD & LAUNCH##lp_{prof.ProfileId}"))
+            {
+                _sound.PlayClick(1.15f);
+                if (isActive) _engine.LaunchFromLoginScreen();
+                else _engine.SelectAndLoadProfile(prof.ProfileId);
+            }
+            if (prof.ProfileId != "default")
+            {
+                ImGui.SameLine();
+                if (DangerSmallButton($"DEL##del_{prof.ProfileId}"))
+                {
+                    _sound.PlayClick(0.85f);
+                    _engine.DeleteProfile(prof.ProfileId);
+                }
+            }
+            ImGui.Separator();
+        }
+        ImGui.EndChild();
+
+        ImGui.Spacing();
+        ImGui.SetNextItemWidth(220f * scale);
+        ImGui.InputTextWithHint("##newprof", "new pilot profile name", ref _newProfileName, 32);
+        ImGui.SameLine();
+        if (ImGui.Button("CREATE NEW PILOT SAVE"))
+        {
+            if (!string.IsNullOrWhiteSpace(_newProfileName))
+            {
+                _sound.PlayClick(1.2f);
+                _engine.CreateNewProfile(_newProfileName);
+                _newProfileName = "";
+            }
+        }
+
+        ImGui.Separator();
+        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "XSERVER ACCOUNT CLOUD SYNC");
+        ImGui.SetNextItemWidth(280f * scale);
+        ImGui.InputTextWithHint("Sync Server##lsurl", "https://voidforge.local:8799", ref _syncUrlInput, 256);
+        ImGui.SameLine();
+        if (ImGui.SmallButton("TEST SYNC##ltest"))
+        {
+            _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, s.Settings.AutoSyncEnabled);
+            _engine.TestSyncServer();
+        }
+        UiTextDisabled($"Sync Status: {s.SyncStatusText}  |  Profile: {s.Settings.SyncProfileId}");
+
+        ImGui.Spacing();
+        if (OrangeButton("LAUNCH ACTIVE PILOT"))
+        {
+            _sound.PlayClick(1.2f);
+            _engine.LaunchFromLoginScreen();
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("EXIT TO DESKTOP##lexit"))
+        {
+            _engine.SaveNow();
+            ExitRequested?.Invoke();
+        }
+        ImGui.End();
+    }
+
+    private void DrawLoginBonusModal(LoginBonusOffer offer, int width, int height, float scale)
+    {
+        BeginCenteredModal("DAILY PILOT SUPPLY DROP", width, height, 0.44f, 0.44f);
+        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"DAILY LOGIN BONUS — DAY {offer.DayStreak} / 7");
+        UiTextWrapped(offer.Summary);
+        ImGui.Separator();
+        UiBulletText($"Credits: +{GameEngine.FormatCr(offer.CreditsReward)}");
+        foreach (var kv in offer.MineralsReward)
+            UiBulletText($"{ResourceCatalog.Mineral(kv.Key).DisplayName}: +{kv.Value:N0} -> Station Hangar");
+        foreach (var kv in offer.LootReward)
+            UiBulletText($"{ResourceCatalog.Loot(kv.Key).DisplayName}: +{kv.Value:N0} -> Station Hangar");
+        if (offer.GrantsFreeInsurance)
+            UiTextColored(new Vector4(0.20f, 0.90f, 0.48f, 1f), "★ DAY 7 BONUS: FREE HULL INSURANCE APPLIED TO ACTIVE SHIP!");
+        ImGui.Spacing();
+        if (OrangeButton("CLAIM SUPPLY DROP"))
+        {
+            _sound.PlayClick(1.25f);
+            _engine.ClaimDailyLoginBonus();
+        }
+        ImGui.End();
+    }
+
+    private void DrawAlienWarningModal(int width, int height, float scale)
+    {
+        ImGui.SetNextWindowPos(new Vector2(width * 0.5f, height * 0.5f), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
+        ImGui.SetNextWindowSize(new Vector2(width * 0.48f, height * 0.42f), ImGuiCond.Always);
+        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.94f, 0.24f, 0.24f, 1f));
+        ImGui.Begin("WARNING — UNSTABLE XENORIFT (ALIEN SPACE)", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove);
+        UiTextColored(new Vector4(1f, 0.34f, 0.34f, 1f), "EXTREME LETHALITY WARNING — DO NOT GO AFK!");
+        ImGui.Separator();
+        UiTextWrapped("Inside Alien Space, rich Xenocrystals and XenoCores (540K+ Cr each) await — but escalating waves of Alien Leviathans will relentlessly hunt your ship and standard warp is LOCKED.");
+        ImGui.Spacing();
+        UiTextColoredWrapped(new Vector4(1f, 0.55f, 0.25f, 1f), "If you go AFK or fail to reach the Xenorift Extraction Conduit, YOUR SHIP WILL BE DESTROYED and all cargo lost (and uninsured ships lost forever!).");
+        ImGui.Spacing();
+        if (DangerSmallButton("BREACH XENORIFT NOW"))
+        {
+            _sound.PlayClick(1.25f);
+            _engine.ConfirmEnterAlienSpace();
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("CANCEL##xeno_cancel"))
+        {
+            _sound.PlayClick(0.9f);
+            _engine.CancelEnterAlienSpace();
+        }
+        ImGui.End();
+        ImGui.PopStyleColor();
     }
 
     // ===================== CRASH-SAFE IMGUI TEXT HELPERS =====================
@@ -2093,9 +2443,10 @@ public sealed class GameHud
 
     private static Vector4 GetEntityColor(SpaceEntity e) => e.Type switch
     {
-        EntityType.PirateRat    => new Vector4(0.96f, 0.30f, 0.30f, 1f),
+        EntityType.PirateRat    => e.IsDreadnought ? new Vector4(0.98f, 0.52f, 0.14f, 1f) : e.IsAlien ? new Vector4(0.20f, 0.96f, 0.58f, 1f) : new Vector4(0.96f, 0.30f, 0.30f, 1f),
         EntityType.Station      => new Vector4(0.20f, 0.85f, 0.45f, 1f),
         EntityType.Stargate     => new Vector4(0.25f, 0.78f, 1.0f, 1f),
+        EntityType.RiftExit     => new Vector4(0.20f, 0.96f, 0.62f, 1f),
         EntityType.Stash        => new Vector4(0.76f, 0.52f, 1.0f, 1f),
         EntityType.SovBeacon    => new Vector4(0.98f, 0.68f, 0.25f, 1f),
         EntityType.Wreck        => new Vector4(0.86f, 0.58f, 0.28f, 1f),
@@ -2176,6 +2527,13 @@ public sealed class GameHud
                 // Cyan double-ring jump portal
                 dl.AddCircle(c, r, col, 16, t);
                 dl.AddCircleFilled(c, r * 0.42f, col, 12);
+                break;
+
+            case EntityType.RiftExit:
+                // Emerald Xenorift extraction portal
+                dl.AddCircle(c, r * 1.08f, col, 18, t * 1.2f);
+                dl.AddCircle(c, r * 0.65f, col, 14, t);
+                dl.AddCircleFilled(c, r * 0.30f, col, 10);
                 break;
 
             case EntityType.Wreck:

@@ -29,10 +29,10 @@ public class GalaxyAndEconomyTest
     }
 
     [Fact]
-    public void Catalog_Has13Ships_22Modules_12Ores_14Skills()
+    public void Catalog_Has14Ships_24Modules_12Ores_14Skills()
     {
-        Assert.Equal(13, GameCatalog.Ships.Count);
-        Assert.Equal(22, GameCatalog.Modules.Count);
+        Assert.Equal(14, GameCatalog.Ships.Count);
+        Assert.Equal(24, GameCatalog.Modules.Count);
         Assert.Equal(12, ResourceCatalog.Ores.Count);
         Assert.Equal(8, ResourceCatalog.Minerals.Count);
         Assert.Equal(14, ResourceCatalog.Skills.Count);
@@ -569,5 +569,221 @@ public class GalaxyAndEconomyTest
         Assert.Equal(5000, merged.HangarMinerals[MineralType.Ferrite]);
         Assert.Equal(900, merged.HangarMinerals[MineralType.Pyroclite]);
         Assert.Equal(4, merged.SkillLevels[SkillType.StripMining]);
+    }
+
+    [Fact]
+    public void All23Systems_HaveMoons_AndApexThroneIsMinusZeroPointNine()
+    {
+        foreach (var sys in GalaxyMap.Systems)
+            Assert.NotEmpty(sys.Moons);
+
+        var apex = GalaxyMap.SystemById["apex_throne"];
+        Assert.Equal(-0.9, apex.Security, 2);
+        Assert.Contains(ResourceCatalog.MoonOres, m => m.Type == MoonOreType.Monazite && m.BasePrice >= 80_000L);
+    }
+
+    [Fact]
+    public void DreadnoughtZoneRules_AndArmorMitigation_Enforced()
+    {
+        var engine = new GameEngine(persistToDisk: false);
+        var s = engine.State;
+        if (s.FlightMode == FlightMode.Docked) engine.Undock();
+
+        // Systems with Security >= -0.5 must NEVER spawn Dreadnoughts in Sovereign/Anomaly/Gate sites
+        foreach (var sys in GalaxyMap.Systems.Where(x => x.Security >= -0.5))
+        {
+            s.CurrentSystemId = sys.Id;
+            s.ConqueredSystems.Clear();
+            s.WarpSites = new List<WarpSite>
+            {
+                new() { Id = "sov_test", Name = "Sov Beacon", Subtitle = "Hub", Type = WarpSiteType.SovConquest, SystemX = 0.5f, SystemZ = 0.5f },
+                new() { Id = "anom_test", Name = "Anomaly", Subtitle = "Site", Type = WarpSiteType.CombatAnomaly, SystemX = 0.2f, SystemZ = 0.8f, DifficultyTier = 3 }
+            };
+            s.CurrentSiteId = "origin_site";
+            foreach (var site in s.WarpSites)
+            {
+                engine.WarpToSite(site.Id, 0f);
+                for (int i = 0; i < 200 && s.FlightMode != FlightMode.Idle; i++) engine.Tick(0.1f);
+                Assert.DoesNotContain(s.Entities, e => e.IsDreadnought);
+            }
+        }
+
+        // Apex Throne (-0.9) spawns twin Dreadnoughts at Sov Beacon
+        s.CurrentSystemId = "apex_throne";
+        s.ConqueredSystems.Clear();
+        s.WarpSites = new List<WarpSite>
+        {
+            new() { Id = "sov_apex", Name = "Apex Sov Beacon", Subtitle = "Hub", Type = WarpSiteType.SovConquest, SystemX = 0.5f, SystemZ = 0.5f },
+            new() { Id = "station_apex_throne", Name = "Apex Sanctuary", Subtitle = "Station", Type = WarpSiteType.Station, SystemX = 0.1f, SystemZ = 0.1f }
+        };
+        s.CurrentSiteId = "station_apex_throne";
+        engine.WarpToSite("sov_apex", 0f);
+        for (int i = 0; i < 200 && s.FlightMode != FlightMode.Idle; i++) engine.Tick(0.1f);
+        int dreadCount = s.Entities.Count(e => e.IsDreadnought);
+        Assert.Equal(2, dreadCount);
+
+        // Non-Dreadnought player cruiser barely scratches a Dreadnought (glancing 0.06x)
+        var targetDread = s.Entities.First(e => e.IsDreadnought);
+        s.Entities.RemoveAll(e => e.Id != targetDread.Id);
+        targetDread.Dps = 0f; // Isolate outgoing player weapon damage measurement
+        float startEhp = targetDread.Shield + targetDread.Armor + targetDread.Hull;
+        s.Credits = 2_500_000_000L;
+        engine.BuyShip("combat_valkyrie");
+        engine.SelectEntity(targetDread.Id);
+        engine.ToggleLockEntity(targetDread.Id);
+        s.ShipX = targetDread.X + 4f; s.ShipY = targetDread.Y; s.ShipZ = targetDread.Z;
+        foreach (var m in s.Modules)
+        {
+            if (GameCatalog.ModuleById[m.ModuleId].Category is ModuleCategory.Turret or ModuleCategory.Missile)
+                engine.ToggleModule(m.SlotIndex);
+        }
+        for (int i = 0; i < 60; i++) engine.Tick(0.1f);
+        float endEhp = targetDread.Shield + targetDread.Armor + targetDread.Hull;
+        float dmgDealt = startEhp - endEhp;
+        Assert.True(dmgDealt > 0f && dmgDealt < 2500f, $"Sub-capital dealt unexpected dmg={dmgDealt} against Dreadnought");
+
+        // Player Dreadnought deals full unmitigated capital DPS to enemy Dreadnoughts
+        float dreadStartEhp = endEhp;
+        engine.BuyShip("dread_sovereign");
+        engine.SelectEntity(targetDread.Id);
+        engine.ToggleLockEntity(targetDread.Id);
+        s.ShipX = targetDread.X + 4f; s.ShipY = targetDread.Y; s.ShipZ = targetDread.Z;
+        foreach (var m in s.Modules)
+        {
+            if (GameCatalog.ModuleById[m.ModuleId].Category is ModuleCategory.Turret or ModuleCategory.Missile)
+                engine.ToggleModule(m.SlotIndex);
+        }
+        for (int i = 0; i < 60; i++) engine.Tick(0.1f);
+        float dreadDmgDealt = dreadStartEhp - (targetDread.Shield + targetDread.Armor + targetDread.Hull);
+        Assert.True(dreadDmgDealt > 20_000f, $"Player Dreadnought dealt too little dmg={dreadDmgDealt}");
+    }
+
+    [Fact]
+    public void ModuleVault_BuyStoreFitUnfitAndSell70Percent()
+    {
+        var engine = new GameEngine(persistToDisk: false);
+        var s = engine.State;
+        s.Credits = 5_000_000L;
+        int startVault = s.OwnedModuleIds.Count;
+
+        engine.BuyModuleToVault("ab_mk1");
+        Assert.Equal(startVault + 1, s.OwnedModuleIds.Count);
+        Assert.Equal(5_000_000L - GameCatalog.ModuleById["ab_mk1"].Price, s.Credits);
+
+        // Starter Drifter Mk I has 1 Mid slot (shield_mk1): fitting ab_mk1 swaps shield_mk1 safely into Vault!
+        engine.FitModuleFromVault("ab_mk1");
+        Assert.Equal(startVault + 1, s.OwnedModuleIds.Count);
+        Assert.Contains("shield_mk1", s.OwnedModuleIds);
+        Assert.Contains(s.Modules, m => m.ModuleId == "ab_mk1");
+
+        int abIdx = s.Modules.FindIndex(m => m.ModuleId == "ab_mk1");
+        engine.UnfitModule(abIdx);
+        Assert.Equal(startVault + 2, s.OwnedModuleIds.Count);
+        Assert.Contains("ab_mk1", s.OwnedModuleIds);
+
+        long beforeSell = s.Credits;
+        long expectedPayout = (long)Math.Round(GameCatalog.ModuleById["ab_mk1"].Price * 0.70);
+        engine.SellVaultModule("ab_mk1");
+        Assert.Equal(beforeSell + expectedPayout, s.Credits);
+    }
+
+    [Fact]
+    public void HullInsurance_ReplacedWhenInsured_AndLostForeverWhenUninsured()
+    {
+        var engine = new GameEngine(persistToDisk: false);
+        var s = engine.State;
+        if (s.FlightMode == FlightMode.Docked) engine.Undock();
+        s.Credits = 10_000_000L;
+        engine.BuyShip("combat_viper");
+        Assert.Contains("combat_viper", s.OwnedShipIds);
+
+        // 1. Insure ship -> survive hull destruction (ship kept, policy consumed)
+        engine.BuyShipInsurance();
+        Assert.True(engine.IsShipInsured("combat_viper"));
+
+        s.GateCloakRemainingSec = 0f;
+        s.IsInCitadelTether = false;
+        s.Entities.Clear();
+        s.Entities.Add(new SpaceEntity
+        {
+            Id = "killer_1", Name = "Killer", Type = EntityType.PirateRat,
+            X = s.ShipX + 2f, Y = s.ShipY, Z = s.ShipZ, Radius = 2f,
+            Dps = 50_000f, AttackRangeKm = 25f, Shield = 5000f, MaxShield = 5000f
+        });
+        for (int i = 0; i < 40 && s.FlightMode != FlightMode.Docked; i++) engine.Tick(0.1f);
+        Assert.Equal("combat_viper", s.ActiveShipId);
+        Assert.False(engine.IsShipInsured("combat_viper"));
+
+        // 2. Uninsured destruction -> permanently lose Viper and return in Drifter Mk I
+        engine.Undock();
+        s.GateCloakRemainingSec = 0f;
+        s.IsInCitadelTether = false;
+        s.Entities.Clear();
+        s.Entities.Add(new SpaceEntity
+        {
+            Id = "killer_2", Name = "Killer", Type = EntityType.PirateRat,
+            X = s.ShipX + 2f, Y = s.ShipY, Z = s.ShipZ, Radius = 2f,
+            Dps = 50_000f, AttackRangeKm = 25f, Shield = 5000f, MaxShield = 5000f
+        });
+        for (int i = 0; i < 40 && s.FlightMode != FlightMode.Docked; i++) engine.Tick(0.1f);
+        Assert.Equal("corvette_drifter", s.ActiveShipId);
+        Assert.DoesNotContain("combat_viper", s.OwnedShipIds);
+    }
+
+    [Fact]
+    public void AlienSpace_RequiresRiftDrive_SpawnsRiftExitAndWaves_AndDailyBonusClaims()
+    {
+        var engine = new GameEngine(persistToDisk: false);
+        var s = engine.State;
+        if (s.FlightMode == FlightMode.Docked) engine.Undock();
+
+        engine.CheckDailyLoginBonus();
+        Assert.NotNull(s.PendingLoginBonus);
+        long startCr = s.Credits;
+        engine.ClaimDailyLoginBonus();
+        Assert.Null(s.PendingLoginBonus);
+        Assert.True(s.Credits > startCr);
+
+        s.Credits = 50_000_000L;
+        engine.BuyModuleToVault("rift_drive_mk1");
+        engine.FitModuleFromVault("rift_drive_mk1");
+        Assert.True(engine.HasRiftDriveFitted());
+
+        engine.RequestEnterAlienSpace();
+        Assert.True(s.ShowAlienWarningModal);
+        engine.ConfirmEnterAlienSpace();
+        Assert.True(s.InAlienSpace);
+        Assert.False(s.ShowAlienWarningModal);
+        Assert.Contains(s.Entities, e => e.Type == EntityType.RiftExit);
+        Assert.Contains(s.Entities, e => e.IsAlien);
+
+        engine.ExitAlienSpace();
+        Assert.False(s.InAlienSpace);
+    }
+
+    [Fact]
+    public void WarpBubble_CatchesIncomingShipAtOuterEdge()
+    {
+        var engine = new GameEngine(persistToDisk: false);
+        var s = engine.State;
+        if (s.FlightMode == FlightMode.Docked) engine.Undock();
+
+        // Apex Throne Stargate always spawns a WarpBubble (DefLevel = 0, campChance = 1.0)
+        s.CurrentSystemId = "apex_throne";
+        s.ConqueredSystems.Clear();
+        s.WarpSites = new List<WarpSite>
+        {
+            new() { Id = "station_apex_throne", Name = "Apex Sanctuary", Subtitle = "Station", Type = WarpSiteType.Station, SystemX = 0.1f, SystemZ = 0.1f },
+            new() { Id = "gate_apex_sovereign", Name = "Stargate Sovereign's End", Subtitle = "Gate", Type = WarpSiteType.Stargate, SystemX = 0.8f, SystemZ = 0.6f, TargetSystemId = "sovereign_end" }
+        };
+        s.CurrentSiteId = "station_apex_throne";
+        engine.WarpToSite("gate_apex_sovereign", 0f);
+        for (int i = 0; i < 200 && s.FlightMode != FlightMode.Idle; i++) engine.Tick(0.1f);
+
+        var bubble = s.Entities.FirstOrDefault(e => e.Type == EntityType.WarpBubble);
+        Assert.NotNull(bubble);
+        float distFromBubbleCenter = GameEngine.Dist(s.ShipX, s.ShipY, s.ShipZ, bubble!.X, bubble.Y, bubble.Z);
+        Assert.True(s.InWarpBubble, "Ship should be caught in WarpBubble upon arrival at bubbled gate");
+        Assert.InRange(distFromBubbleCenter, bubble.BubbleRadius - 2.5f, bubble.BubbleRadius + 0.5f);
     }
 }

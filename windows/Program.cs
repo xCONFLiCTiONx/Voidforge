@@ -259,6 +259,11 @@ public sealed class VoidforgeWindow : GameWindow
     private void HandleCameraAndPicking()
     {
         var io = ImGui.GetIO();
+        if (_engine.State.ShowLoginScreen || _engine.State.ShowAlienWarningModal || _engine.State.PendingLoginBonus != null)
+        {
+            _isDraggingCamera = false;
+            return;
+        }
         if (io.WantCaptureMouse)
         {
             _isDraggingCamera = false;
@@ -332,7 +337,7 @@ public sealed class VoidforgeWindow : GameWindow
                     var ent = _engine.State.Entities.Find(e => e.Id == hit);
                     if (ent != null)
                     {
-                        if (ent.Type is EntityType.Station or EntityType.Stargate or EntityType.Wreck or EntityType.Stash or EntityType.SovBeacon or EntityType.MoonNode)
+                        if (ent.Type is EntityType.Station or EntityType.Stargate or EntityType.Wreck or EntityType.Stash or EntityType.SovBeacon or EntityType.MoonNode or EntityType.RiftExit)
                             _engine.InteractWithEntity(hit);
                         else
                         {
@@ -495,6 +500,7 @@ public static class Program
         };
 
         var engine = new GameEngine();
+        engine.State.ShowLoginScreen = true;
         var cfg = engine.State.Settings;
         var primary = Monitors.GetPrimaryMonitor();
 

@@ -74,7 +74,8 @@ public enum LootItemType
     OpticalCircuit,
     AncientCore,
     FactionDatacore,
-    CovertChip
+    CovertChip,
+    XenoCore
 }
 
 public sealed record LootItemInfo(
@@ -186,12 +187,12 @@ public static class ResourceCatalog
 
     public static readonly IReadOnlyList<MoonOreInfo> MoonOres = new List<MoonOreInfo>
     {
-        new(MoonOreType.Bitumenite, "Lunar Shale",      420L,    1.0, 0.1,  0.4,  0xFFA1A1AA),
-        new(MoonOreType.Quartzite,  "Selenite Crystal", 760L,    1.0, 0.0,  0.3,  0xFF60A5FA),
-        new(MoonOreType.Sylvinite,  "Helium-3 Ice",     1_450L,  1.2, -0.3, 0.0,  0xFF34D399),
-        new(MoonOreType.Zeolite,    "Regolith Core",    2_800L,  1.4, -0.6, -0.2, 0xFFC084FC),
-        new(MoonOreType.Vanadite,   "Tidal Alloy",      5_600L,  1.8, -0.8, -0.4, 0xFFFB7185),
-        new(MoonOreType.Monazite,   "Eclipse Crystal",  12_500L, 2.0, -1.0, -0.7, 0xFFFAAD3F),
+        new(MoonOreType.Bitumenite, "Lunar Shale",      2_200L,  1.0, 0.1,  0.4,  0xFFA1A1AA),
+        new(MoonOreType.Quartzite,  "Selenite Crystal", 4_000L,  1.0, 0.0,  0.3,  0xFF60A5FA),
+        new(MoonOreType.Sylvinite,  "Helium-3 Ice",     8_000L,  1.2, -0.3, 0.0,  0xFF34D399),
+        new(MoonOreType.Zeolite,    "Regolith Core",    16_000L, 1.4, -0.6, -0.2, 0xFFC084FC),
+        new(MoonOreType.Vanadite,   "Tidal Alloy",      34_000L, 1.8, -0.8, -0.4, 0xFFFB7185),
+        new(MoonOreType.Monazite,   "Eclipse Crystal",  82_000L, 2.0, -1.0, -0.7, 0xFFFAAD3F),
     };
 
     public static readonly IReadOnlyDictionary<MoonOreType, MoonOreInfo> MoonOreByType =
@@ -206,6 +207,7 @@ public static class ResourceCatalog
         new(LootItemType.AncientCore,     "Ancient Relic Core", 32_000L,  "Pre-collapse crystalline core from relic vaults.", 0xFFC084FC),
         new(LootItemType.FactionDatacore, "Faction Datacore",   78_000L,  "Encrypted military schematics used in advanced manufacturing.", 0xFFF38020),
         new(LootItemType.CovertChip,      "Covert Nexus Chip",  195_000L, "Ultra-rare deep-null cryptographic chip.", 0xFFFAAD3F),
+        new(LootItemType.XenoCore,        "Xenorift Bio-Core",  540_000L, "Volatile crystalline nucleus harvested inside Alien Space.", 0xFF34D399),
     };
 
     public static readonly IReadOnlyDictionary<LootItemType, LootItemInfo> LootByType =

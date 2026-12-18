@@ -27,7 +27,7 @@ public sealed class SpaceRenderer : IDisposable
     private readonly ParticleSystem _particles = new();
 
     // Meshes
-    private readonly GpuMesh[] _shipMeshes = new GpuMesh[8];
+    private readonly GpuMesh[] _shipMeshes = new GpuMesh[10];
     private readonly GpuMesh[] _asteroidMeshes = new GpuMesh[8];
     private GpuMesh _citadelMesh, _citadelRingMesh, _stargateMesh, _portalMesh;
     private GpuMesh _sphereMesh, _ringDiskMesh, _sovMesh, _stashMesh, _wreckMesh, _sentryMesh, _droneMesh, _thrusterMesh;
@@ -85,11 +85,10 @@ public sealed class SpaceRenderer : IDisposable
 
         _emptyVao = GL.GenVertexArray();
 
-        for (int i = 0; i < 8; i++)
-        {
+        for (int i = 0; i < _shipMeshes.Length; i++)
             _shipMeshes[i] = UploadMesh(MeshFactory.CreateShipMesh(i));
+        for (int i = 0; i < _asteroidMeshes.Length; i++)
             _asteroidMeshes[i] = UploadMesh(MeshFactory.CreateAsteroidVariant(i));
-        }
 
         _citadelMesh = UploadMesh(MeshFactory.CreateCitadelMesh());
         _citadelRingMesh = UploadMesh(MeshFactory.CreateCitadelOuterRingMesh());
@@ -240,9 +239,9 @@ public sealed class SpaceRenderer : IDisposable
     {
         _time += dt;
 
-        // Smooth camera damping (gentle showcase orbit when docked)
-        if (s.FlightMode == FlightMode.Docked)
-            _targetYaw += dt * 0.09f;
+        // Smooth camera damping (gentle showcase orbit when docked or on login screen)
+        if (s.FlightMode == FlightMode.Docked || s.ShowLoginScreen)
+            _targetYaw += dt * (s.ShowLoginScreen ? 0.14f : 0.09f);
 
         float damp = 1f - MathF.Exp(-dt * 11f);
         CamYaw += (_targetYaw - CamYaw) * damp;
@@ -272,7 +271,9 @@ public sealed class SpaceRenderer : IDisposable
         _viewProj = _view * _proj;
 
         var sys = s.CurrentSystem;
-        var nebulaCol = new Vector3(sys.NebulaR, sys.NebulaG, sys.NebulaB);
+        var nebulaCol = s.InAlienSpace
+            ? new Vector3(0.10f + 0.04f * MathF.Sin(_time * 1.4f), 0.42f, 0.30f + 0.08f * MathF.Cos(_time * 1.1f))
+            : new Vector3(sys.NebulaR, sys.NebulaG, sys.NebulaB);
         var sunDir = new Vector3(MathF.Cos(sys.SunAngleRad) * 0.85f, 0.38f, MathF.Sin(sys.SunAngleRad) * 0.85f).Normalized();
 
         // Compute warp/jump world offset so departure assets rocket behind and destination assets rush in ahead
@@ -473,7 +474,7 @@ public sealed class SpaceRenderer : IDisposable
 
     private void RenderPlayerShip(GameState s, Vector3 nebulaCol, Vector3 sunDir, float warpFactor)
     {
-        int shape = Math.Clamp(s.ActiveShip.HullShapeId, 0, 7);
+        int shape = Math.Clamp(s.ActiveShip.HullShapeId, 0, _shipMeshes.Length - 1);
         var model = Matrix4.CreateRotationZ(s.ShipRoll)
                   * Matrix4.CreateRotationX(s.ShipPitch)
                   * Matrix4.CreateRotationY(s.ShipYaw)
@@ -486,16 +487,19 @@ public sealed class SpaceRenderer : IDisposable
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
         }
 
-        DrawPbr(_shipMeshes[shape], model, new Vector3(0.50f, 0.53f, 0.58f), new Vector3(0.96f, 0.52f, 0.14f),
+        Vector3 hullTint = shape == 8 ? new Vector3(0.56f, 0.54f, 0.50f) : new Vector3(0.50f, 0.53f, 0.58f);
+        DrawPbr(_shipMeshes[shape], model, hullTint, new Vector3(0.96f, 0.52f, 0.14f),
             0.82f, 0.30f, false, s.ShieldHitFlash * 0.4f, cloakAlpha, nebulaCol, sunDir);
 
         if (cloakAlpha < 0.99f) GL.Disable(EnableCap.Blend);
 
         // Engine thruster plume when moving or warping
+        float plumeDist = shape == 8 ? -4.35f : -1.85f;
+        float plumeScale = shape == 8 ? 1.15f : 0.65f;
         float thrust = Math.Clamp(s.ShipSpeedMs / Math.Max(100f, s.ActiveShip.MaxSpeedMs), 0.18f, 1.4f) + warpFactor * 2.5f;
-        var plumeModel = Matrix4.CreateScale(0.65f, thrust * 1.45f, 0.65f)
+        var plumeModel = Matrix4.CreateScale(plumeScale, thrust * 1.45f, plumeScale)
                        * Matrix4.CreateRotationX(-MathF.PI * 0.5f)
-                       * Matrix4.CreateTranslation(0f, 0f, -1.85f - thrust * 0.6f)
+                       * Matrix4.CreateTranslation(0f, 0f, plumeDist - thrust * 0.6f)
                        * model;
         DrawFx(_thrusterMesh, plumeModel, new Vector4(1.0f, 0.58f, 0.16f, 0.75f), 3f, additive: true);
 
@@ -548,11 +552,22 @@ public sealed class SpaceRenderer : IDisposable
 
             case EntityType.PirateRat:
             {
-                int shape = Math.Clamp(e.ShipShapeId, 0, 7);
+                int shape = e.IsAlien ? 9 : e.IsDreadnought ? 8 : Math.Clamp(e.ShipShapeId, 0, _shipMeshes.Length - 1);
                 float yaw = MathF.Atan2(-e.X, -e.Z) + MathF.Sin(_time * 0.7f + e.Radius) * 0.2f;
-                var model = Matrix4.CreateScale(e.Radius * 0.65f) * Matrix4.CreateRotationY(yaw) * Matrix4.CreateTranslation(pos);
-                DrawPbr(_shipMeshes[shape], model, new Vector3(0.26f, 0.16f, 0.18f), new Vector3(1.0f, 0.22f, 0.22f),
-                    0.75f, 0.32f, false, e.HitFlash, 1f, nebulaCol, sunDir);
+                float scale = e.IsDreadnought ? e.Radius * 0.68f : e.Radius * 0.65f;
+                var model = Matrix4.CreateScale(scale) * Matrix4.CreateRotationY(yaw) * Matrix4.CreateTranslation(pos);
+                var baseCol = e.IsAlien
+                    ? new Vector3(0.14f, 0.36f, 0.28f)
+                    : e.IsDreadnought
+                        ? new Vector3(0.32f, 0.14f, 0.16f)
+                        : new Vector3(0.26f, 0.16f, 0.18f);
+                var glowCol = e.IsAlien
+                    ? new Vector3(0.18f, 0.96f, 0.58f)
+                    : e.IsDreadnought
+                        ? new Vector3(1.0f, 0.42f, 0.12f)
+                        : new Vector3(1.0f, 0.22f, 0.22f);
+                DrawPbr(_shipMeshes[shape], model, baseCol, glowCol,
+                    e.IsAlien ? 0.62f : 0.75f, e.IsAlien ? 0.22f : 0.32f, false, e.HitFlash, 1f, nebulaCol, sunDir);
                 break;
             }
 
@@ -631,12 +646,22 @@ public sealed class SpaceRenderer : IDisposable
 
             case EntityType.WarpBubble:
             {
-                var coreModel = Matrix4.CreateScale(1.65f)
-                    * Matrix4.CreateRotationY(_time * 0.9f)
-                    * Matrix4.CreateRotationX(0.35f)
+                // Sleek, small central generator orb instead of a huge block!
+                var coreModel = Matrix4.CreateScale(0.62f)
+                    * Matrix4.CreateRotationY(_time * 1.4f)
                     * Matrix4.CreateTranslation(pos);
-                DrawPbr(_sovMesh, coreModel, new Vector3(0.32f, 0.20f, 0.34f), new Vector3(0.98f, 0.24f, 0.62f),
-                    0.85f, 0.24f, false, e.HitFlash, 1f, nebulaCol, sunDir);
+                DrawPbr(_sphereMesh, coreModel, new Vector3(0.26f, 0.16f, 0.34f), new Vector3(0.98f, 0.26f, 0.66f),
+                    0.88f, 0.16f, false, e.HitFlash, 1f, nebulaCol, sunDir);
+                DrawTacticalRing(pos, 0.95f, new Vector4(0.98f, 0.32f, 0.68f, 0.78f), 1.6f);
+                break;
+            }
+
+            case EntityType.RiftExit:
+            {
+                var model = Matrix4.CreateScale(e.Radius / 4.2f) * Matrix4.CreateRotationZ(_time * 0.45f) * Matrix4.CreateTranslation(pos);
+                DrawPbr(_stargateMesh, model, new Vector3(0.16f, 0.42f, 0.36f), new Vector3(0.20f, 0.98f, 0.64f),
+                    0.80f, 0.22f, false, 0f, 1f, nebulaCol, sunDir);
+                DrawFx(_portalMesh, model, new Vector4(0.18f, 0.96f, 0.62f, 0.90f), 1.2f, additive: true);
                 break;
             }
         }

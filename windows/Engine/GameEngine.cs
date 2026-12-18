@@ -656,13 +656,13 @@ public sealed class GameEngine
         }
 
         // 3. Moon Extractors
-        float moonSkillMult = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 1) - 1) * 0.12f;
+        float moonSkillMult = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 1) - 1) * 0.14f;
         foreach (var ext in s.MoonExtractors.Values)
         {
             long dtSec = Math.Clamp((now - ext.LastTickMs) / 1000L, 0L, 86_400L);
             if (dtSec >= 10)
             {
-                double unitsPerMin = 1.6 * ext.Richness * (1.0 + (ext.Level - 1) * 0.45) * moonSkillMult;
+                double unitsPerMin = 3.2 * ext.Richness * (1.0 + (ext.Level - 1) * 0.45) * moonSkillMult;
                 int gained = (int)(unitsPerMin * (dtSec / 60.0));
                 if (gained > 0)
                 {
@@ -675,15 +675,15 @@ public sealed class GameEngine
             }
         }
 
-        // 4. Sovereignty taxes
+        // 4. Sovereignty taxes (works while offline & AFK)
         double sovMult = 1.0 + (s.SkillLevels.GetValueOrDefault(SkillType.Sovereignty, 1) - 1) * 0.15;
         foreach (var conq in s.ConqueredSystems.Values)
         {
             long dtSec = Math.Clamp((now - conq.LastTaxMs) / 1000L, 0L, 86_400L);
             if (dtSec >= 30)
             {
-                long basePerMin = 3_500L + (conq.HasOutpost ? 6_500L : 0L) +
-                                  (conq.OreUpgradeLevel + conq.AnomalyUpgradeLevel + conq.DefenseLevel) * 2_800L;
+                long basePerMin = 3_000L + (conq.HasOutpost ? 4_500L : 0L) +
+                                  (conq.OreUpgradeLevel + conq.AnomalyUpgradeLevel + conq.DefenseLevel) * 2_000L;
                 long earned = (long)(basePerMin * sovMult * (dtSec / 60.0));
                 if (earned > 0)
                 {
@@ -840,6 +840,8 @@ public sealed class GameEngine
 
             if (s.ShieldHitFlash > 0f) s.ShieldHitFlash = Math.Max(0f, s.ShieldHitFlash - dt * 2.4f);
 
+            if (s.ShowLoginScreen) return;
+
             // Passive timers (skills, manufacturing, moons, sov tax) every 1.0s
             _passiveTickTimer += dt;
             if (_passiveTickTimer >= 1.0f)
@@ -904,7 +906,12 @@ public sealed class GameEngine
                 }
             }
 
-            if (s.FlightMode == FlightMode.Docked)
+            if (s.InAlienSpace)
+        {
+            ShowToast("Standard Warp locked inside Xenorift! Burn to the Extraction Conduit.");
+            return;
+        }
+        if (s.FlightMode == FlightMode.Docked)
             {
                 s.ShipSpeedMs = 0f;
                 s.Shield = s.MaxShield;
@@ -1227,6 +1234,12 @@ public sealed class GameEngine
                 {
                     s.PendingInteractEntityId = null;
                     DockAtStationInternal(s);
+                    return;
+                }
+                if (target.Type == EntityType.RiftExit && newDist <= 20f)
+                {
+                    s.PendingInteractEntityId = null;
+                    ExitAlienSpaceInternal(s);
                     return;
                 }
             }
@@ -1599,7 +1612,12 @@ public sealed class GameEngine
                         UpsertBeam(s, $"rat_{rat.Id}", rat.X, rat.Y, rat.Z, s.ShipX, s.ShipY, s.ShipZ,
                             1.0f, 0.22f, 0.22f, 0.16f, false, 0.35f);
                         ApplyDamageToPlayer(s, dmg);
-                        if (s.FlightMode == FlightMode.Docked) return;
+                        if (s.InAlienSpace)
+        {
+            ShowToast("Standard Warp locked inside Xenorift! Burn to the Extraction Conduit.");
+            return;
+        }
+        if (s.FlightMode == FlightMode.Docked) return;
                     }
                 }
             }
@@ -1624,8 +1642,19 @@ public sealed class GameEngine
             }
         }
 
-        // Occasional belt pirate pop-in (random 2.5 to 4.5 minutes pause)
-        if (s.CurrentSiteId.StartsWith("belt_"))
+        // Alien Space (Xenorift) continuous escalating swarm OR Belt pirate pop-in
+        if (s.InAlienSpace)
+        {
+            _beltRatRespawnTimer -= dt;
+            int aliveAliens = s.Entities.Count(e => e.Type == EntityType.PirateRat && e.IsAlien);
+            if (aliveAliens == 0 || _beltRatRespawnTimer <= 0f)
+            {
+                s.AlienWaveNumber++;
+                _beltRatRespawnTimer = Math.Max(14f, 26f - s.AlienWaveNumber * 1.4f);
+                SpawnAlienWave(s, s.AlienWaveNumber);
+            }
+        }
+        else if (s.CurrentSiteId.StartsWith("belt_"))
         {
             _beltRatRespawnTimer -= dt;
             if (_beltRatRespawnTimer <= 0f)
@@ -1674,6 +1703,12 @@ public sealed class GameEngine
 
     private void ApplyDamageToRat(GameState s, SpaceEntity rat, float dmg)
     {
+        if (rat.IsDreadnought && s.ActiveShip.ShipClass != ShipClass.Dreadnought)
+        {
+            dmg *= 0.06f; // Sub-capital vessels cannot effectively pierce Dreadnought capital plating
+            if (_rng.NextDouble() < 0.14)
+                AppendLog("WARNING: Sub-capital fire barely scratches Dreadnought armor! Capital Dreadnought required.", 0xFFEF4444);
+        }
         rat.HitFlash = 1.0f;
         if (rat.Shield > 0f)
         {
@@ -1730,6 +1765,10 @@ public sealed class GameEngine
                     loot[LootItemType.OpticalCircuit] = 1;
                 if (s.CurrentSystem.Security <= 0.0 && _rng.NextDouble() < 0.30)
                     loot[LootItemType.FactionDatacore] = 1;
+                if (rat.IsAlien)
+                    loot[LootItemType.XenoCore] = 1 + (s.AlienWaveNumber >= 3 ? 1 : 0);
+                if (rat.IsDreadnought)
+                    loot[LootItemType.CovertChip] = 1 + _rng.Next(2);
 
                 s.Entities.Add(new SpaceEntity
                 {
@@ -1770,6 +1809,26 @@ public sealed class GameEngine
         s.OreHold.Clear();
         s.MoonHold.Clear();
         s.LootHold.Clear();
+        s.InAlienSpace = false;
+        s.AlienWaveNumber = 0;
+        s.ReturnSystemId = null;
+        s.ReturnSiteId = null;
+        s.ShowAlienWarningModal = false;
+
+        string lostShipId = s.ActiveShipId;
+        string lostShipName = s.ActiveShip.Name;
+        bool isStarter = lostShipId == "corvette_drifter";
+        bool insured = isStarter || s.InsuredShipIds.Remove(lostShipId);
+
+        if (!insured)
+        {
+            s.OwnedShipIds.Remove(lostShipId);
+            s.ShipFittings.Remove(lostShipId);
+            s.OwnedShipIds.Add("corvette_drifter");
+            s.ActiveShipId = "corvette_drifter";
+            SwitchShipInternal(s, "corvette_drifter");
+        }
+
         s.CurrentSystemId = s.HomeCitadelSystemId;
         var sov = s.ConqueredSystems.GetValueOrDefault(s.CurrentSystemId);
         s.WarpSites = GenerateSitesForSystem(s.CurrentSystem, sov);
@@ -1778,8 +1837,22 @@ public sealed class GameEngine
         s.CurrentSiteName = station.Name;
         s.Entities = GenerateEntitiesForSite(s.CurrentSystem, station, sov);
         DockAtStationInternal(s);
-        AppendLog($"SHIP DESTROYED! Emergency pod escaped to {s.CurrentSystem.Name} Home Starport.", 0xFFEF4444);
-        ShowToast("Pod escaped to Home Starport!");
+
+        if (isStarter)
+        {
+            AppendLog($"SHIP DESTROYED! Cargo lost. Starter Drifter Mk I replaced at {s.CurrentSystem.Name} Home Hub.", 0xFFEF4444);
+            ShowToast("Ship destroyed! Cargo lost -> Home Hub.");
+        }
+        else if (insured)
+        {
+            AppendLog($"INSURANCE CLAIM PAID: Cargo lost, {lostShipName} hull replaced at {s.CurrentSystem.Name} Home Hub!", 0xFFFAAD3F);
+            ShowToast($"Insurance replaced {lostShipName}! Cargo lost.");
+        }
+        else
+        {
+            AppendLog($"UNINSURED SHIP LOST! {lostShipName} and cargo destroyed forever. Returned in Drifter Mk I to Home Hub.", 0xFFEF4444);
+            ShowToast($"{lostShipName} LOST FOREVER (uninsured)! Returned in Drifter Mk I.");
+        }
         _dirty = true;
     }
 
@@ -1988,7 +2061,12 @@ public sealed class GameEngine
         lock (_lock)
         {
             var s = State;
-            if (s.FlightMode == FlightMode.Docked) return;
+            if (s.InAlienSpace)
+        {
+            ShowToast("Standard Warp locked inside Xenorift! Burn to the Extraction Conduit.");
+            return;
+        }
+        if (s.FlightMode == FlightMode.Docked) return;
             var m = s.Modules.FirstOrDefault(x => x.SlotIndex == slotIndex);
             if (m == null || !GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def)) return;
             if (def.CycleSeconds <= 0f)
@@ -2236,6 +2314,18 @@ public sealed class GameEngine
                 case EntityType.MoonNode:
                     s.ActiveOverlay = ActiveOverlay.Moons;
                     break;
+
+                case EntityType.RiftExit:
+                    if (dist <= 20f)
+                        ExitAlienSpaceInternal(s);
+                    else
+                    {
+                        s.SelectedEntityId = e.Id;
+                        s.PendingInteractEntityId = e.Id;
+                        s.FlightMode = FlightMode.Approach;
+                        ShowToast("Approaching Xenorift Extraction Conduit...");
+                    }
+                    break;
             }
         }
     }
@@ -2253,6 +2343,11 @@ public sealed class GameEngine
 
     private void WarpToSiteInternal(GameState s, WarpSite site, float landingRangeKm = 0f)
     {
+        if (s.InAlienSpace)
+        {
+            ShowToast("Standard Warp locked inside Xenorift! Burn to the Extraction Conduit.");
+            return;
+        }
         if (s.FlightMode == FlightMode.Docked)
             UndockInternal(s);
         if (s.FlightMode is FlightMode.Warping or FlightMode.Jumping)
@@ -2360,9 +2455,21 @@ public sealed class GameEngine
         };
         float arrivalDist = baseDist + s.WarpLandingRangeKm;
 
-        s.ShipX = -fwdX * arrivalDist;
-        s.ShipY = 0f;
-        s.ShipZ = centerZ - fwdZ * arrivalDist;
+        var bubble = s.Entities.FirstOrDefault(e => e.Type == EntityType.WarpBubble);
+        if (bubble != null)
+        {
+            // Warp Disruption Bubble physically drags incoming ships out of warp right at the outer bubble rim!
+            float edgeDist = Math.Max(3.5f, bubble.BubbleRadius - 1.2f);
+            s.ShipX = bubble.X - fwdX * edgeDist;
+            s.ShipY = bubble.Y;
+            s.ShipZ = bubble.Z - fwdZ * edgeDist;
+        }
+        else
+        {
+            s.ShipX = -fwdX * arrivalDist;
+            s.ShipY = 0f;
+            s.ShipZ = centerZ - fwdZ * arrivalDist;
+        }
         s.ShipYaw = yaw;
         s.ShipPitch = 0f;
         s.ShipRoll = 0f;
@@ -2382,6 +2489,8 @@ public sealed class GameEngine
         s.WarpDestinationLoaded = false;
         s.ShipSpeedMs = 45f;
         s.FlightMode = FlightMode.Idle;
+        s.InWarpBubble = s.Entities.Any(e => e.Type == EntityType.WarpBubble &&
+            Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z) <= e.BubbleRadius);
 
         if (dest.Type == WarpSiteType.Station && s.AutoDockOnArrival)
         {
@@ -2390,8 +2499,46 @@ public sealed class GameEngine
         }
         else
         {
-            string rangeStr = s.WarpLandingRangeKm > 0.5f ? $" ({s.WarpLandingRangeKm:0} km)" : "";
-            AppendLog($"Arrived at {dest.Name}{rangeStr}.", 0xFFF4F4F5);
+            if (s.Entities.Any(e => e.Type == EntityType.WarpBubble))
+            {
+                AppendLog($"INTERDICTED! Dropped at outer edge of Warp Disruption Bubble near {dest.Name}. Burn forward to gate or destroy bubble!", 0xFFEF4444);
+                ShowToast("Caught at edge of Warp Bubble!");
+            }
+            else
+            {
+                string rangeStr = s.WarpLandingRangeKm > 0.5f ? $" ({s.WarpLandingRangeKm:0} km)" : "";
+                AppendLog($"Arrived at {dest.Name}{rangeStr}.", 0xFFF4F4F5);
+            }
+
+            if (dest.Type == WarpSiteType.AsteroidBelt)
+            {
+                s.MiningTripsUntilAmbush--;
+                if (s.MiningTripsUntilAmbush <= 0)
+                {
+                    s.MiningTripsUntilAmbush = 20 + _rng.Next(31);
+                    var dread = new SpaceEntity
+                    {
+                        Id = $"ambush_dread_{Guid.NewGuid():N}"[..16],
+                        Name = "Apex Ambush Dreadnought",
+                        Type = EntityType.PirateRat,
+                        IsDreadnought = true,
+                        ShipShapeId = 8,
+                        X = 16f, Y = 2.5f, Z = -26f,
+                        Radius = 5.4f,
+                        Shield = 72_000f, MaxShield = 72_000f,
+                        Armor = 68_000f, MaxArmor = 68_000f,
+                        Hull = 60_000f, MaxHull = 60_000f,
+                        Dps = 2_400f,
+                        AttackRangeKm = 46f,
+                        BountyCr = 12_500_000L,
+                        SpeedMs = 95f,
+                        ScramStrength = 3
+                    };
+                    s.Entities.Add(dread);
+                    AppendLog("DANGER: APEX AMBUSH DREADNOUGHT DROPPED ON BELT! Insure ships or warp out immediately!", 0xFFEF4444);
+                    ShowToast("AMBUSH! Apex Dreadnought dropped!");
+                }
+            }
         }
         _dirty = true;
     }
@@ -2425,6 +2572,7 @@ public sealed class GameEngine
 
     private void InitiateGateJump(GameState s, string targetSystemId)
     {
+        if (s.InAlienSpace) { ShowToast("Exit Xenorift before using Jump Gates."); return; }
         if (s.FlightMode == FlightMode.Jumping) return;
         if (!GalaxyMap.SystemById.TryGetValue(targetSystemId, out var targetSys)) return;
         var gate = s.Entities.FirstOrDefault(e => e.Type == EntityType.Stargate && e.TargetSystemId == targetSystemId)
@@ -2512,7 +2660,12 @@ public sealed class GameEngine
         lock (_lock)
         {
             var s = State;
-            if (s.FlightMode == FlightMode.Docked) { s.ActiveOverlay = ActiveOverlay.Station; return; }
+            if (s.InAlienSpace)
+        {
+            ShowToast("Standard Warp locked inside Xenorift! Burn to the Extraction Conduit.");
+            return;
+        }
+        if (s.FlightMode == FlightMode.Docked) { s.ActiveOverlay = ActiveOverlay.Station; return; }
             var stationSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station);
             if (stationSite == null)
             {
@@ -2634,10 +2787,405 @@ public sealed class GameEngine
     {
         lock (_lock)
         {
+            if (State.HomeCitadelSystemId == State.CurrentSystemId)
+            {
+                ShowToast($"{State.CurrentSystem.StationName} is already your Home Hub.");
+                return;
+            }
             State.HomeCitadelSystemId = State.CurrentSystemId;
-            ShowToast($"Home Clone bound to {State.CurrentSystem.StationName}");
+            ShowToast($"Home Hub set to {State.CurrentSystem.StationName}");
+            AppendLog($"Home Hub relocated to {State.CurrentSystem.StationName}.", 0xFF22C55E);
             _dirty = true;
+            _saveManager.Save(State);
         }
+    }
+
+    // ===================== HULL INSURANCE, MODULE VAULT, LOGIN & PROFILES =====================
+
+    public long GetInsuranceCost(string? shipId = null)
+    {
+        var id = shipId ?? State.ActiveShipId;
+        if (id == "corvette_drifter" || !GameCatalog.ShipById.TryGetValue(id, out var ship)) return 0L;
+        return Math.Max(25_000L, (long)Math.Round(ship.Price * 0.18));
+    }
+
+    public bool IsShipInsured(string? shipId = null)
+    {
+        var id = shipId ?? State.ActiveShipId;
+        return id == "corvette_drifter" || State.InsuredShipIds.Contains(id);
+    }
+
+    public void BuyShipInsurance(string? shipId = null)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            var id = shipId ?? s.ActiveShipId;
+            if (!s.OwnedShipIds.Contains(id) || !GameCatalog.ShipById.TryGetValue(id, out var ship)) return;
+            if (id == "corvette_drifter") { ShowToast("Drifter Mk I includes free lifetime hull coverage."); return; }
+            if (s.InsuredShipIds.Contains(id)) { ShowToast($"{ship.Name} is already insured."); return; }
+            long cost = Math.Max(25_000L, (long)Math.Round(ship.Price * 0.18));
+            if (s.Credits < cost) { ShowToast($"Need {FormatCr(cost)} for hull insurance."); return; }
+            s.Credits -= cost;
+            s.InsuredShipIds.Add(id);
+            AppendLog($"Hull Insurance purchased for {ship.Name} ({FormatCr(cost)}).", 0xFF22C55E);
+            ShowToast($"Insured {ship.Name}!");
+            _dirty = true;
+            _saveManager.Save(s);
+        }
+    }
+
+    public long EstimateSovIncomePerHour(GameState? state = null)
+    {
+        var s = state ?? State;
+        double sovMult = 1.0 + (s.SkillLevels.GetValueOrDefault(SkillType.Sovereignty, 1) - 1) * 0.15;
+        long totalPerHr = 0L;
+        foreach (var conq in s.ConqueredSystems.Values)
+        {
+            long basePerMin = 3_000L + (conq.HasOutpost ? 4_500L : 0L) +
+                              (conq.OreUpgradeLevel + conq.AnomalyUpgradeLevel + conq.DefenseLevel) * 2_000L;
+            totalPerHr += (long)(basePerMin * 60.0 * sovMult);
+        }
+        return totalPerHr;
+    }
+
+    public List<SaveManager.LocalProfileSummary> GetLocalProfiles() => _saveManager.ListLocalProfiles();
+
+    public void LaunchFromLoginScreen()
+    {
+        lock (_lock)
+        {
+            State.ShowLoginScreen = false;
+            CheckDailyLoginBonusLocked(State);
+        }
+    }
+
+    public void SelectAndLoadProfile(string profileId)
+    {
+        lock (_lock)
+        {
+            var clean = SaveManager.SanitizeProfileId(profileId);
+            var settings = _saveManager.LoadSettings();
+            settings.SyncProfileId = clean;
+            _saveManager.SaveSettings(settings);
+
+            var loaded = _saveManager.Load(clean);
+            bool isFresh = loaded == null;
+            var baseState = loaded ?? new GameState
+            {
+                Credits = 5_000L,
+                CurrentSystemId = "helios_prime",
+                HomeCitadelSystemId = "helios_prime",
+                ActiveShipId = "corvette_drifter",
+                Settings = settings
+            };
+            State = HydrateShipAndSystem(baseState, warpToBeltOnFreshStart: isFresh);
+            State.Settings.SyncProfileId = clean;
+            if (!isFresh)
+                ProcessOfflineProgress(State, isResumeFromOffline: true);
+            State.ShowLoginScreen = false;
+            CheckDailyLoginBonusLocked(State);
+            _saveManager.Save(State);
+            ShowToast($"Loaded pilot profile '{clean}'");
+        }
+        if (_persistToDisk && State.Settings.AutoSyncEnabled && !string.IsNullOrWhiteSpace(State.Settings.SyncServerUrl))
+            SyncOnStartup();
+    }
+
+    public void CreateNewProfile(string rawProfileName)
+    {
+        var clean = SaveManager.SanitizeProfileId(rawProfileName);
+        if (string.IsNullOrWhiteSpace(clean)) return;
+        lock (_lock)
+        {
+            var settings = _saveManager.LoadSettings();
+            settings.SyncProfileId = clean;
+            _saveManager.SaveSettings(settings);
+            var baseState = new GameState
+            {
+                Credits = 5_000L,
+                CurrentSystemId = "helios_prime",
+                HomeCitadelSystemId = "helios_prime",
+                ActiveShipId = "corvette_drifter",
+                Settings = settings
+            };
+            State = HydrateShipAndSystem(baseState, warpToBeltOnFreshStart: true);
+            State.ShowLoginScreen = false;
+            CheckDailyLoginBonusLocked(State);
+            AppendLog($"Created new pilot profile '{clean}' in Helios Prime.", 0xFF38BDF8);
+            _saveManager.Save(State);
+            ShowToast($"Started new profile '{clean}'!");
+        }
+    }
+
+    public bool DeleteProfile(string profileId)
+    {
+        var clean = SaveManager.SanitizeProfileId(profileId);
+        bool deleted = _saveManager.DeleteProfile(clean);
+        if (deleted && string.Equals(State.Settings.SyncProfileId, clean, StringComparison.OrdinalIgnoreCase))
+        {
+            SelectAndLoadProfile("default");
+        }
+        return deleted;
+    }
+
+    public void CheckDailyLoginBonus()
+    {
+        lock (_lock) { CheckDailyLoginBonusLocked(State); }
+    }
+
+    private void CheckDailyLoginBonusLocked(GameState s)
+    {
+        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        if (s.LastLoginBonusDate == today || s.PendingLoginBonus != null) return;
+
+        var yesterday = DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-dd");
+        int nextDay = s.LastLoginBonusDate == yesterday ? ((s.LoginStreakDays % 7) + 1) : 1;
+
+        var offer = nextDay switch
+        {
+            1 => new LoginBonusOffer
+            {
+                DayStreak = 1, CreditsReward = 125_000L,
+                MineralsReward = new() { [MineralType.Ferrite] = 8_000, [MineralType.Pyroclite] = 2_000 },
+                LootReward = new() { [LootItemType.SalvageAlloy] = 2 },
+                Summary = "Day 1 Care Package: +125,000 Cr, core minerals & salvage."
+            },
+            2 => new LoginBonusOffer
+            {
+                DayStreak = 2, CreditsReward = 250_000L,
+                MineralsReward = new() { [MineralType.Ferrite] = 15_000, [MineralType.Pyroclite] = 4_000 },
+                LootReward = new() { [LootItemType.OpticalCircuit] = 2 },
+                Summary = "Day 2 Supply Drop: +250,000 Cr & Optical Circuits."
+            },
+            3 => new LoginBonusOffer
+            {
+                DayStreak = 3, CreditsReward = 500_000L,
+                MineralsReward = new() { [MineralType.Ferrite] = 25_000, [MineralType.Corundum] = 3_000 },
+                LootReward = new() { [LootItemType.AncientCore] = 1 },
+                Summary = "Day 3 Reserve Drop: +500,000 Cr & Ancient Relic Core."
+            },
+            4 => new LoginBonusOffer
+            {
+                DayStreak = 4, CreditsReward = 900_000L,
+                MineralsReward = new() { [MineralType.Ferrite] = 40_000, [MineralType.Cryolite] = 1_200 },
+                LootReward = new() { [LootItemType.AncientCore] = 2 },
+                Summary = "Day 4 Heavy Cache: +900,000 Cr & Cryolite stockpile."
+            },
+            5 => new LoginBonusOffer
+            {
+                DayStreak = 5, CreditsReward = 1_500_000L,
+                MineralsReward = new() { [MineralType.Nebulite] = 500 },
+                LootReward = new() { [LootItemType.FactionDatacore] = 1 },
+                Summary = "Day 5 Vanguard Crate: +1.50M Cr & Faction Datacore."
+            },
+            6 => new LoginBonusOffer
+            {
+                DayStreak = 6, CreditsReward = 2_500_000L,
+                MineralsReward = new() { [MineralType.Aetherium] = 250 },
+                LootReward = new() { [LootItemType.CovertChip] = 1 },
+                Summary = "Day 6 Apex Crate: +2.50M Cr & Covert Nexus Chip."
+            },
+            _ => new LoginBonusOffer
+            {
+                DayStreak = 7, CreditsReward = 5_000_000L,
+                MineralsReward = new() { [MineralType.Astralite] = 150 },
+                LootReward = new() { [LootItemType.XenoCore] = 1 },
+                GrantsFreeInsurance = true,
+                Summary = "Day 7 Grand Supply Drop: +5.00M Cr, XenoCore & FREE Hull Insurance!"
+            }
+        };
+        s.PendingLoginBonus = offer;
+    }
+
+    public void ClaimDailyLoginBonus()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            var offer = s.PendingLoginBonus;
+            if (offer == null) return;
+            s.Credits += offer.CreditsReward;
+            s.Wealth.SessionEarnedCr += offer.CreditsReward;
+            foreach (var kv in offer.MineralsReward)
+                s.HangarMinerals[kv.Key] = s.HangarMinerals.GetValueOrDefault(kv.Key, 0) + kv.Value;
+            foreach (var kv in offer.LootReward)
+                s.HangarLoot[kv.Key] = s.HangarLoot.GetValueOrDefault(kv.Key, 0) + kv.Value;
+            if (offer.GrantsFreeInsurance && s.ActiveShipId != "corvette_drifter")
+                s.InsuredShipIds.Add(s.ActiveShipId);
+
+            var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+            var yesterday = DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-dd");
+            s.LoginStreakDays = s.LastLoginBonusDate == yesterday ? (s.LoginStreakDays + 1) : offer.DayStreak;
+            s.LastLoginBonusDate = today;
+            s.PendingLoginBonus = null;
+            AppendLog($"DAILY SUPPLY CLAIMED (Day {offer.DayStreak}): +{FormatCr(offer.CreditsReward)} & supplies deposited to Hangar!", 0xFF22C55E);
+            ShowToast($"Claimed Day {offer.DayStreak} Login Bonus (+{FormatCr(offer.CreditsReward)})!");
+            _dirty = true;
+            _saveManager.Save(s);
+        }
+    }
+
+    // ===================== ALIEN SPACE (XENORIFT MODE) =====================
+
+    public bool HasRiftDriveFitted(GameState? state = null) =>
+        (state ?? State).Modules.Any(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.RiftDrive);
+
+    public void RequestEnterAlienSpace()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.InAlienSpace) { ShowToast("Already inside Alien Xenorift!"); return; }
+            if (!HasRiftDriveFitted(s)) { ShowToast("Fit a Xenorift Dimensional Drive in a Mid slot first."); return; }
+            if (s.FlightMode is FlightMode.Warping or FlightMode.Jumping) { ShowToast("Finish warp/jump transit first."); return; }
+            s.ShowAlienWarningModal = true;
+        }
+    }
+
+    public void CancelEnterAlienSpace()
+    {
+        lock (_lock) { State.ShowAlienWarningModal = false; }
+    }
+
+    public void ConfirmEnterAlienSpace()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!HasRiftDriveFitted(s)) { s.ShowAlienWarningModal = false; ShowToast("No Xenorift Drive fitted."); return; }
+            if (s.FlightMode == FlightMode.Docked)
+                UndockInternal(s);
+
+            s.ReturnSystemId = s.CurrentSystemId;
+            s.ReturnSiteId = s.CurrentSiteId;
+            s.ShowAlienWarningModal = false;
+            s.InAlienSpace = true;
+            s.AlienWaveNumber = 1;
+            s.IsInCitadelTether = false;
+            s.GateCloakRemainingSec = 0f;
+            s.AutopilotActive = false;
+            s.LockedEntityIds.Clear();
+            s.SelectedEntityId = null;
+            s.Beams.Clear();
+
+            var list = new List<SpaceEntity>();
+            var r = new Random();
+            for (int i = 0; i < 10; i++)
+            {
+                float arc = (i / 10f) * MathF.PI * 2f;
+                float rad = 11f + (float)r.NextDouble() * 14f;
+                var info = ResourceCatalog.Ore(OreType.Mercoxium);
+                int units = 2200 + r.Next(1800);
+                list.Add(new SpaceEntity
+                {
+                    Id = $"xeno_rock_{i}",
+                    Name = "Xenocrystal Cluster",
+                    Type = EntityType.Asteroid,
+                    X = MathF.Cos(arc) * rad,
+                    Y = ((float)r.NextDouble() - 0.5f) * 5f,
+                    Z = MathF.Sin(arc) * rad - 8f,
+                    Radius = 2.2f + (float)r.NextDouble() * 1.4f,
+                    OreType = OreType.Mercoxium,
+                    RemainingUnits = units,
+                    MaxUnits = units,
+                    Seed = (float)(r.NextDouble() * 100.0)
+                });
+            }
+            list.Add(new SpaceEntity
+            {
+                Id = "rift_exit_conduit",
+                Name = "Xenorift Extraction Conduit",
+                Type = EntityType.RiftExit,
+                X = 0f, Y = 0f, Z = -34f,
+                Radius = 4.2f
+            });
+            s.Entities = list;
+            s.CurrentSiteName = "UNSTABLE XENORIFT SECTOR";
+            s.ShipX = 0f; s.ShipY = 0f; s.ShipZ = 14f;
+            s.ShipYaw = MathF.PI;
+            s.FlightMode = FlightMode.Idle;
+            s.ShipSpeedMs = 45f;
+            _beltRatRespawnTimer = 24f;
+            SpawnAlienWave(s, 1);
+
+            AppendLog("XENORIFT BREACHED! Massive rewards ahead — DO NOT GO AFK OR YOU WILL DIE!", 0xFFEF4444);
+            ShowToast("Entered Alien Space! Keep moving & watch shields!");
+        }
+    }
+
+    public void ExitAlienSpace()
+    {
+        lock (_lock)
+        {
+            if (State.InAlienSpace) ExitAlienSpaceInternal(State);
+        }
+    }
+
+    private void ExitAlienSpaceInternal(GameState s)
+    {
+        string retSys = (!string.IsNullOrWhiteSpace(s.ReturnSystemId) && GalaxyMap.SystemById.ContainsKey(s.ReturnSystemId))
+            ? s.ReturnSystemId! : s.CurrentSystemId;
+        s.InAlienSpace = false;
+        s.AlienWaveNumber = 0;
+        s.CurrentSystemId = retSys;
+        var sov = s.ConqueredSystems.GetValueOrDefault(retSys);
+        s.WarpSites = GenerateSitesForSystem(s.CurrentSystem, sov);
+        var site = (!string.IsNullOrWhiteSpace(s.ReturnSiteId) ? s.WarpSites.FirstOrDefault(w => w.Id == s.ReturnSiteId) : null)
+                   ?? s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station)
+                   ?? s.WarpSites[0];
+        s.ReturnSystemId = null;
+        s.ReturnSiteId = null;
+        s.CurrentSiteId = site.Id;
+        s.CurrentSiteName = site.Name;
+        s.Entities = GenerateEntitiesForSite(s.CurrentSystem, site, sov);
+        s.LockedEntityIds.Clear();
+        s.SelectedEntityId = null;
+        s.Beams.Clear();
+        s.ShipX = 0f; s.ShipY = 0f; s.ShipZ = 6f;
+        s.FlightMode = FlightMode.Idle;
+        if (site.Type == WarpSiteType.Station)
+            DockAtStationInternal(s);
+        else
+            AppendLog($"Extracted safely from Xenorift to {s.CurrentSystem.Name} ({site.Name}).", 0xFF22C55E);
+        ShowToast("Extracted from Alien Space!");
+        _dirty = true;
+    }
+
+    private void SpawnAlienWave(GameState s, int wave)
+    {
+        int count = Math.Min(7, 2 + wave);
+        float scale = 1f + (wave - 1) * 0.48f;
+        for (int i = 0; i < count; i++)
+        {
+            float ang = (i / (float)count) * MathF.PI * 2f + wave * 0.4f;
+            float rad = 18f + (i % 2) * 5f;
+            bool heavy = i == 0 && wave >= 2;
+            s.Entities.Add(new SpaceEntity
+            {
+                Id = $"xeno_w{wave}_{i}_{Guid.NewGuid():N}"[..16],
+                Name = heavy ? $"Xenorift Leviathan W{wave}" : $"Xeno Voidstalker W{wave}",
+                Type = EntityType.PirateRat,
+                IsAlien = true,
+                ShipShapeId = 9,
+                X = s.ShipX + MathF.Cos(ang) * rad,
+                Y = ((float)_rng.NextDouble() - 0.5f) * 4f,
+                Z = s.ShipZ + MathF.Sin(ang) * rad,
+                Radius = heavy ? 2.6f : 1.7f,
+                Shield = (heavy ? 2_200f : 950f) * scale,
+                MaxShield = (heavy ? 2_200f : 950f) * scale,
+                Armor = (heavy ? 1_900f : 800f) * scale,
+                MaxArmor = (heavy ? 1_900f : 800f) * scale,
+                Hull = (heavy ? 1_600f : 700f) * scale,
+                MaxHull = (heavy ? 1_600f : 700f) * scale,
+                Dps = (heavy ? 210f : 95f) * scale,
+                AttackRangeKm = 32f,
+                BountyCr = (long)((heavy ? 950_000L : 320_000L) * scale),
+                SpeedMs = heavy ? 195f : 275f,
+                ScramStrength = wave >= 3 && i == 0 ? 2 : 0
+            });
+        }
+        AppendLog($"XENORIFT WAVE {wave}: {count} Alien hostiles converging!", 0xFFEF4444);
     }
 
     public void SetAutopilotDestination(string targetSystemId)
@@ -2650,7 +3198,12 @@ public sealed class GameEngine
             s.AutopilotActive = route.Count > 0;
             if (route.Count > 0)
             {
-                if (s.FlightMode == FlightMode.Docked) UndockInternal(s);
+                if (s.InAlienSpace)
+        {
+            ShowToast("Standard Warp locked inside Xenorift! Burn to the Extraction Conduit.");
+            return;
+        }
+        if (s.FlightMode == FlightMode.Docked) UndockInternal(s);
                 s.ActiveOverlay = ActiveOverlay.None;
                 AppendLog($"Autopilot engaged: {route.Count} jump(s) to {GalaxyMap.SystemById[targetSystemId].Name}.", 0xFF38BDF8);
             }
@@ -3011,6 +3564,11 @@ public sealed class GameEngine
                 ShowToast($"{mod.Name} requires a Mining Barge or Exhumer.");
                 return;
             }
+            if (mod.RequiresDreadnought && s.ActiveShip.ShipClass != ShipClass.Dreadnought)
+            {
+                ShowToast($"{mod.Name} requires a Capital Dreadnought.");
+                return;
+            }
             if (s.Credits < mod.Price) { ShowToast($"Need {FormatCr(mod.Price)}."); return; }
 
             var fitting = s.ShipFittings.GetValueOrDefault(s.ActiveShipId)?.ToList() ?? s.ActiveShip.DefaultModules.ToList();
@@ -3029,11 +3587,78 @@ public sealed class GameEngine
             if (sameSlotIndices.Count < maxForSlot)
                 fitting.Add(moduleId);
             else if (sameSlotIndices.Count > 0)
-                fitting[sameSlotIndices[^1]] = moduleId;
+            {
+                int replaceIdx = sameSlotIndices[^1];
+                string oldMod = fitting[replaceIdx];
+                s.OwnedModuleIds.Add(oldMod);
+                fitting[replaceIdx] = moduleId;
+            }
 
             s.ShipFittings[s.ActiveShipId] = fitting;
             s.Modules = BuildInitialModules(fitting);
             ShowToast($"Fitted {mod.Name}");
+            _dirty = true;
+        }
+    }
+
+    public void BuyModuleToVault(string moduleId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!GameCatalog.ModuleById.TryGetValue(moduleId, out var mod)) return;
+            if (s.Credits < mod.Price) { ShowToast($"Need {FormatCr(mod.Price)}."); return; }
+            s.Credits -= mod.Price;
+            s.OwnedModuleIds.Add(moduleId);
+            ShowToast($"Stored {mod.Name} in Module Vault.");
+            _dirty = true;
+        }
+    }
+
+    public void FitModuleFromVault(string moduleId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!GameCatalog.ModuleById.TryGetValue(moduleId, out var mod)) return;
+            if (mod.RequiresBarge && s.ActiveShip.ShipClass is not (ShipClass.MiningBarge or ShipClass.Exhumer))
+            {
+                ShowToast($"{mod.Name} requires a Mining Barge or Exhumer.");
+                return;
+            }
+            if (mod.RequiresDreadnought && s.ActiveShip.ShipClass != ShipClass.Dreadnought)
+            {
+                ShowToast($"{mod.Name} requires a Capital Dreadnought.");
+                return;
+            }
+            int idx = s.OwnedModuleIds.IndexOf(moduleId);
+            if (idx < 0) { ShowToast($"No {mod.Name} in Module Vault."); return; }
+
+            var fitting = s.ShipFittings.GetValueOrDefault(s.ActiveShipId)?.ToList() ?? s.ActiveShip.DefaultModules.ToList();
+            int maxForSlot = mod.Slot switch
+            {
+                ModuleSlotType.High => s.ActiveShip.HighSlots,
+                ModuleSlotType.Mid  => s.ActiveShip.MidSlots,
+                _                   => s.ActiveShip.LowSlots
+            };
+            var sameSlotIndices = new List<int>();
+            for (int i = 0; i < fitting.Count; i++)
+                if (GameCatalog.ModuleById.TryGetValue(fitting[i], out var existing) && existing.Slot == mod.Slot)
+                    sameSlotIndices.Add(i);
+
+            s.OwnedModuleIds.RemoveAt(idx);
+            if (sameSlotIndices.Count < maxForSlot)
+                fitting.Add(moduleId);
+            else if (sameSlotIndices.Count > 0)
+            {
+                int replaceIdx = sameSlotIndices[^1];
+                s.OwnedModuleIds.Add(fitting[replaceIdx]);
+                fitting[replaceIdx] = moduleId;
+            }
+
+            s.ShipFittings[s.ActiveShipId] = fitting;
+            s.Modules = BuildInitialModules(fitting);
+            ShowToast($"Fitted {mod.Name} from Vault");
             _dirty = true;
         }
     }
@@ -3047,10 +3672,29 @@ public sealed class GameEngine
             if (fitting == null || slotIndex < 0 || slotIndex >= fitting.Count) return;
             string removedId = fitting[slotIndex];
             fitting.RemoveAt(slotIndex);
+            s.OwnedModuleIds.Add(removedId);
             s.ShipFittings[s.ActiveShipId] = fitting;
             s.Modules = BuildInitialModules(fitting);
             string name = GameCatalog.ModuleById.TryGetValue(removedId, out var d) ? d.Name : removedId;
-            ShowToast($"Unfitted {name}");
+            ShowToast($"Moved {name} to Module Vault");
+            _dirty = true;
+        }
+    }
+
+    public void SellVaultModule(string moduleId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!GameCatalog.ModuleById.TryGetValue(moduleId, out var mod)) return;
+            int idx = s.OwnedModuleIds.IndexOf(moduleId);
+            if (idx < 0) return;
+            s.OwnedModuleIds.RemoveAt(idx);
+            long payout = Math.Max(1_000L, (long)Math.Round(mod.Price * 0.70));
+            s.Credits += payout;
+            s.Wealth.SessionEarnedCr += payout;
+            ShowToast($"Sold {mod.Name} for {FormatCr(payout)}");
+            AppendLog($"Sold stored module {mod.Name} from Vault (+{FormatCr(payout)}).", 0xFF22C55E);
             _dirty = true;
         }
     }
@@ -3186,11 +3830,10 @@ public sealed class GameEngine
         lock (_lock)
         {
             var s = State;
-            int maxExt = s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 1);
-            if (s.MoonExtractors.Count >= maxExt) { ShowToast($"Max Moon Extractors ({maxExt}) reached. Train Moon Harvesting."); return; }
             if (s.MoonExtractors.ContainsKey(moon.Id)) return;
             const long cost = 500_000L;
             if (s.Credits < cost) { ShowToast($"Need {FormatCr(cost)} to deploy extractor."); return; }
+            int moonLvl = s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 1);
             s.Credits -= cost;
             s.MoonExtractors[moon.Id] = new MoonExtractorState
             {
@@ -3200,7 +3843,7 @@ public sealed class GameEngine
                 OreType = moon.OreType,
                 Richness = moon.Richness,
                 Level = 1,
-                MaxStorageUnits = 250
+                MaxStorageUnits = 250 + (moonLvl - 1) * 100
             };
             AppendLog($"Deployed Moon Extractor on {moon.Name}.", 0xFF22C55E);
             _dirty = true;
@@ -3558,10 +4201,13 @@ public sealed class GameEngine
             case WarpSiteType.CombatAnomaly:
             {
                 int count = 3 + site.DifficultyTier;
+                bool doubleDread = sys.Id == "apex_throne" && site.DifficultyTier >= 2;
                 for (int i = 0; i < count; i++)
                 {
                     float a = (i / (float)count) * MathF.PI * 2f;
-                    bool isBoss = i == 0 && site.DifficultyTier >= 2 && sys.Security <= -0.5;
+                    bool isBoss = doubleDread
+                        ? (i == 0 || i == 1)
+                        : (i == 0 && site.DifficultyTier >= 2 && sys.Security <= -0.55);
                     list.Add(CreatePirateRat(sys, MathF.Cos(a) * 18f, ((float)r.NextDouble() - 0.5f) * 5f, MathF.Sin(a) * 18f - 10f, site.DifficultyTier, isBoss));
                 }
                 break;
@@ -3612,10 +4258,13 @@ public sealed class GameEngine
                 });
                 if (sov == null)
                 {
-                    for (int i = 0; i < 4; i++)
+                    int defCount = sys.Security <= -0.55 ? 5 : 4;
+                    bool doubleDread = sys.Id == "apex_throne";
+                    for (int i = 0; i < defCount; i++)
                     {
-                        float a = i * MathF.PI * 0.5f;
-                        list.Add(CreatePirateRat(sys, MathF.Cos(a) * 15f, 1.5f, -16f + MathF.Sin(a) * 15f, 2, i == 0));
+                        float a = i * (MathF.PI * 2f / defCount);
+                        bool isBoss = doubleDread ? (i == 0 || i == 1) : (i == 0);
+                        list.Add(CreatePirateRat(sys, MathF.Cos(a) * 16f, 1.5f, -16f + MathF.Sin(a) * 16f, sys.Security <= -0.55 ? 3 : 2, isBoss));
                     }
                 }
                 break;
@@ -3667,10 +4316,11 @@ public sealed class GameEngine
                 else
                 {
                     double defReduction = (sov?.DefenseLevel ?? 0) * 0.25;
-                    double campChance = (sys.Security <= -0.6 ? 0.90 : 0.75) - defReduction;
+                    bool deepVoid = sys.Security <= -0.55;
+                    bool isApexThrone = sys.Id == "apex_throne";
+                    double campChance = (isApexThrone ? 1.0 : deepVoid ? 0.90 : 0.75) - defReduction;
                     if (r.NextDouble() < campChance)
                     {
-                        bool deepVoid = sys.Security <= -0.6;
                         float bubbleRad = deepVoid ? 16f : 14f;
                         list.Add(new SpaceEntity
                         {
@@ -3680,20 +4330,21 @@ public sealed class GameEngine
                             X = 0f, Y = 0f, Z = -6f,
                             Radius = bubbleRad,
                             BubbleRadius = bubbleRad,
-                            Shield = 400f, MaxShield = 400f,
-                            Armor = 400f, MaxArmor = 400f,
-                            Hull = 600f, MaxHull = 600f,
-                            BountyCr = 25_000L
+                            Shield = deepVoid ? 1_200f : 480f, MaxShield = deepVoid ? 1_200f : 480f,
+                            Armor = deepVoid ? 1_100f : 450f, MaxArmor = deepVoid ? 1_100f : 450f,
+                            Hull = deepVoid ? 1_400f : 650f, MaxHull = deepVoid ? 1_400f : 650f,
+                            BountyCr = 65_000L
                         });
                         var tackler = CreatePirateRat(sys, -5.0f, 0.8f, -5.0f, deepVoid ? 4 : 2, false);
                         tackler.ScramStrength = deepVoid ? 3 : 2;
                         tackler.Name = "Gatecamp Tackler";
                         list.Add(tackler);
-                        int campers = deepVoid ? 4 : 3;
+                        int campers = isApexThrone ? 5 : deepVoid ? 4 : 3;
                         for (int i = 1; i <= campers; i++)
                         {
                             float ang = (i / (float)campers) * MathF.PI * 2f;
-                            list.Add(CreatePirateRat(sys, MathF.Cos(ang) * 9.5f, 1.0f, -8f + MathF.Sin(ang) * 8.5f, deepVoid ? 4 : 3, i == 1 && deepVoid));
+                            bool bossCamp = isApexThrone ? (i == 1 || i == 2) : (deepVoid && i == 1);
+                            list.Add(CreatePirateRat(sys, MathF.Cos(ang) * 9.5f, 1.0f, -8f + MathF.Sin(ang) * 8.5f, deepVoid ? 4 : 3, bossCamp));
                         }
                     }
                 }
@@ -3705,10 +4356,38 @@ public sealed class GameEngine
 
     private SpaceEntity CreatePirateRat(StarSystemDef sys, float x, float y, float z, int tier, bool isBoss)
     {
-        float danger = Math.Max(0.4f, (float)(1.35 - sys.Security));
-        float mult = danger * (1f + (tier - 1) * 0.45f) * (isBoss ? 2.6f : 1f);
+        // Strict Dreadnought zone law: NEVER spawn in 1.0 down to -0.5; ONLY spawn in -0.6 to -0.9!
+        bool isDread = isBoss && sys.Security <= -0.55;
+        if (isDread)
+        {
+            float capScale = 1f + Math.Max(0f, (float)(-0.55 - sys.Security)) * 2.2f;
+            return new SpaceEntity
+            {
+                Id = $"dread_{Guid.NewGuid():N}"[..12],
+                Name = sys.Id == "apex_throne" ? "Apex Twin Dreadnought" : "Abyssal Dreadnought",
+                Type = EntityType.PirateRat,
+                IsDreadnought = true,
+                X = x, Y = y, Z = z,
+                Radius = 5.4f,
+                Shield = 72_000f * capScale, MaxShield = 72_000f * capScale,
+                Armor = 68_000f * capScale, MaxArmor = 68_000f * capScale,
+                Hull = 60_000f * capScale, MaxHull = 60_000f * capScale,
+                Dps = 2_450f * capScale,
+                AttackRangeKm = 46f,
+                BountyCr = (long)(12_500_000L * capScale),
+                SpeedMs = 95f,
+                ShipShapeId = 8
+            };
+        }
+
+        float danger = sys.Security >= 0.5
+            ? Math.Max(0.45f, (float)(1.25 - sys.Security))
+            : sys.Security >= 0.1
+                ? (float)(1.85 - sys.Security * 0.9)
+                : (float)(2.45 - sys.Security * 1.35);
+        float mult = danger * (1f + (tier - 1) * 0.45f) * (isBoss ? 2.15f : 1f);
         string name = isBoss
-            ? (sys.Security <= -0.6 ? "Abyssal Dreadnought" : "Syndicate Commander")
+            ? "Syndicate Commander"
             : (sys.Security >= 0.5 ? "Onyx Raider" : sys.Security >= 0.1 ? "Cinder Raider" : "Obsidian Enforcer");
 
         return new SpaceEntity
@@ -3716,15 +4395,16 @@ public sealed class GameEngine
             Id = $"rat_{Guid.NewGuid():N}"[..12],
             Name = name,
             Type = EntityType.PirateRat,
+            IsDreadnought = false,
             X = x, Y = y, Z = z,
-            Radius = isBoss ? 3.2f : 1.5f,
-            Shield = 180f * mult, MaxShield = 180f * mult,
-            Armor = 150f * mult, MaxArmor = 150f * mult,
-            Hull = 140f * mult, MaxHull = 140f * mult,
-            Dps = 12f * mult,
-            AttackRangeKm = isBoss ? 26f : 18f,
-            BountyCr = (long)(8_500L * mult * sys.MarketPriceMultiplier),
-            SpeedMs = isBoss ? 140f : 230f,
+            Radius = isBoss ? 2.8f : 1.5f,
+            Shield = 240f * mult, MaxShield = 240f * mult,
+            Armor = 210f * mult, MaxArmor = 210f * mult,
+            Hull = 190f * mult, MaxHull = 190f * mult,
+            Dps = 18f * mult,
+            AttackRangeKm = isBoss ? 28f : 20f,
+            BountyCr = (long)(12_000L * mult * sys.MarketPriceMultiplier),
+            SpeedMs = isBoss ? 155f : 235f,
             ShipShapeId = isBoss ? 5 : 3
         };
     }

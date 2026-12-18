@@ -75,6 +75,213 @@ public static class MeshFactory
             AddQuad(v000, v001, v011, v010, matId); // -X
         }
 
+        public void AddSmoothLoft(List<(float z, float rx, float ry, float yOff, float chine)> keys,
+            int radialSegs = 28, float matId = 0f, bool closeNose = true, bool closeTail = true, int subSteps = 3)
+        {
+            if (keys.Count < 2) return;
+            var stations = new List<(float z, float rx, float ry, float yOff, float chine)>();
+            for (int i = 0; i < keys.Count - 1; i++)
+            {
+                var p0 = keys[Math.Max(0, i - 1)];
+                var p1 = keys[i];
+                var p2 = keys[i + 1];
+                var p3 = keys[Math.Min(keys.Count - 1, i + 2)];
+                int steps = i == keys.Count - 2 ? subSteps + 1 : subSteps;
+                for (int s = 0; s < steps; s++)
+                {
+                    float t = s / (float)subSteps;
+                    if (t > 1f) t = 1f;
+                    float t2 = t * t, t3 = t2 * t;
+                    float Cat(float a, float b, float c, float d) =>
+                        0.5f * ((2f * b) + (-a + c) * t + (2f * a - 5f * b + 4f * c - d) * t2 + (-a + 3f * b - 3f * c + d) * t3);
+                    stations.Add((
+                        Cat(p0.z, p1.z, p2.z, p3.z),
+                        Math.Max(0.015f, Cat(p0.rx, p1.rx, p2.rx, p3.rx)),
+                        Math.Max(0.015f, Cat(p0.ry, p1.ry, p2.ry, p3.ry)),
+                        Cat(p0.yOff, p1.yOff, p2.yOff, p3.yOff),
+                        Math.Clamp(Cat(p0.chine, p1.chine, p2.chine, p3.chine), 0.55f, 1.35f)
+                    ));
+                }
+            }
+
+            Vector3 EvalRing(int stIdx, int segIdx)
+            {
+                var st = stations[stIdx];
+                float a = (segIdx / (float)radialSegs) * MathF.PI * 2f;
+                float c = MathF.Cos(a), sn = MathF.Sin(a);
+                float sx = MathF.Sign(c) * MathF.Pow(MathF.Abs(c), st.chine);
+                float sy = MathF.Sign(sn) * MathF.Pow(MathF.Abs(sn), st.chine);
+                return new Vector3(sx * st.rx, st.yOff + sy * st.ry, st.z);
+            }
+
+            Vector3 EvalNorm(int stIdx, int segIdx)
+            {
+                var st = stations[stIdx];
+                float a = (segIdx / (float)radialSegs) * MathF.PI * 2f;
+                float c = MathF.Cos(a), sn = MathF.Sin(a);
+                float dzSlope = 0f;
+                if (stIdx > 0 && stIdx < stations.Count - 1)
+                {
+                    float dr = (stations[stIdx + 1].rx - stations[stIdx - 1].rx) * MathF.Abs(c)
+                             + (stations[stIdx + 1].ry - stations[stIdx - 1].ry) * MathF.Abs(sn);
+                    float dz = Math.Max(0.01f, stations[stIdx + 1].z - stations[stIdx - 1].z);
+                    dzSlope = -dr / dz;
+                }
+                return new Vector3(c / Math.Max(0.05f, st.rx), sn / Math.Max(0.05f, st.ry), dzSlope * 0.65f).Normalized();
+            }
+
+            for (int i = 0; i < stations.Count - 1; i++)
+            {
+                float v0 = i / (float)(stations.Count - 1);
+                float v1 = (i + 1) / (float)(stations.Count - 1);
+                for (int j = 0; j < radialSegs; j++)
+                {
+                    float u0 = j / (float)radialSegs;
+                    float u1 = (j + 1) / (float)radialSegs;
+                    var p00 = EvalRing(i, j);     var n00 = EvalNorm(i, j);
+                    var p10 = EvalRing(i, j + 1); var n10 = EvalNorm(i, j + 1);
+                    var p11 = EvalRing(i + 1, j + 1); var n11 = EvalNorm(i + 1, j + 1);
+                    var p01 = EvalRing(i + 1, j); var n01 = EvalNorm(i + 1, j);
+
+                    AddTriSmooth(p00, n00, p10, n10, p11, n11, matId, new Vector2(u0, v0), new Vector2(u1, v0), new Vector2(u1, v1));
+                    AddTriSmooth(p00, n00, p11, n11, p01, n01, matId, new Vector2(u0, v0), new Vector2(u1, v1), new Vector2(u0, v1));
+                }
+            }
+
+            if (closeTail)
+            {
+                var st0 = stations[0];
+                var capCenter = new Vector3(0f, st0.yOff, st0.z - 0.03f);
+                var nz = new Vector3(0f, 0f, -1f);
+                for (int j = 0; j < radialSegs; j++)
+                    AddTriSmooth(capCenter, nz, EvalRing(0, j + 1), nz, EvalRing(0, j), nz, 1f);
+            }
+            if (closeNose)
+            {
+                int last = stations.Count - 1;
+                var stL = stations[last];
+                var tipCenter = new Vector3(0f, stL.yOff, stL.z + 0.05f);
+                var pz = new Vector3(0f, 0f, 1f);
+                for (int j = 0; j < radialSegs; j++)
+                    AddTriSmooth(tipCenter, pz, EvalRing(last, j), pz, EvalRing(last, j + 1), pz, matId);
+            }
+        }
+
+        public void AddSmoothEllipsoid(Vector3 center, Vector3 radii, float matId = 2f, int stacks = 12, int slices = 22)
+        {
+            for (int i = 0; i < stacks; i++)
+            {
+                float p0 = -MathF.PI * 0.5f + (i / (float)stacks) * MathF.PI;
+                float p1 = -MathF.PI * 0.5f + ((i + 1) / (float)stacks) * MathF.PI;
+                for (int j = 0; j < slices; j++)
+                {
+                    float t0 = (j / (float)slices) * MathF.PI * 2f;
+                    float t1 = ((j + 1) / (float)slices) * MathF.PI * 2f;
+
+                    Vector3 Pt(float ph, float th) => center + new Vector3(
+                        MathF.Cos(ph) * MathF.Cos(th) * radii.X,
+                        MathF.Sin(ph) * radii.Y,
+                        MathF.Cos(ph) * MathF.Sin(th) * radii.Z);
+                    Vector3 Nm(float ph, float th) => new Vector3(
+                        MathF.Cos(ph) * MathF.Cos(th) / Math.Max(0.04f, radii.X),
+                        MathF.Sin(ph) / Math.Max(0.04f, radii.Y),
+                        MathF.Cos(ph) * MathF.Sin(th) / Math.Max(0.04f, radii.Z)).Normalized();
+
+                    var v00 = Pt(p0, t0); var n00 = Nm(p0, t0);
+                    var v10 = Pt(p0, t1); var n10 = Nm(p0, t1);
+                    var v11 = Pt(p1, t1); var n11 = Nm(p1, t1);
+                    var v01 = Pt(p1, t0); var n01 = Nm(p1, t0);
+                    AddTriSmooth(v00, n00, v10, n10, v11, n11, matId);
+                    AddTriSmooth(v00, n00, v11, n11, v01, n01, matId);
+                }
+            }
+        }
+
+        public void AddAirfoilWing(float side, float rootX, float tipX, float rootZFront, float rootZBack,
+            float tipZFront, float tipZBack, float rootY, float tipY, float rootThick, float tipThick, float matId = 0f, int chordSegs = 8)
+        {
+            const int spanSegs = 6;
+            for (int s = 0; s < spanSegs; s++)
+            {
+                float u0 = s / (float)spanSegs;
+                float u1 = (s + 1) / (float)spanSegs;
+
+                void SpanSection(float u, out float x, out float yC, out float zF, out float zB, out float th)
+                {
+                    float curve = MathF.Sin(u * MathF.PI * 0.5f);
+                    x = side * (rootX + (tipX - rootX) * u);
+                    yC = rootY + (tipY - rootY) * (u * 0.65f + curve * 0.35f);
+                    zF = rootZFront + (tipZFront - rootZFront) * curve;
+                    zB = rootZBack + (tipZBack - rootZBack) * u;
+                    th = rootThick + (tipThick - rootThick) * u;
+                }
+
+                SpanSection(u0, out float x0, out float y0, out float zF0, out float zB0, out float th0);
+                SpanSection(u1, out float x1, out float y1, out float zF1, out float zB1, out float th1);
+
+                for (int c = 0; c < chordSegs; c++)
+                {
+                    float a0 = (c / (float)chordSegs) * MathF.PI * 2f;
+                    float a1 = ((c + 1) / (float)chordSegs) * MathF.PI * 2f;
+
+                    Vector3 FoilPt(float x, float y, float zF, float zB, float th, float ang)
+                    {
+                        float chord = MathF.Max(0.15f, zF - zB);
+                        float t = 0.5f + 0.5f * MathF.Cos(ang); // 1 at nose, 0 at trailing edge
+                        float bulge = MathF.Sin(ang) * MathF.Sqrt(Math.Max(0.02f, t)) * th;
+                        return new Vector3(x, y + bulge, zB + t * chord);
+                    }
+
+                    Vector3 FoilNm(float ang) => new Vector3(side * 0.08f, MathF.Sin(ang), MathF.Cos(ang) * 0.35f).Normalized();
+
+                    var p00 = FoilPt(x0, y0, zF0, zB0, th0, a0);
+                    var p10 = FoilPt(x0, y0, zF0, zB0, th0, a1);
+                    var p11 = FoilPt(x1, y1, zF1, zB1, th1, a1);
+                    var p01 = FoilPt(x1, y1, zF1, zB1, th1, a0);
+                    var n0 = FoilNm(a0);
+                    var n1 = FoilNm(a1);
+                    float m = (c == 0 || c == chordSegs - 1) ? 1f : matId;
+                    if (side > 0)
+                    {
+                        AddTriSmooth(p00, n0, p01, n0, p11, n1, m);
+                        AddTriSmooth(p00, n0, p11, n1, p10, n1, m);
+                    }
+                    else
+                    {
+                        AddTriSmooth(p00, n0, p11, n1, p01, n0, m);
+                        AddTriSmooth(p00, n0, p10, n1, p11, n1, m);
+                    }
+                }
+            }
+            AddSmoothEllipsoid(new Vector3(side * tipX, tipY, (tipZFront + tipZBack) * 0.5f),
+                new Vector3(0.06f, Math.Max(0.04f, tipThick * 0.9f), Math.Max(0.18f, (tipZFront - tipZBack) * 0.45f)), 2f, 6, 12);
+        }
+
+        public void AddSculptedNacelle(Vector3 pos, float rx, float ry, float length, float matId = 1f)
+        {
+            float half = length * 0.5f;
+            AddSmoothLoft(new()
+            {
+                (pos.Z - half,         rx * 0.78f, ry * 0.78f, pos.Y, 0.98f),
+                (pos.Z - half * 0.35f, rx * 1.02f, ry * 1.02f, pos.Y, 0.96f),
+                (pos.Z + half * 0.35f, rx * 0.96f, ry * 0.96f, pos.Y, 0.96f),
+                (pos.Z + half,         rx * 0.38f, ry * 0.38f, pos.Y, 1.00f)
+            }, 22, matId, closeNose: true, closeTail: false, subSteps: 2);
+            AddSmoothEllipsoid(new Vector3(pos.X, pos.Y, pos.Z - half - 0.01f),
+                new Vector3(rx * 0.70f, ry * 0.70f, 0.08f), 3f, 6, 16);
+        }
+
+        public void AddSmoothTurret(Vector3 pos, float scale = 1f)
+        {
+            AddSmoothEllipsoid(pos + new Vector3(0f, 0.05f * scale, 0f),
+                new Vector3(0.15f, 0.11f, 0.16f) * scale, 1f, 8, 14);
+            AddSmoothLoft(new()
+            {
+                (pos.Z + 0.08f * scale, 0.028f * scale, 0.028f * scale, pos.Y + 0.08f * scale, 1f),
+                (pos.Z + 0.32f * scale, 0.018f * scale, 0.018f * scale, pos.Y + 0.08f * scale, 1f)
+            }, 10, 0f, true, true, 1);
+        }
+
         public void AddTaperedFuselage(List<(float z, float rx, float ry, float yOff)> stations, int radialSegs = 20, float matId = 0f)
         {
             for (int i = 0; i < stations.Count - 1; i++)
@@ -240,27 +447,25 @@ public static class MeshFactory
 
         public MeshData Build() => new(_verts.ToArray());
 
-        public void AddTurretMount(Vector3 pos, float scale = 1f)
-        {
-            AddCylinderY(pos, 0.16f * scale, 0.13f * scale, 0.12f * scale, 10, 1f);
-            AddBox(pos + new Vector3(0f, 0.08f * scale, 0.04f * scale), new Vector3(0.11f, 0.07f, 0.14f) * scale, 0f);
-            AddBox(pos + new Vector3(-0.05f * scale, 0.08f * scale, 0.24f * scale), new Vector3(0.025f, 0.025f, 0.16f) * scale, 1f);
-            AddBox(pos + new Vector3(0.05f * scale, 0.08f * scale, 0.24f * scale), new Vector3(0.025f, 0.025f, 0.16f) * scale, 1f);
-        }
+        public void AddTurretMount(Vector3 pos, float scale = 1f) => AddSmoothTurret(pos, scale);
 
         public void AddDorsalSpine(float zBack, float zFront, float yBase, float height, float width)
         {
-            float zMid = (zBack + zFront) * 0.5f;
-            float len = MathF.Abs(zFront - zBack) * 0.5f;
-            AddBox(new Vector3(0f, yBase + height * 0.5f, zMid), new Vector3(width, height * 0.5f, len), 1f);
-            // Glowing radiator accent strip along spine
-            AddBox(new Vector3(0f, yBase + height + 0.02f, zMid), new Vector3(width * 0.35f, 0.025f, len * 0.75f), 2f);
+            AddSmoothLoft(new()
+            {
+                (zBack,                   width * 0.45f, height * 0.40f, yBase + height * 0.25f, 0.85f),
+                (zBack + (zFront - zBack) * 0.35f, width, height * 0.75f, yBase + height * 0.55f, 0.80f),
+                (zFront - (zFront - zBack) * 0.25f, width * 0.85f, height * 0.65f, yBase + height * 0.45f, 0.82f),
+                (zFront,                  width * 0.25f, height * 0.20f, yBase + height * 0.15f, 0.90f)
+            }, 16, 1f, true, true, 2);
+            AddSmoothEllipsoid(new Vector3(0f, yBase + height * 0.88f, (zBack + zFront) * 0.5f),
+                new Vector3(width * 0.34f, 0.045f, MathF.Abs(zFront - zBack) * 0.34f), 2f, 6, 14);
         }
 
         public void AddAntennaMast(Vector3 pos, float height)
         {
-            AddCylinderY(pos + new Vector3(0, height * 0.5f, 0), 0.035f, 0.012f, height, 8, 1f);
-            AddBox(pos + new Vector3(0, height, 0), new Vector3(0.04f, 0.04f, 0.04f), 2f);
+            AddCylinderY(pos + new Vector3(0, height * 0.5f, 0), 0.032f, 0.010f, height, 12, 1f);
+            AddSmoothEllipsoid(pos + new Vector3(0, height, 0), new Vector3(0.05f, 0.05f, 0.05f), 2f, 6, 10);
         }
     }
 
@@ -269,174 +474,229 @@ public static class MeshFactory
         var b = new MeshBuilder();
         switch (hullShapeId)
         {
-            case 0: // Corvette (Drifter Mk I) - multi-layered twin-wing dart with dorsal spine, turrets & nacelles
-                b.AddTaperedFuselage(new()
+            case 0: // Corvette (Drifter Mk I) - fluid swept interceptor
+                b.AddSmoothLoft(new()
                 {
-                    (-1.45f, 0.36f, 0.22f, 0f),
-                    (-0.6f,  0.56f, 0.34f, 0.04f),
-                    (0.45f,  0.44f, 0.26f, 0.02f),
-                    (1.35f,  0.15f, 0.10f, -0.02f),
-                    (1.78f,  0.03f, 0.03f, -0.03f)
-                }, 24, 0f);
-                b.AddDorsalSpine(-1.15f, 0.05f, 0.26f, 0.12f, 0.14f);
-                b.AddBox(new Vector3(0f, 0.25f, 0.38f), new Vector3(0.22f, 0.11f, 0.42f), 2f); // glowing cockpit canopy
-                b.AddBox(new Vector3(0f, -0.22f, -0.20f), new Vector3(0.18f, 0.10f, 0.72f), 1f); // ventral keel
-                b.AddWing(1f,  0.42f, 1.62f, 0.28f, -0.95f, -0.32f, -1.28f, 0f, -0.10f, 0.09f, 0.03f, 0f);
-                b.AddWing(-1f, 0.42f, 1.62f, 0.28f, -0.95f, -0.32f, -1.28f, 0f, -0.10f, 0.09f, 0.03f, 0f);
-                b.AddBox(new Vector3(1.58f, -0.10f, -0.78f), new Vector3(0.06f, 0.06f, 0.45f), 1f); // wingtip pod
-                b.AddBox(new Vector3(-1.58f, -0.10f, -0.78f), new Vector3(0.06f, 0.06f, 0.45f), 1f);
-                b.AddTurretMount(new Vector3(-0.36f, 0.26f, -0.15f), 0.75f);
-                b.AddTurretMount(new Vector3(0.36f, 0.26f, -0.15f), 0.75f);
-                b.AddEngineNacelle(new Vector3(-0.36f, -0.02f, -1.28f), 0.20f, 0.76f);
-                b.AddEngineNacelle(new Vector3(0.36f, -0.02f, -1.28f), 0.20f, 0.76f);
-                b.AddAntennaMast(new Vector3(0f, 0.36f, -0.95f), 0.32f);
-                break;
-
-            case 1: // Mining Frigate (Prospector / Harvester) - twin industrial laser booms + ore drums
-                b.AddTaperedFuselage(new()
-                {
-                    (-1.55f, 0.58f, 0.38f, 0f),
-                    (-0.4f,  0.74f, 0.48f, 0.04f),
-                    (0.65f,  0.62f, 0.38f, 0.02f),
-                    (1.18f,  0.36f, 0.22f, 0f)
-                }, 24, 0f);
-                b.AddDorsalSpine(-1.25f, 0.45f, 0.42f, 0.14f, 0.22f);
-                b.AddBox(new Vector3(-0.54f, 0.02f, 1.38f), new Vector3(0.16f, 0.18f, 0.98f), 1f);
-                b.AddBox(new Vector3(0.54f, 0.02f, 1.38f),  new Vector3(0.16f, 0.18f, 0.98f), 1f);
-                b.AddTorusXY(new Vector3(-0.54f, 0.02f, 2.22f), 0.16f, 0.04f, 20, 8, 2f); // mining emitter ring
-                b.AddTorusXY(new Vector3(0.54f, 0.02f, 2.22f),  0.16f, 0.04f, 20, 8, 2f);
-                b.AddBox(new Vector3(0f, 0.46f, 0.18f), new Vector3(0.34f, 0.14f, 0.46f), 2f);
-                b.AddCylinderY(new Vector3(-0.92f, -0.06f, -0.35f), 0.26f, 0.26f, 0.65f, 14, 1f); // ore silo drums
-                b.AddCylinderY(new Vector3(0.92f, -0.06f, -0.35f),  0.26f, 0.26f, 0.65f, 14, 1f);
-                b.AddEngineNacelle(new Vector3(-0.48f, 0f, -1.45f), 0.25f, 0.88f);
-                b.AddEngineNacelle(new Vector3(0.48f, 0f, -1.45f), 0.25f, 0.88f);
-                break;
-
-            case 2: // Mining Barge / Exhumer (Excavator / Covetor-X / Sovereign Exhumer)
-                b.AddTaperedFuselage(new()
-                {
-                    (-2.05f, 0.98f, 0.60f, 0f),
-                    (-0.5f,  1.18f, 0.70f, 0.05f),
-                    (0.95f,  0.98f, 0.58f, 0.02f),
-                    (1.80f,  0.64f, 0.38f, 0f)
+                    (-1.42f, 0.32f, 0.20f, 0.00f, 0.95f),
+                    (-0.55f, 0.54f, 0.30f, 0.05f, 0.92f),
+                    ( 0.45f, 0.40f, 0.22f, 0.02f, 0.95f),
+                    ( 1.40f, 0.14f, 0.09f, -0.02f, 0.98f),
+                    ( 1.85f, 0.02f, 0.02f, -0.03f, 1.00f)
                 }, 28, 0f);
-                b.AddDorsalSpine(-1.7f, 0.85f, 0.62f, 0.18f, 0.34f);
-                b.AddBox(new Vector3(-1.18f, 0.08f, 1.38f), new Vector3(0.28f, 0.26f, 1.38f), 1f);
-                b.AddBox(new Vector3(1.18f, 0.08f, 1.38f),  new Vector3(0.28f, 0.26f, 1.38f), 1f);
-                b.AddTorusXY(new Vector3(-1.18f, 0.08f, 2.74f), 0.26f, 0.06f, 24, 10, 2f);
-                b.AddTorusXY(new Vector3(1.18f, 0.08f, 2.74f),  0.26f, 0.06f, 24, 10, 2f);
-                b.AddBox(new Vector3(0f, 0.76f, -0.45f), new Vector3(0.58f, 0.22f, 0.72f), 2f);
-                b.AddAntennaMast(new Vector3(0.45f, 0.94f, -0.75f), 0.55f);
-                b.AddEngineNacelle(new Vector3(-0.70f, 0f, -1.96f), 0.34f, 1.08f);
-                b.AddEngineNacelle(new Vector3(0f, 0f, -2.02f), 0.36f, 1.08f);
-                b.AddEngineNacelle(new Vector3(0.70f, 0f, -1.96f), 0.34f, 1.08f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 0.24f, 0.36f), new Vector3(0.22f, 0.11f, 0.46f), 2f);
+                b.AddDorsalSpine(-1.10f, 0.10f, 0.22f, 0.14f, 0.14f);
+                b.AddAirfoilWing( 1f, 0.38f, 1.65f,  0.34f, -0.92f, -0.22f, -1.24f, 0.00f, -0.08f, 0.08f, 0.03f, 0f);
+                b.AddAirfoilWing(-1f, 0.38f, 1.65f,  0.34f, -0.92f, -0.22f, -1.24f, 0.00f, -0.08f, 0.08f, 0.03f, 0f);
+                b.AddSculptedNacelle(new Vector3(-0.36f, -0.02f, -1.25f), 0.20f, 0.19f, 0.82f);
+                b.AddSculptedNacelle(new Vector3( 0.36f, -0.02f, -1.25f), 0.20f, 0.19f, 0.82f);
+                b.AddSmoothTurret(new Vector3(-0.34f, 0.22f, -0.15f), 0.72f);
+                b.AddSmoothTurret(new Vector3( 0.34f, 0.22f, -0.15f), 0.72f);
                 break;
 
-            case 3: // Combat Frigate / Destroyer (Viper / Talon)
-                b.AddTaperedFuselage(new()
+            case 1: // Mining Frigate (Prospector / Harvester Mk II) - sculpted catamaran extractor
+                b.AddSmoothLoft(new()
                 {
-                    (-1.68f, 0.44f, 0.28f, 0f),
-                    (-0.55f, 0.64f, 0.38f, 0.04f),
-                    (0.65f,  0.48f, 0.28f, 0.02f),
-                    (1.68f,  0.16f, 0.10f, 0f),
-                    (2.16f,  0.03f, 0.03f, 0f)
-                }, 24, 0f);
-                b.AddDorsalSpine(-1.35f, 0.35f, 0.34f, 0.14f, 0.16f);
-                b.AddWing(1f,  0.45f, 1.92f, 0.48f, -0.85f, -0.45f, -1.48f, 0f, 0.18f, 0.10f, 0.03f, 0f);
-                b.AddWing(-1f, 0.45f, 1.92f, 0.48f, -0.85f, -0.45f, -1.48f, 0f, 0.18f, 0.10f, 0.03f, 0f);
-                b.AddTurretMount(new Vector3(-0.42f, 0.32f, 0.15f), 0.9f);
-                b.AddTurretMount(new Vector3(0.42f, 0.32f, 0.15f), 0.9f);
-                b.AddTurretMount(new Vector3(0f, 0.42f, -0.45f), 0.95f);
-                b.AddBox(new Vector3(0f, 0.32f, 0.42f), new Vector3(0.24f, 0.12f, 0.48f), 2f);
-                b.AddEngineNacelle(new Vector3(-0.40f, 0f, -1.52f), 0.22f, 0.88f);
-                b.AddEngineNacelle(new Vector3(0.40f, 0f, -1.52f), 0.22f, 0.88f);
-                break;
-
-            case 4: // Cruiser / Battlecruiser (Valkyrie / Bastion)
-                b.AddTaperedFuselage(new()
-                {
-                    (-2.38f, 0.74f, 0.50f, 0f),
-                    (-0.85f, 1.08f, 0.66f, 0.06f),
-                    (0.85f,  0.88f, 0.52f, 0.02f),
-                    (2.08f,  0.44f, 0.25f, 0f),
-                    (2.72f,  0.08f, 0.06f, 0f)
+                    (-1.48f, 0.56f, 0.34f, 0.00f, 0.92f),
+                    (-0.35f, 0.74f, 0.44f, 0.04f, 0.90f),
+                    ( 0.68f, 0.58f, 0.34f, 0.02f, 0.92f),
+                    ( 1.24f, 0.24f, 0.16f, 0.00f, 0.98f)
                 }, 28, 0f);
-                b.AddDorsalSpine(-2.0f, 1.25f, 0.58f, 0.18f, 0.26f);
-                b.AddWing(1f,  0.84f, 2.45f, 0.68f, -1.25f, -0.35f, -1.78f, 0f, -0.16f, 0.16f, 0.05f, 1f);
-                b.AddWing(-1f, 0.84f, 2.45f, 0.68f, -1.25f, -0.35f, -1.78f, 0f, -0.16f, 0.16f, 0.05f, 1f);
-                b.AddBox(new Vector3(0f, 0.66f, -0.25f), new Vector3(0.44f, 0.26f, 0.88f), 1f);
-                b.AddBox(new Vector3(0f, 0.80f, 0.12f),  new Vector3(0.36f, 0.10f, 0.34f), 2f);
-                b.AddTurretMount(new Vector3(-0.68f, 0.45f, 0.65f), 1.15f);
-                b.AddTurretMount(new Vector3(0.68f, 0.45f, 0.65f), 1.15f);
-                b.AddTurretMount(new Vector3(-0.78f, 0.48f, -0.55f), 1.15f);
-                b.AddTurretMount(new Vector3(0.78f, 0.48f, -0.55f), 1.15f);
-                b.AddAntennaMast(new Vector3(0f, 0.92f, -0.68f), 0.65f);
-                b.AddEngineNacelle(new Vector3(-0.64f, 0f, -2.22f), 0.32f, 1.14f);
-                b.AddEngineNacelle(new Vector3(0f, 0.14f, -2.28f),  0.36f, 1.18f);
-                b.AddEngineNacelle(new Vector3(0.64f, 0f, -2.22f),  0.32f, 1.14f);
+                b.AddSmoothLoft(new()
+                {
+                    (0.35f, 0.14f, 0.13f, 0.02f, 1f),
+                    (1.25f, 0.17f, 0.15f, 0.02f, 1f),
+                    (2.12f, 0.11f, 0.11f, 0.02f, 1f)
+                }, 18, 1f);
+                // Side hydrofoil mining arms + glowing rings
+                b.AddAirfoilWing( 1f, 0.45f, 0.88f, 1.30f, -0.60f, 1.75f, 0.60f, 0.02f, 0.02f, 0.11f, 0.06f, 1f);
+                b.AddAirfoilWing(-1f, 0.45f, 0.88f, 1.30f, -0.60f, 1.75f, 0.60f, 0.02f, 0.02f, 0.11f, 0.06f, 1f);
+                b.AddTorusXY(new Vector3(-0.78f, 0.02f, 1.92f), 0.18f, 0.045f, 24, 10, 2f);
+                b.AddTorusXY(new Vector3( 0.78f, 0.02f, 1.92f), 0.18f, 0.045f, 24, 10, 2f);
+                b.AddSmoothEllipsoid(new Vector3(-0.88f, -0.04f, -0.45f), new Vector3(0.28f, 0.28f, 0.56f), 1f);
+                b.AddSmoothEllipsoid(new Vector3( 0.88f, -0.04f, -0.45f), new Vector3(0.28f, 0.28f, 0.56f), 1f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 0.42f, 0.20f), new Vector3(0.28f, 0.14f, 0.44f), 2f);
+                b.AddSculptedNacelle(new Vector3(-0.46f, 0f, -1.42f), 0.25f, 0.24f, 0.92f);
+                b.AddSculptedNacelle(new Vector3( 0.46f, 0f, -1.42f), 0.25f, 0.24f, 0.92f);
                 break;
 
-            case 5: // Battleship (Leviathan) - monumental dreadnought flagship
-                b.AddTaperedFuselage(new()
+            case 2: // Mining Barge / Exhumer (Excavator / Vanguard / Sovereign Bore) - curved manta factory hull
+                b.AddSmoothLoft(new()
                 {
-                    (-3.15f, 1.18f, 0.74f, 0f),
-                    (-1.2f,  1.52f, 0.90f, 0.08f),
-                    (1.1f,   1.32f, 0.78f, 0.04f),
-                    (2.65f,  0.80f, 0.44f, 0f),
-                    (3.48f,  0.22f, 0.14f, 0f)
+                    (-2.05f, 0.92f, 0.54f, 0.00f, 0.88f),
+                    (-0.50f, 1.18f, 0.64f, 0.05f, 0.86f),
+                    ( 0.95f, 0.94f, 0.52f, 0.02f, 0.90f),
+                    ( 1.90f, 0.52f, 0.30f, 0.00f, 0.96f)
+                }, 30, 0f);
+                b.AddDorsalSpine(-1.65f, 0.85f, 0.58f, 0.18f, 0.30f);
+                b.AddAirfoilWing( 1f, 0.90f, 1.68f, 1.25f, -1.25f, 2.25f, -0.25f, 0.04f, 0.04f, 0.18f, 0.09f, 1f);
+                b.AddAirfoilWing(-1f, 0.90f, 1.68f, 1.25f, -1.25f, 2.25f, -0.25f, 0.04f, 0.04f, 0.18f, 0.09f, 1f);
+                b.AddTorusXY(new Vector3(-1.42f, 0.04f, 2.48f), 0.28f, 0.06f, 28, 12, 2f);
+                b.AddTorusXY(new Vector3( 1.42f, 0.04f, 2.48f), 0.28f, 0.06f, 28, 12, 2f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 0.66f, -0.35f), new Vector3(0.46f, 0.22f, 0.68f), 2f);
+                b.AddAntennaMast(new Vector3(0.40f, 0.84f, -0.72f), 0.52f);
+                b.AddSculptedNacelle(new Vector3(-0.70f, 0f, -1.96f), 0.34f, 0.32f, 1.12f);
+                b.AddSculptedNacelle(new Vector3( 0.00f, 0f, -2.04f), 0.36f, 0.34f, 1.16f);
+                b.AddSculptedNacelle(new Vector3( 0.70f, 0f, -1.96f), 0.34f, 0.32f, 1.12f);
+                break;
+
+            case 3: // Combat Frigate / Destroyer (Viper / Talon) - reverse-swept crescent spear
+                b.AddSmoothLoft(new()
+                {
+                    (-1.66f, 0.44f, 0.26f, 0.00f, 0.94f),
+                    (-0.55f, 0.64f, 0.36f, 0.04f, 0.90f),
+                    ( 0.68f, 0.46f, 0.26f, 0.02f, 0.92f),
+                    ( 1.72f, 0.16f, 0.10f, 0.00f, 0.98f),
+                    ( 2.24f, 0.02f, 0.02f, 0.00f, 1.00f)
+                }, 28, 0f);
+                b.AddDorsalSpine(-1.35f, 0.40f, 0.32f, 0.14f, 0.16f);
+                b.AddAirfoilWing( 1f, 0.44f, 1.96f,  0.54f, -0.88f, 0.92f, -0.56f, 0.00f, 0.18f, 0.10f, 0.03f, 0f);
+                b.AddAirfoilWing(-1f, 0.44f, 1.96f,  0.54f, -0.88f, 0.92f, -0.56f, 0.00f, 0.18f, 0.10f, 0.03f, 0f);
+                b.AddSmoothTurret(new Vector3(-0.40f, 0.28f,  0.18f), 0.90f);
+                b.AddSmoothTurret(new Vector3( 0.40f, 0.28f,  0.18f), 0.90f);
+                b.AddSmoothTurret(new Vector3( 0.00f, 0.40f, -0.45f), 0.95f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 0.30f, 0.45f), new Vector3(0.22f, 0.12f, 0.48f), 2f);
+                b.AddSculptedNacelle(new Vector3(-0.40f, 0f, -1.52f), 0.22f, 0.21f, 0.92f);
+                b.AddSculptedNacelle(new Vector3( 0.40f, 0f, -1.52f), 0.22f, 0.21f, 0.92f);
+                break;
+
+            case 4: // Cruiser / Battlecruiser (Corsair / Bastion) - swept trident cruiser
+                b.AddSmoothLoft(new()
+                {
+                    (-2.40f, 0.72f, 0.46f, 0.00f, 0.92f),
+                    (-0.85f, 1.06f, 0.62f, 0.06f, 0.88f),
+                    ( 0.90f, 0.86f, 0.48f, 0.02f, 0.90f),
+                    ( 2.15f, 0.40f, 0.22f, 0.00f, 0.96f),
+                    ( 2.82f, 0.05f, 0.04f, 0.00f, 1.00f)
+                }, 30, 0f);
+                b.AddDorsalSpine(-2.0f, 1.25f, 0.56f, 0.18f, 0.26f);
+                b.AddAirfoilWing( 1f, 0.80f, 2.55f,  0.72f, -1.25f, -0.25f, -1.78f, 0.00f, -0.14f, 0.15f, 0.04f, 1f);
+                b.AddAirfoilWing(-1f, 0.80f, 2.55f,  0.72f, -1.25f, -0.25f, -1.78f, 0.00f, -0.14f, 0.15f, 0.04f, 1f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 0.62f, -0.22f), new Vector3(0.42f, 0.24f, 0.86f), 1f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 0.78f,  0.14f), new Vector3(0.32f, 0.11f, 0.36f), 2f);
+                b.AddSmoothTurret(new Vector3(-0.66f, 0.42f,  0.65f), 1.15f);
+                b.AddSmoothTurret(new Vector3( 0.66f, 0.42f,  0.65f), 1.15f);
+                b.AddSmoothTurret(new Vector3(-0.76f, 0.46f, -0.55f), 1.15f);
+                b.AddSmoothTurret(new Vector3( 0.76f, 0.46f, -0.55f), 1.15f);
+                b.AddAntennaMast(new Vector3(0f, 0.86f, -0.68f), 0.64f);
+                b.AddSculptedNacelle(new Vector3(-0.64f, 0.00f, -2.22f), 0.32f, 0.30f, 1.18f);
+                b.AddSculptedNacelle(new Vector3( 0.00f, 0.14f, -2.28f), 0.36f, 0.34f, 1.24f);
+                b.AddSculptedNacelle(new Vector3( 0.64f, 0.00f, -2.22f), 0.32f, 0.30f, 1.18f);
+                break;
+
+            case 5: // Battleship (Colossus) - sculpted cathedral-class warship
+                b.AddSmoothLoft(new()
+                {
+                    (-3.18f, 1.16f, 0.68f, 0.00f, 0.90f),
+                    (-1.20f, 1.54f, 0.86f, 0.08f, 0.86f),
+                    ( 1.15f, 1.30f, 0.72f, 0.04f, 0.88f),
+                    ( 2.75f, 0.74f, 0.40f, 0.00f, 0.94f),
+                    ( 3.60f, 0.14f, 0.10f, 0.00f, 0.98f)
                 }, 32, 0f);
-                b.AddDorsalSpine(-2.65f, 2.25f, 0.82f, 0.24f, 0.38f);
-                b.AddBox(new Vector3(-1.38f, 0.05f, 0.48f), new Vector3(0.44f, 0.38f, 1.90f), 1f);
-                b.AddBox(new Vector3(1.38f, 0.05f, 0.48f),  new Vector3(0.44f, 0.38f, 1.90f), 1f);
-                b.AddBox(new Vector3(0f, 0.98f, -0.55f),    new Vector3(0.66f, 0.42f, 1.30f), 1f);
-                b.AddBox(new Vector3(0f, 1.24f, -0.12f),    new Vector3(0.54f, 0.14f, 0.48f), 2f);
-                b.AddTurretMount(new Vector3(-1.05f, 0.65f, 1.25f), 1.45f);
-                b.AddTurretMount(new Vector3(1.05f, 0.65f, 1.25f), 1.45f);
-                b.AddTurretMount(new Vector3(-1.22f, 0.68f, -0.35f), 1.45f);
-                b.AddTurretMount(new Vector3(1.22f, 0.68f, -0.35f), 1.45f);
-                b.AddTurretMount(new Vector3(0f, 1.42f, -0.85f), 1.55f);
-                b.AddWing(1f,  1.28f, 2.95f, 0.58f, -1.68f, -0.75f, -2.40f, 0f, 0.12f, 0.24f, 0.06f, 0f);
-                b.AddWing(-1f, 1.28f, 2.95f, 0.58f, -1.68f, -0.75f, -2.40f, 0f, 0.12f, 0.24f, 0.06f, 0f);
-                b.AddAntennaMast(new Vector3(-0.35f, 1.38f, -1.10f), 0.85f);
-                b.AddAntennaMast(new Vector3(0.35f, 1.38f, -1.10f), 0.85f);
-                b.AddEngineNacelle(new Vector3(-0.98f, 0.10f, -3.00f), 0.38f, 1.40f);
-                b.AddEngineNacelle(new Vector3(-0.34f, -0.06f, -3.10f), 0.42f, 1.45f);
-                b.AddEngineNacelle(new Vector3(0.34f, -0.06f, -3.10f),  0.42f, 1.45f);
-                b.AddEngineNacelle(new Vector3(0.98f, 0.10f, -3.00f),  0.38f, 1.40f);
+                b.AddDorsalSpine(-2.65f, 2.25f, 0.78f, 0.24f, 0.36f);
+                // Smooth side armored sponsons
+                b.AddSmoothEllipsoid(new Vector3(-1.38f, 0.04f, 0.48f), new Vector3(0.46f, 0.36f, 1.95f), 1f);
+                b.AddSmoothEllipsoid(new Vector3( 1.38f, 0.04f, 0.48f), new Vector3(0.46f, 0.36f, 1.95f), 1f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 0.92f, -0.52f), new Vector3(0.62f, 0.38f, 1.25f), 1f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 1.20f, -0.10f), new Vector3(0.46f, 0.15f, 0.48f), 2f);
+                b.AddSmoothTurret(new Vector3(-1.05f, 0.60f,  1.25f), 1.45f);
+                b.AddSmoothTurret(new Vector3( 1.05f, 0.60f,  1.25f), 1.45f);
+                b.AddSmoothTurret(new Vector3(-1.20f, 0.64f, -0.35f), 1.45f);
+                b.AddSmoothTurret(new Vector3( 1.20f, 0.64f, -0.35f), 1.45f);
+                b.AddSmoothTurret(new Vector3( 0.00f, 1.34f, -0.85f), 1.55f);
+                b.AddAirfoilWing( 1f, 1.25f, 3.05f, 0.62f, -1.68f, -0.68f, -2.42f, 0f, 0.14f, 0.22f, 0.06f, 0f);
+                b.AddAirfoilWing(-1f, 1.25f, 3.05f, 0.62f, -1.68f, -0.68f, -2.42f, 0f, 0.14f, 0.22f, 0.06f, 0f);
+                b.AddAntennaMast(new Vector3(-0.35f, 1.30f, -1.10f), 0.85f);
+                b.AddAntennaMast(new Vector3( 0.35f, 1.30f, -1.10f), 0.85f);
+                b.AddSculptedNacelle(new Vector3(-0.98f,  0.10f, -3.00f), 0.38f, 0.36f, 1.44f);
+                b.AddSculptedNacelle(new Vector3(-0.34f, -0.06f, -3.10f), 0.42f, 0.40f, 1.48f);
+                b.AddSculptedNacelle(new Vector3( 0.34f, -0.06f, -3.10f), 0.42f, 0.40f, 1.48f);
+                b.AddSculptedNacelle(new Vector3( 0.98f,  0.10f, -3.00f), 0.38f, 0.36f, 1.44f);
                 break;
 
-            case 6: // Covert Explorer (Specter) - razor stealth delta
-                b.AddTaperedFuselage(new()
+            case 6: // Covert Explorer (Specter) - sleek crescent manta stealth dart
+                b.AddSmoothLoft(new()
                 {
-                    (-1.48f, 0.46f, 0.18f, 0f),
-                    (-0.25f, 0.56f, 0.25f, 0.03f),
-                    (1.15f,  0.22f, 0.12f, 0f),
-                    (2.02f,  0.02f, 0.02f, 0f)
-                }, 24, 1f);
-                b.AddDorsalSpine(-1.15f, 0.35f, 0.22f, 0.08f, 0.12f);
-                b.AddWing(1f,  0.35f, 2.18f, 0.78f, -1.15f, -0.85f, -1.48f, 0f, 0.05f, 0.07f, 0.02f, 0f);
-                b.AddWing(-1f, 0.35f, 2.18f, 0.78f, -1.15f, -0.85f, -1.48f, 0f, 0.05f, 0.07f, 0.02f, 0f);
-                b.AddBox(new Vector3(0f, 0.22f, 0.48f), new Vector3(0.18f, 0.08f, 0.44f), 2f);
-                b.AddEngineNacelle(new Vector3(0f, 0f, -1.42f), 0.25f, 0.74f);
+                    (-1.48f, 0.44f, 0.17f, 0.00f, 0.95f),
+                    (-0.25f, 0.56f, 0.24f, 0.03f, 0.92f),
+                    ( 1.15f, 0.22f, 0.11f, 0.00f, 0.96f),
+                    ( 2.08f, 0.02f, 0.02f, 0.00f, 1.00f)
+                }, 28, 1f);
+                b.AddDorsalSpine(-1.15f, 0.35f, 0.20f, 0.09f, 0.12f);
+                b.AddAirfoilWing( 1f, 0.34f, 2.24f, 0.82f, -1.15f, -0.80f, -1.48f, 0f, 0.06f, 0.07f, 0.02f, 0f);
+                b.AddAirfoilWing(-1f, 0.34f, 2.24f, 0.82f, -1.15f, -0.80f, -1.48f, 0f, 0.06f, 0.07f, 0.02f, 0f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 0.22f, 0.48f), new Vector3(0.18f, 0.09f, 0.44f), 2f);
+                b.AddSculptedNacelle(new Vector3(0f, 0f, -1.42f), 0.25f, 0.23f, 0.78f);
                 break;
 
-            default: // Industrial Hauler (Titan Hauler)
-                b.AddTaperedFuselage(new()
+            case 7: // Industrial Freighter (Titan Freighter) - streamlined cryo-tanker hull
+                b.AddSmoothLoft(new()
                 {
-                    (-2.55f, 0.90f, 0.74f, 0f),
-                    (0.0f,   0.98f, 0.80f, 0f),
-                    (2.25f,  0.84f, 0.70f, 0f),
-                    (2.75f,  0.48f, 0.42f, 0f)
-                }, 24, 1f);
-                b.AddDorsalSpine(-2.1f, 1.4f, 0.76f, 0.16f, 0.32f);
+                    (-2.55f, 0.86f, 0.68f, 0f, 0.94f),
+                    ( 0.00f, 0.98f, 0.76f, 0f, 0.94f),
+                    ( 2.25f, 0.82f, 0.64f, 0f, 0.94f),
+                    ( 2.82f, 0.36f, 0.28f, 0f, 0.98f)
+                }, 28, 1f);
+                b.AddDorsalSpine(-2.1f, 1.4f, 0.72f, 0.18f, 0.30f);
                 for (int i = -1; i <= 1; i++)
                 {
-                    b.AddBox(new Vector3(-1.15f, 0f, i * 1.35f), new Vector3(0.38f, 0.50f, 0.56f), 0f);
-                    b.AddBox(new Vector3(1.15f, 0f, i * 1.35f),  new Vector3(0.38f, 0.50f, 0.56f), 0f);
+                    b.AddSmoothEllipsoid(new Vector3(-1.12f, 0f, i * 1.38f), new Vector3(0.42f, 0.46f, 0.62f), 0f);
+                    b.AddSmoothEllipsoid(new Vector3( 1.12f, 0f, i * 1.38f), new Vector3(0.42f, 0.46f, 0.62f), 0f);
                 }
-                b.AddBox(new Vector3(0f, 0.82f, 1.58f), new Vector3(0.44f, 0.20f, 0.48f), 2f);
-                b.AddEngineNacelle(new Vector3(-0.56f, 0f, -2.48f), 0.36f, 1.05f);
-                b.AddEngineNacelle(new Vector3(0.56f, 0f, -2.48f),  0.36f, 1.05f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 0.78f, 1.56f), new Vector3(0.42f, 0.19f, 0.50f), 2f);
+                b.AddSculptedNacelle(new Vector3(-0.56f, 0f, -2.48f), 0.36f, 0.34f, 1.08f);
+                b.AddSculptedNacelle(new Vector3( 0.56f, 0f, -2.48f), 0.36f, 0.34f, 1.08f);
+                break;
+
+            case 8: // Capital Dreadnought (Aegis Sovereign / Abyssal Dreadnought) - sculpted siege juggernaut
+                b.AddSmoothLoft(new()
+                {
+                    (-4.10f, 1.55f, 0.88f, 0.00f, 0.86f),
+                    (-1.90f, 2.05f, 1.10f, 0.08f, 0.84f),
+                    ( 0.80f, 1.78f, 0.96f, 0.06f, 0.86f),
+                    ( 3.10f, 1.12f, 0.62f, 0.02f, 0.92f),
+                    ( 4.35f, 0.32f, 0.22f, -0.02f, 0.98f)
+                }, 32, 0f);
+                // Twin armored siege outriggers framing spinal lance core
+                b.AddSmoothLoft(new()
+                {
+                    (-2.80f, 0.46f, 0.42f, 0.10f, 0.88f),
+                    ( 0.50f, 0.60f, 0.52f, 0.12f, 0.88f),
+                    ( 4.55f, 0.18f, 0.20f, 0.04f, 0.96f)
+                }, 22, 1f);
+                b.AddTorusXY(new Vector3(0f, 0.05f, 4.30f), 0.36f, 0.08f, 28, 12, 2f); // Siege lance focal halo
+                b.AddAirfoilWing( 1f, 1.65f, 3.85f,  1.20f, -2.40f, -0.95f, -3.30f, 0.05f, 0.22f, 0.28f, 0.08f, 0f);
+                b.AddAirfoilWing(-1f, 1.65f, 3.85f,  1.20f, -2.40f, -0.95f, -3.30f, 0.05f, 0.22f, 0.28f, 0.08f, 0f);
+                b.AddSmoothEllipsoid(new Vector3(-1.75f, 0.08f, 0.55f), new Vector3(0.62f, 0.46f, 2.55f), 1f);
+                b.AddSmoothEllipsoid(new Vector3( 1.75f, 0.08f, 0.55f), new Vector3(0.62f, 0.46f, 2.55f), 1f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 1.24f, -0.85f), new Vector3(0.76f, 0.46f, 1.55f), 1f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 1.58f, -0.35f), new Vector3(0.56f, 0.18f, 0.62f), 2f);
+                b.AddSmoothTurret(new Vector3(-1.42f, 0.72f,  1.65f), 1.65f);
+                b.AddSmoothTurret(new Vector3( 1.42f, 0.72f,  1.65f), 1.65f);
+                b.AddSmoothTurret(new Vector3(-1.55f, 0.78f, -0.55f), 1.65f);
+                b.AddSmoothTurret(new Vector3( 1.55f, 0.78f, -0.55f), 1.65f);
+                b.AddSmoothTurret(new Vector3( 0.00f, 1.74f, -1.25f), 1.80f);
+                b.AddSculptedNacelle(new Vector3(-1.25f,  0.12f, -3.95f), 0.46f, 0.44f, 1.72f);
+                b.AddSculptedNacelle(new Vector3(-0.44f, -0.08f, -4.08f), 0.50f, 0.48f, 1.78f);
+                b.AddSculptedNacelle(new Vector3( 0.44f, -0.08f, -4.08f), 0.50f, 0.48f, 1.78f);
+                b.AddSculptedNacelle(new Vector3( 1.25f,  0.12f, -3.95f), 0.46f, 0.44f, 1.72f);
+                break;
+
+            default: // case 9: Alien Xenorift Biomechanical Vessel - sculpted mantis & glowing halo
+                b.AddSmoothLoft(new()
+                {
+                    (-2.15f, 0.24f, 0.20f, 0.05f, 1.00f),
+                    (-0.85f, 0.86f, 0.52f, 0.14f, 0.96f),
+                    ( 0.45f, 0.96f, 0.58f, 0.10f, 0.94f),
+                    ( 1.65f, 0.42f, 0.26f, -0.04f, 0.98f),
+                    ( 2.40f, 0.04f, 0.04f, -0.10f, 1.00f)
+                }, 30, 0f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 0.22f, 0.35f), new Vector3(0.42f, 0.36f, 0.54f), 2f); // Bio-core sphere
+                b.AddTorusXZ(new Vector3(0f, 0.08f, 0.10f), 1.48f, 0.09f, 44, 14, 2f); // Outer halo membrane
+                b.AddAirfoilWing( 1f, 0.52f, 2.38f, 1.05f, -0.45f,  1.88f,  0.12f, 0.04f,  0.34f, 0.12f, 0.04f, 1f);
+                b.AddAirfoilWing(-1f, 0.52f, 2.38f, 1.05f, -0.45f,  1.88f,  0.12f, 0.04f,  0.34f, 0.12f, 0.04f, 1f);
+                b.AddAirfoilWing( 1f, 0.45f, 1.75f, -0.60f, -1.75f, -1.15f, -2.05f, 0f, -0.26f, 0.09f, 0.03f, 0f);
+                b.AddAirfoilWing(-1f, 0.45f, 1.75f, -0.60f, -1.75f, -1.15f, -2.05f, 0f, -0.26f, 0.09f, 0.03f, 0f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 0.06f, -2.18f), new Vector3(0.32f, 0.28f, 0.36f), 3f);
                 break;
         }
         return b.Build();
