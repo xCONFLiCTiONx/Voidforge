@@ -87,7 +87,29 @@ enum class OreType(
         "Abyssalite", 7, 40.0, 26_000L, -1.0, -0.6,
         0.98f, 0.48f, 0.12f, 0xFFFA7A1F,
         mapOf(MineralType.XENONITE to 280)
-    )
+    ),
+    ICE_GLACIER(
+        "Glacial Ice Chunk", 1, 10.0, 2_400L, 0.0, 1.0,
+        0.30f, 0.85f, 1.00f, 0xFF4DE0FF,
+        mapOf(MineralType.CRYOLITE to 85, MineralType.FERRITE to 400)
+    ),
+    ICE_CLEARICING(
+        "Clearicing Monolith", 2, 10.0, 4_800L, -0.3, 0.8,
+        0.20f, 0.95f, 0.95f, 0xFF33F2F2,
+        mapOf(MineralType.CRYOLITE to 180, MineralType.CORUNDUM to 120)
+    ),
+    ICE_BLUE_GLAZE(
+        "Blue Glaze Monolith", 3, 10.0, 8_500L, -0.6, 0.4,
+        0.15f, 0.65f, 1.00f, 0xFF26A6FF,
+        mapOf(MineralType.CRYOLITE to 320, MineralType.NEBULITE to 45)
+    ),
+    ICE_DARK_GLAZE(
+        "Dark Glaze Monolith", 4, 10.0, 16_500L, -1.0, 0.0,
+        0.10f, 0.98f, 0.70f, 0xFF1AFFA6,
+        mapOf(MineralType.CRYOLITE to 650, MineralType.AETHERIUM to 25)
+    );
+
+    val isIce: Boolean get() = this == ICE_GLACIER || this == ICE_CLEARICING || this == ICE_BLUE_GLAZE || this == ICE_DARK_GLAZE
 }
 
 enum class MoonOreType(

@@ -30,7 +30,11 @@ public enum OreType
     Spodumite,
     Bistorite,
     Arkonite,
-    Mercoxium
+    Mercoxium,
+    IceGlacier,
+    IceClearicing,
+    IceBlueGlaze,
+    IceDarkGlaze
 }
 
 public sealed record OreInfo(
@@ -178,6 +182,14 @@ public static class ResourceCatalog
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 22_000, [MineralType.Corundum] = 2_500, [MineralType.Astralite] = 320 }),
         new(OreType.Mercoxium, "Abyssalite", 7, 40.0, 26_000L, -1.0, -0.6, 0.98f, 0.48f, 0.12f, 0xFFFA7A1F,
             new Dictionary<MineralType, int> { [MineralType.Xenonite] = 280 }),
+        new(OreType.IceGlacier, "Glacial Ice Chunk", 1, 10.0, 2_400L, 0.0, 1.0, 0.30f, 0.85f, 1.00f, 0xFF4DE0FF,
+            new Dictionary<MineralType, int> { [MineralType.Cryolite] = 85, [MineralType.Ferrite] = 400 }),
+        new(OreType.IceClearicing, "Clearicing Monolith", 2, 10.0, 4_800L, -0.3, 0.8, 0.20f, 0.95f, 0.95f, 0xFF33F2F2,
+            new Dictionary<MineralType, int> { [MineralType.Cryolite] = 180, [MineralType.Corundum] = 120 }),
+        new(OreType.IceBlueGlaze, "Blue Glaze Monolith", 3, 10.0, 8_500L, -0.6, 0.4, 0.15f, 0.65f, 1.00f, 0xFF26A6FF,
+            new Dictionary<MineralType, int> { [MineralType.Cryolite] = 320, [MineralType.Nebulite] = 45 }),
+        new(OreType.IceDarkGlaze, "Dark Glaze Monolith", 4, 10.0, 16_500L, -1.0, 0.0, 0.10f, 0.98f, 0.70f, 0xFF1AFFA6,
+            new Dictionary<MineralType, int> { [MineralType.Cryolite] = 650, [MineralType.Aetherium] = 25 }),
     };
 
     public static readonly IReadOnlyDictionary<OreType, OreInfo> OreByType =

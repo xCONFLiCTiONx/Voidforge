@@ -29,11 +29,11 @@ public class GalaxyAndEconomyTest
     }
 
     [Fact]
-    public void Catalog_Has14Ships_24Modules_12Ores_14Skills()
+    public void Catalog_Has14Ships_24Modules_16Ores_14Skills()
     {
         Assert.Equal(14, GameCatalog.Ships.Count);
         Assert.Equal(24, GameCatalog.Modules.Count);
-        Assert.Equal(12, ResourceCatalog.Ores.Count);
+        Assert.Equal(16, ResourceCatalog.Ores.Count);
         Assert.Equal(8, ResourceCatalog.Minerals.Count);
         Assert.Equal(14, ResourceCatalog.Skills.Count);
         Assert.Equal(8, ResourceCatalog.Recipes.Count);

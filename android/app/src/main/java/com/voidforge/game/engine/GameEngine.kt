@@ -3093,6 +3093,17 @@ class GameEngine(private val saveManager: SaveStorage) {
                 )
             )
         }
+        if (sys.security <= 0.8) {
+            list.add(
+                WarpSite(
+                    id = "ice_${sys.id}_1",
+                    name = "${sys.name} Glacial Ice Field",
+                    type = WarpSiteType.ICE_FIELD,
+                    subtitle = "Subzero Ice Monoliths • Cold Arctic Space Fog",
+                    distanceAu = 16.8f
+                )
+            )
+        }
         val anomTiers = when (sys.securityBand) {
             SecurityBand.HIGH_SEC -> listOf("Pirate Hideout [Small]" to 1, "Pirate Refuge [Medium]" to 2)
             SecurityBand.LOW_SEC -> listOf(
@@ -3256,6 +3267,42 @@ class GameEngine(private val saveManager: SaveStorage) {
                     val tier = if (sys.security <= -0.5) 4 else if (sys.security <= 0.0) 3 else 2
                     for (r in 0 until beltRats) {
                         list.add(createPirateRat("belt_rat_${site.id}_$r", tier, -9f + r * 6f, -12f, rng))
+                    }
+                }
+            }
+            WarpSiteType.ICE_FIELD -> {
+                val iceType = when {
+                    sys.security > 0.4 -> OreType.ICE_GLACIER
+                    sys.security > 0.0 -> OreType.ICE_CLEARICING
+                    sys.security > -0.5 -> OreType.ICE_BLUE_GLAZE
+                    else -> OreType.ICE_DARK_GLAZE
+                }
+                val rockCount = 16 + rng.nextInt(8)
+                for (i in 0 until rockCount) {
+                    val angle = (i.toFloat() / rockCount) * (PI * 1.7f).toFloat() - 2.5f
+                    val dist = 8.5f + rng.nextFloat() * 12f
+                    val units = (2_200 + rng.nextInt(2_800))
+                    list.add(
+                        SpaceEntity(
+                            id = "ice_${site.id}_$i",
+                            name = iceType.displayName,
+                            type = EntityType.ASTEROID,
+                            x = cos(angle) * dist,
+                            y = (rng.nextFloat() - 0.5f) * 4.5f,
+                            z = sin(angle) * dist - 4f,
+                            radius = 2.2f + rng.nextFloat() * 1.8f,
+                            oreType = iceType,
+                            remainingUnits = units,
+                            maxUnits = units,
+                            seed = rng.nextFloat() * 100f
+                        )
+                    )
+                }
+                if (sys.security <= 0.4) {
+                    val beltRats = if (sys.security <= 0.0) 2 else 1
+                    val tier = if (sys.security <= -0.5) 4 else if (sys.security <= 0.0) 3 else 2
+                    for (r in 0 until beltRats) {
+                        list.add(createPirateRat("ice_rat_${site.id}_$r", tier, -9f + r * 6f, -12f, rng))
                     }
                 }
             }

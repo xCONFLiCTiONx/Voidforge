@@ -1656,6 +1656,7 @@ private fun WarpSiteRow(
 ) {
     val (accent, icon) = when (site.type) {
         WarpSiteType.ASTEROID_BELT -> XColors.OrangeBright to Icons.Rounded.Hexagon
+        WarpSiteType.ICE_FIELD -> XColors.Cyan to Icons.Rounded.Hexagon
         WarpSiteType.COMBAT_ANOMALY -> XColors.Red to Icons.Rounded.Warning
         WarpSiteType.MOON -> XColors.Orange to Icons.Rounded.Brightness3
         WarpSiteType.STASH_SITE -> XColors.Cyan to Icons.Rounded.Inventory

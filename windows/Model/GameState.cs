@@ -36,6 +36,7 @@ public enum WarpSiteType
 {
     Station,
     AsteroidBelt,
+    IceField,
     CombatAnomaly,
     Moon,
     StashSite,

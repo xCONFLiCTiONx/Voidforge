@@ -642,6 +642,7 @@ class SpaceGLRenderer(
                     EntityType.ASTEROID -> {
                         val ore = e.oreType ?: OreType.VELDITE
                         val variant = abs(e.seed.toInt()) % asteroidMeshes.size
+                        val isIce = ore.isIce
                         drawPbrMesh(
                             mesh = asteroidMeshes[variant],
                             x = e.x, y = e.y, z = e.z,
@@ -650,11 +651,13 @@ class SpaceGLRenderer(
                             sunX = sx, sunY = sy, sunZ = sz,
                             nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
                             eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-                            tintR = 0.48f + ore.colorR * 0.30f,
-                            tintG = 0.46f + ore.colorG * 0.30f,
-                            tintB = 0.48f + ore.colorB * 0.30f,
-                            accentR = ore.colorR, accentG = ore.colorG, accentB = ore.colorB,
-                            matType = 1,
+                            tintR = if (isIce) 0.25f else 0.48f + ore.colorR * 0.30f,
+                            tintG = if (isIce) 0.85f else 0.46f + ore.colorG * 0.30f,
+                            tintB = if (isIce) 1.00f else 0.48f + ore.colorB * 0.30f,
+                            accentR = if (isIce) 0.35f else ore.colorR,
+                            accentG = if (isIce) 0.95f else ore.colorG,
+                            accentB = if (isIce) 1.00f else ore.colorB,
+                            matType = if (isIce) 2 else 1,
                             timeSec = timeSec
                         )
                     }

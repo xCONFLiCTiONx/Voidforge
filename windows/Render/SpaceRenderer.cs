@@ -541,12 +541,18 @@ public sealed class SpaceRenderer : IDisposable
             {
                 int variant = Math.Abs((int)(e.Seed * 13f)) % 8;
                 var ore = e.OreType.HasValue ? ResourceCatalog.Ore(e.OreType.Value) : ResourceCatalog.Ore(OreType.Veldite);
+                bool isIce = e.OreType.HasValue && e.OreType.Value.ToString().StartsWith("Ice");
+                var baseCol = isIce ? new Vector3(0.12f, 0.35f, 0.48f) : new Vector3(0.18f, 0.17f, 0.19f);
+                var glowCol = isIce ? new Vector3(0.35f, 0.92f, 1.00f) : new Vector3(ore.R, ore.G, ore.B);
+                float roughness = isIce ? 0.10f : 0.86f;
+                float metallic = isIce ? 0.45f : 0.18f;
+
                 var model = Matrix4.CreateScale(e.Radius)
                           * Matrix4.CreateRotationY(_time * 0.08f + e.Seed)
                           * Matrix4.CreateRotationX(e.Seed * 0.7f + _time * 0.03f)
                           * Matrix4.CreateTranslation(pos);
-                DrawPbr(_asteroidMeshes[variant], model, new Vector3(0.18f, 0.17f, 0.19f), new Vector3(ore.R, ore.G, ore.B),
-                    0.18f, 0.86f, true, e.HitFlash, 1f, nebulaCol, sunDir);
+                DrawPbr(_asteroidMeshes[variant], model, baseCol, glowCol,
+                    metallic, roughness, true, e.HitFlash, 1f, nebulaCol, sunDir);
                 break;
             }
 

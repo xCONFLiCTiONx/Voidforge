@@ -34,6 +34,7 @@ public sealed class GameHud
     private string? _inspectedModuleId;
     private int _inspectedModuleSlotIndex = -1;
     private Vector2 _inspectedModulePos;
+    private bool _showAllModulesFilter;
 
     private enum HangarSellCategory { Ore, MoonOre, Loot, Mineral }
     private HangarSellCategory _customSellCategory;
@@ -1449,9 +1450,41 @@ public sealed class GameHud
             }
 
             ImGui.Separator();
+            ImGui.Checkbox("Show All Modules (Unfiltered)", ref _showAllModulesFilter);
+            ImGui.SameLine();
+            UiTextDisabled($"Showing modules suitable for {ship.Name} [{ship.ClassLabel}]");
+
+            float fittedMiningYield = s.Modules.Max(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && (d.Category == ModuleCategory.MiningLaser || d.Category == ModuleCategory.StripMiner) ? (d.PowerValue / Math.Max(1f, d.CycleSeconds)) : 0f);
+            float fittedDps = s.Modules.Max(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && (d.Category == ModuleCategory.Turret || d.Category == ModuleCategory.Missile) ? (d.PowerValue / Math.Max(0.5f, d.CycleSeconds)) : 0f);
+            float fittedShieldBoost = s.Modules.Max(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.ShieldBooster ? d.PowerValue : 0f);
+
+            bool isMiningShip = ship.Id is "miner_prospector" or "barge_vanguard" or "barge_excavator" or "barge_sovereign_bore";
+            bool isCombatShip = ship.Id is "corvette_drifter" or "frigate_viper" or "destroyer_talon" or "cruiser_corsair" or "battlecruiser_bastion" or "battleship_colossus" or "dreadnought_aegis";
+
             ImGui.BeginChild("##ModulesList");
             foreach (var mod in GameCatalog.Modules)
             {
+                if (!_showAllModulesFilter)
+                {
+                    if (isMiningShip && mod.Category is ModuleCategory.Turret or ModuleCategory.Missile or ModuleCategory.WarpStabilizer)
+                        continue;
+                    if (isCombatShip && mod.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.MiningUpgrade)
+                        continue;
+                }
+
+                bool isUpgrade = false;
+                if (mod.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner)
+                    isUpgrade = (mod.PowerValue / Math.Max(1f, mod.CycleSeconds)) > fittedMiningYield + 0.1f;
+                else if (mod.Category is ModuleCategory.Turret or ModuleCategory.Missile)
+                    isUpgrade = (mod.PowerValue / Math.Max(0.5f, mod.CycleSeconds)) > fittedDps + 0.5f;
+                else if (mod.Category == ModuleCategory.ShieldBooster)
+                    isUpgrade = mod.PowerValue > fittedShieldBoost + 1f;
+
+                if (isUpgrade)
+                {
+                    UiTextColored(new Vector4(0.20f, 0.88f, 0.48f, 1f), "[UPGRADE]");
+                    ImGui.SameLine();
+                }
                 UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"[{mod.Slot}] {mod.Name} ({mod.ShortName})");
                 if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
                 {

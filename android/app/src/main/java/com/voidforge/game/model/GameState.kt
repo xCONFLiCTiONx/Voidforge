@@ -28,6 +28,7 @@ enum class FlightMode {
 enum class WarpSiteType {
     STATION,
     ASTEROID_BELT,
+    ICE_FIELD,
     COMBAT_ANOMALY,
     MOON,
     STASH_SITE,

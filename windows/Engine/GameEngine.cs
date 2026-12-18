@@ -4200,6 +4200,23 @@ public sealed class GameEngine
             });
         }
 
+        // Subzero Cryo Ice Field
+        if (sys.Security <= 0.8)
+        {
+            float a = baseAngle - 2.15f;
+            float r = 16.8f;
+            sites.Add(new WarpSite
+            {
+                Id = $"ice_{sys.Id}_1",
+                Name = $"{sys.Name} Glacial Ice Field",
+                Type = WarpSiteType.IceField,
+                Subtitle = "Subzero Ice Monoliths • Cold Arctic Space Fog",
+                DistanceAu = r,
+                SystemX = MathF.Cos(a) * r,
+                SystemZ = MathF.Sin(a) * r
+            });
+        }
+
         int anomCount = 2 + (sov?.AnomalyUpgradeLevel ?? 0);
         for (int i = 1; i <= anomCount; i++)
         {
@@ -4358,6 +4375,47 @@ public sealed class GameEngine
                     int rats = sys.Security <= 0.0 ? 2 : 1;
                     for (int i = 0; i < rats; i++)
                         list.Add(CreatePirateRat(sys, (i == 0 ? -16f : 16f), 2f, -20f, 1, false));
+                }
+                break;
+            }
+
+            case WarpSiteType.IceField:
+            {
+                // Subzero Cryo Ice Field Monoliths
+                int count = 16 + r.Next(8);
+                OreType iceType = sys.Security switch
+                {
+                    > 0.4 => OreType.IceGlacier,
+                    > 0.0 => OreType.IceClearicing,
+                    > -0.5 => OreType.IceBlueGlaze,
+                    _ => OreType.IceDarkGlaze
+                };
+                var iceInfo = ResourceCatalog.Ore(iceType);
+                for (int i = 0; i < count; i++)
+                {
+                    float arc = -MathF.PI * 0.85f + (i / (float)(count - 1)) * MathF.PI * 1.70f;
+                    float rad = 18f + (float)r.NextDouble() * 18f;
+                    int units = 2_200 + r.Next(2_800);
+                    list.Add(new SpaceEntity
+                    {
+                        Id = $"ice_{site.Id}_{i}",
+                        Name = iceInfo.DisplayName,
+                        Type = EntityType.Asteroid,
+                        X = MathF.Cos(arc) * rad,
+                        Y = ((float)r.NextDouble() - 0.5f) * 8.5f,
+                        Z = MathF.Sin(arc) * rad - 6f,
+                        Radius = 2.4f + (float)r.NextDouble() * 3.2f,
+                        OreType = iceType,
+                        RemainingUnits = units,
+                        MaxUnits = units,
+                        Seed = (float)(r.NextDouble() * 100.0)
+                    });
+                }
+                if (sys.Security <= 0.4)
+                {
+                    int rats = sys.Security <= 0.0 ? 2 : 1;
+                    for (int i = 0; i < rats; i++)
+                        list.Add(CreatePirateRat(sys, (i == 0 ? -18f : 18f), 3f, -22f, 1, false));
                 }
                 break;
             }

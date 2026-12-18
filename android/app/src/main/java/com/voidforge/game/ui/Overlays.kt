@@ -764,7 +764,27 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                             }
                         }
                     }
-                    items(GameCatalog.modules) { mod ->
+                    val ship = state.activeShip
+                    val isMiningShip = ship.id in listOf("miner_prospector", "barge_vanguard", "barge_excavator", "barge_sovereign_bore")
+                    val isCombatShip = ship.id in listOf("corvette_drifter", "frigate_viper", "destroyer_talon", "cruiser_corsair", "battlecruiser_bastion", "battleship_colossus", "dreadnought_aegis")
+
+                    val fittedMiningYield = state.modules.maxOfOrNull { m -> GameCatalog.moduleById[m.moduleId]?.let { if (it.category == ModuleCategory.MINING_LASER || it.category == ModuleCategory.STRIP_MINER) it.powerValue / maxOf(1f, it.cycleSeconds) else 0f } ?: 0f } ?: 0f
+                    val fittedDps = state.modules.maxOfOrNull { m -> GameCatalog.moduleById[m.moduleId]?.let { if (it.category == ModuleCategory.TURRET || it.category == ModuleCategory.MISSILE) it.powerValue / maxOf(0.5f, it.cycleSeconds) else 0f } ?: 0f } ?: 0f
+                    val fittedShield = state.modules.maxOfOrNull { m -> GameCatalog.moduleById[m.moduleId]?.let { if (it.category == ModuleCategory.SHIELD_BOOSTER) it.powerValue else 0f } ?: 0f } ?: 0f
+
+                    val filteredModules = GameCatalog.modules.filter { mod ->
+                        if (isMiningShip && (mod.category == ModuleCategory.TURRET || mod.category == ModuleCategory.MISSILE || mod.category == ModuleCategory.WARP_STABILIZER)) false
+                        else if (isCombatShip && (mod.category == ModuleCategory.MINING_LASER || mod.category == ModuleCategory.STRIP_MINER || mod.category == ModuleCategory.MINING_UPGRADE)) false
+                        else true
+                    }
+
+                    items(filteredModules) { mod ->
+                        val isUpgrade = when (mod.category) {
+                            ModuleCategory.MINING_LASER, ModuleCategory.STRIP_MINER -> (mod.powerValue / maxOf(1f, mod.cycleSeconds)) > fittedMiningYield + 0.1f
+                            ModuleCategory.TURRET, ModuleCategory.MISSILE -> (mod.powerValue / maxOf(0.5f, mod.cycleSeconds)) > fittedDps + 0.5f
+                            ModuleCategory.SHIELD_BOOSTER -> mod.powerValue > fittedShield + 1f
+                            else -> false
+                        }
                         val slotAccent = when (mod.slot) {
                             ModuleSlotType.HIGH -> XColors.Orange
                             ModuleSlotType.MID -> XColors.Cyan
@@ -786,11 +806,22 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                                             .width(3.dp)
                                             .height(26.dp)
                                             .clip(RoundedCornerShape(2.dp))
-                                            .background(slotAccent)
+                                            .background(if (isUpgrade) XColors.Green else slotAccent)
                                     )
                                     Column {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Text(mod.name, color = XColors.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                            if (isUpgrade) {
+                                                Text(
+                                                    "UPGRADE",
+                                                    color = XColors.Green,
+                                                    fontSize = 7.5.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    modifier = Modifier
+                                                        .background(XColors.Green.copy(alpha = 0.18f), RoundedCornerShape(4.dp))
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                )
+                                            }
                                             Text(
                                                 mod.slot.name,
                                                 color = slotAccent,
