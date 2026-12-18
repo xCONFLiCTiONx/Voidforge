@@ -704,7 +704,7 @@ public sealed class GameEngine
         bool retreated = false;
         string? retreatReason = null;
 
-        if (isResumeFromOffline && elapsedSec >= 30 && s.AfkMiningActive && s.HasMiningModuleFitted())
+        if (isResumeFromOffline && elapsedSec >= 120 && s.AfkMiningActive && s.HasMiningModuleFitted())
         {
             double capM3 = s.OreHoldCapacityM3();
             double usedM3 = s.OreHoldUsedM3();
@@ -715,13 +715,14 @@ public sealed class GameEngine
             if (defPower < reqThreat && s.CurrentSystem.Security < 0.5)
             {
                 retreated = true;
-                retreatReason = $"Belt threat ({reqThreat:0}) exceeded AFK drone defense ({defPower:0}). Auto-warped to Citadel.";
+                retreatReason = $"Belt threat ({reqThreat:0}) exceeded AFK drone defense ({defPower:0}). Auto-warped to Starport.";
                 DockAtStationInternal(s);
             }
             else if (freeM3 > 1.0)
             {
                 double m3PerSec = ComputeMiningM3PerSec(s);
-                double targetM3 = Math.Min(freeM3, m3PerSec * elapsedSec * 0.85);
+                long effectiveSec = Math.Min(elapsedSec, 7_200L); // Cap closed-game offline mining at 2h trickle
+                double targetM3 = Math.Min(freeM3 * 0.35, m3PerSec * effectiveSec * 0.15);
                 var ores = s.CurrentSystem.AvailableOres();
                 var primaryOre = ores[_rng.Next(ores.Count)];
                 var info = ResourceCatalog.Ore(primaryOre);
@@ -733,11 +734,11 @@ public sealed class GameEngine
                     s.Wealth.TotalOreMinedM3 += minedM3;
                     minedSummary = $"{units:N0} {info.DisplayName} ({minedM3:N1} m3)";
                 }
-                if (s.CurrentSystem.Security <= 0.7 && elapsedSec >= 90)
+                if (s.CurrentSystem.Security <= 0.7 && effectiveSec >= 300)
                 {
-                    ratsRepelled = (int)Math.Min(40, elapsedSec / 95L);
-                    long perRat = s.CurrentSystem.Security >= 0.5 ? 6_500L :
-                                  s.CurrentSystem.Security >= 0.1 ? 32_000L : 115_000L;
+                    ratsRepelled = (int)Math.Min(12, effectiveSec / 300L);
+                    long perRat = s.CurrentSystem.Security >= 0.5 ? 5_000L :
+                                  s.CurrentSystem.Security >= 0.1 ? 20_000L : 65_000L;
                     ratBounties = ratsRepelled * perRat;
                     s.Credits += ratBounties;
                     s.Wealth.LifetimeRattingCr += ratBounties;
@@ -826,7 +827,8 @@ public sealed class GameEngine
 
     public void Tick(float dt)
     {
-        dt = Math.Clamp(dt, 0.001f, 0.1f);
+        if (dt <= 0f) return;
+        dt = Math.Min(dt, 0.1f);
         lock (_lock)
         {
             var s = State;

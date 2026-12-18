@@ -448,7 +448,11 @@ public sealed class VoidforgeWindow : GameWindow
     protected override void OnRenderFrame(FrameEventArgs args)
     {
         base.OnRenderFrame(args);
-        if (FramebufferSize.X <= 0 || FramebufferSize.Y <= 0) return;
+        if (FramebufferSize.X <= 0 || FramebufferSize.Y <= 0)
+        {
+            System.Threading.Thread.Sleep(16);
+            return;
+        }
         float dt = (float)args.Time;
 
         _renderer.Render(_engine.State, dt);
