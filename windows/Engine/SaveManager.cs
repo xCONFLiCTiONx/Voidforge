@@ -520,6 +520,7 @@ public sealed class SaveManager
             });
         }
         root["conqueredSystems"] = sovArr;
+        root["hasWonGame"] = state.HasWonGame;
 
         root["wealth"] = new JsonObject
         {
@@ -790,6 +791,7 @@ public sealed class SaveManager
                 MoonExtractors = extractors,
                 ConqueredSystems = conquered,
                 Wealth = wealth,
+                HasWonGame = GetBool(root["hasWonGame"]),
                 SaveUpdatedAtMs = GetLong(root["saveUpdatedAtMs"]),
                 SyncRevision = GetInt(root["syncRevision"]),
                 LastLoginBonusDate = GetString(root["lastLoginBonusDate"]),

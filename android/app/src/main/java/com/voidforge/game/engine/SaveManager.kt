@@ -62,6 +62,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                 put("activeShipId", state.activeShipId)
                 put("ownedShipIds", JSONArray(state.ownedShipIds.toList()))
                 put("ownedModuleIds", JSONArray(state.ownedModuleIds))
+                put("hasWonGame", state.hasWonGame)
                 put("saveUpdatedAtMs", state.saveUpdatedAtMs)
                 put("syncRevision", state.syncRevision)
 
@@ -374,6 +375,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                     conqueredSystems = conquered,
                     wealth = wealth,
                     settings = settings,
+                    hasWonGame = root.optBoolean("hasWonGame", false),
                     saveUpdatedAtMs = root.optLong("saveUpdatedAtMs", 0L),
                     syncRevision = root.optInt("syncRevision", 0)
                 )
@@ -469,6 +471,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                 moonExtractors = mergedMoons,
                 conqueredSystems = mergedConquered,
                 wealth = mergedWealth,
+                hasWonGame = a.hasWonGame || b.hasWonGame,
                 saveUpdatedAtMs = maxOf(a.saveUpdatedAtMs, b.saveUpdatedAtMs, now),
                 syncRevision = maxOf(a.syncRevision, b.syncRevision),
                 lastActiveAtMs = maxOf(a.lastActiveAtMs, b.lastActiveAtMs, now)

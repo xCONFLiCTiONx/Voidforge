@@ -160,6 +160,7 @@ fun OverlayHost(state: GameState, engine: GameEngine) {
                 ActiveOverlay.WEALTH -> WealthOverlay(state, engine)
                 ActiveOverlay.CARGO -> CargoOverlay(state, engine)
                 ActiveOverlay.SETTINGS -> SettingsOverlay(state, engine)
+                ActiveOverlay.VICTORY -> VictoryOverlay(state, engine)
                 else -> {}
             }
         }
@@ -1989,4 +1990,139 @@ private fun StatCard(label: String, value: String, color: Color, modifier: Modif
 private fun WealthBarRow(label: String, amount: Long, total: Long, color: Color) {
     val frac = (amount.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
     TacticalStatBar(label = label, frac = frac, color = color, valueText = formatCr(amount))
+}
+
+@Composable
+private fun VictoryOverlay(state: GameState, engine: GameEngine) {
+    var showResetConfirm by remember { mutableStateOf(false) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        OverlayHeader(
+            title = "VICTORY — YOU OWN VOIDFORGE!",
+            subtitle = "Apex Throne Conquered • Sovereign Victory",
+            credits = state.credits,
+            icon = Icons.Rounded.Star,
+            onClose = { engine.setOverlay(ActiveOverlay.NONE) }
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            TacticalGlassSurface(
+                cornerRadius = 14.dp,
+                accentColor = XColors.Gold,
+                topGlowAlpha = 0.8f,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = "Victory",
+                        tint = XColors.Gold,
+                        modifier = Modifier.size(64.dp)
+                    )
+                    Text(
+                        "GALAXY CONQUERED!",
+                        color = XColors.Gold,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 2.sp
+                    )
+                    Text(
+                        "Commander, you have defeated the Voidforge Sovereign Dreadnought and secured complete control of Apex Throne. The entire sector is now under your supreme command. You own Voidforge!",
+                        color = XColors.TextPrimary,
+                        fontSize = 13.5.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        lineHeight = 19.sp
+                    )
+                }
+            }
+
+            TacticalGlassSurface(
+                cornerRadius = 12.dp,
+                accentColor = XColors.Cyan,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TacticalSectionHeader(title = "SOVEREIGN VICTORY REWARDS", accent = XColors.Cyan)
+                    Text("★ +500,000,000 CR Sovereign Victory Bonus", color = XColors.Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("★ Quantum Sovereignty Crown & Full Command Rights", color = XColors.Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("★ Galaxy Ownership Status: 100% OWNED", color = XColors.OrangeBright, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Button(
+                    onClick = { engine.setOverlay(ActiveOverlay.NONE) },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange)
+                ) {
+                    Text("CONTINUE OWNING", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+
+                OutlinedButton(
+                    onClick = { showResetConfirm = true },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    border = BorderStroke(1.dp, XColors.Red)
+                ) {
+                    Text("START NEW GAME", color = XColors.Red, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+            }
+
+            if (showResetConfirm) {
+                TacticalGlassSurface(
+                    cornerRadius = 12.dp,
+                    accentColor = XColors.Red,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            "START NEW GAME CONFIRMATION",
+                            color = XColors.Red,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "This will reset your current pilot save file and start a fresh game from Helios Prime. Are you sure?",
+                            color = XColors.TextPrimary,
+                            fontSize = 12.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(
+                                onClick = {
+                                    showResetConfirm = false
+                                    engine.startNewGame()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = XColors.Red)
+                            ) {
+                                Text("CONFIRM RESET", color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(onClick = { showResetConfirm = false }) {
+                                Text("CANCEL", color = XColors.TextPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

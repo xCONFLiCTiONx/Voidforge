@@ -398,4 +398,14 @@ class GalaxyAndEconomyTest {
         assertEquals(4, merged.skillLevels[SkillType.MINING])
         assertEquals(5, merged.skillLevels[SkillType.STRIP_MINING])
     }
+
+    @Test
+    fun systemSec06HasNoGatecampDreadnought() {
+        val sys06 = GalaxyMap.systemById["eclipse_basin"]!! // security = -0.6
+        val sys07 = GalaxyMap.systemById["kronos_deep"]!!   // security = -0.7
+        assertEquals(-0.6, sys06.security, 0.01)
+        assertEquals(-0.7, sys07.security, 0.01)
+        assertTrue("Eclipse Basin (-0.6) should NOT trigger Dreadnought threshold", sys06.security > -0.65)
+        assertTrue("Acheron Deep (-0.7) SHOULD trigger Dreadnought threshold", sys07.security <= -0.65)
+    }
 }

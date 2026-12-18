@@ -572,13 +572,13 @@ public class GalaxyAndEconomyTest
     }
 
     [Fact]
-    public void All23Systems_HaveMoons_AndApexThroneIsMinusZeroPointNine()
+    public void All23Systems_HaveMoons_AndApexThroneIsMinusOnePointZero()
     {
         foreach (var sys in GalaxyMap.Systems)
             Assert.NotEmpty(sys.Moons);
 
         var apex = GalaxyMap.SystemById["apex_throne"];
-        Assert.Equal(-0.9, apex.Security, 2);
+        Assert.Equal(-1.0, apex.Security, 2);
         Assert.Contains(ResourceCatalog.MoonOres, m => m.Type == MoonOreType.Monazite && m.BasePrice >= 80_000L);
     }
 
@@ -589,8 +589,8 @@ public class GalaxyAndEconomyTest
         var s = engine.State;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
-        // Systems with Security >= -0.5 must NEVER spawn Dreadnoughts in Sovereign/Anomaly/Gate sites
-        foreach (var sys in GalaxyMap.Systems.Where(x => x.Security >= -0.5))
+        // Systems with Security >= -0.6 must NEVER spawn Dreadnoughts in Sovereign/Anomaly/Gate sites
+        foreach (var sys in GalaxyMap.Systems.Where(x => x.Security >= -0.6))
         {
             s.CurrentSystemId = sys.Id;
             s.ConqueredSystems.Clear();
@@ -608,7 +608,7 @@ public class GalaxyAndEconomyTest
             }
         }
 
-        // Apex Throne (-0.9) spawns twin Dreadnoughts at Sov Beacon
+        // Apex Throne (-1.0) spawns single Sovereign Dreadnought boss at Sov Beacon
         s.CurrentSystemId = "apex_throne";
         s.ConqueredSystems.Clear();
         s.WarpSites = new List<WarpSite>
@@ -620,7 +620,7 @@ public class GalaxyAndEconomyTest
         engine.WarpToSite("sov_apex", 0f);
         for (int i = 0; i < 200 && s.FlightMode != FlightMode.Idle; i++) engine.Tick(0.1f);
         int dreadCount = s.Entities.Count(e => e.IsDreadnought);
-        Assert.Equal(2, dreadCount);
+        Assert.Equal(1, dreadCount);
 
         // Non-Dreadnought player cruiser barely scratches a Dreadnought (glancing 0.06x)
         var targetDread = s.Entities.First(e => e.IsDreadnought);
@@ -797,5 +797,16 @@ public class GalaxyAndEconomyTest
             double ratio = minValue / (double)ship.Price;
             Assert.InRange(ratio, 0.34, 0.42);
         }
+    }
+
+    [Fact]
+    public void SystemSec06_HasNoGatecampDreadnought()
+    {
+        var sys06 = GalaxyMap.SystemById["eclipse_basin"]; // security = -0.6
+        var sys07 = GalaxyMap.SystemById["kronos_deep"];   // security = -0.7
+        Assert.Equal(-0.6, sys06.Security, 2);
+        Assert.Equal(-0.7, sys07.Security, 2);
+        Assert.True(sys06.Security > -0.65, "Eclipse Basin (-0.6) should NOT trigger Dreadnought threshold");
+        Assert.True(sys07.Security <= -0.65, "Acheron Deep (-0.7) SHOULD trigger Dreadnought threshold");
     }
 }

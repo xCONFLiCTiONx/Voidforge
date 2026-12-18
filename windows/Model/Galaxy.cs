@@ -226,7 +226,7 @@ public static class GalaxyMap
             true, "Sovereign's End Bastion", 7,
             new[] { new MoonDef("sov_m1", "Sovereign V - Moon 1", MoonOreType.Monazite, 1.45f) },
             0.50f, 0.14f, 0.22f, 1.32, 1, 0.45f),
-        new("apex_throne", "Apex Throne", "Abyssal Crown", -0.9, 0.96f, 0.36f,
+        new("apex_throne", "Apex Throne", "Abyssal Crown", -1.0, 0.96f, 0.36f,
             new[] { "kronos_deep", "void_citadel", "sovereign_end" },
             true, "Apex Throne Abyssal Sanctuary", 8,
             new[] {

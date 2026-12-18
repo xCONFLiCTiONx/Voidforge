@@ -2296,8 +2296,21 @@ public sealed class GameEngine
                             if (!s.ConqueredSystems.ContainsKey(s.CurrentSystemId))
                             {
                                 s.ConqueredSystems[s.CurrentSystemId] = new ConqueredSystemState { SystemId = s.CurrentSystemId };
-                                AppendLog($"SOVEREIGNTY CLAIMED: {s.CurrentSystem.Name} is now under your banner!", 0xFFFAAD3F);
-                                ShowToast($"Conquered {s.CurrentSystem.Name}!");
+                                bool isApex = s.CurrentSystemId == "apex_throne";
+                                bool winTriggered = isApex && !s.HasWonGame;
+                                if (winTriggered)
+                                {
+                                    s.Credits += 500_000_000L;
+                                    s.HasWonGame = true;
+                                    s.ActiveOverlay = ActiveOverlay.Victory;
+                                    AppendLog("VICTORY! You conquered Apex Throne and now OWN VOIDFORGE! +500,000,000 CR!", 0xFFFFD700);
+                                    ShowToast("GALAXY CONQUERED! YOU OWN VOIDFORGE!");
+                                }
+                                else
+                                {
+                                    AppendLog($"SOVEREIGNTY CLAIMED: {s.CurrentSystem.Name} is now under your banner!", 0xFFFAAD3F);
+                                    ShowToast($"Conquered {s.CurrentSystem.Name}!");
+                                }
                                 _dirty = true;
                             }
                         }
@@ -3997,6 +4010,21 @@ public sealed class GameEngine
         lock (_lock) { State.ActiveOverlay = overlay; }
     }
 
+    public void StartNewGame()
+    {
+        lock (_lock)
+        {
+            State = new GameState
+            {
+                LastActiveAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                SaveUpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            };
+            _saveManager.Save(State);
+            _dirty = true;
+            ShowToast("New game started!");
+        }
+    }
+
     // ===================== WORLD GENERATION =====================
 
     private List<WarpSite> GenerateSitesForSystem(StarSystemDef sys, ConqueredSystemState? sov)
@@ -4047,7 +4075,7 @@ public sealed class GameEngine
             sites.Add(new WarpSite
             {
                 Id = $"anom_{sys.Id}_{i}",
-                Name = i == anomCount && sys.Security <= -0.6 ? "Abyssal Dreadnought Rally" : $"Pirate Anomaly {ToRoman(i)}",
+                Name = i == anomCount && sys.Security <= -0.65 ? "Abyssal Dreadnought Rally" : $"Pirate Anomaly {ToRoman(i)}",
                 Type = WarpSiteType.CombatAnomaly,
                 Subtitle = $"Hostile Fleet • Tier {Math.Clamp((int)Math.Round((1.2 - sys.Security) * 2.5), 1, 5)}",
                 DistanceAu = r,
@@ -4204,13 +4232,10 @@ public sealed class GameEngine
             case WarpSiteType.CombatAnomaly:
             {
                 int count = 3 + site.DifficultyTier;
-                bool doubleDread = sys.Id == "apex_throne" && site.DifficultyTier >= 2;
                 for (int i = 0; i < count; i++)
                 {
                     float a = (i / (float)count) * MathF.PI * 2f;
-                    bool isBoss = doubleDread
-                        ? (i == 0 || i == 1)
-                        : (i == 0 && site.DifficultyTier >= 2 && sys.Security <= -0.55);
+                    bool isBoss = (i == 0 && (sys.Id == "apex_throne" || (site.DifficultyTier >= 2 && sys.Security <= -0.65)));
                     list.Add(CreatePirateRat(sys, MathF.Cos(a) * 18f, ((float)r.NextDouble() - 0.5f) * 5f, MathF.Sin(a) * 18f - 10f, site.DifficultyTier, isBoss));
                 }
                 break;
@@ -4261,13 +4286,13 @@ public sealed class GameEngine
                 });
                 if (sov == null)
                 {
-                    int defCount = sys.Security <= -0.55 ? 5 : 4;
-                    bool doubleDread = sys.Id == "apex_throne";
+                    bool deepVoid = sys.Security <= -0.65;
+                    int defCount = deepVoid ? 5 : 4;
                     for (int i = 0; i < defCount; i++)
                     {
                         float a = i * (MathF.PI * 2f / defCount);
-                        bool isBoss = doubleDread ? (i == 0 || i == 1) : (i == 0);
-                        list.Add(CreatePirateRat(sys, MathF.Cos(a) * 16f, 1.5f, -16f + MathF.Sin(a) * 16f, sys.Security <= -0.55 ? 3 : 2, isBoss));
+                        bool isBoss = (i == 0);
+                        list.Add(CreatePirateRat(sys, MathF.Cos(a) * 16f, 1.5f, -16f + MathF.Sin(a) * 16f, deepVoid ? 3 : 2, isBoss));
                     }
                 }
                 break;
@@ -4319,7 +4344,7 @@ public sealed class GameEngine
                 else
                 {
                     double defReduction = (sov?.DefenseLevel ?? 0) * 0.25;
-                    bool deepVoid = sys.Security <= -0.55;
+                    bool deepVoid = sys.Security <= -0.65;
                     bool isApexThrone = sys.Id == "apex_throne";
                     double campChance = (isApexThrone ? 1.0 : deepVoid ? 0.90 : 0.75) - defReduction;
                     if (r.NextDouble() < campChance)
@@ -4342,11 +4367,11 @@ public sealed class GameEngine
                         tackler.ScramStrength = deepVoid ? 3 : 2;
                         tackler.Name = "Gatecamp Tackler";
                         list.Add(tackler);
-                        int campers = isApexThrone ? 5 : deepVoid ? 4 : 3;
+                        int campers = deepVoid ? 4 : 3;
                         for (int i = 1; i <= campers; i++)
                         {
                             float ang = (i / (float)campers) * MathF.PI * 2f;
-                            bool bossCamp = isApexThrone ? (i == 1 || i == 2) : (deepVoid && i == 1);
+                            bool bossCamp = (i == 1) && (isApexThrone || deepVoid);
                             list.Add(CreatePirateRat(sys, MathF.Cos(ang) * 9.5f, 1.0f, -8f + MathF.Sin(ang) * 8.5f, deepVoid ? 4 : 3, bossCamp));
                         }
                     }
@@ -4359,15 +4384,15 @@ public sealed class GameEngine
 
     private SpaceEntity CreatePirateRat(StarSystemDef sys, float x, float y, float z, int tier, bool isBoss)
     {
-        // Strict Dreadnought zone law: NEVER spawn in 1.0 down to -0.5; ONLY spawn in -0.6 to -0.9!
-        bool isDread = isBoss && sys.Security <= -0.55;
+        // Strict Dreadnought zone law: ONLY spawn in -0.7 to -1.0!
+        bool isDread = isBoss && sys.Security <= -0.65;
         if (isDread)
         {
-            float capScale = 1f + Math.Max(0f, (float)(-0.55 - sys.Security)) * 2.2f;
+            float capScale = 1f + Math.Max(0f, (float)(-0.65 - sys.Security)) * 2.2f;
             return new SpaceEntity
             {
                 Id = $"dread_{Guid.NewGuid():N}"[..12],
-                Name = sys.Id == "apex_throne" ? "Apex Twin Dreadnought" : "Abyssal Dreadnought",
+                Name = sys.Id == "apex_throne" ? "Voidforge Sovereign Dreadnought" : "Abyssal Dreadnought",
                 Type = EntityType.PirateRat,
                 IsDreadnought = true,
                 X = x, Y = y, Z = z,

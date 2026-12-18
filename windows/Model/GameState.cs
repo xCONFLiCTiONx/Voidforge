@@ -53,7 +53,8 @@ public enum ActiveOverlay
     Conquest,
     Wealth,
     Cargo,
-    Settings
+    Settings,
+    Victory
 }
 
 public enum ContractType
@@ -411,6 +412,7 @@ public sealed class GameState
     public GameSettings Settings { get; set; } = new();
     public List<CombatLogEntry> Logs { get; set; } = new();
     public ActiveOverlay ActiveOverlay { get; set; } = ActiveOverlay.None;
+    public bool HasWonGame { get; set; } = false;
     public string? StatusToast { get; set; }
     public float StatusToastTtl { get; set; }
     public long SaveUpdatedAtMs { get; set; }

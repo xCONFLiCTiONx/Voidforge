@@ -119,6 +119,7 @@ public sealed class GameHud
             case ActiveOverlay.Cargo:    DrawCargoOverlay(s, width, height, scale); break;
             case ActiveOverlay.Wealth:   DrawWealthOverlay(s, width, height, scale); break;
             case ActiveOverlay.Settings: DrawSettingsOverlay(s, width, height, scale); break;
+            case ActiveOverlay.Victory:  DrawVictoryOverlay(s, width, height, scale); break;
         }
 
         // 10. Offline Progress Summary, Daily Login Bonus & Alien Space Warning Modals
@@ -2765,5 +2766,68 @@ public sealed class GameHud
             // Orange target-lock reticle ring around icon
             dl.AddCircle(c, r * 1.38f, 0xFF2080F3, 16, MathF.Max(1.4f, t));
         }
+    }
+
+    private void DrawVictoryOverlay(GameState s, float width, float height, float scale)
+    {
+        ImGui.SetNextWindowPos(new Vector2(width * 0.15f, height * 0.12f), ImGuiCond.Always);
+        ImGui.SetNextWindowSize(new Vector2(width * 0.70f, height * 0.76f), ImGuiCond.Always);
+
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.04f, 0.06f, 0.09f, 0.95f));
+        ImGui.PushStyleColor(ImGuiCol.TitleBgActive, new Vector4(0.95f, 0.75f, 0.10f, 0.85f));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 12f * scale);
+
+        if (ImGui.Begin("VICTORY — YOU OWN VOIDFORGE!##victory_modal", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize))
+        {
+            ImGui.Spacing();
+            ImGui.TextColored(new Vector4(0.98f, 0.84f, 0.12f, 1f), "GALAXY CONQUERED!");
+            ImGui.Separator();
+            ImGui.Spacing();
+
+            ImGui.TextWrapped("Commander, you have defeated the Voidforge Sovereign Dreadnought and claimed complete control of Apex Throne. The entire sector is now under your supreme banner!");
+            ImGui.Spacing();
+
+            ImGui.TextColored(new Vector4(0.20f, 0.85f, 0.95f, 1f), "SOVEREIGN VICTORY REWARDS:");
+            ImGui.TextColored(new Vector4(0.98f, 0.84f, 0.12f, 1f), "  * +500,000,000 CR Sovereign Victory Bonus");
+            ImGui.TextColored(new Vector4(0.20f, 0.85f, 0.95f, 1f), "  * Quantum Sovereignty Crown & Full Sector Command");
+            ImGui.TextColored(new Vector4(0.95f, 0.50f, 0.10f, 1f), "  * Galaxy Ownership Status: 100% OWNED (23/23 Systems)");
+            ImGui.Spacing();
+            ImGui.Separator();
+            ImGui.Spacing();
+
+            if (OrangeButton("CONTINUE OWNING (KEEP EMPIRE)"))
+            {
+                _engine.SetOverlay(ActiveOverlay.None);
+            }
+
+            ImGui.SameLine();
+
+            if (ImGui.Button("START NEW GAME"))
+            {
+                ImGui.OpenPopup("ConfirmNewGamePopup");
+            }
+
+            if (ImGui.BeginPopupModal("ConfirmNewGamePopup", ImGuiWindowFlags.AlwaysAutoResize))
+            {
+                ImGui.Text("Are you sure you want to reset your save and start a new game from Helios Prime?");
+                ImGui.Spacing();
+                if (ImGui.Button("YES, START NEW GAME"))
+                {
+                    ImGui.CloseCurrentPopup();
+                    _engine.StartNewGame();
+                }
+                ImGui.SameLine();
+                if (ImGui.Button("CANCEL"))
+                {
+                    ImGui.CloseCurrentPopup();
+                }
+                ImGui.EndPopup();
+            }
+
+            ImGui.End();
+        }
+
+        ImGui.PopStyleVar();
+        ImGui.PopStyleColor(2);
     }
 }

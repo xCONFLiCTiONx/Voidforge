@@ -197,7 +197,8 @@ enum class ActiveOverlay {
     CONQUEST,
     WEALTH,
     CARGO,
-    SETTINGS
+    SETTINGS,
+    VICTORY
 }
 
 data class GameState(
@@ -289,6 +290,7 @@ data class GameState(
     val settings: GameSettings = GameSettings(),
     val logs: List<CombatLogEntry> = emptyList(),
     val activeOverlay: ActiveOverlay = ActiveOverlay.NONE,
+    val hasWonGame: Boolean = false,
     val statusToast: String? = null,
     val saveUpdatedAtMs: Long = 0L,
     val syncRevision: Int = 0,

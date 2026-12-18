@@ -2016,10 +2016,20 @@ class GameEngine(private val saveManager: SaveStorage) {
                         val list = s.entities.toMutableList()
                         list[idx] = entity.copy(crackProgress = 1f, name = "${s.currentSystem.name} Sovereignty [CLAIMED]")
                         val nextConq = s.conqueredSystems + (s.currentSystemId to (s.conqueredSystems[s.currentSystemId] ?: ConqueredSystemState(s.currentSystemId)))
+                        val isApex = s.currentSystemId == "apex_throne"
+                        val winTriggered = isApex && !s.hasWonGame
                         s.copy(
                             entities = list,
                             conqueredSystems = nextConq,
-                            logs = appendLog(s.logs, "SOVEREIGNTY CLAIMED! ${s.currentSystem.name} is yours!", 0xFFF38020)
+                            credits = if (winTriggered) s.credits + 500_000_000L else s.credits,
+                            hasWonGame = if (winTriggered) true else s.hasWonGame,
+                            activeOverlay = if (winTriggered) ActiveOverlay.VICTORY else s.activeOverlay,
+                            logs = appendLog(
+                                s.logs,
+                                if (winTriggered) "VICTORY! You conquered Apex Throne and now OWN VOIDFORGE! +500,000,000 CR!"
+                                else "SOVEREIGNTY CLAIMED! ${s.currentSystem.name} is yours!",
+                                if (winTriggered) 0xFFFFD700 else 0xFFF38020
+                            )
                         )
                     } else {
                         val list = s.entities.toMutableList()
@@ -3028,7 +3038,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     },
                     distanceAu = 9.2f,
                     difficultyTier = when {
-                        sys.security <= -0.6 -> 6
+                        sys.security <= -0.65 -> 6
                         sys.security <= 0.0 -> 5
                         else -> 4
                     }
@@ -3183,14 +3193,15 @@ class GameEngine(private val saveManager: SaveStorage) {
                 )
                 if (!alreadyOwned) {
                     val defenders = when {
-                        sys.security <= -0.6 -> 5
+                        sys.security <= -0.65 -> 5
                         sys.security <= 0.0 -> 4
                         else -> 3
                     }
                     for (i in 0 until defenders) {
                         val angle = (i.toFloat() / defenders) * (PI * 2f).toFloat()
-                        val defTier = if (sys.security > 0.0 && i > 0) (site.difficultyTier - 1).coerceAtLeast(3) else site.difficultyTier
-                        list.add(createPirateRat("sov_def_${sys.id}_$i", defTier, cos(angle) * 11f, sin(angle) * 11f - 9f, rng))
+                        val isApexBoss = sys.id == "apex_throne" && i == 0
+                        val defTier = if (isApexBoss) 6 else if (sys.security > 0.0 && i > 0) (site.difficultyTier - 1).coerceAtLeast(3) else site.difficultyTier
+                        list.add(createPirateRat("sov_def_${sys.id}_$i", defTier, cos(angle) * 11f, sin(angle) * 11f - 9f, rng, isApexBoss = isApexBoss))
                     }
                 }
             }
@@ -3224,9 +3235,9 @@ class GameEngine(private val saveManager: SaveStorage) {
                     else -> {
                         // Null-Sec & Deep Null: high chance of Gatecamp + Warp Interdiction Bubble
                         val defReduction = (sov?.defenseLevel ?: 0) * 0.25f
-                        val campChance = (if (sys.security <= -0.6) 0.90f else 0.75f) - defReduction
+                        val deepNull = sys.security <= -0.65
+                        val campChance = (if (deepNull) 0.90f else 0.75f) - defReduction
                         if (rng.nextFloat() < campChance) {
-                            val deepNull = sys.security <= -0.6
                             val bubbleRad = if (deepNull) 13.5f else 11.5f
                             list.add(
                                 SpaceEntity(
@@ -3245,8 +3256,9 @@ class GameEngine(private val saveManager: SaveStorage) {
                             list.add(createPirateRat("gate_tackler_${site.id}", if (deepNull) 4 else 2, -4.0f, -5.0f, rng, isTackler = true, scram = if (deepNull) 3 else 2))
                             for (i in 1 until ratCount) {
                                 val ang = (i.toFloat() / ratCount) * (PI * 2f).toFloat()
-                                val tier = if (deepNull && i == 1) 6 else (baseTier + (i % 2)).coerceAtMost(6)
-                                list.add(createPirateRat("gate_camp_${site.id}_$i", tier, cos(ang) * 8.5f, sin(ang) * 8.5f - 8f, rng))
+                                val isApexBoss = sys.id == "apex_throne" && i == 1
+                                val tier = if (isApexBoss || (deepNull && i == 1)) 6 else (baseTier + (i % 2)).coerceAtMost(5)
+                                list.add(createPirateRat("gate_camp_${site.id}_$i", tier, cos(ang) * 8.5f, sin(ang) * 8.5f - 8f, rng, isApexBoss = isApexBoss))
                             }
                         }
                     }
@@ -3263,7 +3275,8 @@ class GameEngine(private val saveManager: SaveStorage) {
         z: Float,
         rng: Random,
         isTackler: Boolean = false,
-        scram: Int = 0
+        scram: Int = 0,
+        isApexBoss: Boolean = false
     ): SpaceEntity {
         val labelSuffix = if (isTackler) " [Tackler]" else ""
         return when (tier.coerceIn(1, 6)) {
@@ -3298,10 +3311,19 @@ class GameEngine(private val saveManager: SaveStorage) {
                 shipShapeId = 4, scramStrength = scram
             )
             else -> SpaceEntity(
-                id, "Abyssal Dreadnought$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 2.2f,
+                id, if (isApexBoss) "Voidforge Sovereign Dreadnought$labelSuffix" else "Abyssal Dreadnought$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 2.2f,
                 shield = 12_500f, maxShield = 12_500f, armor = 10_200f, maxArmor = 10_200f, hull = 8_400f, maxHull = 8_400f,
                 dps = 380f, attackRangeKm = 42f, bountyCr = 1_450_000L + rng.nextLong(350_000L), speedMs = 105f,
                 shipShapeId = 5, scramStrength = scram
+            )
+        }
+    }
+
+    fun startNewGame() {
+        updateAndPersist {
+            GameState(
+                lastActiveAtMs = System.currentTimeMillis(),
+                saveUpdatedAtMs = System.currentTimeMillis()
             )
         }
     }
