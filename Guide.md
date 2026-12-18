@@ -42,8 +42,8 @@ Log in each day to advance your 7-day escalating supply streak (credits and hang
 | :--- | :---: | :--- |
 | **Aurelia Core (Core-Sec)** | `1.0` – `0.5` | Gate & Starport **Aegis Defense Sentries**. Safe mining and early relic vaults. Moons available in all systems (`Lunar Shale`, `Selenite Crystal`). |
 | **Cinder Reach (Border-Sec)** | `0.4` – `0.1` | First gatecamps and Warp Scramblers. Conquerable Sovereignty beacons. Rich `Azurlite`, `Crimsonite`, and `Helium-3 Ice` moons. |
-| **Obsidian Expanse (Void-Sec)** | `0.0` – `-0.5` | Interdiction **Warp Disruption Bubbles** on gates, tougher pirate fleets, conquerable Sovereign hubs, and high-value `Voidstone`/`Thalassite`/`Solarite`. **No Dreadnoughts spawn at `-0.5` or higher.** |
-| **Abyssal Crown (Deep Void)** | `-0.6` – `-0.9` | **Capital Dreadnought territory.** Abyssal Dreadnoughts guard high-tier combat anomalies, Sov beacons, and Deep Void gatecamps. Final system **Apex Throne (`-0.9`)** is guarded by **Twin Dreadnoughts** and hosts massive `Abyssalite` & `Eclipse Crystal` rewards. |
+| **Obsidian Expanse (Void-Sec)** | `0.0` – `-0.6` | Interdiction **Warp Disruption Bubbles** on gates, tougher pirate fleets, conquerable Sovereign hubs, and high-value `Voidstone`/`Thalassite`/`Solarite`/`Abyssalite`. **No Dreadnoughts spawn at `-0.5` or higher.** |
+| **Abyssal Crown (Deep Void)** | `-0.7` – `-1.0` | **Capital Dreadnought territory.** Abyssal Dreadnoughts guard high-tier combat anomalies, Sov beacons, and Deep Void gatecamps. Final system **Apex Throne (`-1.0`)** is guarded by **Twin Dreadnoughts** and hosts massive `Abyssalite` & `Eclipse Crystal` rewards. |
 
 ---
 
@@ -54,7 +54,7 @@ Refining converts raw asteroid ore in your **Station Hangar -> REFINE ALL ORES**
 ### Quick Lookup: Hard-to-Find Minerals
 - **Corundum**: You **cannot** get Corundum in Helios Prime (`1.0`), because `1.0` only spawns Ferrostone and Cinderore. Travel **1–2 jumps out** inside safe Core-Sec (for example **Veridian Belt (`0.8`)**, **Kestrel Dock (`0.7`)**, **Foundry Nine (`0.6`)**, or **Amber Cross (`0.5`)**) and mine **Aurite**, **Pyroclast**, or **Veridite**, then refine them! *(Day 3 Login Bonus also gives `+3,000` Corundum.)*
 - **Xenonite**: Refined **only from Abyssalite (`280` Xenonite per 100 Abyssalite)**. You can get Abyssalite in two ways:
-  1. Mine belts in **Deep Void-Sec (`-0.6` to `-0.9`)** — specifically **Acheron Deep (`-0.7`)**, **Void Nexus (`-0.8`)**, **Sovereign's End (`-0.9`)**, or **Apex Throne (`-0.9`)**. *(Right next to Dusk Reach (`-0.4`), jump the gate directly into **Acheron Deep**!)*
+  1. Mine belts in **Void-Sec & Deep Void (`-0.6` to `-1.0`)** — specifically **Eclipse Basin (`-0.6`)**, **Acheron Deep (`-0.7`)**, **Void Nexus (`-0.8`)**, **Sovereign's End (`-0.9`)**, or **Apex Throne (`-1.0`)**. *(From Obsidian Expanse, jump directly into **Eclipse Basin (`-0.6`)** or **Acheron Deep (`-0.7`)**!)*
   2. Equip a **Xenorift Dimensional Drive** and enter **Alien Space (Xenorift)** — every rock inside Alien Space is a **Xenocrystal Cluster** (`Abyssalite`)!
 
 ### Complete Asteroid Ore & Refine Reference
@@ -131,7 +131,7 @@ Refining converts raw asteroid ore in your **Station Hangar -> REFINE ALL ORES**
   - Escape options: target and destroy the small central **Warp Disruption Bubble orb**, kill the **Gatecamp Tacklers**, engage propulsion with **`Burn Out [B]`** or **`Burn Forward [F]`**, or approach and **Crash the Jump Gate (`E`)** directly (gate crashing works even inside bubbles).
 - **Dreadnought Combat Rules**:
   - **Zero Dreadnoughts** spawn in systems with security **`1.0` through `-0.5`**.
-  - **Deep Void (`-0.6` to `-0.9`)** anomalies, Sovereignty hubs, and gatecamps deploy **Abyssal Dreadnoughts**. **Apex Throne (`-0.9`)** deploys **two Dreadnoughts**.
+  - **Deep Void (`-0.6` to `-1.0`)** anomalies, Sovereignty hubs, and gatecamps deploy **Abyssal Dreadnoughts**. **Apex Throne (`-1.0`)** deploys **two Dreadnoughts**.
   - Sub-capital ships (`Corvette` through `Battleship`) deal only **`6%` glancing damage** to enemy Dreadnoughts while taking lethal capital DPS — earn and fit your own **Aegis Sovereign Dreadnought** (`Capital Siege Lance I`) to defeat them.
 
 ---

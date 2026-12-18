@@ -9,11 +9,11 @@ Mine asteroid belts, hunt pirate anomalies, scan hidden relic vaults, deploy pas
 ## Key Features
 
 ### 23-System Connected Galaxy
-Explore **23 star systems** across **4 regions** spanning Core-Sec (`1.0` down to `0.5`), Border-Sec (`0.4` to `0.1`), Void-Sec (`0.0` to `-0.5`), and Deep Void (`-0.7` to `-1.0`):
+Explore **23 star systems** across **4 regions** spanning Core-Sec (`1.0` down to `0.5`), Border-Sec (`0.4` to `0.1`), Void-Sec (`0.0` to `-0.6`), and Deep Void (`-0.7` to `-1.0`):
 
 - **Aurelia Core** (*Core-Sec `1.0` – `0.5`*) — Safe industrial core from *Helios Prime* (`1.0`) to border systems with `1.00x`–`1.05x` regional market prices and **Aegis Gate Sentries**.
 - **Cinder Reach** (*Border-Sec `0.4` – `0.1`*) — Moon-harvesting frontier (`Lunar Shale`, `Selenite Crystal`), higher-value ores, pirate anomalies, and gatecamps (`1.08x`–`1.14x` market rate).
-- **Obsidian Expanse** (*Void-Sec `0.0` – `-0.5`*) — Conquerable systems (`isConquerable` at `<= 0.4`), **Warp Disruption Bubbles**, advanced ores, and lucrative moons (`1.18x`–`1.24x` market rate).
+- **Obsidian Expanse** (*Void-Sec `0.0` – `-0.6`*) — Conquerable systems (`isConquerable` at `<= 0.4`), **Warp Disruption Bubbles**, advanced ores (including `Abyssalite` in *Eclipse Basin*), and lucrative moons (`1.18x`–`1.24x` market rate).
 - **Abyssal Crown** (*Deep Void `-0.7` – `-1.0`*) — `Abyssalite` ore, `Eclipse Crystal` moons, `Abyssal Dreadnought` spawns, and peak regional payouts (`1.28x`–`1.35x`, capped at *Apex Throne* `-1.0`).
 
 ### Starport Safe Tether & Sanctuary in Every System

@@ -18,7 +18,7 @@ Mine asteroid belts, hunt pirate anomalies, scan hidden relic vaults, breach Ali
   - **Smooth Sculpted 3D Fleets & Skyboxes**: 10 non-blocky hull archetypes (Corvettes through Capital Dreadnoughts & Alien Xenorift vessels), per-system volumetric 3D FBM nebula clouds, twinkling starfields, PBR hulls, Starforges/Bulwarks/Sanctuaries, Jump Gates, asteroids, and ringed planets.
   - **Tactical 3D VFX**: Spinning Interdiction Disruptor orbs inside Warp Disruption Bubbles that stop incoming ships at the outer rim, hexagonal Fresnel shields, volumetric additive beams, orbiting drones, GPU particles, and warp streaks.
 - **23-System Connected Galaxy (4 Regions)**:
-  - *Aurelia Core* (Core-Sec `1.0`–`0.5`), *Cinder Reach* (Border-Sec `0.4`–`0.1`), *Obsidian Expanse* (Void-Sec `0.0`–`-0.5`), and *Abyssal Crown* (Deep Void `-0.6`–`-0.9` with Capital Dreadnoughts & twin guards in Apex Throne).
+  - *Aurelia Core* (Core-Sec `1.0`–`0.5`), *Cinder Reach* (Border-Sec `0.4`–`0.1`), *Obsidian Expanse* (Void-Sec `0.0`–`-0.6`), and *Abyssal Crown* (Deep Void `-0.7`–`-1.0` with Capital Dreadnoughts & twin guards in Apex Throne).
 - **Full Sandbox Progression**:
   - **14 Ships** (up to Capital Dreadnought), **24 Fitable Modules**, **Ship Module Vault**, **Hull Insurance**, **Alien Space (Xenorift)**, **Daily 7-Day Login Supply Drops**, **12 Asteroid Ores**, **8 Refined Minerals**, **6 Moon Ores (mineable in all 23 systems)**, **14 Concurrent Skills**, **8 Industrial Manufacturing Recipes**, and **Sovereignty Passive Tax Income**.
 - **Gatecamp Interdiction Counterplay**:
