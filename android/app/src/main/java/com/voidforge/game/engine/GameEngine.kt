@@ -1059,15 +1059,16 @@ class GameEngine(private val saveManager: SaveStorage) {
                 // Target validation for targeted modules
                 var modTarget: SpaceEntity? = null
                 when (def.category) {
-                    ModuleCategory.MINING_LASER, ModuleCategory.STRIP_MINER -> {
+                    ModuleCategory.MINING_LASER, ModuleCategory.STRIP_MINER, ModuleCategory.ICE_HARVESTING -> {
                         modTarget = entities.firstOrNull { it.id == modState.targetEntityId && it.type == EntityType.ASTEROID }
                             ?: entities.firstOrNull { it.id == selectedId && it.type == EntityType.ASTEROID && it.id in lockedIds }
                             ?: entities.firstOrNull { it.id in lockedIds && it.type == EntityType.ASTEROID }
                         if (modTarget == null) {
                             return@map modState.copy(active = false, cycleProgress = 0f, targetEntityId = null)
                         }
-                        // Continuous mining laser VFX while active
+                        // Continuous mining / cryo-harvesting beam stream VFX while active
                         val ore = modTarget.oreType ?: OreType.VELDITE
+                        val isIceBeam = def.category == ModuleCategory.ICE_HARVESTING
                         val beamId = "mine_${modState.slotIndex}"
                         beams.removeAll { it.id == beamId }
                         beams.add(
@@ -1075,8 +1076,10 @@ class GameEngine(private val saveManager: SaveStorage) {
                                 id = beamId,
                                 fromX = shipX, fromY = shipY, fromZ = shipZ,
                                 toX = modTarget.x, toY = modTarget.y, toZ = modTarget.z,
-                                r = ore.colorR, g = ore.colorG, b = ore.colorB,
-                                width = if (def.category == ModuleCategory.STRIP_MINER) 2.4f else 1.4f,
+                                r = if (isIceBeam) 0.20f else ore.colorR,
+                                g = if (isIceBeam) 0.88f else ore.colorG,
+                                b = if (isIceBeam) 1.00f else ore.colorB,
+                                width = if (isIceBeam) 2.6f else if (def.category == ModuleCategory.STRIP_MINER) 2.4f else 1.4f,
                                 isMining = true,
                                 ttl = 0.06f
                             )
@@ -1120,7 +1123,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     nextProg -= 1f
 
                     when (def.category) {
-                        ModuleCategory.MINING_LASER, ModuleCategory.STRIP_MINER -> {
+                        ModuleCategory.MINING_LASER, ModuleCategory.STRIP_MINER, ModuleCategory.ICE_HARVESTING -> {
                             val rock = modTarget
                             if (rock != null && rock.oreType != null) {
                                 val usedM3 = oreHold.entries.sumOf { (o, q) -> o.volumeM3 * q } +

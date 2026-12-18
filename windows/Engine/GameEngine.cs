@@ -1294,8 +1294,8 @@ public sealed class GameEngine
             if (!m.Active || !GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def)) continue;
             if (def.CycleSeconds <= 0f) continue;
 
-            // Continuous beam visual for active miners
-            if (def.Category == ModuleCategory.MiningLaser || def.Category == ModuleCategory.StripMiner)
+            // Continuous beam visual for active miners (Mining Lasers, Strip Miners & Ice Harvesters)
+            if (def.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.IceHarvesting)
             {
                 var rock = m.TargetEntityId != null
                     ? s.Entities.FirstOrDefault(e => e.Id == m.TargetEntityId && e.Type == EntityType.Asteroid && e.RemainingUnits > 0)
@@ -1355,12 +1355,15 @@ public sealed class GameEngine
                     continue;
                 }
 
-                // Refresh live mining beam
+                // Refresh live mining beam stream (cyan subzero beam for Cryo Harvesters)
+                bool isIceBeam = def.Category == ModuleCategory.IceHarvesting;
+                float beamR = isIceBeam ? 0.20f : (def.Category == ModuleCategory.StripMiner ? 1.0f : 0.25f);
+                float beamG = isIceBeam ? 0.88f : (def.Category == ModuleCategory.StripMiner ? 0.58f : 0.92f);
+                float beamB = isIceBeam ? 1.00f : (def.Category == ModuleCategory.StripMiner ? 0.14f : 0.72f);
+                float beamW = isIceBeam ? 0.32f : (def.Category == ModuleCategory.StripMiner ? 0.30f : 0.18f);
+
                 UpsertBeam(s, $"mine_{m.SlotIndex}", s.ShipX, s.ShipY, s.ShipZ, rock.X, rock.Y, rock.Z,
-                    def.Category == ModuleCategory.StripMiner ? 1.0f : 0.25f,
-                    def.Category == ModuleCategory.StripMiner ? 0.58f : 0.92f,
-                    def.Category == ModuleCategory.StripMiner ? 0.14f : 0.72f,
-                    def.Category == ModuleCategory.StripMiner ? 0.30f : 0.18f, true, 0.25f);
+                    beamR, beamG, beamB, beamW, true, 0.25f);
             }
 
             m.CycleProgress += dt / def.CycleSeconds;
