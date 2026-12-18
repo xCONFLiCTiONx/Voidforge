@@ -65,6 +65,7 @@ public sealed class GameHud
 
     public void Draw(int width, int height, float scale, IReadOnlyList<ProjectedEntity> projected, float fps, string gpuName)
     {
+        if (width <= 0 || height <= 0) return;
         _hudTime += ImGui.GetIO().DeltaTime;
         var s = _engine.State;
 
@@ -1202,14 +1203,19 @@ public sealed class GameHud
 
     private static void DrawToast(string msg, int width, int height, float scale)
     {
+        if (width <= 0 || height <= 0) return;
         var dl = ImGui.GetForegroundDrawList();
         var textSize = ImGui.CalcTextSize(msg);
         float padX = 20f * scale;
         float padY = 10f * scale;
         float boxW = textSize.X + padX * 2f;
         float boxH = textSize.Y + padY * 2f;
-        float cx = Math.Clamp(width * 0.5f, boxW * 0.5f + 12f, width - boxW * 0.5f - 12f);
-        float cy = Math.Clamp(height - 115f * scale, boxH * 0.5f + 12f, height - boxH * 0.5f - 12f);
+        float minX = boxW * 0.5f + 12f;
+        float maxX = width - minX;
+        float cx = minX <= maxX ? Math.Clamp(width * 0.5f, minX, maxX) : width * 0.5f;
+        float minY = boxH * 0.5f + 12f;
+        float maxY = height - minY;
+        float cy = minY <= maxY ? Math.Clamp(height - 115f * scale, minY, maxY) : height * 0.5f;
         var pMin = new Vector2(cx - boxW * 0.5f, cy - boxH * 0.5f);
         var pMax = new Vector2(cx + boxW * 0.5f, cy + boxH * 0.5f);
         float radius = 8f * scale;
