@@ -396,6 +396,7 @@ public sealed class GameState
 
     // Insurance, Login Bonus, Mining Ambush & Alien Space
     public HashSet<string> InsuredShipIds { get; set; } = new();
+    public bool AutoInsureShips { get; set; } = true;
     public string LastLoginBonusDate { get; set; } = "";
     public int LoginStreakDays { get; set; }
     public int MiningTripsUntilAmbush { get; set; } = 28;

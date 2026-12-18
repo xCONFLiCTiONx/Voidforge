@@ -61,6 +61,8 @@ class SaveManager(private val context: Context) : SaveStorage {
                 put("lastActiveAtMs", if (state.lastActiveAtMs > 0L) state.lastActiveAtMs else System.currentTimeMillis())
                 put("activeShipId", state.activeShipId)
                 put("ownedShipIds", JSONArray(state.ownedShipIds.toList()))
+                put("insuredShipIds", JSONArray(state.insuredShipIds.toList()))
+                put("autoInsureShips", state.autoInsureShips)
                 put("ownedModuleIds", JSONArray(state.ownedModuleIds))
                 put("hasWonGame", state.hasWonGame)
                 put("saveUpdatedAtMs", state.saveUpdatedAtMs)
@@ -358,6 +360,8 @@ class SaveManager(private val context: Context) : SaveStorage {
                     lastActiveAtMs = root.optLong("lastActiveAtMs", root.optLong("saveUpdatedAtMs", 0L)),
                     activeShipId = activeShipId,
                     ownedShipIds = ownedShips,
+                    insuredShipIds = readStringSet(root.optJSONArray("insuredShipIds")),
+                    autoInsureShips = root.optBoolean("autoInsureShips", true),
                     ownedModuleIds = ownedMods,
                     shipFittings = fittings,
                     oreHold = jsonToEnumMap(root.optJSONObject("oreHold")) { parseOreType(it) },

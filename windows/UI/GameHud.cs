@@ -1043,7 +1043,7 @@ public sealed class GameHud
         ModuleCategory.Microwarpdrive => new Vector4(0.30f, 0.84f, 1.00f, 1f),
         ModuleCategory.CapBattery     => new Vector4(0.98f, 0.80f, 0.24f, 1f),
         ModuleCategory.StashAnalyzer  => new Vector4(0.76f, 0.48f, 1.00f, 1f),
-        ModuleCategory.EntosisLink    => new Vector4(0.98f, 0.72f, 0.22f, 1f),
+        ModuleCategory.SectorClaimLink => new Vector4(0.98f, 0.72f, 0.22f, 1f),
         ModuleCategory.ArmorRepairer  => new Vector4(0.20f, 0.86f, 0.46f, 1f),
         ModuleCategory.MiningUpgrade  => new Vector4(0.94f, 0.66f, 0.24f, 1f),
         ModuleCategory.WeaponUpgrade  => new Vector4(0.94f, 0.36f, 0.30f, 1f),
@@ -1139,7 +1139,7 @@ public sealed class GameHud
                     new Vector2(c.X, c.Y + r * 0.28f), new Vector2(c.X - r * 0.28f, c.Y), col);
                 break;
 
-            case ModuleCategory.EntosisLink:
+            case ModuleCategory.SectorClaimLink:
                 // Sovereignty broadcast spire + signal arcs
                 dl.AddLine(new Vector2(c.X, c.Y + r * 0.85f), new Vector2(c.X, c.Y - r * 0.45f), col, t * 1.4f);
                 dl.AddCircleFilled(new Vector2(c.X, c.Y - r * 0.52f), r * 0.22f, col, 10);
@@ -1258,7 +1258,7 @@ public sealed class GameHud
         ImGui.SameLine();
         if (ImGui.Button("HIDE UI (STAY DOCKED)")) { _sound.PlayClick(0.9f); _engine.SetOverlay(ActiveOverlay.None); }
 
-        // Status strip: Home Hub badge + Hull Insurance coverage
+        // Status strip: Home Hub badge + Hull Insurance coverage & Auto-Insure Toggle
         if (isHome)
             UiTextColored(new Vector4(0.20f, 0.90f, 0.48f, 1f), $"★ CURRENT HOME HUB ({s.CurrentSystem.StationName})");
         else
@@ -1269,6 +1269,17 @@ public sealed class GameHud
         ImGui.SameLine();
         UiTextDisabled("  |  ");
         ImGui.SameLine();
+
+        bool autoIns = s.AutoInsureShips;
+        if (ImGui.Checkbox("AUTO-INSURE SHIPS (18% Fee)##autoins", ref autoIns))
+        {
+            _sound.PlayClick(1.05f);
+            _engine.ToggleAutoInsureShips();
+        }
+        ImGui.SameLine();
+        UiTextDisabled("  |  ");
+        ImGui.SameLine();
+
         if (isInsured)
         {
             UiTextColored(new Vector4(0.20f, 0.88f, 0.48f, 1f),
@@ -1282,6 +1293,18 @@ public sealed class GameHud
             {
                 _sound.PlayClick(1.15f);
                 _engine.BuyShipInsurance();
+            }
+        }
+        int uninsuredCount = s.OwnedShipIds.Count(id => id != "corvette_drifter" && !s.InsuredShipIds.Contains(id));
+        if (uninsuredCount > 0)
+        {
+            ImGui.SameLine();
+            UiTextDisabled("  |  ");
+            ImGui.SameLine();
+            if (OrangeSmallButton($"INSURE ALL ({uninsuredCount} SHIPS)##insall"))
+            {
+                _sound.PlayClick(1.15f);
+                _engine.InsureAllShips();
             }
         }
         ImGui.Separator();

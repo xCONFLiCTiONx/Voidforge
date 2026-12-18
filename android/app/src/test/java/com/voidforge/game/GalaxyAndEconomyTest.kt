@@ -97,6 +97,21 @@ class GalaxyAndEconomyTest {
     }
 
     @Test
+    fun autoInsuranceInsuresShipAutomaticallyOnPurchase() {
+        val engine = GameEngine(InMemorySaveStorage())
+        try {
+            engine.buyShip("combat_viper") // Need credits first
+            engine.updateStateDirectly { it.copy(credits = 10_000_000L, autoInsureShips = true) }
+            engine.buyShip("miner_prospector")
+            val s = engine.state.value
+            assertTrue("miner_prospector" in s.ownedShipIds)
+            assertTrue(s.isShipInsured("miner_prospector"))
+        } finally {
+            engine.shutdown()
+        }
+    }
+
+    @Test
     fun starterShipStartsWithActiveShieldAndDeployedDrones() {
         val engine = GameEngine(InMemorySaveStorage())
         try {
@@ -378,7 +393,7 @@ class GalaxyAndEconomyTest {
     fun mergeStatesNonDestructivelyCombinesResources() {
         val local = GameState(
             credits = 50_000_000L,
-            ownedShipIds = setOf("corvette_drifter", "barge_retriever"),
+            ownedShipIds = setOf("corvette_drifter", "barge_vanguard"),
             hangarMinerals = mapOf(MineralType.FERRITE to 5_000, MineralType.PYROCLITE to 1_200),
             skillLevels = SkillType.entries.associateWith { if (it == SkillType.MINING) 4 else 1 }
         )
@@ -390,7 +405,7 @@ class GalaxyAndEconomyTest {
         )
         val merged = SaveManager.mergeStates(local, remote)
         assertEquals(50_000_000L, merged.credits)
-        assertTrue("barge_retriever" in merged.ownedShipIds)
+        assertTrue("barge_vanguard" in merged.ownedShipIds)
         assertTrue("combat_leviathan" in merged.ownedShipIds)
         assertEquals(5_000, merged.hangarMinerals[MineralType.FERRITE])
         assertEquals(1_200, merged.hangarMinerals[MineralType.PYROCLITE])

@@ -133,6 +133,7 @@ public sealed class SaveManager
         public long SaveUpdatedAtMs { get; set; }
         public int SyncRevision { get; set; }
         public HashSet<string> InsuredShipIds { get; set; } = new();
+        public bool AutoInsureShips { get; set; } = true;
         public string LastLoginBonusDate { get; set; } = "";
         public int LoginStreakDays { get; set; }
         public int MiningTripsUntilAmbush { get; set; } = 28;
@@ -306,6 +307,7 @@ public sealed class SaveManager
             SaveUpdatedAtMs = payload.SaveUpdatedAtMs,
             SyncRevision = payload.SyncRevision,
             InsuredShipIds = payload.InsuredShipIds ?? new(),
+            AutoInsureShips = payload.AutoInsureShips,
             LastLoginBonusDate = payload.LastLoginBonusDate ?? "",
             LoginStreakDays = payload.LoginStreakDays,
             MiningTripsUntilAmbush = payload.MiningTripsUntilAmbush > 0 ? payload.MiningTripsUntilAmbush : 28,
@@ -428,6 +430,7 @@ public sealed class SaveManager
             ["activeShipId"] = state.ActiveShipId,
             ["ownedShipIds"] = ToStringArray(state.OwnedShipIds),
             ["insuredShipIds"] = ToStringArray(state.InsuredShipIds),
+            ["autoInsureShips"] = state.AutoInsureShips,
             ["ownedModuleIds"] = ToStringArray(state.OwnedModuleIds),
             ["saveUpdatedAtMs"] = state.SaveUpdatedAtMs > 0 ? state.SaveUpdatedAtMs : now,
             ["syncRevision"] = state.SyncRevision,
@@ -775,6 +778,7 @@ public sealed class SaveManager
                 ActiveShipId = activeShipId,
                 OwnedShipIds = ownedShips,
                 InsuredShipIds = ReadStringSet(root["insuredShipIds"]),
+                AutoInsureShips = GetBool(root["autoInsureShips"], true),
                 OwnedModuleIds = ownedMods,
                 ShipFittings = fittings,
                 OreHold = JsonToEnumMap(root["oreHold"] as JsonObject, ParseOreType),

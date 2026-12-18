@@ -837,7 +837,7 @@ fun SpaceHud(
                             ModuleCategory.AFTERBURNER, ModuleCategory.MICROWARPDRIVE -> XColors.Cyan to Icons.Rounded.Speed
                             ModuleCategory.CAP_BATTERY -> XColors.Green to Icons.Rounded.BatteryChargingFull
                             ModuleCategory.STASH_ANALYZER -> XColors.Purple to Icons.Rounded.Memory
-                            ModuleCategory.ENTOSIS_LINK -> XColors.Orange to Icons.Rounded.Flag
+                            ModuleCategory.SECTOR_CLAIM_LINK -> XColors.Orange to Icons.Rounded.Flag
                             else -> XColors.Purple to Icons.Rounded.Adjust
                         }
                         ModuleButton(

@@ -532,7 +532,7 @@ public class GalaxyAndEconomyTest
           "currentSystemId": "vanguard_zero",
           "currentSiteName": "Vanguard Null Keepstar",
           "flightMode": "MANUAL_FORWARD",
-          "ownedShipIds": ["corvette_drifter", "barge_retriever"],
+          "ownedShipIds": ["corvette_drifter", "barge_vanguard"],
           "oreHold": { "VELDSPAR": 120, "MERCOXIT": 15 },
           "hangarMinerals": { "TRITANIUM": 5000, "MORPHITE": 42 },
           "skillLevels": { "STRIP_MINING": 4, "MOON_HARVESTING": 3 },
@@ -564,7 +564,7 @@ public class GalaxyAndEconomyTest
 
         var merged = SaveManager.MergeStates(parsed, other);
         Assert.Equal(50_000_000L, merged.Credits);
-        Assert.Contains("barge_retriever", merged.OwnedShipIds);
+        Assert.Contains("barge_vanguard", merged.OwnedShipIds);
         Assert.Contains("combat_leviathan", merged.OwnedShipIds);
         Assert.Equal(5000, merged.HangarMinerals[MineralType.Ferrite]);
         Assert.Equal(900, merged.HangarMinerals[MineralType.Pyroclite]);
@@ -685,6 +685,20 @@ public class GalaxyAndEconomyTest
         long expectedPayout = (long)Math.Round(GameCatalog.ModuleById["ab_mk1"].Price * 0.70);
         engine.SellVaultModule("ab_mk1");
         Assert.Equal(beforeSell + expectedPayout, s.Credits);
+    }
+
+    [Fact]
+    public void AutoInsurance_InsuresShipAutomaticallyOnPurchase()
+    {
+        var engine = new GameEngine(persistToDisk: false);
+        var s = engine.State;
+        s.Credits = 10_000_000L;
+        s.AutoInsureShips = true;
+
+        engine.BuyShip("combat_viper");
+        Assert.Contains("combat_viper", s.OwnedShipIds);
+        Assert.True(engine.IsShipInsured("combat_viper"));
+        Assert.Equal(10_000_000L - 450_000L - 81_000L, s.Credits);
     }
 
     [Fact]

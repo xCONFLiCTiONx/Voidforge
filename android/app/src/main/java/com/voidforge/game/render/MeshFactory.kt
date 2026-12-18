@@ -481,6 +481,112 @@ object MeshFactory {
             )
         }
 
+        fun addBeveledArmorPlate(
+            cx: Float, cy: Float, cz: Float,
+            sx: Float, sy: Float, sz: Float,
+            bevel: Float = 0.03f,
+            r: Float, g: Float, b: Float, em: Float = 0f,
+            rotX: Float = 0f, rotY: Float = 0f, rotZ: Float = 0f
+        ) {
+            val hx = sx * 0.5f; val hy = sy * 0.5f; val hz = sz * 0.5f
+            val bx = bevel.coerceAtMost(hx * 0.4f); val by = bevel.coerceAtMost(hy * 0.4f); val bz = bevel.coerceAtMost(hz * 0.4f)
+            fun xf(lx: Float, ly: Float, lz: Float): Triple<Float, Float, Float> {
+                var x = lx; var y = ly; var z = lz
+                if (rotX != 0f) { val c = cos(rotX); val s = sin(rotX); val ny = y * c - z * s; val nz = y * s + z * c; y = ny; z = nz }
+                if (rotY != 0f) { val c = cos(rotY); val s = sin(rotY); val nx = x * c + z * s; val nz = -x * s + z * c; x = nx; z = nz }
+                if (rotZ != 0f) { val c = cos(rotZ); val s = sin(rotZ); val nx = x * c - y * s; val ny = x * s + y * c; x = nx; y = ny }
+                return Triple(cx + x, cy + y, cz + z)
+            }
+            val t0 = xf(-hx + bx, hy, -hz + bz)
+            val t1 = xf( hx - bx, hy, -hz + bz)
+            val t2 = xf( hx - bx, hy,  hz - bz)
+            val t3 = xf(-hx + bx, hy,  hz - bz)
+            addQuadV(t0, t1, t2, t3, r, g, b, em)
+            val b0 = xf(-hx, hy - by, -hz); val b1 = xf( hx, hy - by, -hz)
+            val b2 = xf( hx, hy - by,  hz); val b3 = xf(-hx, hy - by,  hz)
+            addQuadV(t0, t1, b1, b0, r * 0.7f, g * 0.7f, b * 0.7f, em)
+            addQuadV(t1, t2, b2, b1, r * 0.7f, g * 0.7f, b * 0.7f, em)
+            addQuadV(t2, t3, b3, b2, r * 0.7f, g * 0.7f, b * 0.7f, em)
+            addQuadV(t3, t0, b0, b3, r * 0.7f, g * 0.7f, b * 0.7f, em)
+            val d0 = xf(-hx, -hy, -hz); val d1 = xf( hx, -hy, -hz)
+            val d2 = xf( hx, -hy,  hz); val d3 = xf(-hx, -hy,  hz)
+            addQuadV(b0, b1, d1, d0, r, g, b, em)
+            addQuadV(b1, b2, d2, d1, r, g, b, em)
+            addQuadV(b2, b3, d3, d2, r, g, b, em)
+            addQuadV(b3, b0, d0, d3, r, g, b, em)
+            addQuadV(d0, d3, d2, d1, r * 0.6f, g * 0.6f, b * 0.6f, em)
+        }
+
+        fun addDetailedEngine(
+            cx: Float, cy: Float, cz: Float,
+            radius: Float, length: Float,
+            hullR: Float, hullG: Float, hullB: Float,
+            glowR: Float, glowG: Float, glowB: Float, glowEm: Float = 1.85f
+        ) {
+            val halfL = length * 0.5f
+            val zBack = cz - halfL
+            addSmoothAeroHull(
+                listOf(
+                    AeroStation(zBack, radius * 0.85f, radius * 0.85f, cy),
+                    AeroStation(zBack + length * 0.2f, radius * 1.05f, radius * 1.05f, cy),
+                    AeroStation(cz + halfL - length * 0.1f, radius * 1.00f, radius * 1.00f, cy),
+                    AeroStation(cz + halfL, radius * 0.75f, radius * 0.75f, cy)
+                ),
+                hullR, hullG, hullB, segs = 24
+            )
+            addCylinderZ(cx, cy, zBack, zBack + length * 0.6f, radius * 0.78f, radius * 0.70f, 20, hullR * 0.4f, hullG * 0.4f, hullB * 0.4f)
+            addSmoothTorusXZ(cx, cy, zBack + 0.08f, radius * 0.55f, radius * 0.08f, 20, 8, glowR, glowG, glowB, em = 1.4f)
+            addSmoothCanopy(cx, cy, zBack + 0.02f, radius * 0.68f, radius * 0.68f, 0.05f, glowR, glowG, glowB, glowEm, stacks = 8, slices = 18)
+        }
+
+        fun addDetailedTurret(
+            cx: Float, cy: Float, cz: Float,
+            scale: Float = 1f,
+            r: Float, g: Float, b: Float
+        ) {
+            addCylinderY(cx, cy + 0.02f * scale, cy + 0.06f * scale, cz, 0.22f * scale, 0.20f * scale, 12, r * 0.6f, g * 0.6f, b * 0.6f)
+            addSmoothCanopy(cx, cy + 0.09f * scale, cz, 0.18f * scale, 0.10f * scale, 0.20f * scale, r, g, b, 0f, stacks = 10, slices = 16)
+            addSmoothCanopy(cx, cy + 0.15f * scale, cz + 0.08f * scale, 0.06f * scale, 0.03f * scale, 0.04f * scale, 0.24f, 0.90f, 1.00f, 1.6f, stacks = 6, slices = 12)
+            for (side in listOf(-1f, 1f)) {
+                val bx = cx + side * 0.06f * scale
+                val by = cy + 0.09f * scale
+                val bz = cz + 0.18f * scale
+                addCylinderZ(bx, by, bz, bz + 0.32f * scale, 0.024f * scale, 0.020f * scale, 10, r * 0.4f, g * 0.4f, b * 0.4f)
+                addSmoothTorusXZ(bx, by, bz + 0.30f * scale, 0.028f * scale, 0.008f * scale, 10, 6, 0.24f, 0.90f, 1.00f, em = 1.3f)
+            }
+        }
+
+        fun addStructuralTruss(
+            sx: Float, sy: Float, sz: Float,
+            ex: Float, ey: Float, ez: Float,
+            width: Float = 0.04f,
+            r: Float, g: Float, b: Float
+        ) {
+            val dx = ex - sx; val dy = ey - sy; val dz = ez - sz
+            val len = sqrt(dx * dx + dy * dy + dz * dz)
+            if (len < 1e-4f) return
+            val mx = (sx + ex) * 0.5f; val my = (sy + ey) * 0.5f; val mz = (sz + ez) * 0.5f
+            val yaw = atan2(dx, dz)
+            val pitch = -asin((dy / len).coerceIn(-1f, 1f))
+            addRotatedBox(mx, my, mz, width, width, len * 0.5f, rotX = pitch, rotY = yaw, r = r, g = g, b = b)
+        }
+
+        fun addPressurizedOreTank(
+            cx: Float, cy: Float, cz: Float,
+            radius: Float, length: Float,
+            hullR: Float, hullG: Float, hullB: Float,
+            glowR: Float = 1.00f, glowG: Float = 0.68f, glowB: Float = 0.16f
+        ) {
+            val halfL = length * 0.5f
+            addCylinderZ(cx, cy, cz - halfL, cz + halfL, radius, radius, 20, hullR, hullG, hullB)
+            addSmoothCanopy(cx, cy, cz + halfL, radius, radius, radius * 0.45f, hullR, hullG, hullB, 0f, stacks = 8, slices = 16)
+            addSmoothCanopy(cx, cy, cz - halfL, radius, radius, radius * 0.45f, hullR, hullG, hullB, 0f, stacks = 8, slices = 16)
+            for (z in listOf(-halfL * 0.6f, 0f, halfL * 0.6f)) {
+                addSmoothTorusXZ(cx, cy, cz + z, radius * 1.02f, 0.025f, 20, 8, hullR * 0.6f, hullG * 0.6f, hullB * 0.6f)
+            }
+            addRotatedBox(cx, cy + radius * 0.98f, cz, radius * 0.15f, 0.015f, halfL * 0.8f, r = glowR, g = glowG, b = glowB, em = 1.6f)
+        }
+
         /**
          * Builds the mesh while computing crease-angle-aware smooth vertex normals
          * across shared positions so curved surfaces shade without polygonal facets.
@@ -566,7 +672,7 @@ object MeshFactory {
     }
 
     /**
-     * Monumental Upwell-style space cathedral Citadel:
+     * Monumental Voidforge space cathedral Citadel:
      * 32-segment smooth curved S-profile core tiers, smooth curved docking wings,
      * lower glowing plasma reactor keel, and soaring antenna command spire.
      */
@@ -799,23 +905,23 @@ object MeshFactory {
                 mb.addEngineNacelle(0.18f, 0f, -1.12f, -0.88f, 0.115f, hullDark, cyan, 1.75f)
             }
             4 -> {
-                // Cruiser / Battlecruiser - layered aerodynamic warship
+                // Cruiser / Battlecruiser (Corsair / Bastion) - sleek trident battlecruiser
                 mb.addSmoothAeroHull(
                     listOf(
-                        AeroStation(-1.14f, 0.36f, 0.24f, 0.19f),
-                        AeroStation(-0.38f, 0.50f, 0.29f, 0.23f),
-                        AeroStation(0.52f, 0.36f, 0.22f, 0.17f),
-                        AeroStation(1.54f, 0.09f, 0.07f, 0.06f, -0.02f)
+                        AeroStation(-1.20f, 0.38f, 0.22f, 0.18f),
+                        AeroStation(-0.40f, 0.52f, 0.28f, 0.22f),
+                        AeroStation(0.45f, 0.40f, 0.21f, 0.16f),
+                        AeroStation(1.40f, 0.10f, 0.06f, 0.05f, -0.02f)
                     ),
-                    hullLight.first, hullLight.second, hullLight.third, sharpness = 0.72f
+                    hullMid.first, hullMid.second, hullMid.third, sharpness = 0.72f
                 )
                 for (side in listOf(-1f, 1f)) {
                     mb.addAirfoilWing(side, 0.36f, 0.24f, -0.80f, 0f, 0.06f, 1.18f, -0.26f, -0.98f, -0.04f, 0.018f, hullDark.first, hullDark.second, hullDark.third)
+                    mb.addDetailedTurret(side * 0.28f, 0.18f, 0.30f, 0.85f, hullLight.first, hullLight.second, hullLight.third)
                 }
-                mb.addSmoothCanopy(0f, 0.28f, -0.18f, 0.17f, 0.09f, 0.30f, cyan.first, cyan.second, cyan.third, 1.65f)
-                mb.addCylinderZ(0f, 0.23f, 0.18f, 0.85f, 0.032f, 0.022f, 10, amber.first, amber.second, amber.third, 1.3f)
+                mb.addSmoothCanopy(0f, 0.28f, -0.10f, 0.15f, 0.08f, 0.26f, cyan.first, cyan.second, cyan.third, 1.65f)
                 for (tx in listOf(-0.26f, 0f, 0.26f)) {
-                    mb.addEngineNacelle(tx, 0f, -1.24f, -0.98f, 0.12f, hullDark, cyan, 1.75f)
+                    mb.addDetailedEngine(tx, 0f, -1.15f, 0.15f, 0.55f, hullDark.first, hullDark.second, hullDark.third, cyan.first, cyan.second, cyan.third, 1.8f)
                 }
             }
             5 -> {
@@ -1014,7 +1120,7 @@ object MeshFactory {
                 }
             }
             else -> {
-                // 3, 10 or default: Pirate Raider / Frigate - Claw Interceptor
+                // 3, 10 or default: Pirate Raider / Frigate - Double-Pronged Raider
                 val scale = 1.0f
                 mb.addSmoothAeroHull(
                     listOf(

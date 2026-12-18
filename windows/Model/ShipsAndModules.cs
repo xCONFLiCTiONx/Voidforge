@@ -36,7 +36,7 @@ public enum ModuleCategory
     MiningUpgrade,
     WeaponUpgrade,
     WarpStabilizer,
-    EntosisLink,
+    SectorClaimLink,
     AutoLoot,
     RiftDrive
 }
@@ -161,7 +161,7 @@ public static class GameCatalog
         new("analyzer_mk1", "Relic & Data Analyzer", "ANLZ", ModuleSlotType.Mid, ModuleCategory.StashAnalyzer,
             95_000L, 5.0f, 18f, 18f, 1.5f, false,
             "Boosts stash decryption speed and rare drop chance."),
-        new("entosis_mk1", "Sector Claim Link", "CLM", ModuleSlotType.Mid, ModuleCategory.EntosisLink,
+        new("claim_link_mk1", "Sector Claim Link", "CLM", ModuleSlotType.Mid, ModuleCategory.SectorClaimLink,
             2_500_000L, 10.0f, 35f, 25f, 2.0f, false,
             "Doubles Border-Sec & Void-Sec sector capture speed on cleared beacons."),
 
@@ -252,15 +252,15 @@ public static class GameCatalog
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 580_000, [MineralType.Pyroclite] = 145_000, [MineralType.Corundum] = 43_000, [MineralType.Cryolite] = 15_000, [MineralType.Nebulite] = 4_000 },
             "Versatile combat cruiser capable of clearing Border-Sec & early Void-Sec anomalies.", 3.6f, 0),
 
-        new("barge_retriever", "Vanguard Harvester", ShipClass.MiningBarge, 68_000_000L,
+        new("barge_vanguard", "Vanguard Harvester", ShipClass.MiningBarge, 68_000_000L,
             8_500f, 6_800f, 5_800f, 1_650f, 30f, 160f, 3.0f, 52_000.0, 5, 3, 4, 3, 5, 135f, 0f, 0f, 2,
             new[] { "strip_mk1", "strip_mk1", "strip_mk1", "shield_mk2", "auto_loot_mk1", "cap_mk1", "ab_mk1", "mlu_mk2", "mlu_mk2" },
-            new Dictionary<MineralType, int> { [MineralType.Ferrite] = 1_300_000, [MineralType.Pyroclite] = 350_000, [MineralType.Corundum] = 102_000, [MineralType.Cryolite] = 38_000, [MineralType.Nebulite] = 11_800, [MineralType.Aetherium] = 2_900 },
+            new Dictionary<MineralType, int> { [MineralType.Ferrite] = 1_300_000, [MineralType.Pyroclite] = 350_000, [MineralType.Corundum] = 102_000, [MineralType.Cryolite] = 38_000, [MineralType.Nebulite] = 16_000, [MineralType.Aetherium] = 2_900 },
             "Heavy Border/Void-Sec harvest barge with triple Plasma Bores, 5 combat drones, and a 52,000 m3 hold.", 4.2f, 0),
 
         new("combat_bastion", "Bastion", ShipClass.Battlecruiser, 85_000_000L,
             11_500f, 9_400f, 8_200f, 2_200f, 32f, 215f, 3.1f, 650.0, 6, 5, 4, 4, 5, 0f, 85f, 0f, 4,
-            new[] { "missile_mk2", "missile_mk2", "missile_mk2", "rail_mk2", "rail_mk2", "shield_mk2", "cap_mk1", "entosis_mk1", "ab_mk1", "dmg_mk1", "dmg_mk1" },
+            new[] { "missile_mk2", "missile_mk2", "missile_mk2", "rail_mk2", "rail_mk2", "shield_mk2", "cap_mk1", "claim_link_mk1", "ab_mk1", "dmg_mk1", "dmg_mk1" },
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 1_600_000, [MineralType.Pyroclite] = 420_000, [MineralType.Corundum] = 128_000, [MineralType.Cryolite] = 46_000, [MineralType.Nebulite] = 14_500, [MineralType.Aetherium] = 4_100 },
             "Frontline Void-Sec battlecruiser engineered for ratting and sector conquest.", 4.8f, 0),
 
@@ -272,13 +272,13 @@ public static class GameCatalog
 
         new("combat_leviathan", "Colossus", ShipClass.Battleship, 420_000_000L,
             34_000f, 28_000f, 24_000f, 5_400f, 32f, 165f, 2.6f, 1_500.0, 6, 6, 4, 5, 6, 0f, 165f, 0f, 5,
-            new[] { "tachyon_mk3", "tachyon_mk3", "tachyon_mk3", "missile_mk2", "missile_mk2", "missile_mk2", "shield_mk2", "shield_mk2", "cap_mk1", "entosis_mk1", "dmg_mk1", "dmg_mk1", "dmg_mk1" },
+            new[] { "tachyon_mk3", "tachyon_mk3", "tachyon_mk3", "missile_mk2", "missile_mk2", "missile_mk2", "shield_mk2", "shield_mk2", "cap_mk1", "claim_link_mk1", "dmg_mk1", "dmg_mk1", "dmg_mk1" },
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 6_200_000, [MineralType.Pyroclite] = 1_800_000, [MineralType.Corundum] = 525_000, [MineralType.Cryolite] = 190_000, [MineralType.Nebulite] = 60_000, [MineralType.Aetherium] = 17_500, [MineralType.Astralite] = 6_700, [MineralType.Xenonite] = 920 },
             "Flagship battleship built for heavy Void-Sec fleets, gatecamps, and conquest. Cannot pierce Dreadnought capital armor solo.", 5.8f, 1),
 
         new("dread_sovereign", "Aegis Sovereign", ShipClass.Dreadnought, 1_850_000_000L,
             145_000f, 125_000f, 105_000f, 18_000f, 38f, 118f, 2.2f, 2_800.0, 7, 7, 5, 6, 8, 0f, 240f, 0f, 8,
-            new[] { "capital_siege_mk1", "capital_siege_mk1", "capital_siege_mk1", "tachyon_mk3", "tachyon_mk3", "missile_mk2", "missile_mk2", "shield_mk2", "shield_mk2", "cap_mk1", "cap_mk1", "entosis_mk1", "dmg_mk1", "dmg_mk1", "dmg_mk1", "wcs_mk2" },
+            new[] { "capital_siege_mk1", "capital_siege_mk1", "capital_siege_mk1", "tachyon_mk3", "tachyon_mk3", "missile_mk2", "missile_mk2", "shield_mk2", "shield_mk2", "cap_mk1", "cap_mk1", "claim_link_mk1", "dmg_mk1", "dmg_mk1", "dmg_mk1", "wcs_mk2" },
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 27_000_000, [MineralType.Pyroclite] = 7_000_000, [MineralType.Corundum] = 2_200_000, [MineralType.Cryolite] = 800_000, [MineralType.Nebulite] = 270_000, [MineralType.Aetherium] = 80_000, [MineralType.Astralite] = 30_000, [MineralType.Xenonite] = 5_500 },
             "Apex Capital Dreadnought armed with Siege Lances. Required to destroy -0.6 to -0.9 Dreadnoughts and Apex Throne's twin capital guards.", 7.5f, 4),
     };

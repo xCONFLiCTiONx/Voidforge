@@ -285,7 +285,9 @@ data class GameState(
     val lastActiveAtMs: Long = 0L,
     val offlineSummary: OfflineProgressSummary? = null,
 
-    // Wealth, Logs, UI & Cloud Sync
+    // Wealth, Logs, UI, Insurance & Cloud Sync
+    val insuredShipIds: Set<String> = emptySet(),
+    val autoInsureShips: Boolean = true,
     val wealth: WealthStats = WealthStats(),
     val settings: GameSettings = GameSettings(),
     val logs: List<CombatLogEntry> = emptyList(),
@@ -301,6 +303,18 @@ data class GameState(
     val activeShip: ShipDef get() = GameCatalog.shipById[activeShipId] ?: GameCatalog.ships.first()
     val currentSystem: StarSystemDef get() = GalaxyMap.systemById[currentSystemId] ?: GalaxyMap.systems.first()
     val activeTraining: SkillTrainingState? get() = activeTrainings.firstOrNull()
+
+    fun getInsuranceCost(shipId: String? = null): Long {
+        val id = shipId ?: activeShipId
+        if (id == "corvette_drifter") return 0L
+        val ship = GameCatalog.shipById[id] ?: return 0L
+        return maxOf(25_000L, Math.round(ship.price * 0.18))
+    }
+
+    fun isShipInsured(shipId: String? = null): Boolean {
+        val id = shipId ?: activeShipId
+        return id == "corvette_drifter" || id in insuredShipIds
+    }
 
     fun maxConcurrentSkillTrainings(): Int =
         (skillLevels[SkillType.NEURAL_MULTITASKING] ?: 1).coerceIn(1, 5)

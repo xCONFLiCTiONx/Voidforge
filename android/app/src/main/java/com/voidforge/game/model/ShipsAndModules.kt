@@ -31,7 +31,7 @@ enum class ModuleCategory {
     MINING_UPGRADE,
     WEAPON_UPGRADE,
     WARP_STABILIZER,
-    ENTOSIS_LINK
+    SECTOR_CLAIM_LINK
 }
 
 data class ModuleDef(
@@ -163,7 +163,7 @@ object GameCatalog {
             description = "Boosts stash decryption speed and rare drop chance."
         ),
         ModuleDef(
-            "entosis_mk1", "Sector Claim Link", "CLM", ModuleSlotType.MID, ModuleCategory.ENTOSIS_LINK,
+            "claim_link_mk1", "Sector Claim Link", "CLM", ModuleSlotType.MID, ModuleCategory.SECTOR_CLAIM_LINK,
             price = 2_500_000L, cycleSeconds = 10.0f, capCost = 35f, rangeKm = 25f, powerValue = 2.0f,
             description = "Doubles Border-Sec & Void-Sec sector capture speed on cleared beacons."
         ),
@@ -303,13 +303,13 @@ object GameCatalog {
             alignTimeSec = 3.6f
         ),
         ShipDef(
-            id = "barge_retriever", name = "Vanguard Harvester", shipClass = ShipClass.MINING_BARGE,
+            id = "barge_vanguard", name = "Vanguard Harvester", shipClass = ShipClass.MINING_BARGE,
             price = 68_000_000L, maxShield = 8_500f, maxArmor = 6_800f, maxHull = 5_800f,
             maxCap = 1_650f, capRechargeSec = 30f, maxSpeedMs = 160f, warpSpeedAu = 3.0f,
             oreHoldM3 = 52_000.0, maxTargets = 5, highSlots = 3, midSlots = 4, lowSlots = 3,
             droneBandwidth = 5, miningBonusPct = 135f, hullShapeId = 2,
             defaultModules = listOf("strip_mk1", "strip_mk1", "strip_mk1", "shield_mk2", "auto_loot_mk1", "cap_mk1", "ab_mk1", "mlu_mk2", "mlu_mk2"),
-            mineralBuildCost = mapOf(MineralType.FERRITE to 1_800_000, MineralType.PYROCLITE to 480_000, MineralType.CORUNDUM to 140_000, MineralType.CRYOLITE to 52_000, MineralType.NEBULITE to 16_000, MineralType.AETHERIUM to 3_800),
+            mineralBuildCost = mapOf(MineralType.FERRITE to 1_800_000, MineralType.PYROCLITE to 480_000, MineralType.CORUNDUM to 140_000, MineralType.CRYOLITE to 52_000, MineralType.NEBULITE to 16_000, MineralType.AETHERIUM to 2_900),
             description = "Heavy Border/Void-Sec harvest barge with triple Plasma Bores, 5 combat drones, and a 52,000 m³ hold.",
             alignTimeSec = 4.2f
         ),
@@ -319,7 +319,7 @@ object GameCatalog {
             maxCap = 2_200f, capRechargeSec = 32f, maxSpeedMs = 215f, warpSpeedAu = 3.1f,
             oreHoldM3 = 650.0, maxTargets = 6, highSlots = 5, midSlots = 4, lowSlots = 4,
             droneBandwidth = 5, combatBonusPct = 85f, hullShapeId = 4,
-            defaultModules = listOf("missile_mk2", "missile_mk2", "missile_mk2", "rail_mk2", "rail_mk2", "shield_mk2", "cap_mk1", "entosis_mk1", "ab_mk1", "dmg_mk1", "dmg_mk1"),
+            defaultModules = listOf("missile_mk2", "missile_mk2", "missile_mk2", "rail_mk2", "rail_mk2", "shield_mk2", "cap_mk1", "claim_link_mk1", "ab_mk1", "dmg_mk1", "dmg_mk1"),
             mineralBuildCost = mapOf(MineralType.FERRITE to 2_400_000, MineralType.PYROCLITE to 620_000, MineralType.CORUNDUM to 190_000, MineralType.CRYOLITE to 68_000, MineralType.NEBULITE to 22_000, MineralType.AETHERIUM to 6_200),
             description = "Frontline Void-Sec battlecruiser engineered for ratting and sector conquest.",
             alignTimeSec = 4.8f
@@ -341,7 +341,7 @@ object GameCatalog {
             maxCap = 5_400f, capRechargeSec = 32f, maxSpeedMs = 165f, warpSpeedAu = 2.6f,
             oreHoldM3 = 1_500.0, maxTargets = 6, highSlots = 6, midSlots = 4, lowSlots = 5,
             droneBandwidth = 6, combatBonusPct = 165f, hullShapeId = 5,
-            defaultModules = listOf("tachyon_mk3", "tachyon_mk3", "tachyon_mk3", "missile_mk2", "missile_mk2", "missile_mk2", "shield_mk2", "shield_mk2", "cap_mk1", "entosis_mk1", "dmg_mk1", "dmg_mk1", "dmg_mk1"),
+            defaultModules = listOf("tachyon_mk3", "tachyon_mk3", "tachyon_mk3", "missile_mk2", "missile_mk2", "missile_mk2", "shield_mk2", "shield_mk2", "cap_mk1", "claim_link_mk1", "dmg_mk1", "dmg_mk1", "dmg_mk1"),
             mineralBuildCost = mapOf(MineralType.FERRITE to 10_000_000, MineralType.PYROCLITE to 2_900_000, MineralType.CORUNDUM to 850_000, MineralType.CRYOLITE to 310_000, MineralType.NEBULITE to 98_000, MineralType.AETHERIUM to 28_000, MineralType.ASTRALITE to 11_000, MineralType.XENONITE to 1_500),
             description = "Sovereign-class flagship battleship built to crush Deep Void dreadnoughts, break gatecamps, and conquer sectors.",
             alignTimeSec = 5.8f, baseWarpStability = 1

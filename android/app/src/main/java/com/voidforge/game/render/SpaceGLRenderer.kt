@@ -905,18 +905,18 @@ class SpaceGLRenderer(
             )
         }
 
-        // 6b2. Hexagonal Energy Shield Shell around Player Ship (subtle idle shimmer, bright hex ripple on hit)
+        // 6b2. Conformal Hexagonal Energy Shield Shell around Player Ship Hull
         val shieldBoosterOn = state.modules.any {
             it.active && GameCatalog.moduleById[it.moduleId]?.category == ModuleCategory.SHIELD_BOOSTER
         }
         if (state.shield > 1f && !isWarping && !isJumping && (shieldBoosterOn || state.shield < state.maxShield * 0.99f)) {
             val takingHits = state.shield < state.maxShield * 0.98f
             val shieldAlpha = if (takingHits) (0.34f + 0.15f * sin(timeSec * 8f)) else (0.07f + 0.025f * sin(timeSec * 2.2f))
-            val shieldR = shipScale * 1.46f
+            val shieldScale = shipScale * 1.035f
             drawFxMesh(
-                mesh = sphereMesh,
+                mesh = shipMesh,
                 x = renderShipX, y = renderShipY, z = renderShipZ,
-                scaleX = shieldR, scaleY = shieldR * 0.64f, scaleZ = shieldR * 1.14f,
+                scaleX = shieldScale, scaleY = shieldScale, scaleZ = shieldScale,
                 rotY = renderShipYaw,
                 r = 0.22f, g = 0.86f, b = 1.00f,
                 alpha = shieldAlpha, mode = 5, timeSec = timeSec,

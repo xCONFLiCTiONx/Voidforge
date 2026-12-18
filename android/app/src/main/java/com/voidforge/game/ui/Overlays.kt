@@ -569,6 +569,31 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                     modifier = Modifier.fillMaxSize().padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    item {
+                        TacticalGlassSurface(
+                            cornerRadius = 10.dp,
+                            accentColor = if (state.autoInsureShips) XColors.Green else null
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("AUTO-INSURE NEW SHIPS (18% HULL COST)", color = XColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("Automatically insures hull coverage upon purchase or manufacturing", color = XColors.TextMuted, fontSize = 8.5.sp)
+                                }
+                                Switch(
+                                    checked = state.autoInsureShips,
+                                    onCheckedChange = { engine.toggleAutoInsureShips() },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = XColors.Green,
+                                        checkedTrackColor = XColors.GreenTint
+                                    )
+                                )
+                            }
+                        }
+                    }
                     items(GameCatalog.ships) { ship ->
                         val owned = ship.id in state.ownedShipIds
                         val active = ship.id == state.activeShipId

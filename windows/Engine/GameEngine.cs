@@ -2287,9 +2287,9 @@ public sealed class GameEngine
                     }
                     if (dist <= 22f)
                     {
-                        bool hasEntosis = s.Modules.Any(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.EntosisLink);
+                        bool hasClaimLink = s.Modules.Any(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.SectorClaimLink);
                         float sovSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Sovereignty, 1) - 1) * 0.15f;
-                        e.CrackProgress = Math.Min(1f, e.CrackProgress + (hasEntosis ? 0.50f : 0.25f) * sovSkill);
+                        e.CrackProgress = Math.Min(1f, e.CrackProgress + (hasClaimLink ? 0.50f : 0.25f) * sovSkill);
                         UpsertBeam(s, "sov_beam", s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z, 0.96f, 0.50f, 0.12f, 0.28f, true, 0.9f);
                         if (e.CrackProgress >= 1f)
                         {
@@ -2828,6 +2828,54 @@ public sealed class GameEngine
     {
         var id = shipId ?? State.ActiveShipId;
         return id == "corvette_drifter" || State.InsuredShipIds.Contains(id);
+    }
+
+    public void ToggleAutoInsureShips()
+    {
+        lock (_lock)
+        {
+            State.AutoInsureShips = !State.AutoInsureShips;
+            AppendLog(State.AutoInsureShips ? "Auto-Insurance enabled for future ship purchases." : "Auto-Insurance disabled.", 0xFF22C55E);
+            ShowToast(State.AutoInsureShips ? "Auto-Insure Ships: ON" : "Auto-Insure Ships: OFF");
+            _dirty = true;
+            _saveManager.Save(State);
+        }
+    }
+
+    public void InsureAllShips()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            int count = 0;
+            long totalCost = 0L;
+            foreach (var id in s.OwnedShipIds)
+            {
+                if (id == "corvette_drifter" || s.InsuredShipIds.Contains(id)) continue;
+                if (GameCatalog.ShipById.TryGetValue(id, out var ship))
+                {
+                    long cost = Math.Max(25_000L, (long)Math.Round(ship.Price * 0.18));
+                    if (s.Credits >= cost)
+                    {
+                        s.Credits -= cost;
+                        s.InsuredShipIds.Add(id);
+                        totalCost += cost;
+                        count++;
+                    }
+                }
+            }
+            if (count > 0)
+            {
+                AppendLog($"Insured {count} ship(s) for {FormatCr(totalCost)}.", 0xFF22C55E);
+                ShowToast($"Insured {count} ship(s)!");
+                _dirty = true;
+                _saveManager.Save(s);
+            }
+            else
+            {
+                ShowToast("No uninsured ships could be insured.");
+            }
+        }
     }
 
     public void BuyShipInsurance(string? shipId = null)
@@ -3509,8 +3557,30 @@ public sealed class GameEngine
             s.OwnedShipIds.Add(shipId);
             s.ShipFittings[shipId] = ship.DefaultModules.ToList();
             SwitchShipInternal(s, shipId);
-            AppendLog($"Purchased and boarded {ship.Name}!", 0xFFFAAD3F);
+
+            long insCost = Math.Max(25_000L, (long)Math.Round(ship.Price * 0.18));
+            if (s.AutoInsureShips && shipId != "corvette_drifter" && !s.InsuredShipIds.Contains(shipId))
+            {
+                if (s.Credits >= insCost)
+                {
+                    s.Credits -= insCost;
+                    s.InsuredShipIds.Add(shipId);
+                    AppendLog($"Purchased and auto-insured {ship.Name} (Hull Coverage: {FormatCr(insCost)})!", 0xFF22C55E);
+                    ShowToast($"Purchased & Auto-Insured {ship.Name}!");
+                }
+                else
+                {
+                    AppendLog($"Purchased {ship.Name}! (Insufficient credits for auto-insurance: need {FormatCr(insCost)}).", 0xFFFAAD3F);
+                    ShowToast($"Purchased {ship.Name}! (Auto-Insure: Insufficient Cr)");
+                }
+            }
+            else
+            {
+                AppendLog($"Purchased and boarded {ship.Name}!", 0xFFFAAD3F);
+                ShowToast($"Boarded {ship.Name}!");
+            }
             _dirty = true;
+            _saveManager.Save(s);
         }
     }
 
@@ -3534,8 +3604,30 @@ public sealed class GameEngine
             s.OwnedShipIds.Add(shipId);
             s.ShipFittings[shipId] = ship.DefaultModules.ToList();
             SwitchShipInternal(s, shipId);
-            AppendLog($"Manufactured {ship.Name} from refined minerals!", 0xFF22C55E);
+
+            long insCost = Math.Max(25_000L, (long)Math.Round(ship.Price * 0.18));
+            if (s.AutoInsureShips && shipId != "corvette_drifter" && !s.InsuredShipIds.Contains(shipId))
+            {
+                if (s.Credits >= insCost)
+                {
+                    s.Credits -= insCost;
+                    s.InsuredShipIds.Add(shipId);
+                    AppendLog($"Manufactured and auto-insured {ship.Name} (Hull Coverage: {FormatCr(insCost)})!", 0xFF22C55E);
+                    ShowToast($"Manufactured & Auto-Insured {ship.Name}!");
+                }
+                else
+                {
+                    AppendLog($"Manufactured {ship.Name}! (Insufficient credits for auto-insurance: need {FormatCr(insCost)}).", 0xFFFAAD3F);
+                    ShowToast($"Manufactured {ship.Name}! (Auto-Insure: Insufficient Cr)");
+                }
+            }
+            else
+            {
+                AppendLog($"Manufactured {ship.Name} from refined minerals!", 0xFF22C55E);
+                ShowToast($"Manufactured {ship.Name}!");
+            }
             _dirty = true;
+            _saveManager.Save(s);
         }
     }
 

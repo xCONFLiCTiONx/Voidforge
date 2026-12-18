@@ -1086,7 +1086,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                             return@map modState.copy(active = false, cycleProgress = 0f)
                         }
                     }
-                    ModuleCategory.ENTOSIS_LINK -> {
+                    ModuleCategory.SECTOR_CLAIM_LINK -> {
                         modTarget = entities.firstOrNull { it.type == EntityType.SOV_BEACON }
                         if (modTarget == null) {
                             return@map modState.copy(active = false, cycleProgress = 0f)
@@ -1247,7 +1247,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                             }
                         }
 
-                        ModuleCategory.ENTOSIS_LINK -> {
+                        ModuleCategory.SECTOR_CLAIM_LINK -> {
                             val beacon = modTarget
                             val ratsAlive = entities.any { it.type == EntityType.PIRATE_RAT }
                             if (beacon != null && !ratsAlive) {
@@ -2567,6 +2567,69 @@ class GameEngine(private val saveManager: SaveStorage) {
         }
     }
 
+    fun toggleAutoInsureShips() {
+        updateAndPersist { s ->
+            val nextState = !s.autoInsureShips
+            s.copy(
+                autoInsureShips = nextState,
+                statusToast = if (nextState) "Auto-Insure Ships: ON" else "Auto-Insure Ships: OFF",
+                logs = appendLog(s.logs, if (nextState) "Auto-Insurance enabled for future ship purchases." else "Auto-Insurance disabled.", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun buyShipInsurance(shipId: String? = null) {
+        updateAndPersist { s ->
+            val id = shipId ?: s.activeShipId
+            if (id !in s.ownedShipIds) return@updateAndPersist s
+            val ship = GameCatalog.shipById[id] ?: return@updateAndPersist s
+            if (id == "corvette_drifter") {
+                return@updateAndPersist s.copy(statusToast = "Drifter Mk I includes free lifetime hull coverage.")
+            }
+            if (id in s.insuredShipIds) {
+                return@updateAndPersist s.copy(statusToast = "${ship.name} is already insured.")
+            }
+            val insCost = maxOf(25_000L, Math.round(ship.price * 0.18))
+            if (s.credits < insCost) {
+                return@updateAndPersist s.copy(statusToast = "Need ${formatCr(insCost)} for hull insurance.")
+            }
+            s.copy(
+                credits = s.credits - insCost,
+                insuredShipIds = s.insuredShipIds + id,
+                statusToast = "Insured ${ship.name}!",
+                logs = appendLog(s.logs, "Hull Insurance purchased for ${ship.name} (${formatCr(insCost)}).", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun insureAllShips() {
+        updateAndPersist { s ->
+            var remCredits = s.credits
+            val newlyInsured = mutableSetOf<String>()
+            var totalCost = 0L
+            for (id in s.ownedShipIds) {
+                if (id == "corvette_drifter" || id in s.insuredShipIds) continue
+                val ship = GameCatalog.shipById[id] ?: continue
+                val cost = maxOf(25_000L, Math.round(ship.price * 0.18))
+                if (remCredits >= cost) {
+                    remCredits -= cost
+                    newlyInsured.add(id)
+                    totalCost += cost
+                }
+            }
+            if (newlyInsured.isNotEmpty()) {
+                s.copy(
+                    credits = remCredits,
+                    insuredShipIds = s.insuredShipIds + newlyInsured,
+                    statusToast = "Insured ${newlyInsured.size} ship(s)!",
+                    logs = appendLog(s.logs, "Insured ${newlyInsured.size} ship(s) for ${formatCr(totalCost)}.", 0xFF22C55E)
+                )
+            } else {
+                s.copy(statusToast = "No uninsured ships could be insured.")
+            }
+        }
+    }
+
     fun buyShip(shipId: String) {
         updateAndPersist { s ->
             val ship = GameCatalog.shipById[shipId] ?: return@updateAndPersist s
@@ -2574,11 +2637,23 @@ class GameEngine(private val saveManager: SaveStorage) {
             if (s.credits < ship.price) {
                 return@updateAndPersist s.copy(logs = appendLog(s.logs, "Insufficient credits for ${ship.name} (need ${formatCr(ship.price)}).", 0xFFEF4444))
             }
+            var remCredits = s.credits - ship.price
+            var isInsured = false
+            val insCost = maxOf(25_000L, Math.round(ship.price * 0.18))
+            if (s.autoInsureShips && shipId != "corvette_drifter" && shipId !in s.insuredShipIds) {
+                if (remCredits >= insCost) {
+                    remCredits -= insCost
+                    isInsured = true
+                }
+            }
+            val nextInsured = if (isInsured) s.insuredShipIds + shipId else s.insuredShipIds
+            val logMsg = if (isInsured) "Purchased and auto-insured ${ship.name} (Hull Coverage: ${formatCr(insCost)})!" else "Purchased ${ship.name} for ${formatCr(ship.price)}!"
             val next = s.copy(
-                credits = s.credits - ship.price,
+                credits = remCredits,
                 ownedShipIds = s.ownedShipIds + shipId,
+                insuredShipIds = nextInsured,
                 shipFittings = s.shipFittings + (shipId to ship.defaultModules),
-                logs = appendLog(s.logs, "Purchased ${ship.name} for ${formatCr(ship.price)}!", 0xFF22C55E)
+                logs = appendLog(s.logs, logMsg, 0xFF22C55E)
             )
             switchShipInternal(next, shipId)
         }
@@ -2597,11 +2672,24 @@ class GameEngine(private val saveManager: SaveStorage) {
                 val rem = (nextMin[min] ?: 0) - req
                 if (rem <= 0) nextMin.remove(min) else nextMin[min] = rem
             }
+            var remCredits = s.credits
+            var isInsured = false
+            val insCost = maxOf(25_000L, Math.round(ship.price * 0.18))
+            if (s.autoInsureShips && shipId != "corvette_drifter" && shipId !in s.insuredShipIds) {
+                if (remCredits >= insCost) {
+                    remCredits -= insCost
+                    isInsured = true
+                }
+            }
+            val nextInsured = if (isInsured) s.insuredShipIds + shipId else s.insuredShipIds
+            val logMsg = if (isInsured) "Manufactured and auto-insured ${ship.name}!" else "Manufactured ${ship.name} from your mined minerals!"
             val next = s.copy(
+                credits = remCredits,
                 hangarMinerals = nextMin,
                 ownedShipIds = s.ownedShipIds + shipId,
+                insuredShipIds = nextInsured,
                 shipFittings = s.shipFittings + (shipId to ship.defaultModules),
-                logs = appendLog(s.logs, "Manufactured ${ship.name} from your mined minerals!", 0xFFF38020)
+                logs = appendLog(s.logs, logMsg, 0xFF22C55E)
             )
             switchShipInternal(next, shipId)
         }

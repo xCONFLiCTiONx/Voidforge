@@ -518,7 +518,7 @@ public sealed class SpaceRenderer : IDisposable
             }
         }
 
-        // 3D Hexagonal Fresnel Energy Shield
+        // 3D Conformal Hexagonal Fresnel Energy Shield (Coats the exact 3D contour of the ship hull)
         bool shieldBoostActive = s.Modules.Exists(m => m.Active &&
             GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.ShieldBooster);
         float shieldVis = s.ShieldHitFlash * 0.85f + (shieldBoostActive ? 0.28f : 0.08f) + (s.IsInCitadelTether ? 0.35f : 0f);
@@ -527,8 +527,8 @@ public sealed class SpaceRenderer : IDisposable
             var shColor = s.IsInCitadelTether
                 ? new Vector4(0.18f, 0.95f, 0.55f, Math.Min(0.85f, shieldVis))
                 : new Vector4(0.24f, 0.72f, 1.0f, Math.Min(0.85f, shieldVis));
-            var shModel = Matrix4.CreateScale(2.55f, 1.45f, 2.95f) * model;
-            DrawFx(_sphereMesh, shModel, shColor, 0f, additive: true);
+            var shModel = Matrix4.CreateScale(1.035f) * model;
+            DrawFx(_shipMeshes[shape], shModel, shColor, 0f, additive: true);
         }
     }
 
