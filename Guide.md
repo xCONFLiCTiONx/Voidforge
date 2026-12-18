@@ -54,7 +54,7 @@ Refining converts raw asteroid ore in your **Station Hangar -> REFINE ALL ORES**
 ### Quick Lookup: Hard-to-Find Minerals
 - **Corundum**: You **cannot** get Corundum in Helios Prime (`1.0`), because `1.0` only spawns Ferrostone and Cinderore. Travel **1–2 jumps out** inside safe Core-Sec (for example **Veridian Belt (`0.8`)**, **Kestrel Dock (`0.7`)**, **Foundry Nine (`0.6`)**, or **Amber Cross (`0.5`)**) and mine **Aurite**, **Pyroclast**, or **Veridite**, then refine them! *(Day 3 Login Bonus also gives `+3,000` Corundum.)*
 - **Xenonite**: Refined **only from Abyssalite (`280` Xenonite per 100 Abyssalite)**. You can get Abyssalite in two ways:
-  1. Mine belts in **Deep Void-Sec (`-0.6` to `-0.9`)** such as Kronos Deep, Void Citadel, Sovereign's End, or Apex Throne.
+  1. Mine belts in **Deep Void-Sec (`-0.6` to `-0.9`)** — specifically **Acheron Deep (`-0.7`)**, **Void Nexus (`-0.8`)**, **Sovereign's End (`-0.9`)**, or **Apex Throne (`-0.9`)**. *(Right next to Dusk Reach (`-0.4`), jump the gate directly into **Acheron Deep**!)*
   2. Equip a **Xenorift Dimensional Drive** and enter **Alien Space (Xenorift)** — every rock inside Alien Space is a **Xenocrystal Cluster** (`Abyssalite`)!
 
 ### Complete Asteroid Ore & Refine Reference
