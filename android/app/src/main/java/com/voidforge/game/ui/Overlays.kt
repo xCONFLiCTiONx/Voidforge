@@ -2134,6 +2134,46 @@ private fun SettingsOverlay(state: GameState, engine: GameEngine) {
                 }
             }
 
+            TacticalGlassSurface(cornerRadius = 11.dp, accentColor = XColors.OrangeBright, showCornerTicks = true) {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TacticalSectionHeader("GAMEPLAY MODE & RISK SIMULATION", XColors.OrangeBright)
+                    Text("Select pilot risk profile & economic scale. Mode persists with pilot save & cloud sync.", color = XColors.TextMuted, fontSize = 10.sp)
+                    listOf(
+                        GameplayMode.EASY to ("Easy — AFK-Friendly" to "1.5x Income | Zero Ship Loss | Emergency Citadel Retreat"),
+                        GameplayMode.NORMAL to ("Normal — Standard Risk" to "1.0x Baseline Economy | Standard World Hazards & Risk"),
+                        GameplayMode.HARD to ("Hard — Constrained Economy" to "0.6x Income | 1.5x Replacement & Insurance Cost"),
+                        GameplayMode.SURVIVOR to ("Survivor — Severe Simulation" to "0.35x Income | 2.0x Replacement & Insurance Cost")
+                    ).forEach { (mode, pair) ->
+                        val (title, desc) = pair
+                        val selected = state.gameplayMode == mode
+                        val modeColor = when (mode) {
+                            GameplayMode.EASY -> Color(0xFF38BDF8)
+                            GameplayMode.NORMAL -> Color(0xFF22C55E)
+                            GameplayMode.HARD -> Color(0xFFF59E0B)
+                            GameplayMode.SURVIVOR -> Color(0xFFEF4444)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (selected) modeColor.copy(alpha = 0.15f) else XColors.RaisedDark, RoundedCornerShape(8.dp))
+                                .border(1.dp, if (selected) modeColor else XColors.BorderDark, RoundedCornerShape(8.dp))
+                                .clickable { engine.setGameplayMode(mode) }
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(title, color = if (selected) modeColor else XColors.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(desc, color = XColors.TextMuted, fontSize = 9.5.sp)
+                            }
+                            if (selected) {
+                                Text("ACTIVE", color = modeColor, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    }
+                }
+            }
+
             TacticalGlassSurface(cornerRadius = 11.dp) {
                 Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TacticalSectionHeader("BATTERY & GRAPHICS", XColors.Orange)

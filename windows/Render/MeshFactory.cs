@@ -703,6 +703,56 @@ public static class MeshFactory
                 b.AddDetailedEngine(new Vector3( 0.98f,  0.10f, -3.00f), 0.38f, 1.40f, 0f, 3f);
                 break;
 
+            case 6: // Explorer (Specter) - covert stealth exploration frigate
+                b.AddSmoothLoft(new()
+                {
+                    (-1.35f, 0.35f, 0.20f, 0.00f, 0.94f),
+                    (-0.45f, 0.44f, 0.24f, 0.04f, 0.90f),
+                    ( 0.45f, 0.32f, 0.16f, 0.02f, 0.94f),
+                    ( 1.45f, 0.08f, 0.04f, -0.02f, 0.98f)
+                }, 28, 0f);
+                b.AddDorsalSpine(-1.05f, 0.12f, 0.20f, 0.12f, 0.12f);
+                b.AddTorusXZ(new Vector3(0f, 0.08f, 0.20f), 0.95f, 0.05f, 32, 10, 2f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 0.18f, 0.45f), new Vector3(0.18f, 0.08f, 0.35f), 2f);
+                b.AddAirfoilWing( 1f, 0.34f, 1.45f, 0.25f, -0.75f, -0.18f, -1.05f, 0f, -0.06f, 0.06f, 0.02f, 0f);
+                b.AddAirfoilWing(-1f, 0.34f, 1.45f, 0.25f, -0.75f, -0.18f, -1.05f, 0f, -0.06f, 0.06f, 0.02f, 0f);
+                b.AddDetailedEngine(new Vector3(0f, 0f, -1.15f), 0.22f, 0.85f, 0f, 3f);
+                break;
+
+            case 7: // Hauler (Titan Freighter) - heavy industrial container vessel
+                b.AddCylinderY(new Vector3(0f, 0f, -0.20f), 0.65f, 0.65f, 3.20f, 16, 0f);
+                b.AddPressurizedOreTank(new Vector3(-0.55f, 0f, -0.45f), 0.38f, 1.45f, 0f, 2f);
+                b.AddPressurizedOreTank(new Vector3( 0.55f, 0f, -0.45f), 0.38f, 1.45f, 0f, 2f);
+                b.AddPressurizedOreTank(new Vector3(-0.55f, 0f,  0.45f), 0.38f, 1.45f, 0f, 2f);
+                b.AddPressurizedOreTank(new Vector3( 0.55f, 0f,  0.45f), 0.38f, 1.45f, 0f, 2f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 0.45f, 1.35f), new Vector3(0.35f, 0.16f, 0.45f), 2f);
+                b.AddDetailedEngine(new Vector3(-0.48f, 0f, -1.85f), 0.32f, 1.05f, 0f, 3f);
+                b.AddDetailedEngine(new Vector3( 0.48f, 0f, -1.85f), 0.32f, 1.05f, 0f, 3f);
+                break;
+
+            case 8: // Capital Dreadnought (Aegis Sovereign) - heavy siege flagship
+                b.AddSmoothLoft(new()
+                {
+                    (-3.50f, 1.35f, 0.75f, 0.00f, 0.88f),
+                    (-1.45f, 1.75f, 0.95f, 0.08f, 0.85f),
+                    ( 1.35f, 1.45f, 0.80f, 0.05f, 0.88f),
+                    ( 3.10f, 0.85f, 0.48f, 0.00f, 0.94f)
+                }, 32, 0f);
+                b.AddDorsalSpine(-2.85f, 2.45f, 0.85f, 0.28f, 0.42f);
+                b.AddBeveledArmorPlate(new Vector3(-1.85f, 0.10f, 0.40f), new Vector3(1.25f, 0.90f, 5.10f), 0.10f, 0f);
+                b.AddBeveledArmorPlate(new Vector3( 1.85f, 0.10f, 0.40f), new Vector3(1.25f, 0.90f, 5.10f), 0.10f, 0f);
+                b.AddTorusXZ(new Vector3(0f, 0.20f, -0.10f), 2.20f, 0.08f, 48, 12, 2f);
+                b.AddDetailedTurret(new Vector3(-1.25f, 0.65f,  1.45f), 1.65f, 0f);
+                b.AddDetailedTurret(new Vector3( 1.25f, 0.65f,  1.45f), 1.65f, 0f);
+                b.AddDetailedTurret(new Vector3(-1.35f, 0.70f, -0.45f), 1.65f, 0f);
+                b.AddDetailedTurret(new Vector3( 1.35f, 0.70f, -0.45f), 1.65f, 0f);
+                b.AddDetailedTurret(new Vector3( 0.00f, 1.55f, -1.05f), 1.80f, 0f);
+                b.AddDetailedEngine(new Vector3(-1.10f,  0.10f, -3.40f), 0.44f, 1.55f, 0f, 3f);
+                b.AddDetailedEngine(new Vector3(-0.36f, -0.06f, -3.52f), 0.48f, 1.60f, 0f, 3f);
+                b.AddDetailedEngine(new Vector3( 0.36f, -0.06f, -3.52f), 0.48f, 1.60f, 0f, 3f);
+                b.AddDetailedEngine(new Vector3( 1.10f,  0.10f, -3.40f), 0.44f, 1.55f, 0f, 3f);
+                break;
+
             case 9: // Alien Xenorift Biomechanical Vessel - organic mantis & bio-core halo
                 b.AddSmoothLoft(new()
                 {

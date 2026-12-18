@@ -1197,8 +1197,8 @@ class GameEngine(private val saveManager: SaveStorage) {
                                     if (killRes.type == EntityType.WARP_BUBBLE) {
                                         logs = appendLog(logs, "Destroyed ${killRes.name}! Interdiction collapsed.", 0xFF22C55E)
                                     } else {
-                                        var earned = killRes.bountyCr
-                                        logs = appendLog(logs, "Destroyed ${killRes.name}! Bounty: +${formatCr(killRes.bountyCr)}", 0xFF22C55E)
+                                        var earned = (killRes.bountyCr * s.incomeMultiplier).toLong()
+                                        logs = appendLog(logs, "Destroyed ${killRes.name}! Bounty: +${formatCr(earned)}", 0xFF22C55E)
                                         // Site Clear Escalation Bonus when clearing the final rat of a Combat Anomaly!
                                         if (s.currentSiteId.startsWith("anom_") && entities.none { it.type == EntityType.PIRATE_RAT }) {
                                             val siteTier = s.warpSites.firstOrNull { it.id == s.currentSiteId }?.difficultyTier ?: 2
@@ -1718,7 +1718,6 @@ class GameEngine(private val saveManager: SaveStorage) {
     }
 
     private fun handlePodEscape(s: GameState, logs: List<CombatLogEntry>): GameState {
-        val penalty = (s.credits * 0.05).toLong().coerceAtMost(50_000L)
         val home = GalaxyMap.systemById[s.homeCitadelSystemId] ?: GalaxyMap.systemById["helios_prime"]!!
         val sites = generateSitesForSystem(home, s.conqueredSystems[home.id])
         val station = sites.first { it.type == WarpSiteType.STATION }
@@ -1726,6 +1725,35 @@ class GameEngine(private val saveManager: SaveStorage) {
         pendingJumpSystemId = null
         pendingAutoJumpAfterWarp = null
         pendingAutoDockOnWarp = false
+
+        if (s.gameplayMode == GameplayMode.EASY) {
+            return s.copy(
+                currentSystemId = home.id,
+                currentSiteId = station.id,
+                currentSiteName = station.name,
+                warpSites = sites,
+                entities = generateEntitiesForSite(home, station, s.conqueredSystems[home.id]),
+                flightMode = FlightMode.DOCKED,
+                shield = s.maxShield,
+                armor = s.maxArmor,
+                hull = s.maxHull,
+                capacitor = s.maxCapacitor,
+                lockedEntityIds = emptyList(),
+                selectedEntityId = null,
+                autopilotRoute = emptyList(),
+                autopilotActive = false,
+                gateCloakRemainingSec = 0f,
+                warpScrambleStrength = 0,
+                inWarpBubble = false,
+                dangerAlertText = null,
+                isInCitadelTether = true,
+                modules = s.modules.map { it.copy(active = false, cycleProgress = 0f) },
+                activeOverlay = ActiveOverlay.STATION,
+                logs = appendLog(logs, "EASY MODE SAFETY: Emergency Warp tether activated! Ship & cargo safely towed to ${station.name}.", 0xFF38BDF8)
+            )
+        }
+
+        val penalty = (s.credits * 0.05).toLong().coerceAtMost(50_000L)
         return s.copy(
             credits = (s.credits - penalty).coerceAtLeast(0L),
             currentSystemId = home.id,
@@ -3398,6 +3426,10 @@ class GameEngine(private val saveManager: SaveStorage) {
                 logs = appendLog(s.logs, "Paused training for ${skill.displayName} — slot freed.", 0xFFFAAD3F)
             )
         }
+    }
+
+    fun setGameplayMode(mode: GameplayMode) {
+        updateAndPersist { it.copy(gameplayMode = mode) }
     }
 
     fun setOverlay(overlay: ActiveOverlay) {

@@ -1748,13 +1748,14 @@ public sealed class GameEngine
                     if (s.SelectedEntityId == rat.Id) s.SelectedEntityId = null;
                     s.InWarpBubble = s.Entities.Any(e => e.Type == EntityType.WarpBubble &&
                         Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z) <= e.BubbleRadius);
-                    if (rat.BountyCr > 0)
+                    long bcr0 = (long)(rat.BountyCr * s.IncomeMultiplier);
+                    if (bcr0 > 0)
                     {
-                        s.Credits += rat.BountyCr;
-                        s.Wealth.LifetimeRattingCr += rat.BountyCr;
-                        s.Wealth.SessionEarnedCr += rat.BountyCr;
+                        s.Credits += bcr0;
+                        s.Wealth.LifetimeRattingCr += bcr0;
+                        s.Wealth.SessionEarnedCr += bcr0;
                     }
-                    AppendLog($"Destroyed {rat.Name}! Interdiction field collapsed (+{FormatCr(rat.BountyCr)}).", 0xFF22C55E);
+                    AppendLog($"Destroyed {rat.Name}! Interdiction field collapsed (+{FormatCr(bcr0)}).", 0xFF22C55E);
                     ShowToast("Interdiction bubble destroyed!");
                     _dirty = true;
                     return;
@@ -1765,12 +1766,13 @@ public sealed class GameEngine
                 s.LockedEntityIds.Remove(rat.Id);
                 if (s.SelectedEntityId == rat.Id) s.SelectedEntityId = null;
 
-                s.Credits += rat.BountyCr;
-                s.Wealth.LifetimeRattingCr += rat.BountyCr;
-                s.Wealth.SessionEarnedCr += rat.BountyCr;
+                long ratBounty = (long)(rat.BountyCr * s.IncomeMultiplier);
+                s.Credits += ratBounty;
+                s.Wealth.LifetimeRattingCr += ratBounty;
+                s.Wealth.SessionEarnedCr += ratBounty;
                 s.Wealth.TotalRatsDestroyed++;
                 AdvanceContracts(s, ContractType.BountyHunt, 1);
-                AppendLog($"Destroyed {rat.Name} (+{FormatCr(rat.BountyCr)} bounty)", 0xFF22C55E);
+                AppendLog($"Destroyed {rat.Name} (+{FormatCr(ratBounty)} bounty)", 0xFF22C55E);
 
                 // Spawn salvageable wreck
                 var loot = new Dictionary<LootItemType, int> { [LootItemType.SalvageAlloy] = 1 + _rng.Next(2) };
@@ -1818,6 +1820,26 @@ public sealed class GameEngine
 
     private void HandlePodEscape(GameState s)
     {
+        if (s.GameplayMode == GameplayMode.Easy)
+        {
+            // Easy Mode AFK Protection: Emergency warp field saves pilot, ship, fittings, and cargo!
+            s.CurrentSystemId = s.HomeCitadelSystemId;
+            var sovEasy = s.ConqueredSystems.GetValueOrDefault(s.CurrentSystemId);
+            s.WarpSites = GenerateSitesForSystem(s.CurrentSystem, sovEasy);
+            var hubStation = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station) ?? s.WarpSites[0];
+            s.CurrentSiteId = hubStation.Id;
+            s.CurrentSiteName = hubStation.Name;
+            s.Entities = GenerateEntitiesForSite(s.CurrentSystem, hubStation, sovEasy);
+            s.Shield = s.MaxShield;
+            s.Armor = s.MaxArmor;
+            s.Hull = s.MaxHull;
+            s.Capacitor = s.MaxCapacitor;
+            DockAtStationInternal(s);
+            AppendLog($"EASY MODE SAFETY: Emergency Warp tether activated! Ship & cargo safely towed to {s.CurrentSystem.Name} Hub.", 0xFF38BDF8);
+            ShowToast("Easy Mode AFK Protection: Ship & Cargo Preserved!");
+            return;
+        }
+
         s.Explosions.Add(new ExplosionVfx { X = s.ShipX, Y = s.ShipY, Z = s.ShipZ, Radius = 5f, R = 1f, G = 0.35f, B = 0.15f, MaxAge = 1.6f });
         s.OreHold.Clear();
         s.MoonHold.Clear();
@@ -2831,8 +2853,9 @@ public sealed class GameEngine
     public long GetInsuranceCost(string? shipId = null)
     {
         var id = shipId ?? State.ActiveShipId;
-        if (id == "corvette_drifter" || !GameCatalog.ShipById.TryGetValue(id, out var ship)) return 0L;
-        return Math.Max(25_000L, (long)Math.Round(ship.Price * 0.18));
+        if (State.GameplayMode == GameplayMode.Easy || id == "corvette_drifter" || !GameCatalog.ShipById.TryGetValue(id, out var ship)) return 0L;
+        long baseCost = Math.Max(25_000L, (long)Math.Round(ship.Price * 0.18));
+        return (long)(baseCost * State.ReplacementCostMultiplier);
     }
 
     public bool IsShipInsured(string? shipId = null)
@@ -2865,7 +2888,7 @@ public sealed class GameEngine
                 if (id == "corvette_drifter" || s.InsuredShipIds.Contains(id)) continue;
                 if (GameCatalog.ShipById.TryGetValue(id, out var ship))
                 {
-                    long cost = Math.Max(25_000L, (long)Math.Round(ship.Price * 0.18));
+                    long cost = GetInsuranceCost(id);
                     if (s.Credits >= cost)
                     {
                         s.Credits -= cost;
@@ -2898,7 +2921,7 @@ public sealed class GameEngine
             if (!s.OwnedShipIds.Contains(id) || !GameCatalog.ShipById.TryGetValue(id, out var ship)) return;
             if (id == "corvette_drifter") { ShowToast("Drifter Mk I includes free lifetime hull coverage."); return; }
             if (s.InsuredShipIds.Contains(id)) { ShowToast($"{ship.Name} is already insured."); return; }
-            long cost = Math.Max(25_000L, (long)Math.Round(ship.Price * 0.18));
+            long cost = GetInsuranceCost(id);
             if (s.Credits < cost) { ShowToast($"Need {FormatCr(cost)} for hull insurance."); return; }
             s.Credits -= cost;
             s.InsuredShipIds.Add(id);
@@ -3411,6 +3434,16 @@ public sealed class GameEngine
         }
     }
 
+    public void SetGameplayMode(GameplayMode mode)
+    {
+        lock (_lock)
+        {
+            State.GameplayMode = mode;
+            _dirty = true;
+            _saveManager.Save(State);
+        }
+    }
+
     public long SellHangarLoot(LootItemType type, int quantity)
     {
         lock (_lock)
@@ -3916,13 +3949,14 @@ public sealed class GameEngine
             var s = State;
             var c = s.Contracts.FirstOrDefault(x => x.Id == contractId && x.Accepted && x.Completed);
             if (c == null) return;
-            s.Credits += c.RewardCr;
-            s.Wealth.SessionEarnedCr += c.RewardCr;
+            long reward = (long)(c.RewardCr * s.IncomeMultiplier);
+            s.Credits += reward;
+            s.Wealth.SessionEarnedCr += reward;
             s.AgentStanding += c.StandingGain;
             s.CompletedContractsCount++;
             s.Contracts.Remove(c);
-            AppendLog($"Contract paid: +{FormatCr(c.RewardCr)} (+{c.StandingGain:0.00} Agent Standing).", 0xFF22C55E);
-            ShowToast($"Contract reward: +{FormatCr(c.RewardCr)}!");
+            AppendLog($"Contract paid: +{FormatCr(reward)} (+{c.StandingGain:0.00} Agent Standing).", 0xFF22C55E);
+            ShowToast($"Contract reward: +{FormatCr(reward)}!");
             EnsureContractsPopulated(s);
             _dirty = true;
         }

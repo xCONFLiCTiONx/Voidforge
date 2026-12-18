@@ -96,6 +96,7 @@ public sealed class SaveManager
     private sealed class SavePayload
     {
         public int Version { get; set; } = 1;
+        public GameplayMode GameplayMode { get; set; } = GameplayMode.Normal;
         public long Credits { get; set; } = 5_000L;
         public string CurrentSystemId { get; set; } = "helios_prime";
         public string HomeCitadelSystemId { get; set; } = "helios_prime";
@@ -271,6 +272,7 @@ public sealed class SaveManager
         settings.SyncProfileId = effectiveProfile;
         var s = new GameState
         {
+            GameplayMode = payload.GameplayMode,
             Credits = payload.Credits,
             CurrentSystemId = sysId,
             HomeCitadelSystemId = homeId,
@@ -340,6 +342,7 @@ public sealed class SaveManager
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var payload = new SavePayload
             {
+                GameplayMode = s.GameplayMode,
                 Credits = s.Credits,
                 CurrentSystemId = s.CurrentSystemId,
                 HomeCitadelSystemId = s.HomeCitadelSystemId,
@@ -414,6 +417,7 @@ public sealed class SaveManager
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var root = new JsonObject
         {
+            ["gameplayMode"] = ToSyncEnumName(state.GameplayMode),
             ["credits"] = state.Credits,
             ["currentSystemId"] = state.CurrentSystemId,
             ["homeCitadelSystemId"] = state.HomeCitadelSystemId,
@@ -760,8 +764,11 @@ public sealed class SaveManager
             if (!ownedShips.Contains(activeShipId))
                 ownedShips.Add(activeShipId);
 
+            var mode = ParseEnumNormalized<GameplayMode>(GetString(root["gameplayMode"])) ?? GameplayMode.Normal;
+
             return new GameState
             {
+                GameplayMode = mode,
                 Credits = GetLong(root["credits"], 5_000L),
                 CurrentSystemId = sysId,
                 HomeCitadelSystemId = homeId,

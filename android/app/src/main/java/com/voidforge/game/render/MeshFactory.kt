@@ -814,6 +814,25 @@ object MeshFactory {
         val stbdGreen = Triple(0.20f, 0.95f, 0.48f)
 
         when (hullShapeId) {
+            0 -> {
+                // Starter Corvette (Drifter Mk I) - sleek aerospace starfighter
+                mb.addSmoothAeroHull(
+                    listOf(
+                        AeroStation(-1.45f, 0.30f, 0.18f, 0.14f),
+                        AeroStation(-0.60f, 0.52f, 0.28f, 0.22f),
+                        AeroStation(0.40f, 0.38f, 0.20f, 0.16f),
+                        AeroStation(1.35f, 0.13f, 0.08f, 0.06f)
+                    ),
+                    hullMid.first, hullMid.second, hullMid.third,
+                    bellyR = hullDark.first, bellyG = hullDark.second, bellyB = hullDark.third,
+                    sharpness = 0.85f
+                )
+                mb.addAirfoilWing(1f, 0.38f, 0.14f, -0.92f, -0.02f, 0.08f, 1.24f, -0.15f, -1.05f, -0.04f, 0.025f, hullLight.first, hullLight.second, hullLight.third)
+                mb.addAirfoilWing(-1f, 0.38f, 0.14f, -0.92f, -0.02f, 0.08f, 1.24f, -0.15f, -1.05f, -0.04f, 0.025f, hullLight.first, hullLight.second, hullLight.third)
+                mb.addSmoothCanopy(0f, 0.22f, 0.35f, 0.20f, 0.09f, 0.44f, cyan.first, cyan.second, cyan.third, 1.7f)
+                mb.addEngineNacelle(-0.36f, -0.02f, -1.25f, -0.95f, 0.15f, hullDark, cyan, 1.8f)
+                mb.addEngineNacelle(0.36f, -0.02f, -1.25f, -0.95f, 0.15f, hullDark, cyan, 1.8f)
+            }
             1 -> {
                 // Mining Frigate (Prospector / Harvester) - twin-boom industrial hull with armored spine & radiator slits
                 mb.addSmoothAeroHull(

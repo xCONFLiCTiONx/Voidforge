@@ -350,6 +350,16 @@ public sealed class GameHud
 
         UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), "VOIDFORGE");
         ImGui.SameLine();
+        var modeCol = s.GameplayMode switch
+        {
+            GameplayMode.Easy => new Vector4(0.22f, 0.88f, 0.96f, 1f),
+            GameplayMode.Normal => new Vector4(0.22f, 0.90f, 0.45f, 1f),
+            GameplayMode.Hard => new Vector4(0.98f, 0.65f, 0.20f, 1f),
+            GameplayMode.Survivor => new Vector4(0.96f, 0.25f, 0.25f, 1f),
+            _ => new Vector4(0.8f, 0.8f, 0.8f, 1f)
+        };
+        UiTextColored(modeCol, $"[{s.GameplayMode.ToString().ToUpperInvariant()}]");
+        ImGui.SameLine();
         UiText($"|  {sys.Name}");
         ImGui.SameLine();
         var secCol = sys.SecurityBand switch
@@ -2338,6 +2348,32 @@ public sealed class GameHud
         if (ImGui.SliderFloat("Master Volume", ref vol, 0.0f, 1.0f)) { s.Settings.AudioVolume = vol; _sound.MasterVolume = vol; _engine.SaveSettings(); }
         bool autoMine = s.Settings.AutoMineNext;
         if (ImGui.Checkbox("Auto-Mine Next Asteroid When Depleted", ref autoMine)) { s.Settings.AutoMineNext = autoMine; _engine.SaveSettings(); }
+
+        ImGui.Separator();
+        UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "GAMEPLAY MODE & RISK SIMULATION");
+        UiTextDisabled("Select pilot risk profile & economic model. Mode persists with save & cloud sync.");
+
+        var currentMode = s.GameplayMode;
+        if (ImGui.RadioButton("Easy — AFK-Friendly (1.5x Income, Zero Ship Loss, Emergency Citadel Retreat)", currentMode == GameplayMode.Easy))
+        {
+            s.GameplayMode = GameplayMode.Easy;
+            _engine.SaveNow();
+        }
+        if (ImGui.RadioButton("Normal — Standard Risk (1.0x Baseline Economy, Standard Hazards)", currentMode == GameplayMode.Normal))
+        {
+            s.GameplayMode = GameplayMode.Normal;
+            _engine.SaveNow();
+        }
+        if (ImGui.RadioButton("Hard — Constrained Economy (0.6x Income, 1.5x Replacement Cost)", currentMode == GameplayMode.Hard))
+        {
+            s.GameplayMode = GameplayMode.Hard;
+            _engine.SaveNow();
+        }
+        if (ImGui.RadioButton("Survivor — Severe Economic Simulation (0.35x Income, 2.0x Replacement Cost)", currentMode == GameplayMode.Survivor))
+        {
+            s.GameplayMode = GameplayMode.Survivor;
+            _engine.SaveNow();
+        }
         float orbitKm = s.Settings.OrbitRangeKm;
         if (ImGui.SliderFloat("Default Orbit Range (km)", ref orbitKm, 5f, 60f)) { _engine.SetOrbitRange(orbitKm); }
 

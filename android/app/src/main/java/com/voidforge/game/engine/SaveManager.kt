@@ -46,6 +46,7 @@ class SaveManager(private val context: Context) : SaveStorage {
     companion object {
         fun serializeToJson(state: GameState, includeSettings: Boolean = true): JSONObject {
             return JSONObject().apply {
+                put("gameplayMode", state.gameplayMode.name)
                 put("credits", state.credits)
                 put("currentSystemId", state.currentSystemId)
                 put("homeCitadelSystemId", state.homeCitadelSystemId)
@@ -344,7 +345,13 @@ class SaveManager(private val context: Context) : SaveStorage {
                     FlightMode.entries
                 ) ?: FlightMode.IDLE
 
+                val savedMode = parseEnumNormalized(
+                    root.optString("gameplayMode", GameplayMode.NORMAL.name),
+                    GameplayMode.entries
+                ) ?: GameplayMode.NORMAL
+
                 GameState(
+                    gameplayMode = savedMode,
                     credits = root.optLong("credits", 5_000L),
                     currentSystemId = sysId,
                     homeCitadelSystemId = homeId,

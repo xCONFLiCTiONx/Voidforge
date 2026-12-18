@@ -14,6 +14,13 @@ enum class EntityType {
     RIFT_EXIT
 }
 
+enum class GameplayMode {
+    EASY,      // AFK-Friendly: 1.5x income, 0.5x costs, zero ship loss, emergency citadel retreat
+    NORMAL,    // Standard Risk: 1.0x income, 1.0x costs, standard world hazards & ship loss
+    HARD,      // Constrained Economy: 0.6x income, 1.5x costs, demanding recovery
+    SURVIVOR   // Severe Economic Simulation: 0.35x income, 2.0x costs, long-term asset strategy
+}
+
 enum class FlightMode {
     DOCKED,
     IDLE,
@@ -206,6 +213,7 @@ enum class ActiveOverlay {
 }
 
 data class GameState(
+    val gameplayMode: GameplayMode = GameplayMode.NORMAL,
     val credits: Long = 5_000L,
     val currentSystemId: String = "helios_prime",
     val homeCitadelSystemId: String = "helios_prime",
@@ -325,6 +333,22 @@ data class GameState(
         val id = shipId ?: activeShipId
         return id == "corvette_drifter" || id in insuredShipIds
     }
+
+    val incomeMultiplier: Double get() = when (gameplayMode) {
+        GameplayMode.EASY -> 1.5
+        GameplayMode.NORMAL -> 1.0
+        GameplayMode.HARD -> 0.6
+        GameplayMode.SURVIVOR -> 0.35
+    }
+
+    val replacementCostMultiplier: Double get() = when (gameplayMode) {
+        GameplayMode.EASY -> 0.5
+        GameplayMode.NORMAL -> 1.0
+        GameplayMode.HARD -> 1.5
+        GameplayMode.SURVIVOR -> 2.0
+    }
+
+    val isAfkProtected: Boolean get() = gameplayMode == GameplayMode.EASY
 
     fun maxConcurrentSkillTrainings(): Int =
         (skillLevels[SkillType.NEURAL_MULTITASKING] ?: 1).coerceIn(1, 5)

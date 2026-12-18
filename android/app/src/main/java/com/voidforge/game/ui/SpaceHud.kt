@@ -149,6 +149,26 @@ fun SpaceHud(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val modeColor = when (state.gameplayMode) {
+                                    GameplayMode.EASY -> Color(0xFF38BDF8)
+                                    GameplayMode.NORMAL -> Color(0xFF22C55E)
+                                    GameplayMode.HARD -> Color(0xFFF59E0B)
+                                    GameplayMode.SURVIVOR -> Color(0xFFEF4444)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .background(modeColor.copy(alpha = 0.18f), RoundedCornerShape(3.dp))
+                                        .border(0.8.dp, modeColor.copy(alpha = 0.70f), RoundedCornerShape(3.dp))
+                                        .padding(horizontal = 3.5.dp, vertical = 0.5.dp)
+                                ) {
+                                    Text(
+                                        text = state.gameplayMode.name,
+                                        color = modeColor,
+                                        fontSize = 7.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.3.sp
+                                    )
+                                }
                                 if (state.conqueredSystems.containsKey(state.currentSystemId)) {
                                     Text(
                                         text = "SOV",

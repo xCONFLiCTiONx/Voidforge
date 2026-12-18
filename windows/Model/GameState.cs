@@ -19,6 +19,14 @@ public enum EntityType
     RiftExit
 }
 
+public enum GameplayMode
+{
+    Easy,      // AFK-Friendly: 1.5x income, 0.5x costs, zero ship loss, emergency citadel retreat
+    Normal,    // Standard Risk: 1.0x income, 1.0x costs, standard world hazards & ship loss
+    Hard,      // Constrained Economy: 0.6x income, 1.5x costs, demanding recovery
+    Survivor   // Severe Economic Simulation: 0.35x income, 2.0x costs, long-term asset strategy
+}
+
 public enum FlightMode
 {
     Docked,
@@ -284,6 +292,7 @@ public sealed class CombatLogEntry
 
 public sealed class GameState
 {
+    public GameplayMode GameplayMode { get; set; } = GameplayMode.Normal;
     public long Credits { get; set; } = 5_000L;
     public string CurrentSystemId { get; set; } = "helios_prime";
     public string HomeCitadelSystemId { get; set; } = "helios_prime";
@@ -425,6 +434,26 @@ public sealed class GameState
 
     public ShipDef ActiveShip => GameCatalog.ShipById.TryGetValue(ActiveShipId, out var s) ? s : GameCatalog.Ships[0];
     public StarSystemDef CurrentSystem => GalaxyMap.SystemById.TryGetValue(CurrentSystemId, out var s) ? s : GalaxyMap.Systems[0];
+
+    public double IncomeMultiplier => GameplayMode switch
+    {
+        GameplayMode.Easy => 1.5,
+        GameplayMode.Normal => 1.0,
+        GameplayMode.Hard => 0.6,
+        GameplayMode.Survivor => 0.35,
+        _ => 1.0
+    };
+
+    public double ReplacementCostMultiplier => GameplayMode switch
+    {
+        GameplayMode.Easy => 0.5,
+        GameplayMode.Normal => 1.0,
+        GameplayMode.Hard => 1.5,
+        GameplayMode.Survivor => 2.0,
+        _ => 1.0
+    };
+
+    public bool IsAfkProtected => GameplayMode == GameplayMode.Easy;
 
     public int MaxConcurrentSkillTrainings() =>
         Math.Clamp(SkillLevels.GetValueOrDefault(SkillType.NeuralMultitasking, 1), 1, 5);
