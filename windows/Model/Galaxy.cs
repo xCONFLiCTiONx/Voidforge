@@ -201,7 +201,7 @@ public static class GalaxyMap
             true, "Umbra Syndicate Bastion", 6,
             new[] { new MoonDef("nyx_m1", "Umbra V - Moon 1", MoonOreType.Vanadite, 1.20f) },
             0.30f, 0.10f, 0.48f, 1.24, 2, 4.25f),
-        new("eclipse_basin", "Eclipse Basin", "Obsidian Expanse", -0.5, 0.79f, 0.78f,
+        new("eclipse_basin", "Eclipse Basin", "Obsidian Expanse", -0.6, 0.79f, 0.78f,
             new[] { "iron_shroud", "nyx_hollow", "sovereign_end" },
             true, "Eclipse Basin Freeport", 6,
             new[] { new MoonDef("ecl_m1", "Eclipse III - Moon 2", MoonOreType.Vanadite, 1.25f) },

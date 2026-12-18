@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -882,6 +884,10 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
     var selectedSysId by remember { mutableStateOf(state.currentSystemId) }
     val selectedSys = GalaxyMap.systemById[selectedSysId] ?: state.currentSystem
 
+    var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var zoomScale by remember { mutableStateOf(1.0f) }
+    var canvasSize by remember { mutableStateOf(Size.Zero) }
+
     val pulseTransition = rememberInfiniteTransition(label = "mapPulse")
     val mapPulse by pulseTransition.animateFloat(
         initialValue = 0.45f,
@@ -919,16 +925,28 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
         }
     }
 
-    fun mapNodePos(sys: StarSystemDef, w: Float, h: Float): Offset {
-        val nx = 0.06f + ((sys.mapX - 0.14f) / 0.82f).coerceIn(0f, 1f) * 0.88f
-        val ny = 0.17f + ((sys.mapY - 0.18f) / 0.60f).coerceIn(0f, 1f) * 0.70f
-        return Offset(nx * w, ny * h)
+    fun mapNodePos(sys: StarSystemDef, w: Float, h: Float, pan: Offset, zoom: Float): Offset {
+        val cx = w / 2f + pan.x
+        val cy = h / 2f + pan.y
+        val baseScale = minOf(w, h) * 1.05f * zoom
+        val normX = sys.mapX - 0.55f
+        val normY = sys.mapY - 0.48f
+        return Offset(cx + normX * baseScale, cy + normY * baseScale)
+    }
+
+    fun regionPos(rx: Float, ry: Float, w: Float, h: Float, pan: Offset, zoom: Float): Offset {
+        val cx = w / 2f + pan.x
+        val cy = h / 2f + pan.y
+        val baseScale = minOf(w, h) * 1.05f * zoom
+        val normX = rx - 0.55f
+        val normY = ry - 0.48f
+        return Offset(cx + normX * baseScale, cy + normY * baseScale)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
         OverlayHeader(
             title = "NEW SECTOR STAR MAP",
-            subtitle = "${GalaxyMap.systems.size} Systems • Safe Starports in Every System • Core-Sec (Green) • Border-Sec (Amber) • Void-Sec (Red)",
+            subtitle = "${GalaxyMap.systems.size} Systems • Safe Starports in Every System • Drag to Pan • Zoom / Pinch • Click Sector for Details",
             credits = state.credits,
             icon = Icons.Rounded.Public,
             onClose = { engine.setOverlay(ActiveOverlay.NONE) }
@@ -946,16 +964,27 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
                     )
                     .border(1.dp, XColors.BorderDark, RoundedCornerShape(11.dp))
                     .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            if (zoom != 1.0f) {
+                                zoomScale = (zoomScale * zoom).coerceIn(0.5f, 3.5f)
+                            }
+                            if (pan != Offset.Zero) {
+                                panOffset += pan
+                            }
+                        }
+                    }
+                    .pointerInput(Unit) {
                         detectTapGestures { offset ->
-                            val w = size.width.toFloat().coerceAtLeast(1f)
-                            val h = size.height.toFloat().coerceAtLeast(1f)
+                            val w = canvasSize.width.coerceAtLeast(1f)
+                            val h = canvasSize.height.coerceAtLeast(1f)
                             val hit = GalaxyMap.systems.minByOrNull { sys ->
-                                val p = mapNodePos(sys, w, h)
+                                val p = mapNodePos(sys, w, h, panOffset, zoomScale)
                                 hypot(p.x - offset.x, p.y - offset.y)
                             }
                             if (hit != null) {
-                                val p = mapNodePos(hit, w, h)
-                                if (hypot(p.x - offset.x, p.y - offset.y) < 70f) {
+                                val p = mapNodePos(hit, w, h, panOffset, zoomScale)
+                                val maxDist = 55f * maxOf(1.0f, zoomScale * 0.8f)
+                                if (hypot(p.x - offset.x, p.y - offset.y) < maxDist) {
                                     selectedSysId = hit.id
                                 }
                             }
@@ -965,6 +994,7 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = size.width
                     val h = size.height
+                    canvasSize = Size(w, h)
 
                     // Subtle background starfield
                     for ((sx, sy, br) in mapStars) {
@@ -979,32 +1009,38 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
                         drawLine(Color(0x1238BDF8), Offset(0f, h * gy / 5f), Offset(w, h * gy / 5f), 1f)
                     }
 
-                    // Rich regional nebula blooms
+                    // Regional blooms shifted & scaled with galaxy panning
+                    val aureliaP = regionPos(0.25f, 0.48f, w, h, panOffset, zoomScale)
+                    val cinderP = regionPos(0.52f, 0.48f, w, h, panOffset, zoomScale)
+                    val obsidianP = regionPos(0.76f, 0.48f, w, h, panOffset, zoomScale)
+                    val abyssalP = regionPos(0.93f, 0.45f, w, h, panOffset, zoomScale)
+
+                    val bloomRad = minOf(w, h) * 0.22f * zoomScale
                     drawCircle(
-                        brush = Brush.radialGradient(listOf(Color(0x3238BDF8), Color.Transparent), center = Offset(w * 0.18f, h * 0.50f), radius = w * 0.24f),
-                        radius = w * 0.24f,
-                        center = Offset(w * 0.18f, h * 0.50f)
+                        brush = Brush.radialGradient(listOf(Color(0x3238BDF8), Color.Transparent), center = aureliaP, radius = bloomRad),
+                        radius = bloomRad,
+                        center = aureliaP
                     )
                     drawCircle(
-                        brush = Brush.radialGradient(listOf(Color(0x2EFAAD3F), Color.Transparent), center = Offset(w * 0.46f, h * 0.50f), radius = w * 0.21f),
-                        radius = w * 0.21f,
-                        center = Offset(w * 0.46f, h * 0.50f)
+                        brush = Brush.radialGradient(listOf(Color(0x2EFAAD3F), Color.Transparent), center = cinderP, radius = bloomRad),
+                        radius = bloomRad,
+                        center = cinderP
                     )
                     drawCircle(
-                        brush = Brush.radialGradient(listOf(Color(0x32A855F7), Color.Transparent), center = Offset(w * 0.71f, h * 0.50f), radius = w * 0.20f),
-                        radius = w * 0.20f,
-                        center = Offset(w * 0.71f, h * 0.50f)
+                        brush = Brush.radialGradient(listOf(Color(0x32A855F7), Color.Transparent), center = obsidianP, radius = bloomRad),
+                        radius = bloomRad,
+                        center = obsidianP
                     )
                     drawCircle(
-                        brush = Brush.radialGradient(listOf(Color(0x36EF4444), Color.Transparent), center = Offset(w * 0.90f, h * 0.48f), radius = w * 0.18f),
-                        radius = w * 0.18f,
-                        center = Offset(w * 0.90f, h * 0.48f)
+                        brush = Brush.radialGradient(listOf(Color(0x36EF4444), Color.Transparent), center = abyssalP, radius = bloomRad),
+                        radius = bloomRad,
+                        center = abyssalP
                     )
 
-                    drawContext.canvas.nativeCanvas.drawText("AURELIA CORE", w * 0.08f, h * 0.07f, regionPaint)
-                    drawContext.canvas.nativeCanvas.drawText("CINDER REACH", w * 0.39f, h * 0.07f, regionPaint)
-                    drawContext.canvas.nativeCanvas.drawText("OBSIDIAN EXPANSE", w * 0.63f, h * 0.07f, regionPaint)
-                    drawContext.canvas.nativeCanvas.drawText("ABYSSAL", w * 0.85f, h * 0.07f, regionPaint)
+                    drawContext.canvas.nativeCanvas.drawText("AURELIA CORE", aureliaP.x, (aureliaP.y - bloomRad * 0.85f).coerceAtLeast(30f), regionPaint)
+                    drawContext.canvas.nativeCanvas.drawText("CINDER REACH", cinderP.x, (cinderP.y - bloomRad * 0.85f).coerceAtLeast(30f), regionPaint)
+                    drawContext.canvas.nativeCanvas.drawText("OBSIDIAN EXPANSE", obsidianP.x, (obsidianP.y - bloomRad * 0.85f).coerceAtLeast(30f), regionPaint)
+                    drawContext.canvas.nativeCanvas.drawText("ABYSSAL CROWN", abyssalP.x, (abyssalP.y - bloomRad * 0.85f).coerceAtLeast(30f), regionPaint)
 
                     val previewRoute = if (selectedSys.id != state.currentSystemId) {
                         listOf(state.currentSystemId) + GalaxyMap.findRoute(state.currentSystemId, selectedSys.id)
@@ -1012,11 +1048,11 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
 
                     // Dual-layer glowing Stargate jump lanes
                     for (sys in GalaxyMap.systems) {
-                        val p1 = mapNodePos(sys, w, h)
+                        val p1 = mapNodePos(sys, w, h, panOffset, zoomScale)
                         for (connId in sys.connections) {
                             val other = GalaxyMap.systemById[connId] ?: continue
                             if (sys.id < other.id) {
-                                val p2 = mapNodePos(other, w, h)
+                                val p2 = mapNodePos(other, w, h, panOffset, zoomScale)
                                 val inActive = sys.id in state.autopilotRoute && connId in state.autopilotRoute
                                 val inPreview = previewRoute.zipWithNext().any { (a, b) -> (a == sys.id && b == connId) || (a == connId && b == sys.id) }
                                 val laneCol = when {
@@ -1025,13 +1061,13 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
                                     else -> Color(0xFF2B3448)
                                 }
                                 if (inActive || inPreview) {
-                                    drawLine(laneCol.copy(alpha = 0.28f), p1, p2, strokeWidth = 10f, cap = StrokeCap.Round)
+                                    drawLine(laneCol.copy(alpha = 0.28f), p1, p2, strokeWidth = 10f * zoomScale.coerceIn(0.7f, 1.5f), cap = StrokeCap.Round)
                                 }
                                 drawLine(
                                     color = laneCol,
                                     start = p1,
                                     end = p2,
-                                    strokeWidth = if (inActive || inPreview) 4.0f else 1.9f,
+                                    strokeWidth = (if (inActive || inPreview) 4.0f else 1.9f) * zoomScale.coerceIn(0.7f, 1.5f),
                                     cap = StrokeCap.Round
                                 )
                             }
@@ -1040,29 +1076,30 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
 
                     // Star system nodes + pulsing beacons + crisp centered labels
                     for (sys in GalaxyMap.systems) {
-                        val pos = mapNodePos(sys, w, h)
+                        val pos = mapNodePos(sys, w, h, panOffset, zoomScale)
                         val nodeCol = Color(sys.securityBand.colorHex)
                         val isCurrent = sys.id == state.currentSystemId
                         val isSelected = sys.id == selectedSysId
                         val isConquered = state.conqueredSystems.containsKey(sys.id)
                         val isHome = state.homeCitadelSystemId == sys.id
+                        val nodeRad = 7.5f * zoomScale.coerceIn(0.7f, 1.4f)
 
                         // Soft node ambient glow
-                        drawCircle(nodeCol.copy(alpha = 0.22f), radius = 14f, center = pos)
+                        drawCircle(nodeCol.copy(alpha = 0.22f), radius = nodeRad * 1.8f, center = pos)
                         if (isConquered) {
-                            drawCircle(XColors.Orange.copy(alpha = 0.34f), radius = 22f, center = pos)
+                            drawCircle(XColors.Orange.copy(alpha = 0.34f), radius = nodeRad * 2.8f, center = pos)
                         }
                         if (isHome) {
-                            drawCircle(XColors.Green, radius = 19f, center = pos, style = Stroke(2.2f))
+                            drawCircle(XColors.Green, radius = nodeRad * 2.4f, center = pos, style = Stroke(2.2f))
                         }
                         if (isSelected) {
-                            drawCircle(Color.White.copy(alpha = 0.92f), radius = 15.5f + mapPulse * 2.5f, center = pos, style = Stroke(2.4f))
+                            drawCircle(Color.White.copy(alpha = 0.92f), radius = nodeRad * 2.0f + mapPulse * 3f, center = pos, style = Stroke(2.4f))
                         }
                         if (isCurrent) {
-                            drawCircle(XColors.Cyan.copy(alpha = 0.55f + 0.4f * mapPulse), radius = 12.5f, center = pos, style = Stroke(3f))
+                            drawCircle(XColors.Cyan.copy(alpha = 0.55f + 0.4f * mapPulse), radius = nodeRad * 1.6f, center = pos, style = Stroke(3f))
                         }
-                        drawCircle(nodeCol, radius = 7.5f, center = pos)
-                        drawCircle(Color.White.copy(alpha = 0.55f), radius = 2.5f, center = pos)
+                        drawCircle(nodeCol, radius = nodeRad, center = pos)
+                        drawCircle(Color.White.copy(alpha = 0.55f), radius = nodeRad * 0.33f, center = pos)
 
                         val labelX = pos.x.coerceIn(58f, w - 58f)
                         val labelY = pos.y + 22f
@@ -1075,6 +1112,29 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
                         )
                         drawContext.canvas.nativeCanvas.drawText(sys.name, labelX, labelY, labelPaint)
                         drawContext.canvas.nativeCanvas.drawText(formatSec(sys.security), labelX, labelY + 15f, subPaint)
+                    }
+                }
+
+                // Overlay Controls (Zoom +, Zoom -, Reset, Focus)
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .background(Color(0xD90E121E), RoundedCornerShape(8.dp))
+                        .border(1.dp, XColors.BorderDark, RoundedCornerShape(8.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    MapControlButton(text = "+") { zoomScale = (zoomScale * 1.25f).coerceAtMost(3.5f) }
+                    MapControlButton(text = "−") { zoomScale = (zoomScale / 1.25f).coerceAtLeast(0.5f) }
+                    MapControlButton(text = "Reset") { panOffset = Offset.Zero; zoomScale = 1.0f }
+                    MapControlButton(text = "Focus") {
+                        val w = canvasSize.width.coerceAtLeast(1f)
+                        val h = canvasSize.height.coerceAtLeast(1f)
+                        val baseScale = minOf(w, h) * 1.05f * zoomScale
+                        val normX = selectedSys.mapX - 0.55f
+                        val normY = selectedSys.mapY - 0.48f
+                        panOffset = Offset(-normX * baseScale, -normY * baseScale)
                     }
                 }
             }
@@ -1140,6 +1200,22 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
 
                     HorizontalDivider(color = XColors.BorderDark)
                     val route = GalaxyMap.findRoute(state.currentSystemId, selectedSys.id)
+                    OutlinedButton(
+                        onClick = {
+                            val w = canvasSize.width.coerceAtLeast(1f)
+                            val h = canvasSize.height.coerceAtLeast(1f)
+                            val baseScale = minOf(w, h) * 1.05f * zoomScale
+                            val normX = selectedSys.mapX - 0.55f
+                            val normY = selectedSys.mapY - 0.48f
+                            panOffset = Offset(-normX * baseScale, -normY * baseScale)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, XColors.BorderDark),
+                        contentPadding = PaddingValues(vertical = 6.dp)
+                    ) {
+                        Text("CENTER ON MAP", color = XColors.TextMuted, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                    }
+
                     if (selectedSys.id != state.currentSystemId) {
                         Button(
                             onClick = { engine.jumpToSystem(selectedSys.id) },
@@ -1175,6 +1251,25 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
         }
     }
 }
+
+@Composable
+private fun MapControlButton(text: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        color = Color(0xFF161E2E),
+        shape = RoundedCornerShape(5.dp),
+        border = BorderStroke(1.dp, XColors.BorderHover)
+    ) {
+        Text(
+            text = text,
+            color = XColors.TextPrimary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
 
 @Composable
 private fun MoonFarmingOverlay(state: GameState, engine: GameEngine) {

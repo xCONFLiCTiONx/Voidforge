@@ -274,7 +274,7 @@ object GalaxyMap {
         ),
         StarSystemDef(
             id = "eclipse_basin", name = "Eclipse Basin", region = "Obsidian Expanse",
-            security = -0.5, mapX = 0.79f, mapY = 0.78f,
+            security = -0.6, mapX = 0.79f, mapY = 0.78f,
             connections = listOf("iron_shroud", "nyx_hollow", "sovereign_end"),
             hasStation = true, stationName = "Eclipse Basin Freeport",
             beltCount = 6,

@@ -23,6 +23,8 @@ public sealed class GameHud
     private string _syncProfileInput = "default";
     private string _syncKeyInput = "";
     private string? _selectedMapSystemId;
+    private Vector2 _mapPan = Vector2.Zero;
+    private float _mapZoom = 1.0f;
     private string? _contextEntityId;
     private bool _openContextPopup;
     private bool _openSpaceContextPopup;
@@ -1895,21 +1897,62 @@ public sealed class GameHud
 
     private void DrawStarMapOverlay(GameState s, int width, int height, float scale)
     {
-        BeginCenteredModal("GALAXY STAR MAP — 23 SYSTEMS / 4 REGIONS", width, height, 0.84f, 0.82f);
+        BeginCenteredModal("GALAXY STAR MAP — 23 SYSTEMS / 4 REGIONS", width, height, 0.88f, 0.86f);
         if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
         ImGui.SameLine();
-        UiTextDisabled("Click any system to inspect and plot an Autopilot Jump Gate route.");
+        if (ImGui.Button("RESET VIEW")) { _mapPan = Vector2.Zero; _mapZoom = 1.0f; }
+        ImGui.SameLine();
+        var currentSys = GalaxyMap.SystemById.TryGetValue(s.CurrentSystemId, out var csys) ? csys : s.CurrentSystem;
+        if (ImGui.Button("FOCUS CURRENT SYSTEM"))
+        {
+            float normX = currentSys.MapX - 0.55f;
+            float normY = currentSys.MapY - 0.48f;
+            var availTemp = ImGui.GetContentRegionAvail();
+            float baseScaleTemp = Math.Min(availTemp.X, availTemp.Y - 110f * scale) * 1.05f * _mapZoom;
+            _mapPan = new Vector2(-normX * baseScaleTemp, -normY * baseScaleTemp);
+        }
+        ImGui.SameLine();
+        UiTextDisabled("Drag to Pan | Scroll / +/- to Zoom | Click System for Info & Autopilot");
         ImGui.Separator();
 
         var avail = ImGui.GetContentRegionAvail();
-        float mapH = Math.Max(120f, avail.Y - 90f * scale);
+        float mapH = Math.Max(120f, avail.Y - 110f * scale);
         var origin = ImGui.GetCursorScreenPos();
         var dl = ImGui.GetWindowDrawList();
+
+        // Background
         dl.AddRectFilled(origin, new Vector2(origin.X + avail.X, origin.Y + mapH), 0xFF0E0E12, 8f);
         dl.AddRect(origin, new Vector2(origin.X + avail.X, origin.Y + mapH), 0xFF332C2C, 8f);
 
-        Vector2 SysPos(StarSystemDef sys) => new(origin.X + 40f + sys.MapX * (avail.X - 80f), origin.Y + 35f + sys.MapY * (mapH - 70f));
+        // Invisible button for capturing mouse drag and scroll inside map area
+        ImGui.SetCursorScreenPos(origin);
+        ImGui.InvisibleButton("##StarmapCanvas", new Vector2(avail.X, mapH));
+        bool isHovered = ImGui.IsItemHovered();
 
+        if (isHovered)
+        {
+            float wheel = ImGui.GetIO().MouseWheel;
+            if (wheel != 0)
+            {
+                _mapZoom = Math.Clamp(_mapZoom + wheel * 0.15f, 0.5f, 3.5f);
+            }
+            if (ImGui.IsMouseDragging(ImGuiMouseButton.Left))
+            {
+                _mapPan += ImGui.GetIO().MouseDelta;
+            }
+        }
+
+        float baseScale = Math.Min(avail.X, mapH) * 1.05f * _mapZoom;
+        Vector2 centerPos = new(origin.X + avail.X * 0.5f + _mapPan.X, origin.Y + mapH * 0.5f + _mapPan.Y);
+
+        Vector2 SysPos(StarSystemDef sys)
+        {
+            float normX = sys.MapX - 0.55f;
+            float normY = sys.MapY - 0.48f;
+            return new Vector2(centerPos.X + normX * baseScale, centerPos.Y + normY * baseScale);
+        }
+
+        // Draw connections / Stargate jump lanes
         var drawn = new HashSet<string>();
         foreach (var sys in GalaxyMap.Systems)
         {
@@ -1923,7 +1966,10 @@ public sealed class GameHud
             }
         }
 
+        // Draw System Nodes & Labels + Handle Click Selection
         var mouse = ImGui.GetMousePos();
+        bool isMouseClicked = isHovered && ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !ImGui.IsMouseDragging(ImGuiMouseButton.Left, 4f);
+
         foreach (var sys in GalaxyMap.Systems)
         {
             var p = SysPos(sys);
@@ -1935,22 +1981,39 @@ public sealed class GameHud
             };
             bool isCurrent = sys.Id == s.CurrentSystemId;
             bool isSel = sys.Id == _selectedMapSystemId;
-            float rad = (isCurrent ? 10f : 7f) * scale;
+            float rad = (isCurrent ? 10f : 7f) * scale * Math.Clamp(_mapZoom, 0.8f, 1.6f);
             dl.AddCircleFilled(p, rad, col, 20);
             if (isCurrent) dl.AddCircle(p, rad + 5f * scale, 0xFFFFFFFF, 24, 2f * scale);
             if (isSel) dl.AddCircle(p, rad + 4f * scale, 0xFF2080F3, 24, 2f * scale);
             if (s.ConqueredSystems.ContainsKey(sys.Id)) dl.AddCircle(p, rad + 8f * scale, 0xFF3FADFA, 24, 1.5f * scale);
             dl.AddText(new Vector2(p.X + rad + 4f, p.Y - 7f * scale), 0xFFE5E5EA, $"{sys.Name} ({GameEngine.FormatSec(sys.Security)})");
 
-            if (ImGui.IsWindowHovered() && Vector2.Distance(mouse, p) < 18f * scale && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+            if (isMouseClicked && Vector2.Distance(mouse, p) < Math.Max(18f * scale, rad + 10f))
+            {
                 _selectedMapSystemId = sys.Id;
+            }
         }
 
-        ImGui.Dummy(new Vector2(avail.X, mapH + 6f));
+        // Draw Zoom / Control Overlay Buttons on Top Right of Map
+        ImGui.SetCursorScreenPos(new Vector2(origin.X + avail.X - 180f * scale, origin.Y + 8f * scale));
+        if (ImGui.Button("+", new Vector2(30f * scale, 24f * scale))) _mapZoom = Math.Min(3.5f, _mapZoom * 1.2f);
+        ImGui.SameLine();
+        if (ImGui.Button("-", new Vector2(30f * scale, 24f * scale))) _mapZoom = Math.Max(0.5f, _mapZoom / 1.2f);
+        ImGui.SameLine();
+        if (ImGui.Button("Center", new Vector2(55f * scale, 24f * scale))) { _mapPan = Vector2.Zero; _mapZoom = 1.0f; }
+
+        // Sector Information Card & Autopilot Actions
+        ImGui.SetCursorScreenPos(new Vector2(origin.X, origin.Y + mapH + 6f));
         var chosen = _selectedMapSystemId != null && GalaxyMap.SystemById.TryGetValue(_selectedMapSystemId, out var cs) ? cs : s.CurrentSystem;
         var route = GalaxyMap.FindRoute(s.CurrentSystemId, chosen.Id);
         UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{chosen.Name} — {chosen.Region} [{chosen.SecurityBandLabel} {GameEngine.FormatSec(chosen.Security)}]");
-        UiTextDisabled($"Market: {chosen.MarketPriceMultiplier:0.00}x  |  Belts: {chosen.BeltCount}  |  Moons: {chosen.Moons.Count}  |  Ores: {string.Join(", ", chosen.AvailableOres().Select(o => ResourceCatalog.Ore(o).DisplayName))}");
+        UiTextDisabled($"Starport: {chosen.StationName ?? $"{chosen.Name} Sanctuary"}  |  Market: {chosen.MarketPriceMultiplier:0.00}x  |  Belts: {chosen.BeltCount}  |  Moons: {chosen.Moons.Count}");
+        UiTextDisabled($"Available Ores: {string.Join(", ", chosen.AvailableOres().Select(o => ResourceCatalog.Ore(o).DisplayName))}");
+        if (chosen.Moons.Count > 0)
+        {
+            UiTextDisabled($"Moons: {string.Join(", ", chosen.Moons.Select(m => $"{m.Name} ({m.OreType})"))}");
+        }
+
         if (chosen.Id != s.CurrentSystemId)
         {
             if (OrangeButton($"ENGAGE AUTOPILOT ({route.Count} JUMPS)"))
@@ -1958,7 +2021,19 @@ public sealed class GameHud
                 _sound.PlayClick(1.15f);
                 _engine.SetAutopilotDestination(chosen.Id);
             }
+            ImGui.SameLine();
+            if (ImGui.Button("CENTER ON MAP"))
+            {
+                float normX = chosen.MapX - 0.55f;
+                float normY = chosen.MapY - 0.48f;
+                _mapPan = new Vector2(-normX * baseScale, -normY * baseScale);
+            }
         }
+        else
+        {
+            UiTextColored(new Vector4(0.2f, 0.8f, 0.95f, 1f), "You are currently located in this system.");
+        }
+
         ImGui.End();
     }
 
