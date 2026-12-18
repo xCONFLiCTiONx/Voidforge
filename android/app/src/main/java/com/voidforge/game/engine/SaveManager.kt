@@ -485,7 +485,7 @@ class SaveManager(private val context: Context) : SaveStorage {
         fun computeProgressScore(state: GameState): Long {
             val shipBonus = (state.ownedShipIds.size - 1).coerceAtLeast(0) * 25_000L
             val skillBonus = state.skillLevels.values.sumOf { ((it - 1).coerceAtLeast(0)) * 5_000L }
-            val extBonus = state.moonExtractors.size * 50_000L
+            val extBonus = state.moonExtractors.size * 12_500L
             val sovBonus = state.conqueredSystems.size * 200_000L
             val lifetime = state.wealth.lifetimeMiningCr +
                 state.wealth.lifetimeRattingCr +

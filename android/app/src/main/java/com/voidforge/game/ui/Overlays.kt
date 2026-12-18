@@ -1299,12 +1299,12 @@ private fun MapControlButton(text: String, onClick: () -> Unit) {
 
 @Composable
 private fun MoonFarmingOverlay(state: GameState, engine: GameEngine) {
-    val maxExt = state.skillLevels[SkillType.MOON_HARVESTING] ?: 1
+    val moonLvl = state.skillLevels[SkillType.MOON_HARVESTING] ?: 0
     var confirmOfflineMoonId by remember { mutableStateOf<String?>(null) }
     Column(modifier = Modifier.fillMaxSize()) {
         OverlayHeader(
             title = "MOON FARMING & EXTRACTION",
-            subtitle = "Active Extractors: ${state.moonExtractors.size} / $maxExt • Passively mines online & offline",
+            subtitle = if (moonLvl < 1) "REQUIRES MOON HARVESTING SKILL (LVL 1+)" else "Active Extractors: ${state.moonExtractors.size} / $moonLvl • Passively mines online & offline",
             credits = state.credits,
             icon = Icons.Rounded.Brightness3,
             onClose = { engine.setOverlay(ActiveOverlay.NONE) }
@@ -1348,11 +1348,16 @@ private fun MoonFarmingOverlay(state: GameState, engine: GameEngine) {
                             if (existing == null) {
                                 Button(
                                     onClick = { engine.deployMoonExtractor(state.currentSystemId, moon) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = XColors.BgDark),
+                                    enabled = moonLvl >= 1,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (moonLvl >= 1) XColors.Orange else XColors.RaisedDark,
+                                        contentColor = if (moonLvl >= 1) XColors.BgDark else XColors.TextSubtle
+                                    ),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
-                                    Text("DEPLOY (500K CR)", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text(if (moonLvl >= 1) "DEPLOY (500K CR)" else "REQUIRES SKILL LVL 1", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                                 }
+                            }
                             } else {
                                 Text("ACTIVE TIER ${existing.level}", color = XColors.Green, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                             }
@@ -1743,6 +1748,31 @@ private fun SettingsOverlay(state: GameState, engine: GameEngine) {
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            TacticalGlassSurface(cornerRadius = 11.dp, accentColor = XColors.Green, showCornerTicks = true) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("SAVE PROGRESS & SYNC TO SERVER", color = XColors.Green, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(if (state.settings.syncServerUrl.isNotBlank()) "Saves locally and pushes latest save to your cloud sync server" else "Saves local progress to storage", color = XColors.TextMuted, fontSize = 9.5.sp)
+                    }
+                    Button(
+                        onClick = {
+                            engine.pauseAndSave()
+                            if (state.settings.syncServerUrl.isNotBlank()) {
+                                engine.syncNow()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = XColors.Green, contentColor = XColors.BgDark),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(if (state.settings.syncServerUrl.isNotBlank()) "SAVE & SYNC NOW" else "SAVE NOW", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+
             TacticalGlassSurface(cornerRadius = 11.dp, accentColor = XColors.Cyan, showCornerTicks = true) {
                 Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TacticalSectionHeader(

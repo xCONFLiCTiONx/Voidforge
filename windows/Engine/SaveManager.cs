@@ -945,7 +945,7 @@ public sealed class SaveManager
     {
         long shipBonus = Math.Max(0, state.OwnedShipIds.Count - 1) * 25_000L;
         long skillBonus = state.SkillLevels.Values.Sum(v => Math.Max(0, v - 1) * 5_000L);
-        long extBonus = state.MoonExtractors.Count * 50_000L;
+        long extBonus = state.MoonExtractors.Count * 12_500L;
         long sovBonus = state.ConqueredSystems.Count * 200_000L;
         long lifetime = state.Wealth.LifetimeMiningCr +
                         state.Wealth.LifetimeRattingCr +

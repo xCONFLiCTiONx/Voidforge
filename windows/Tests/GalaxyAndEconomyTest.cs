@@ -377,6 +377,28 @@ public class GalaxyAndEconomyTest
     }
 
     [Fact]
+    public void MoonExtractor_RequiresMoonHarvestingSkill_ToDeploy()
+    {
+        var engine = new GameEngine(persistToDisk: false);
+        var s = engine.State;
+        s.Credits = 5_000_000L;
+        s.MoonExtractors.Clear();
+        s.SkillLevels[SkillType.MoonHarvesting] = 0; // Untrained
+
+        var moonSys = GalaxyMap.Systems.First(sys => sys.Moons.Count > 0);
+        var moon = moonSys.Moons[0];
+
+        // Should fail when skill is 0
+        engine.DeployMoonExtractor(moonSys.Id, moon);
+        Assert.False(s.MoonExtractors.ContainsKey(moon.Id));
+
+        // Train skill to 1 -> now deployment succeeds
+        s.SkillLevels[SkillType.MoonHarvesting] = 1;
+        engine.DeployMoonExtractor(moonSys.Id, moon);
+        Assert.True(s.MoonExtractors.ContainsKey(moon.Id));
+    }
+
+    [Fact]
     public void TakeMoonExtractorOffline_RemovesExtractorFreesSlotAndCollectsStoredOre()
     {
         var engine = new GameEngine(persistToDisk: false);

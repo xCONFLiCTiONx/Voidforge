@@ -654,14 +654,14 @@ public sealed class GameEngine
             }
         }
 
-        // 3. Moon Extractors
-        float moonSkillMult = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 1) - 1) * 0.14f;
+        // 3. Moon Extractors (Yields balanced to 25% base rate)
+        float moonSkillMult = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 0) - 1) * 0.14f;
         foreach (var ext in s.MoonExtractors.Values)
         {
             long dtSec = Math.Clamp((now - ext.LastTickMs) / 1000L, 0L, 86_400L);
             if (dtSec >= 10)
             {
-                double unitsPerMin = 3.2 * ext.Richness * (1.0 + (ext.Level - 1) * 0.45) * moonSkillMult;
+                double unitsPerMin = 0.80 * ext.Richness * (1.0 + (ext.Level - 1) * 0.45) * Math.Max(0.5f, moonSkillMult);
                 int gained = (int)(unitsPerMin * (dtSec / 60.0));
                 if (gained > 0)
                 {
@@ -3938,9 +3938,20 @@ public sealed class GameEngine
         {
             var s = State;
             if (s.MoonExtractors.ContainsKey(moon.Id)) return;
+            int moonLvl = s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 0);
+            if (moonLvl < 1)
+            {
+                ShowToast("Requires Moon Harvesting Skill (Level 1+). Train in SKILLS menu first!");
+                AppendLog("Deployment failed: Requires Moon Harvesting Skill (Level 1+).", 0xFFEF4444);
+                return;
+            }
+            if (s.MoonExtractors.Count >= moonLvl)
+            {
+                ShowToast($"Moon Extractor limit reached ({s.MoonExtractors.Count}/{moonLvl}). Upgrade Moon Harvesting skill.");
+                return;
+            }
             const long cost = 500_000L;
             if (s.Credits < cost) { ShowToast($"Need {FormatCr(cost)} to deploy extractor."); return; }
-            int moonLvl = s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 1);
             s.Credits -= cost;
             s.MoonExtractors[moon.Id] = new MoonExtractorState
             {

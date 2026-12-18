@@ -167,6 +167,27 @@ class GalaxyAndEconomyTest {
     }
 
     @Test
+    fun moonExtractorRequiresSkillLevel1ToDeploy() {
+        val engine = GameEngine(InMemorySaveStorage())
+        try {
+            val moonSys = GalaxyMap.systems.first { it.moons.isNotEmpty() }
+            val moon = moonSys.moons.first()
+            engine.updateStateDirectly { it.copy(credits = 5_000_000L, skillLevels = it.skillLevels + (SkillType.MOON_HARVESTING to 0)) }
+
+            // Untrained skill -> deployment blocked
+            engine.deployMoonExtractor(moonSys.id, moon)
+            assertTrue(engine.state.value.moonExtractors.isEmpty())
+
+            // Train to level 1 -> deployment succeeds
+            engine.updateStateDirectly { it.copy(skillLevels = it.skillLevels + (SkillType.MOON_HARVESTING to 1)) }
+            engine.deployMoonExtractor(moonSys.id, moon)
+            assertTrue(moon.id in engine.state.value.moonExtractors)
+        } finally {
+            engine.shutdown()
+        }
+    }
+
+    @Test
     fun moonExtractorDecommissionFreesSlotAndBanksOre() {
         val storage = InMemorySaveStorage()
         val moonId = "test_moon_1"

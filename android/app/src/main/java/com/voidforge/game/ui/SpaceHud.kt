@@ -297,16 +297,6 @@ fun SpaceHud(
                             NeoComItem(Icons.Rounded.Settings, "SET", XColors.TextMuted) {
                                 engine.setOverlay(ActiveOverlay.SETTINGS)
                             }
-                            NeoComItem(
-                                icon = Icons.Rounded.Save,
-                                label = if (state.settings.syncServerUrl.isNotBlank()) "SAVE & SYNC" else "SAVE NOW",
-                                accent = XColors.Green
-                            ) {
-                                engine.pauseAndSave()
-                                if (state.settings.syncServerUrl.isNotBlank()) {
-                                    engine.syncNow()
-                                }
-                            }
                         }
                     }
                 }

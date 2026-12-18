@@ -406,32 +406,6 @@ public sealed class GameHud
         ImGui.SameLine();
         if (ImGui.Button("SETTINGS")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Settings ? ActiveOverlay.None : ActiveOverlay.Settings); }
 
-        ImGui.SameLine();
-        bool hasServer = !string.IsNullOrWhiteSpace(s.Settings.SyncServerUrl);
-        string saveBtnText = hasServer ? "SAVE & SYNC NOW" : "SAVE NOW";
-        if (GreenButton(saveBtnText))
-        {
-            _sound.PlayClick(1.2f);
-            _engine.SaveNow();
-            if (hasServer)
-            {
-                _engine.SyncNow();
-                _engine.ShowToast("Progress Saved & Cloud Sync Triggered!");
-            }
-            else
-            {
-                _engine.ShowToast("Progress Saved Locally!");
-            }
-        }
-        ImGui.SameLine();
-        if (ImGui.Button("EXIT"))
-        {
-            _sound.PlayClick(0.9f);
-            _engine.SaveNow();
-            if (hasServer) _engine.PushSyncOnExit();
-            ExitRequested?.Invoke();
-        }
-
         if (s.AutopilotActive && s.AutopilotRoute.Count > 0)
         {
             ImGui.Separator();
@@ -2131,8 +2105,16 @@ public sealed class GameHud
     {
         BeginCenteredModal("MOON HARVESTING & PASSIVE EXTRACTORS", width, height, 0.70f, 0.75f);
         if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
+        int moonLvl = s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 0);
         ImGui.SameLine();
-        UiTextDisabled($"Active Extractors: {s.MoonExtractors.Count}  |  All 23 Systems Mineable!  |  Moon Harvesting Lv.{s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 1)} (+{(s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 1) - 1) * 14}% yield)");
+        if (moonLvl < 1)
+        {
+            UiTextColored(new Vector4(0.96f, 0.35f, 0.35f, 1f), "  |  REQUIRES MOON HARVESTING SKILL (LVL 1+) — Train Moon Harvesting in SKILLS menu to unlock!");
+        }
+        else
+        {
+            UiTextDisabled($"  |  Active Extractors: {s.MoonExtractors.Count} / {moonLvl}  |  Moon Harvesting Lv.{moonLvl} (+{(moonLvl - 1) * 14}% yield)");
+        }
         ImGui.Separator();
 
         UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), $"MOONS IN {s.CurrentSystem.Name.ToUpperInvariant()}");
@@ -2146,7 +2128,16 @@ public sealed class GameHud
             if (scanned && !deployed)
             {
                 ImGui.SameLine();
-                if (OrangeSmallButton($"DEPLOY EXTRACTOR (500K CR)##{moon.Id}")) _engine.DeployMoonExtractor(s.CurrentSystemId, moon);
+                if (moonLvl < 1)
+                {
+                    ImGui.BeginDisabled();
+                    ImGui.SmallButton($"REQUIRES SKILL LVL 1##{moon.Id}");
+                    ImGui.EndDisabled();
+                }
+                else
+                {
+                    if (OrangeSmallButton($"DEPLOY EXTRACTOR (500K CR)##{moon.Id}")) _engine.DeployMoonExtractor(s.CurrentSystemId, moon);
+                }
             }
         }
 
@@ -2243,6 +2234,24 @@ public sealed class GameHud
 
         BeginCenteredModal("VOIDFORGE — PC GRAPHICS & CLOUD SYNC SETTINGS", width, height, 0.56f, 0.76f);
         if (ImGui.Button("CLOSE")) { _syncBuffersInit = false; _engine.SetOverlay(ActiveOverlay.None); }
+        ImGui.SameLine();
+
+        bool hasServer = !string.IsNullOrWhiteSpace(s.Settings.SyncServerUrl);
+        string saveBtnText = hasServer ? "SAVE & SYNC PROGRESS NOW" : "SAVE PROGRESS NOW";
+        if (GreenButton(saveBtnText))
+        {
+            _sound.PlayClick(1.2f);
+            _engine.SaveNow();
+            if (hasServer)
+            {
+                _engine.SyncNow();
+                _engine.ShowToast("Progress Saved & Cloud Sync Triggered!");
+            }
+            else
+            {
+                _engine.ShowToast("Progress Saved Locally!");
+            }
+        }
         ImGui.Separator();
 
         UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "DISPLAY & GRAPHICS (4K / OPENGL 4.6)");

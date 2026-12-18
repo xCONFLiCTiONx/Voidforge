@@ -224,12 +224,12 @@ class GameEngine(private val saveManager: SaveStorage) {
             s = s.copy(manufacturingJobs = updatedJobs, logs = logs)
         }
 
-        // 3. Offline / Live Moon Extraction
-        val moonSkill = (s.skillLevels[SkillType.MOON_HARVESTING] ?: 1)
+        // 3. Offline / Live Moon Extraction (Base yield rate reduced to 25%)
+        val moonSkill = (s.skillLevels[SkillType.MOON_HARVESTING] ?: 0)
         var totalMoonGained = 0
         val updatedExtractors = s.moonExtractors.mapValues { (_, ex) ->
             val elapsedSec = ((now - ex.lastTickMs) / 1000L).coerceIn(0L, 86_400L)
-            val ratePerMin = (2.2 * ex.richness * (1.0 + (ex.level - 1) * 0.45) * (1.0 + (moonSkill - 1) * 0.12))
+            val ratePerMin = (0.55 * ex.richness * (1.0 + (ex.level - 1) * 0.45) * (1.0 + (maxOf(1, moonSkill) - 1) * 0.12))
             val gained = ((elapsedSec / 60.0) * ratePerMin).toInt()
             if (gained > 0) {
                 val actualAdded = (ex.storedUnits + gained).coerceAtMost(ex.maxStorageUnits) - ex.storedUnits
@@ -2763,9 +2763,18 @@ class GameEngine(private val saveManager: SaveStorage) {
     fun deployMoonExtractor(systemId: String, moon: MoonDef) {
         updateAndPersist { s ->
             if (s.moonExtractors.containsKey(moon.id)) return@updateAndPersist s
-            val maxExt = s.skillLevels[SkillType.MOON_HARVESTING] ?: 1
-            if (s.moonExtractors.size >= maxExt) {
-                return@updateAndPersist s.copy(logs = appendLog(s.logs, "Max Moon Extractors reached ($maxExt). Train Moon Harvesting skill!", 0xFFFAAD3F))
+            val moonLvl = s.skillLevels[SkillType.MOON_HARVESTING] ?: 0
+            if (moonLvl < 1) {
+                return@updateAndPersist s.copy(
+                    statusToast = "Requires Moon Harvesting Skill (Level 1+).",
+                    logs = appendLog(s.logs, "Deployment failed: Requires Moon Harvesting Skill (Level 1+). Train in SKILLS menu first!", 0xFFEF4444)
+                )
+            }
+            if (s.moonExtractors.size >= moonLvl) {
+                return@updateAndPersist s.copy(
+                    statusToast = "Moon Extractor limit reached (${s.moonExtractors.size}/$moonLvl).",
+                    logs = appendLog(s.logs, "Extractor slot limit reached (${s.moonExtractors.size}/$moonLvl). Upgrade Moon Harvesting skill.", 0xFFFAAD3F)
+                )
             }
             val cost = 500_000L
             if (s.credits < cost) {
