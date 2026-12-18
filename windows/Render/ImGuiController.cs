@@ -15,6 +15,7 @@ public sealed class ImGuiController : IDisposable
     private int _vboSize = 65536, _eboSize = 32768;
     private int _width, _height;
     private float _dpiScale = 1.0f;
+    private bool _prevLeft, _prevRight, _prevMiddle;
 
     private const string VertSrc = @"#version 450 core
 layout(location = 0) in vec2 aPos;
@@ -179,9 +180,12 @@ void main() {
 
         var mouse = wnd.MouseState;
         io.AddMousePosEvent(mouse.X, mouse.Y);
-        io.AddMouseButtonEvent(0, mouse.IsButtonDown(MouseButton.Left));
-        io.AddMouseButtonEvent(1, mouse.IsButtonDown(MouseButton.Right));
-        io.AddMouseButtonEvent(2, mouse.IsButtonDown(MouseButton.Middle));
+        bool left = mouse.IsButtonDown(MouseButton.Left);
+        bool right = mouse.IsButtonDown(MouseButton.Right);
+        bool mid = mouse.IsButtonDown(MouseButton.Middle);
+        if (left != _prevLeft) { io.AddMouseButtonEvent(0, left); _prevLeft = left; }
+        if (right != _prevRight) { io.AddMouseButtonEvent(1, right); _prevRight = right; }
+        if (mid != _prevMiddle) { io.AddMouseButtonEvent(2, mid); _prevMiddle = mid; }
         if (mouse.ScrollDelta.Y != 0f || mouse.ScrollDelta.X != 0f)
             io.AddMouseWheelEvent(mouse.ScrollDelta.X, mouse.ScrollDelta.Y);
 

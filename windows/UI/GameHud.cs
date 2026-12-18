@@ -29,6 +29,9 @@ public sealed class GameHud
     private float _hudTime;
     private string _newProfileName = "";
     private bool _loginSyncBuffersInit;
+    private string? _inspectedModuleId;
+    private int _inspectedModuleSlotIndex = -1;
+    private Vector2 _inspectedModulePos;
 
     private enum HangarSellCategory { Ore, MoonOre, Loot, Mineral }
     private HangarSellCategory _customSellCategory;
@@ -126,6 +129,7 @@ public sealed class GameHud
         // 11. Right-Click 3D Entity & Space Context Menus (100% Mouse EVE Tactical Control)
         DrawEntityContextPopup(s);
         DrawSpaceContextPopup(s);
+        DrawModuleInfoWindow(s, width, height, scale);
 
         // 12. Always-Topmost Toast Notification (renders over all overlays, menus & modals)
         if (!string.IsNullOrEmpty(s.StatusToast))
@@ -956,29 +960,12 @@ public sealed class GameHud
                     }
                 }
                 bool hovered = ImGui.IsItemHovered();
-                if (ImGui.BeginPopupContextItem($"mod_info_{m.SlotIndex}"))
+                if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
                 {
-                    UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{def.Name} ({def.ShortName})");
-                    UiTextDisabled($"Slot: {def.Slot}  |  Category: {def.Category}  |  Value: {GameEngine.FormatCr(def.Price)}");
-                    ImGui.Separator();
-                    UiTextWrapped(def.Description);
-                    if (def.CycleSeconds > 0f)
-                        UiText($"Cycle: {def.CycleSeconds:0.1}s  |  Cap: {def.CapCost:0}  |  Range: {def.RangeKm:0} km  |  Power: {def.PowerValue:0.##}");
-                    else
-                        UiText($"Passive Bonus Value: {def.PowerValue:0.##}");
-                    if (def.RequiresDreadnought) UiTextColored(new Vector4(0.98f, 0.56f, 0.14f, 1f), "Requires: Capital Dreadnought");
-                    if (def.RequiresBarge) UiTextColored(new Vector4(0.98f, 0.56f, 0.14f, 1f), "Requires: Mining Barge or Exhumer");
-                    if (!isPassive)
-                    {
-                        ImGui.Separator();
-                        if (ImGui.MenuItem(isActive ? "Deactivate Module" : "Activate Module")) _engine.ToggleModule(m.SlotIndex);
-                    }
-                    else if (def.Category == ModuleCategory.RiftDrive && !s.InAlienSpace)
-                    {
-                        ImGui.Separator();
-                        if (ImGui.MenuItem("Enter Alien Xenorift")) _engine.RequestEnterAlienSpace();
-                    }
-                    ImGui.EndPopup();
+                    _sound.PlayClick(1.05f);
+                    _inspectedModuleId = def.Id;
+                    _inspectedModuleSlotIndex = m.SlotIndex;
+                    _inspectedModulePos = ImGui.GetMousePos();
                 }
 
                 var center = new Vector2(p0.X + sockSize * 0.5f, p0.Y + sockSize * 0.5f);
@@ -1389,13 +1376,12 @@ public sealed class GameHud
                     _sound.PlayClick(0.85f);
                     _engine.UnfitModule(fm.SlotIndex);
                 }
-                if (hasDef && ImGui.BeginPopupContextItem($"fit_info_{fm.SlotIndex}"))
+                if (hasDef && ImGui.IsItemClicked(ImGuiMouseButton.Right))
                 {
-                    UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{d!.Name} ({d.ShortName})");
-                    UiTextDisabled($"Slot: {d.Slot}  |  Category: {d.Category}  |  Price: {GameEngine.FormatCr(d.Price)}");
-                    ImGui.Separator();
-                    UiTextWrapped(d.Description);
-                    ImGui.EndPopup();
+                    _sound.PlayClick(1.05f);
+                    _inspectedModuleId = d!.Id;
+                    _inspectedModuleSlotIndex = fm.SlotIndex;
+                    _inspectedModulePos = ImGui.GetMousePos();
                 }
             }
 
@@ -1415,11 +1401,12 @@ public sealed class GameHud
                     int qty = g.Count();
                     long sellPrice = Math.Max(1_000L, (long)Math.Round(vd.Price * 0.70));
                     UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"[{vd.Slot}] {vd.Name} x{qty}");
-                    if (ImGui.BeginPopupContextItem($"vlt_info_{vd.Id}"))
+                    if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
                     {
-                        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{vd.Name} ({vd.ShortName})");
-                        UiTextWrapped(vd.Description);
-                        ImGui.EndPopup();
+                        _sound.PlayClick(1.05f);
+                        _inspectedModuleId = vd.Id;
+                        _inspectedModuleSlotIndex = -1;
+                        _inspectedModulePos = ImGui.GetMousePos();
                     }
                     ImGui.SameLine();
                     if (OrangeSmallButton($"FIT##vfit_{vd.Id}")) { _sound.PlayClick(1.1f); _engine.FitModuleFromVault(vd.Id); }
@@ -1434,11 +1421,12 @@ public sealed class GameHud
             foreach (var mod in GameCatalog.Modules)
             {
                 UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"[{mod.Slot}] {mod.Name} ({mod.ShortName})");
-                if (ImGui.BeginPopupContextItem($"mkt_mod_info_{mod.Id}"))
+                if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
                 {
-                    UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), mod.Name);
-                    UiTextWrapped(mod.Description);
-                    ImGui.EndPopup();
+                    _sound.PlayClick(1.05f);
+                    _inspectedModuleId = mod.Id;
+                    _inspectedModuleSlotIndex = -1;
+                    _inspectedModulePos = ImGui.GetMousePos();
                 }
                 ImGui.SameLine();
                 if (OrangeSmallButton($"BUY & FIT ({GameEngine.FormatCr(mod.Price)})##{mod.Id}"))
@@ -2380,6 +2368,80 @@ public sealed class GameHud
         }
         ImGui.End();
         ImGui.PopStyleColor();
+    }
+
+    private void DrawModuleInfoWindow(GameState s, int width, int height, float scale)
+    {
+        if (_inspectedModuleId == null || !GameCatalog.ModuleById.TryGetValue(_inspectedModuleId, out var def))
+            return;
+
+        float winX = Math.Clamp(_inspectedModulePos.X - 160f * scale, 16f, Math.Max(16f, width - 380f * scale));
+        float winY = Math.Clamp(_inspectedModulePos.Y - 190f * scale, 16f, Math.Max(16f, height - 260f * scale));
+        ImGui.SetNextWindowPos(new Vector2(winX, winY), ImGuiCond.Appearing);
+        ImGui.SetNextWindowSize(new Vector2(350f * scale, 0f), ImGuiCond.Appearing);
+
+        bool open = true;
+        if (ImGui.Begin("MODULE INFO##ModuleInfoWin", ref open, ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings))
+        {
+            long sellValue = Math.Max(1_000L, (long)Math.Round(def.Price * 0.70));
+            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{def.Name} ({def.ShortName})");
+            UiTextDisabled($"Slot: {def.Slot}  |  Category: {def.Category}");
+            UiTextDisabled($"Market Price: {GameEngine.FormatCr(def.Price)}  |  Vault Sell: {GameEngine.FormatCr(sellValue)}");
+            ImGui.Separator();
+
+            ImGui.PushTextWrapPos(320f * scale);
+            ImGui.TextUnformatted(def.Description ?? "");
+            ImGui.PopTextWrapPos();
+            ImGui.Spacing();
+
+            if (def.CycleSeconds > 0f)
+                UiText($"Cycle: {def.CycleSeconds:0.1}s  |  Cap Cost: {def.CapCost:0}  |  Range: {def.RangeKm:0} km  |  Power: {def.PowerValue:0.##}");
+            else
+                UiText($"Passive Bonus Value: {def.PowerValue:0.##}");
+
+            if (def.RequiresDreadnought)
+                UiTextColored(new Vector4(0.98f, 0.56f, 0.14f, 1f), "Requires: Capital Dreadnought");
+            if (def.RequiresBarge)
+                UiTextColored(new Vector4(0.98f, 0.56f, 0.14f, 1f), "Requires: Mining Barge or Exhumer");
+
+            ImGui.Separator();
+            if (_inspectedModuleSlotIndex >= 0 && s.FlightMode != FlightMode.Docked)
+            {
+                var fitted = s.Modules.FirstOrDefault(m => m.SlotIndex == _inspectedModuleSlotIndex && m.ModuleId == def.Id);
+                if (fitted != null)
+                {
+                    if (def.Category == ModuleCategory.RiftDrive && !s.InAlienSpace)
+                    {
+                        if (OrangeSmallButton("ENTER ALIEN XENORIFT##mi_rift"))
+                        {
+                            _sound.PlayClick(1.2f);
+                            _engine.RequestEnterAlienSpace();
+                            open = false;
+                        }
+                        ImGui.SameLine();
+                    }
+                    else if (def.CycleSeconds > 0f)
+                    {
+                        if (OrangeSmallButton(fitted.Active ? "DEACTIVATE##mi_tog" : "ACTIVATE##mi_tog"))
+                        {
+                            _sound.PlayClick(fitted.Active ? 0.85f : 1.25f);
+                            _engine.ToggleModule(fitted.SlotIndex);
+                        }
+                        ImGui.SameLine();
+                    }
+                }
+            }
+
+            if (ImGui.SmallButton("CLOSE##mi_close") || ImGui.IsKeyPressed(ImGuiKey.Escape))
+                open = false;
+        }
+        ImGui.End();
+
+        if (!open)
+        {
+            _inspectedModuleId = null;
+            _inspectedModuleSlotIndex = -1;
+        }
     }
 
     // ===================== CRASH-SAFE IMGUI TEXT HELPERS =====================
