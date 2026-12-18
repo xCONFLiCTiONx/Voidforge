@@ -2274,12 +2274,12 @@ public sealed class GameHud
             _syncBuffersInit = true;
         }
 
-        BeginCenteredModal("VOIDFORGE — PC GRAPHICS & CLOUD SYNC SETTINGS", width, height, 0.56f, 0.76f);
+        BeginCenteredModal("VOIDFORGE — PC GRAPHICS & CLOUD SYNC SETTINGS", width, height, 0.58f, 0.92f);
         if (ImGui.Button("CLOSE")) { _syncBuffersInit = false; _engine.SetOverlay(ActiveOverlay.None); }
         ImGui.SameLine();
 
         bool hasServer = !string.IsNullOrWhiteSpace(s.Settings.SyncServerUrl);
-        string saveBtnText = hasServer ? "SAVE & SYNC PROGRESS NOW" : "SAVE PROGRESS NOW";
+        string saveBtnText = hasServer ? "SAVE & SYNC PROGRESS NOW##top_save_sync" : "SAVE PROGRESS NOW##top_save";
         if (GreenButton(saveBtnText))
         {
             _sound.PlayClick(1.2f);
@@ -2393,7 +2393,7 @@ public sealed class GameHud
         UiTextColored(new Vector4(0.65f, 0.72f, 0.82f, 1f), $"LOCAL SAVE PROFILE: {s.Settings.SyncProfileId}");
         UiTextWrapped($"Save File: {SaveManager.GetSavePath(s.Settings.SyncProfileId)}");
         bool hasServerSettings = !string.IsNullOrWhiteSpace(s.Settings.SyncServerUrl);
-        string mainSaveText = hasServerSettings ? "SAVE & SYNC PROGRESS NOW" : "SAVE PROGRESS NOW";
+        string mainSaveText = hasServerSettings ? "SAVE & SYNC PROGRESS NOW##bot_save_sync" : "SAVE PROGRESS NOW##bot_save";
         if (GreenButton(mainSaveText))
         {
             _sound.PlayClick(1.2f);
