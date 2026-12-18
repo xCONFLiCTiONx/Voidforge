@@ -51,7 +51,7 @@ box("Ventral_Keel",(2,0,-1.82),(23,1.8,.72),"structure")
 
 # Layered shoulder armor, repeated as distinct geometry.
 for side in (-1,1):
-    for i,(x,w,z,sx,sy,sz) in enumerate([(-10.5,1.65,1.05,5.2,1.15,.42),(-5.5,2.65,1.62,6,1.35,.48),(1,3.1,1.83,6.8,1.45,.5),(7.8,3,1.78,5.4,1.4,.48)]):
+    for i,(x,w,z,sx,sy,sz) in enumerate([(-10.5,1.65,1.48,5.2,1.15,.42),(-5.5,2.65,2.12,6,1.35,.48),(1,3.1,2.35,6.8,1.45,.5),(7.8,3,2.28,5.4,1.4,.48)]):
         box(f"Shoulder_Plate_{side}_{i}",(x,side*w,z),(sx,sy,sz),"secondary")
         box(f"Plate_Underlay_{side}_{i}",(x+.1,side*w,z-.27),(sx*.92,sy*.88,.16),"structure")
     for i,x in enumerate([-7,-3,1,5,9]):
@@ -60,18 +60,18 @@ for side in (-1,1):
 
 # Dorsal modular armor.
 for i,x in enumerate([-8,-4,0,4,8,11]):
-    box(f"Dorsal_Armor_{i}",(x,0,2.15),(2.6,2.05,.36),"armor")
-    box(f"Dorsal_Inset_{i}",(x,0,2.36),(1.45,1.1,.07),"secondary")
+    box(f"Dorsal_Armor_{i}",(x,0,2.58),(2.6,2.05,.36),"armor")
+    box(f"Dorsal_Inset_{i}",(x,0,2.79),(1.45,1.1,.07),"secondary")
 
 # Elevated, stepped bridge and cyan glazing.
-box("Bridge_Base",(3.5,0,2.65),(4.8,2.65,.62),"structure")
-box("Bridge_Cabin",(3,0,3.18),(3.65,2,.82),"armor")
-box("Bridge_Fore_Slope",(1,0,3.18),(1.25,2.02,.68),"secondary")
-box("Bridge_Canopy",(1.15,0,3.48),(1.55,1.55,.16),"glass")
-box("Bridge_Aft_Block",(5.2,0,3.25),(1.25,2.2,.72),"secondary")
+box("Bridge_Base",(3.5,0,3.05),(4.8,2.65,.62),"structure")
+box("Bridge_Cabin",(3,0,3.58),(3.65,2,.82),"armor")
+box("Bridge_Fore_Slope",(1,0,3.58),(1.25,2.02,.68),"secondary")
+box("Bridge_Canopy",(1.15,0,3.88),(1.55,1.55,.16),"glass")
+box("Bridge_Aft_Block",(5.2,0,3.65),(1.25,2.2,.72),"secondary")
 for side in (-1,1):
-    box(f"Bridge_Side_Window_{side}",(3.2,side*1.015,3.3),(1.7,.035,.22),"glass")
-    box(f"Sensor_Mast_{side}",(5.2,side*.72,3.85),(.22,.22,1.05),"structure")
+    box(f"Bridge_Side_Window_{side}",(3.2,side*1.015,3.7),(1.7,.035,.22),"glass")
+    box(f"Sensor_Mast_{side}",(5.2,side*.72,4.25),(.22,.22,1.05),"structure")
 
 # Aft engineering block and triple armored engine nacelles.
 box("Aft_Engineering_Block",(11.1,0,1.1),(5.2,5.7,2.55),"structure")
@@ -85,10 +85,10 @@ for side in (-1,0,1):
 # Twin dorsal weapon stations, each with paired forward barrels.
 for side in (-1,1):
     for i,x in enumerate([6.4,10]):
-        box(f"Turret_Base_{side}_{i}",(x,side*2.35,2.25),(1.7,1.15,.42),"structure")
-        box(f"Turret_Mantlet_{side}_{i}",(x-.2,side*2.35,2.55),(1.1,.88,.48),"secondary")
+        box(f"Turret_Base_{side}_{i}",(x,side*2.35,2.75),(1.7,1.15,.42),"structure")
+        box(f"Turret_Mantlet_{side}_{i}",(x-.2,side*2.35,3.05),(1.1,.88,.48),"secondary")
         for j,dy in enumerate([-.22,.22]):
-            cyl_x(f"Turret_Barrel_{side}_{i}_{j}",(x-1.05,side*2.35+dy,2.58),.105,1.7,"structure")
+            cyl_x(f"Turret_Barrel_{side}_{i}_{j}",(x-1.05,side*2.35+dy,3.08),.105,1.7,"structure")
 
 box("Forward_Sensor_Housing",(-11.2,0,1.2),(2.4,1.35,.42),"structure")
 box("Forward_Cyan_Sensor",(-12.25,0,1.22),(.16,.88,.18),"glass")
