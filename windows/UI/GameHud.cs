@@ -102,10 +102,6 @@ public sealed class GameHud
         if (s.ActiveOverlay == ActiveOverlay.None)
             DrawCombatLog(s, height, scale);
 
-        // 8. Toast Notification
-        if (!string.IsNullOrEmpty(s.StatusToast))
-            DrawToast(s.StatusToast, width, height, scale);
-
         // 9. Full-Screen Modals / Overlays
         switch (s.ActiveOverlay)
         {
@@ -130,6 +126,10 @@ public sealed class GameHud
         // 11. Right-Click 3D Entity & Space Context Menus (100% Mouse EVE Tactical Control)
         DrawEntityContextPopup(s);
         DrawSpaceContextPopup(s);
+
+        // 12. Always-Topmost Toast Notification (renders over all overlays, menus & modals)
+        if (!string.IsNullOrEmpty(s.StatusToast))
+            DrawToast(s.StatusToast, width, height, scale);
     }
 
     private void DrawEntityContextPopup(GameState s)
@@ -1215,13 +1215,22 @@ public sealed class GameHud
 
     private static void DrawToast(string msg, int width, int height, float scale)
     {
-        ImGui.SetNextWindowPos(new Vector2(width * 0.5f, height - 135f * scale), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
-        ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.169f, 0.106f, 0.055f, 0.95f));
-        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.953f, 0.502f, 0.125f, 1f));
-        ImGui.Begin("##Toast", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoInputs | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoFocusOnAppearing);
-        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), msg);
-        ImGui.End();
-        ImGui.PopStyleColor(2);
+        var dl = ImGui.GetForegroundDrawList();
+        var textSize = ImGui.CalcTextSize(msg);
+        float padX = 20f * scale;
+        float padY = 10f * scale;
+        float boxW = textSize.X + padX * 2f;
+        float boxH = textSize.Y + padY * 2f;
+        float cx = Math.Clamp(width * 0.5f, boxW * 0.5f + 12f, width - boxW * 0.5f - 12f);
+        float cy = Math.Clamp(height - 115f * scale, boxH * 0.5f + 12f, height - boxH * 0.5f - 12f);
+        var pMin = new Vector2(cx - boxW * 0.5f, cy - boxH * 0.5f);
+        var pMax = new Vector2(cx + boxW * 0.5f, cy + boxH * 0.5f);
+        float radius = 8f * scale;
+
+        dl.AddRectFilled(pMin + new Vector2(2f, 3f), pMax + new Vector2(2f, 3f), 0x88000000, radius);
+        dl.AddRectFilled(pMin, pMax, 0xF40B131D, radius);
+        dl.AddRect(pMin, pMax, 0xFF2080F3, radius, ImDrawFlags.None, 1.8f * scale);
+        dl.AddText(new Vector2(pMin.X + padX, pMin.Y + padY), 0xFF3FADFA, msg);
     }
 
     // ===================== FULL OVERLAYS =====================
@@ -1306,6 +1315,28 @@ public sealed class GameHud
                     $"{ship.Name} [{ship.ClassLabel}] {(active ? "(ACTIVE)" : owned ? "(OWNED)" : "")}");
                 UiTextWrapped(ship.Description);
                 UiTextDisabled($"Shield {ship.MaxShield:N0} | Armor {ship.MaxArmor:N0} | Hold {ship.OreHoldM3:N0} m3 | Warp {ship.WarpSpeedAu:0.1} AU/s | Slots H:{ship.HighSlots} M:{ship.MidSlots} L:{ship.LowSlots} | Drones: {ship.DroneBandwidth}");
+                if (ship.MineralBuildCost.Count > 0)
+                {
+                    long minVal = ship.MineralBuildValue();
+                    bool canBuild = ship.MineralBuildCost.All(kv => s.HangarMinerals.GetValueOrDefault(kv.Key, 0) >= kv.Value);
+                    UiTextColored(canBuild ? new Vector4(0.20f, 0.88f, 0.48f, 1f) : new Vector4(0.22f, 0.74f, 0.97f, 1f),
+                        $"Blueprint Minerals (Worth {GameEngine.FormatCr(minVal)} vs {GameEngine.FormatCr(ship.Price)} Buy — ~50% Less Ore!){(canBuild ? " [READY TO BUILD]" : "")}:");
+                    int mIdx = 0;
+                    foreach (var kv in ship.MineralBuildCost)
+                    {
+                        int have = s.HangarMinerals.GetValueOrDefault(kv.Key, 0);
+                        bool hasEnough = have >= kv.Value;
+                        if (mIdx % 4 != 0)
+                        {
+                            ImGui.SameLine();
+                            UiTextDisabled("  |  ");
+                            ImGui.SameLine();
+                        }
+                        UiTextColored(hasEnough ? new Vector4(0.20f, 0.88f, 0.48f, 1f) : new Vector4(0.96f, 0.44f, 0.36f, 1f),
+                            $"{ResourceCatalog.Mineral(kv.Key).DisplayName}: {have:N0}/{kv.Value:N0}");
+                        mIdx++;
+                    }
+                }
                 if (owned && !active)
                 {
                     if (OrangeSmallButton($"BOARD##{ship.Id}")) { _sound.PlayClick(1.1f); _engine.SwitchShip(ship.Id); }
@@ -1315,8 +1346,16 @@ public sealed class GameHud
                     if (OrangeSmallButton($"BUY ({GameEngine.FormatCr(ship.Price)})##{ship.Id}")) { _sound.PlayClick(1.2f); _engine.BuyShip(ship.Id); }
                     if (ship.MineralBuildCost.Count > 0)
                     {
+                        bool canBuild = ship.MineralBuildCost.All(kv => s.HangarMinerals.GetValueOrDefault(kv.Key, 0) >= kv.Value);
                         ImGui.SameLine();
-                        if (ImGui.SmallButton($"MANUFACTURE FROM MINERALS##{ship.Id}")) { _sound.PlayClick(1.1f); _engine.ManufactureShip(ship.Id); }
+                        if (canBuild)
+                        {
+                            if (OrangeSmallButton($"MANUFACTURE FROM MINERALS##{ship.Id}")) { _sound.PlayClick(1.15f); _engine.ManufactureShip(ship.Id); }
+                        }
+                        else
+                        {
+                            if (ImGui.SmallButton($"MANUFACTURE FROM MINERALS##{ship.Id}")) { _sound.PlayClick(1.1f); _engine.ManufactureShip(ship.Id); }
+                        }
                     }
                 }
                 ImGui.Separator();

@@ -3507,9 +3507,10 @@ public sealed class GameEngine
             if (!GameCatalog.ShipById.TryGetValue(shipId, out var ship) || ship.MineralBuildCost.Count == 0) return;
             foreach (var kv in ship.MineralBuildCost)
             {
-                if (s.HangarMinerals.GetValueOrDefault(kv.Key, 0) < kv.Value)
+                int have = s.HangarMinerals.GetValueOrDefault(kv.Key, 0);
+                if (have < kv.Value)
                 {
-                    ShowToast($"Not enough {ResourceCatalog.Mineral(kv.Key).DisplayName}.");
+                    ShowToast($"Need {kv.Value - have:N0} more {ResourceCatalog.Mineral(kv.Key).DisplayName} ({have:N0} / {kv.Value:N0}) to build {ship.Name}.");
                     return;
                 }
             }

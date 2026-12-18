@@ -786,4 +786,16 @@ public class GalaxyAndEconomyTest
         Assert.True(s.InWarpBubble, "Ship should be caught in WarpBubble upon arrival at bubbled gate");
         Assert.InRange(distFromBubbleCenter, bubble.BubbleRadius - 2.5f, bubble.BubbleRadius + 0.5f);
     }
+
+    [Fact]
+    public void ShipMineralBuildCosts_AreRoughlyHalfRawOreCostOfCreditPrice()
+    {
+        foreach (var ship in GameCatalog.Ships.Where(s => s.Price > 0))
+        {
+            Assert.NotEmpty(ship.MineralBuildCost);
+            long minValue = ship.MineralBuildValue();
+            double ratio = minValue / (double)ship.Price;
+            Assert.InRange(ratio, 0.34, 0.42);
+        }
+    }
 }
