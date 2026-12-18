@@ -50,6 +50,10 @@ import kotlin.random.Random
 
 @Composable
 fun OverlayHost(state: GameState, engine: GameEngine) {
+    if (state.showAlienWarningModal) {
+        AlienWarningDialog(engine)
+    }
+
     if (state.activeOverlay == ActiveOverlay.NONE) return
 
     if (state.activeOverlay == ActiveOverlay.STATION) {
@@ -350,8 +354,19 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                         }
                     }
 
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        if (state.hangarOres.isEmpty() && state.hangarMinerals.isEmpty() && state.hangarMoonOres.isEmpty() && state.hangarLoot.isEmpty()) {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val mult = state.currentSystem.marketPriceMultiplier + sovMarketBonus
+                        val activeOres = state.hangarOres.entries.filter { it.value > 0 }
+                        val activeMoons = state.hangarMoonOres.entries.filter { it.value > 0 }
+                        val activeLoot = state.hangarLoot.entries.filter { it.value > 0 }
+                        val activeMinerals = state.hangarMinerals.entries.filter { it.value > 0 }
+
+                        val totalOreCr = activeOres.sumOf { (o, q) -> engine.calculateSellPayout(o.basePrice, q, mult) }
+                        val totalMoonCr = activeMoons.sumOf { (m, q) -> engine.calculateSellPayout(m.basePrice, q, mult) }
+                        val totalLootCr = activeLoot.sumOf { (l, q) -> engine.calculateSellPayout(l.basePrice, q, mult) }
+                        val totalMinCr = activeMinerals.sumOf { (m, q) -> engine.calculateSellPayout(m.basePrice, q, mult) }
+
+                        if (activeOres.isEmpty() && activeMoons.isEmpty() && activeLoot.isEmpty() && activeMinerals.isEmpty()) {
                             item {
                                 TacticalGlassSurface(cornerRadius = 10.dp) {
                                     Text(
@@ -363,18 +378,141 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                                 }
                             }
                         }
-                        val mult = state.currentSystem.marketPriceMultiplier + sovMarketBonus
-                        items(state.hangarOres.entries.toList()) { (ore, qty) ->
-                            InventoryRow(ore.displayName, "Raw Ore • ${qty}u", formatCr((ore.basePrice * qty * mult).toLong()), Color(ore.colorHex))
+
+                        if (activeOres.isNotEmpty()) {
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("RAW ORES", color = XColors.Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Button(
+                                        onClick = { engine.sellAllHangarOres() },
+                                        colors = ButtonDefaults.buttonColors(containerColor = XColors.OrangeTint, contentColor = XColors.OrangeBright),
+                                        shape = RoundedCornerShape(4.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(24.dp)
+                                    ) {
+                                        Text("Sell All Ores (+${formatCr(totalOreCr)})", fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            items(activeOres) { (ore, qty) ->
+                                val itemVal = engine.calculateSellPayout(ore.basePrice, qty, mult)
+                                HangarSellRow(
+                                    name = ore.displayName,
+                                    sub = "Raw Ore • ${qty}u",
+                                    value = formatCr(itemVal),
+                                    color = Color(ore.colorHex),
+                                    qty = qty,
+                                    onSellOne = { engine.sellHangarOre(ore, 1) },
+                                    onSellHalf = { engine.sellHangarOre(ore, qty / 2) },
+                                    onSellAll = { engine.sellHangarOre(ore, qty) }
+                                )
+                            }
                         }
-                        items(state.hangarMinerals.entries.toList()) { (min, qty) ->
-                            InventoryRow(min.displayName, "Refined Mineral • ${qty}u", formatCr((min.basePrice * qty * mult).toLong()), Color(min.colorHex))
+
+                        if (activeMoons.isNotEmpty()) {
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("MOON ORES", color = Color(0xFF60A5FA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Button(
+                                        onClick = { engine.sellAllHangarMoonOres() },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0x3060A5FA), contentColor = Color(0xFF60A5FA)),
+                                        shape = RoundedCornerShape(4.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(24.dp)
+                                    ) {
+                                        Text("Sell All Moons (+${formatCr(totalMoonCr)})", fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            items(activeMoons) { (moon, qty) ->
+                                val itemVal = engine.calculateSellPayout(moon.basePrice, qty, mult)
+                                HangarSellRow(
+                                    name = moon.displayName,
+                                    sub = "Moon Material • ${qty}u",
+                                    value = formatCr(itemVal),
+                                    color = Color(moon.colorHex),
+                                    qty = qty,
+                                    onSellOne = { engine.sellHangarMoonOre(moon, 1) },
+                                    onSellHalf = { engine.sellHangarMoonOre(moon, qty / 2) },
+                                    onSellAll = { engine.sellHangarMoonOre(moon, qty) }
+                                )
+                            }
                         }
-                        items(state.hangarMoonOres.entries.toList()) { (moon, qty) ->
-                            InventoryRow(moon.displayName, "Moon Material • ${qty}u", formatCr((moon.basePrice * qty * mult).toLong()), Color(moon.colorHex))
+
+                        if (activeLoot.isNotEmpty()) {
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("SALVAGE & LOOT", color = Color(0xFFC084FC), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Button(
+                                        onClick = { engine.sellAllHangarLoot() },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0x30C084FC), contentColor = Color(0xFFC084FC)),
+                                        shape = RoundedCornerShape(4.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(24.dp)
+                                    ) {
+                                        Text("Sell All Loot (+${formatCr(totalLootCr)})", fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            items(activeLoot) { (loot, qty) ->
+                                val itemVal = engine.calculateSellPayout(loot.basePrice, qty, mult)
+                                HangarSellRow(
+                                    name = loot.displayName,
+                                    sub = "Salvage / Stash • ${qty}u",
+                                    value = formatCr(itemVal),
+                                    color = Color(loot.colorHex),
+                                    qty = qty,
+                                    onSellOne = { engine.sellHangarLoot(loot, 1) },
+                                    onSellHalf = { engine.sellHangarLoot(loot, qty / 2) },
+                                    onSellAll = { engine.sellHangarLoot(loot, qty) }
+                                )
+                            }
                         }
-                        items(state.hangarLoot.entries.toList()) { (loot, qty) ->
-                            InventoryRow(loot.displayName, "Salvage / Stash • ${qty}u", formatCr((loot.basePrice * qty * mult).toLong()), Color(loot.colorHex))
+
+                        if (activeMinerals.isNotEmpty()) {
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("REFINED MINERALS", color = Color(0xFF38BDF8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Button(
+                                        onClick = { engine.sellAllHangarMinerals() },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0x3038BDF8), contentColor = Color(0xFF38BDF8)),
+                                        shape = RoundedCornerShape(4.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(24.dp)
+                                    ) {
+                                        Text("Sell All Minerals (+${formatCr(totalMinCr)})", fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            items(activeMinerals) { (min, qty) ->
+                                val itemVal = engine.calculateSellPayout(min.basePrice, qty, mult)
+                                HangarSellRow(
+                                    name = min.displayName,
+                                    sub = "Refined Mineral • ${qty}u",
+                                    value = formatCr(itemVal),
+                                    color = Color(min.colorHex),
+                                    qty = qty,
+                                    onSellOne = { engine.sellHangarMineral(min, 1) },
+                                    onSellHalf = { engine.sellHangarMineral(min, qty / 2) },
+                                    onSellAll = { engine.sellHangarMineral(min, qty) }
+                                )
+                            }
                         }
                     }
                 }
@@ -2088,6 +2226,137 @@ private fun StatCard(label: String, value: String, color: Color, modifier: Modif
 private fun WealthBarRow(label: String, amount: Long, total: Long, color: Color) {
     val frac = (amount.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
     TacticalStatBar(label = label, frac = frac, color = color, valueText = formatCr(amount))
+}
+
+@Composable
+private fun HangarSellRow(
+    name: String,
+    sub: String,
+    value: String,
+    color: Color,
+    qty: Int,
+    onSellOne: () -> Unit,
+    onSellHalf: () -> Unit,
+    onSellAll: () -> Unit
+) {
+    TacticalGlassSurface(cornerRadius = 9.dp) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(modifier = Modifier.width(3.dp).height(22.dp).clip(RoundedCornerShape(2.dp)).background(color))
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
+                    Column {
+                        Text(name, color = XColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(sub, color = XColors.TextMuted, fontSize = 10.sp, style = TnumStyle)
+                    }
+                }
+                Text(value, color = XColors.Gold, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, style = TnumStyle)
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (qty > 1) {
+                    OutlinedButton(
+                        onClick = onSellOne,
+                        modifier = Modifier.height(26.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = XColors.OrangeBright),
+                        border = BorderStroke(1.dp, XColors.BorderDark),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text("SELL 1", fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    OutlinedButton(
+                        onClick = onSellHalf,
+                        modifier = Modifier.height(26.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = XColors.OrangeBright),
+                        border = BorderStroke(1.dp, XColors.BorderDark),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text("SELL 50%", fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(4.dp))
+                }
+                Button(
+                    onClick = onSellAll,
+                    modifier = Modifier.height(26.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = XColors.Green, contentColor = XColors.BgDark),
+                    shape = RoundedCornerShape(4.dp)
+                ) {
+                    Text("SELL ALL", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AlienWarningDialog(engine: GameEngine) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = { engine.cancelEnterAlienSpace() }) {
+        TacticalGlassSurface(cornerRadius = 14.dp, accentColor = XColors.Red) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth(0.95f)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "WARNING — UNSTABLE XENORIFT (ALIEN SPACE)",
+                    color = XColors.RedBright,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    "EXTREME LETHALITY WARNING — DO NOT GO AFK!",
+                    color = XColors.OrangeBright,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Inside Alien Space, rich Xenocrystals and XenoCores (540K+ Cr each) await — but escalating waves of Alien Leviathans will relentlessly hunt your ship and standard warp is LOCKED.",
+                    color = XColors.TextPrimary,
+                    fontSize = 11.sp
+                )
+                Text(
+                    "If you go AFK or fail to reach the Xenorift Extraction Conduit, YOUR SHIP WILL BE DESTROYED and all cargo lost!",
+                    color = XColors.Red,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = { engine.confirmEnterAlienSpace() },
+                        colors = ButtonDefaults.buttonColors(containerColor = XColors.Red, contentColor = Color.White),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text("BREACH XENORIFT NOW", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = { engine.cancelEnterAlienSpace() },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = XColors.TextMuted),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text("CANCEL", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

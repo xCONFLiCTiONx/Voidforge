@@ -120,12 +120,12 @@ enum class MoonOreType(
     val maxSec: Double,
     val colorHex: Long
 ) {
-    BITUMENITE("Lunar Shale", 420L, 1.0, 0.1, 0.4, 0xFFA1A1AA),
-    QUARTZITE("Selenite Crystal", 760L, 1.0, 0.0, 0.3, 0xFF60A5FA),
-    SYLVINITE("Helium-3 Ice", 1_450L, 1.2, -0.3, 0.0, 0xFF34D399),
-    ZEOLITE("Regolith Core", 2_800L, 1.4, -0.6, -0.2, 0xFFC084FC),
-    VANADITE("Tidal Alloy", 5_600L, 1.8, -0.8, -0.4, 0xFFFB7185),
-    MONAZITE("Eclipse Crystal", 12_500L, 2.0, -1.0, -0.7, 0xFFFAAD3F)
+    BITUMENITE("Lunar Shale", 2_200L, 1.0, 0.1, 0.4, 0xFFA1A1AA),
+    QUARTZITE("Selenite Crystal", 4_000L, 1.0, 0.0, 0.3, 0xFF60A5FA),
+    SYLVINITE("Helium-3 Ice", 8_000L, 1.2, -0.3, 0.0, 0xFF34D399),
+    ZEOLITE("Regolith Core", 16_000L, 1.4, -0.6, -0.2, 0xFFC084FC),
+    VANADITE("Tidal Alloy", 34_000L, 1.8, -0.8, -0.4, 0xFFFB7185),
+    MONAZITE("Eclipse Crystal", 82_000L, 2.0, -1.0, -0.7, 0xFFFAAD3F)
 }
 
 enum class LootItemType(
@@ -138,7 +138,8 @@ enum class LootItemType(
     OPTICAL_CIRCUIT("Optical Circuit", 8_500L, "Precision targeting optics found in data caches.", 0xFF38BDF8),
     ANCIENT_CORE("Ancient Relic Core", 32_000L, "Pre-collapse crystalline core from relic vaults.", 0xFFC084FC),
     FACTION_DATACORE("Faction Datacore", 78_000L, "Encrypted military schematics used in advanced manufacturing.", 0xFFF38020),
-    COVERT_CHIP("Covert Nexus Chip", 195_000L, "Ultra-rare deep-null cryptographic chip.", 0xFFFAAD3F)
+    COVERT_CHIP("Covert Nexus Chip", 195_000L, "Ultra-rare deep-null cryptographic chip.", 0xFFFAAD3F),
+    XENO_CORE("Xenorift Bio-Core", 540_000L, "Volatile crystalline nucleus harvested inside Alien Space.", 0xFF34D399)
 }
 
 enum class SkillType(

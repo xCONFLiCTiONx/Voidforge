@@ -825,7 +825,22 @@ fun SpaceHud(
                             )
                         }
                     }
-                    items(state.modules.filter { (GameCatalog.moduleById[it.moduleId]?.cycleSeconds ?: 0f) > 0f }, key = { it.slotIndex }) { mod ->
+                    if (engine.hasRiftDriveFitted(state) && !state.inAlienSpace) {
+                        item(key = "xenorift") {
+                            ModuleButton(
+                                icon = Icons.Rounded.Cyclone,
+                                label = "RIFT",
+                                active = false,
+                                progress = 0f,
+                                accent = XColors.Purple,
+                                onClick = { engine.requestEnterAlienSpace() }
+                            )
+                        }
+                    }
+                    items(state.modules.filter {
+                        val d = GameCatalog.moduleById[it.moduleId]
+                        (d?.cycleSeconds ?: 0f) > 0f || d?.category == ModuleCategory.RIFT_DRIVE
+                    }, key = { it.slotIndex }) { mod ->
                         val def = GameCatalog.moduleById[mod.moduleId] ?: return@items
                         val (accent, icon) = when (def.category) {
                             ModuleCategory.MINING_LASER, ModuleCategory.STRIP_MINER -> XColors.Orange to Icons.Rounded.Bolt
@@ -838,6 +853,7 @@ fun SpaceHud(
                             ModuleCategory.CAP_BATTERY -> XColors.Green to Icons.Rounded.BatteryChargingFull
                             ModuleCategory.STASH_ANALYZER -> XColors.Purple to Icons.Rounded.Memory
                             ModuleCategory.SECTOR_CLAIM_LINK -> XColors.Orange to Icons.Rounded.Flag
+                            ModuleCategory.RIFT_DRIVE -> XColors.Purple to Icons.Rounded.Cyclone
                             else -> XColors.Purple to Icons.Rounded.Adjust
                         }
                         ModuleButton(
@@ -846,7 +862,13 @@ fun SpaceHud(
                             active = mod.active,
                             progress = mod.cycleProgress,
                             accent = accent,
-                            onClick = { engine.toggleModule(mod.slotIndex) }
+                            onClick = {
+                                if (def.category == ModuleCategory.RIFT_DRIVE && !state.inAlienSpace) {
+                                    engine.requestEnterAlienSpace()
+                                } else {
+                                    engine.toggleModule(mod.slotIndex)
+                                }
+                            }
                         )
                     }
                 }

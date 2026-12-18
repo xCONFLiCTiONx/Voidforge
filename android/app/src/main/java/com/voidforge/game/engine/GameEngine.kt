@@ -2553,14 +2553,202 @@ class GameEngine(private val saveManager: SaveStorage) {
         }
     }
 
+    fun calculateSellPayout(basePrice: Long, quantity: Int, marketMultiplier: Double): Long {
+        return (basePrice * quantity * marketMultiplier).toLong()
+    }
+
+    fun sellHangarOre(type: OreType, quantity: Int) {
+        updateAndPersist { s ->
+            val available = s.hangarOres[type] ?: 0
+            if (available <= 0) return@updateAndPersist s.copy(statusToast = "No units available to sell.")
+            val toSell = minOf(quantity, available)
+            val sovMarketBonus = if (s.conqueredSystems[s.currentSystemId]?.hasOutpost == true) 0.10 else 0.0
+            val mult = s.currentSystem.marketPriceMultiplier + sovMarketBonus
+            val payout = calculateSellPayout(type.basePrice, toSell, mult)
+
+            val nextHangar = s.hangarOres.toMutableMap()
+            val remaining = available - toSell
+            if (remaining <= 0) nextHangar.remove(type) else nextHangar[type] = remaining
+
+            s.copy(
+                credits = s.credits + payout,
+                hangarOres = nextHangar,
+                wealth = s.wealth.copy(
+                    lifetimeMiningCr = s.wealth.lifetimeMiningCr + payout,
+                    sessionEarnedCr = s.wealth.sessionEarnedCr + payout
+                ),
+                statusToast = "Sold ${toSell}x ${type.displayName} for ${formatCr(payout)}!",
+                logs = appendLog(s.logs, "Sold ${toSell}x ${type.displayName} at ${String.format("%.2f", mult)}x for ${formatCr(payout)}.", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun sellHangarMineral(type: MineralType, quantity: Int) {
+        updateAndPersist { s ->
+            val available = s.hangarMinerals[type] ?: 0
+            if (available <= 0) return@updateAndPersist s.copy(statusToast = "No units available to sell.")
+            val toSell = minOf(quantity, available)
+            val sovMarketBonus = if (s.conqueredSystems[s.currentSystemId]?.hasOutpost == true) 0.10 else 0.0
+            val mult = s.currentSystem.marketPriceMultiplier + sovMarketBonus
+            val payout = calculateSellPayout(type.basePrice, toSell, mult)
+
+            val nextHangar = s.hangarMinerals.toMutableMap()
+            val remaining = available - toSell
+            if (remaining <= 0) nextHangar.remove(type) else nextHangar[type] = remaining
+
+            s.copy(
+                credits = s.credits + payout,
+                hangarMinerals = nextHangar,
+                wealth = s.wealth.copy(
+                    lifetimeMiningCr = s.wealth.lifetimeMiningCr + payout,
+                    sessionEarnedCr = s.wealth.sessionEarnedCr + payout
+                ),
+                statusToast = "Sold ${toSell}x ${type.displayName} for ${formatCr(payout)}!",
+                logs = appendLog(s.logs, "Sold ${toSell}x ${type.displayName} at ${String.format("%.2f", mult)}x for ${formatCr(payout)}.", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun sellHangarMoonOre(type: MoonOreType, quantity: Int) {
+        updateAndPersist { s ->
+            val available = s.hangarMoonOres[type] ?: 0
+            if (available <= 0) return@updateAndPersist s.copy(statusToast = "No units available to sell.")
+            val toSell = minOf(quantity, available)
+            val sovMarketBonus = if (s.conqueredSystems[s.currentSystemId]?.hasOutpost == true) 0.10 else 0.0
+            val mult = s.currentSystem.marketPriceMultiplier + sovMarketBonus
+            val payout = calculateSellPayout(type.basePrice, toSell, mult)
+
+            val nextHangar = s.hangarMoonOres.toMutableMap()
+            val remaining = available - toSell
+            if (remaining <= 0) nextHangar.remove(type) else nextHangar[type] = remaining
+
+            s.copy(
+                credits = s.credits + payout,
+                hangarMoonOres = nextHangar,
+                wealth = s.wealth.copy(
+                    lifetimeMoonCr = s.wealth.lifetimeMoonCr + payout,
+                    sessionEarnedCr = s.wealth.sessionEarnedCr + payout
+                ),
+                statusToast = "Sold ${toSell}x ${type.displayName} for ${formatCr(payout)}!",
+                logs = appendLog(s.logs, "Sold ${toSell}x ${type.displayName} (Moon) at ${String.format("%.2f", mult)}x for ${formatCr(payout)}.", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun sellHangarLoot(type: LootItemType, quantity: Int) {
+        updateAndPersist { s ->
+            val available = s.hangarLoot[type] ?: 0
+            if (available <= 0) return@updateAndPersist s.copy(statusToast = "No units available to sell.")
+            val toSell = minOf(quantity, available)
+            val sovMarketBonus = if (s.conqueredSystems[s.currentSystemId]?.hasOutpost == true) 0.10 else 0.0
+            val mult = s.currentSystem.marketPriceMultiplier + sovMarketBonus
+            val payout = calculateSellPayout(type.basePrice, toSell, mult)
+
+            val nextHangar = s.hangarLoot.toMutableMap()
+            val remaining = available - toSell
+            if (remaining <= 0) nextHangar.remove(type) else nextHangar[type] = remaining
+
+            s.copy(
+                credits = s.credits + payout,
+                hangarLoot = nextHangar,
+                wealth = s.wealth.copy(
+                    lifetimeStashCr = s.wealth.lifetimeStashCr + payout,
+                    sessionEarnedCr = s.wealth.sessionEarnedCr + payout
+                ),
+                statusToast = "Sold ${toSell}x ${type.displayName} for ${formatCr(payout)}!",
+                logs = appendLog(s.logs, "Sold ${toSell}x ${type.displayName} at ${String.format("%.2f", mult)}x for ${formatCr(payout)}.", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun sellAllHangarOres() {
+        updateAndPersist { s ->
+            val sovMarketBonus = if (s.conqueredSystems[s.currentSystemId]?.hasOutpost == true) 0.10 else 0.0
+            val mult = s.currentSystem.marketPriceMultiplier + sovMarketBonus
+            val total = s.hangarOres.entries.filter { it.value > 0 }.sumOf { (o, q) -> calculateSellPayout(o.basePrice, q, mult) }
+            if (total <= 0L) return@updateAndPersist s.copy(statusToast = "No raw ores in hangar to sell.")
+
+            s.copy(
+                credits = s.credits + total,
+                hangarOres = emptyMap(),
+                wealth = s.wealth.copy(
+                    lifetimeMiningCr = s.wealth.lifetimeMiningCr + total,
+                    sessionEarnedCr = s.wealth.sessionEarnedCr + total
+                ),
+                statusToast = "Sold all raw ores for ${formatCr(total)}!",
+                logs = appendLog(s.logs, "Sold all raw ores for +${formatCr(total)}.", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun sellAllHangarMoonOres() {
+        updateAndPersist { s ->
+            val sovMarketBonus = if (s.conqueredSystems[s.currentSystemId]?.hasOutpost == true) 0.10 else 0.0
+            val mult = s.currentSystem.marketPriceMultiplier + sovMarketBonus
+            val total = s.hangarMoonOres.entries.filter { it.value > 0 }.sumOf { (m, q) -> calculateSellPayout(m.basePrice, q, mult) }
+            if (total <= 0L) return@updateAndPersist s.copy(statusToast = "No moon ores in hangar to sell.")
+
+            s.copy(
+                credits = s.credits + total,
+                hangarMoonOres = emptyMap(),
+                wealth = s.wealth.copy(
+                    lifetimeMoonCr = s.wealth.lifetimeMoonCr + total,
+                    sessionEarnedCr = s.wealth.sessionEarnedCr + total
+                ),
+                statusToast = "Sold all moon ores for ${formatCr(total)}!",
+                logs = appendLog(s.logs, "Sold all moon ores for +${formatCr(total)}.", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun sellAllHangarLoot() {
+        updateAndPersist { s ->
+            val sovMarketBonus = if (s.conqueredSystems[s.currentSystemId]?.hasOutpost == true) 0.10 else 0.0
+            val mult = s.currentSystem.marketPriceMultiplier + sovMarketBonus
+            val total = s.hangarLoot.entries.filter { it.value > 0 }.sumOf { (l, q) -> calculateSellPayout(l.basePrice, q, mult) }
+            if (total <= 0L) return@updateAndPersist s.copy(statusToast = "No salvage or loot in hangar to sell.")
+
+            s.copy(
+                credits = s.credits + total,
+                hangarLoot = emptyMap(),
+                wealth = s.wealth.copy(
+                    lifetimeStashCr = s.wealth.lifetimeStashCr + total,
+                    sessionEarnedCr = s.wealth.sessionEarnedCr + total
+                ),
+                statusToast = "Sold all salvage & loot for ${formatCr(total)}!",
+                logs = appendLog(s.logs, "Sold all salvage & loot for +${formatCr(total)}.", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun sellAllHangarMinerals() {
+        updateAndPersist { s ->
+            val sovMarketBonus = if (s.conqueredSystems[s.currentSystemId]?.hasOutpost == true) 0.10 else 0.0
+            val mult = s.currentSystem.marketPriceMultiplier + sovMarketBonus
+            val total = s.hangarMinerals.entries.filter { it.value > 0 }.sumOf { (m, q) -> calculateSellPayout(m.basePrice, q, mult) }
+            if (total <= 0L) return@updateAndPersist s.copy(statusToast = "No refined minerals in hangar to sell.")
+
+            s.copy(
+                credits = s.credits + total,
+                hangarMinerals = emptyMap(),
+                wealth = s.wealth.copy(
+                    lifetimeMiningCr = s.wealth.lifetimeMiningCr + total,
+                    sessionEarnedCr = s.wealth.sessionEarnedCr + total
+                ),
+                statusToast = "Sold all refined minerals for ${formatCr(total)}!",
+                logs = appendLog(s.logs, "Sold all refined minerals for +${formatCr(total)}.", 0xFF22C55E)
+            )
+        }
+    }
+
     fun sellAllHangarItems() {
         updateAndPersist { s ->
             val sovMarketBonus = if (s.conqueredSystems[s.currentSystemId]?.hasOutpost == true) 0.10 else 0.0
             val mult = s.currentSystem.marketPriceMultiplier + sovMarketBonus
-            val oreCr = s.hangarOres.entries.sumOf { (o, q) -> (o.basePrice * q * mult).toLong() }
-            val minCr = s.hangarMinerals.entries.sumOf { (m, q) -> (m.basePrice * q * mult).toLong() }
-            val moonCr = s.hangarMoonOres.entries.sumOf { (m, q) -> (m.basePrice * q * mult).toLong() }
-            val lootCr = s.hangarLoot.entries.sumOf { (l, q) -> (l.basePrice * q * mult).toLong() }
+            val oreCr = s.hangarOres.entries.filter { it.value > 0 }.sumOf { (o, q) -> calculateSellPayout(o.basePrice, q, mult) }
+            val minCr = s.hangarMinerals.entries.filter { it.value > 0 }.sumOf { (m, q) -> calculateSellPayout(m.basePrice, q, mult) }
+            val moonCr = s.hangarMoonOres.entries.filter { it.value > 0 }.sumOf { (m, q) -> calculateSellPayout(m.basePrice, q, mult) }
+            val lootCr = s.hangarLoot.entries.filter { it.value > 0 }.sumOf { (l, q) -> calculateSellPayout(l.basePrice, q, mult) }
             val total = oreCr + minCr + moonCr + lootCr
             if (total <= 0L) return@updateAndPersist s
             s.copy(
@@ -2575,7 +2763,133 @@ class GameEngine(private val saveManager: SaveStorage) {
                     lifetimeStashCr = s.wealth.lifetimeStashCr + lootCr,
                     sessionEarnedCr = s.wealth.sessionEarnedCr + total
                 ),
+                statusToast = "Sold all Hangar items for ${formatCr(total)}!",
                 logs = appendLog(s.logs, "Sold Hangar stock for +${formatCr(total)} (${(mult * 100).toInt()}% regional rate)!", 0xFF22C55E)
+            )
+        }
+    }
+
+    // ===================== ALIEN SPACE (XENORIFT MODE) =====================
+
+    fun hasRiftDriveFitted(state: GameState? = null): Boolean {
+        val s = state ?: this.state.value
+        return s.modules.any { m ->
+            val def = GameCatalog.moduleById[m.moduleId]
+            def?.category == ModuleCategory.RIFT_DRIVE
+        }
+    }
+
+    fun requestEnterAlienSpace() {
+        updateAndPersist { s ->
+            if (s.inAlienSpace) {
+                return@updateAndPersist s.copy(statusToast = "Already inside Alien Xenorift!")
+            }
+            if (!hasRiftDriveFitted(s)) {
+                return@updateAndPersist s.copy(statusToast = "Fit a Xenorift Dimensional Drive in a Mid slot first.")
+            }
+            if (s.flightMode == FlightMode.WARPING || s.flightMode == FlightMode.JUMPING) {
+                return@updateAndPersist s.copy(statusToast = "Finish warp/jump transit first.")
+            }
+            s.copy(showAlienWarningModal = true)
+        }
+    }
+
+    fun cancelEnterAlienSpace() {
+        updateAndPersist { s -> s.copy(showAlienWarningModal = false) }
+    }
+
+    fun confirmEnterAlienSpace() {
+        updateAndPersist { s ->
+            if (!hasRiftDriveFitted(s)) {
+                return@updateAndPersist s.copy(showAlienWarningModal = false, statusToast = "No Xenorift Drive fitted.")
+            }
+            val baseState = if (s.flightMode == FlightMode.DOCKED) s.copy(flightMode = FlightMode.IDLE) else s
+
+            val list = mutableListOf<SpaceEntity>()
+            val rng = java.util.Random()
+            for (i in 0 until 10) {
+                val arc = (i / 10f) * Math.PI.toFloat() * 2f
+                val rad = 11f + rng.nextFloat() * 14f
+                val units = 2200 + rng.nextInt(1800)
+                list.add(
+                    SpaceEntity(
+                        id = "xeno_rock_$i",
+                        name = "Xenocrystal Cluster",
+                        type = EntityType.ASTEROID,
+                        x = Math.cos(arc.toDouble()).toFloat() * rad,
+                        y = (rng.nextFloat() - 0.5f) * 5f,
+                        z = Math.sin(arc.toDouble()).toFloat() * rad - 8f,
+                        radius = 2.2f + rng.nextFloat() * 1.4f,
+                        oreType = OreType.MERCOXIUM,
+                        remainingUnits = units,
+                        maxUnits = units,
+                        seed = rng.nextFloat() * 100f
+                    )
+                )
+            }
+            list.add(
+                SpaceEntity(
+                    id = "rift_exit_conduit",
+                    name = "Xenorift Extraction Conduit",
+                    type = EntityType.RIFT_EXIT,
+                    x = 0f, y = 0f, z = -34f,
+                    radius = 4.2f
+                )
+            )
+
+            baseState.copy(
+                returnSystemId = baseState.currentSystemId,
+                returnSiteId = baseState.currentSiteId,
+                showAlienWarningModal = false,
+                inAlienSpace = true,
+                alienWaveNumber = 1,
+                isInCitadelTether = false,
+                gateCloakRemainingSec = 0f,
+                autopilotActive = false,
+                lockedEntityIds = emptyList(),
+                selectedEntityId = null,
+                beams = emptyList(),
+                entities = list,
+                currentSiteName = "UNSTABLE XENORIFT SECTOR",
+                shipX = 0f, shipY = 0f, shipZ = 14f,
+                shipYaw = Math.PI.toFloat(),
+                flightMode = FlightMode.IDLE,
+                shipSpeedMs = 45f,
+                logs = appendLog(baseState.logs, "XENORIFT BREACHED! Massive rewards ahead — DO NOT GO AFK OR YOU WILL DIE!", 0xFFEF4444),
+                statusToast = "Entered Alien Space! Keep moving & watch shields!"
+            )
+        }
+    }
+
+    fun exitAlienSpace() {
+        updateAndPersist { s ->
+            if (!s.inAlienSpace) return@updateAndPersist s
+            val retSys = if (!s.returnSystemId.isNullOrBlank() && GalaxyMap.systemById.containsKey(s.returnSystemId)) s.returnSystemId else s.currentSystemId
+            val sysDef = GalaxyMap.systemById[retSys] ?: s.currentSystem
+            val sov = s.conqueredSystems[retSys]
+            val sites = generateSitesForSystem(sysDef, sov)
+            val site = (if (!s.returnSiteId.isNullOrBlank()) sites.firstOrNull { it.id == s.returnSiteId } else null)
+                ?: sites.firstOrNull { it.type == WarpSiteType.STATION }
+                ?: sites.firstOrNull()
+                ?: WarpSite("station_$retSys", "Station", WarpSiteType.STATION, "", 0f)
+
+            s.copy(
+                inAlienSpace = false,
+                alienWaveNumber = 0,
+                currentSystemId = retSys,
+                warpSites = sites,
+                returnSystemId = null,
+                returnSiteId = null,
+                currentSiteId = site.id,
+                currentSiteName = site.name,
+                entities = generateEntitiesForSite(sysDef, site, sov),
+                lockedEntityIds = emptyList(),
+                selectedEntityId = null,
+                beams = emptyList(),
+                shipX = 0f, shipY = 0f, shipZ = 6f,
+                flightMode = FlightMode.IDLE,
+                logs = appendLog(s.logs, "Exited Xenorift safely. Dimensional portal collapsed.", 0xFF22C55E),
+                statusToast = "Returned from Alien Space!"
             )
         }
     }

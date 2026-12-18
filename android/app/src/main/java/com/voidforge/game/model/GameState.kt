@@ -10,7 +10,8 @@ enum class EntityType {
     STATION,
     STARGATE,
     SENTRY_TURRET,
-    WARP_BUBBLE
+    WARP_BUBBLE,
+    RIFT_EXIT
 }
 
 enum class FlightMode {
@@ -77,7 +78,9 @@ data class SpaceEntity(
     val shipShapeId: Int = 3,
     val seed: Float = 0f,
     val scramStrength: Int = 0,
-    val bubbleRadius: Float = 0f
+    val bubbleRadius: Float = 0f,
+    val isDreadnought: Boolean = false,
+    val isAlien: Boolean = false
 )
 
 data class FittedModuleState(
@@ -289,6 +292,12 @@ data class GameState(
     // Wealth, Logs, UI, Insurance & Cloud Sync
     val insuredShipIds: Set<String> = emptySet(),
     val autoInsureShips: Boolean = true,
+    val inAlienSpace: Boolean = false,
+    val alienWaveNumber: Int = 0,
+    val returnSystemId: String? = null,
+    val returnSiteId: String? = null,
+    val showAlienWarningModal: Boolean = false,
+    val showLoginScreen: Boolean = false,
     val wealth: WealthStats = WealthStats(),
     val settings: GameSettings = GameSettings(),
     val logs: List<CombatLogEntry> = emptyList(),
