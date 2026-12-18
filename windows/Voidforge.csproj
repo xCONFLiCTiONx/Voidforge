@@ -10,7 +10,7 @@
     <RootNamespace>Voidforge</RootNamespace>
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.0.3</Version>
+    <Version>1.0.4</Version>
     <Product>Voidforge</Product>
     <Description>PC-grade 3D deep-space mining, combat, industry, and sovereignty sandbox</Description>
     <PublishSingleFile>false</PublishSingleFile>
