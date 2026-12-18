@@ -105,7 +105,12 @@ public enum SkillType
     Exploration,
     Sovereignty,
     Manufacturing,
-    NeuralMultitasking
+    NeuralMultitasking,
+    FrigatePiloting,
+    CruiserPiloting,
+    BattleshipPiloting,
+    IndustrialPiloting,
+    CapitalPiloting
 }
 
 public sealed record SkillInfo(
@@ -243,6 +248,11 @@ public static class ResourceCatalog
         new(SkillType.Sovereignty,        "Sector Command",        "Conquest",    "Boosts Border-Sec & Void-Sec conquest speed & tax income by +15% per level.", 180L, "+15% Sector Speed & Tax"),
         new(SkillType.Manufacturing,      "Industrial Production", "Industry",    "Boosts crafted item sell value (+10%/lvl), speeds build time (-10%/lvl), and unlocks +1 crafting slot per level.", 90L, "+10% Profit, -10% Time, +1 Slot"),
         new(SkillType.NeuralMultitasking, "Neural Multitasking",   "Engineering", "Train multiple skills simultaneously: unlocks 1 concurrent skill slot per level (max 5 total).", 110L, "+1 Skill Slot (Max 5)"),
+        new(SkillType.FrigatePiloting,    "Frigate Command",     "Piloting",    "Required to pilot combat, mining, and exploration frigates.", 600L, "Unlocks Frigate-class hulls"),
+        new(SkillType.CruiserPiloting,    "Cruiser Command",     "Piloting",    "Required to pilot cruisers and battlecruisers.", 1800L, "Unlocks Cruiser-class hulls"),
+        new(SkillType.BattleshipPiloting, "Battleship Command",  "Piloting",    "Required to pilot flagship battleships.", 4500L, "Unlocks Battleship-class hulls"),
+        new(SkillType.IndustrialPiloting, "Industrial Command",  "Piloting",    "Required to pilot mining barges, cryo-barges, and freighters.", 1200L, "Unlocks Industrial & Cryo hulls"),
+        new(SkillType.CapitalPiloting,    "Capital Command",     "Piloting",    "Required to command 100m Siege Dreadnoughts.", 12000L, "Unlocks Siege Dreadnoughts"),
     };
 
     public static readonly IReadOnlyDictionary<SkillType, SkillInfo> SkillByType =

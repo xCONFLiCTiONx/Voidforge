@@ -51,6 +51,15 @@ public sealed class GameEngine
 
         if (!isFresh)
         {
+            // Migration safeguard: if player owns advanced ships or existing save, ensure piloting skills level 5
+            if (State.OwnedShipIds.Count > 1 || State.ActiveShipId != "corvette_drifter" || State.Wealth.LifetimeMiningCr > 0)
+            {
+                State.SkillLevels[SkillType.FrigatePiloting] = Math.Max(5, State.SkillLevels.GetValueOrDefault(SkillType.FrigatePiloting, 5));
+                State.SkillLevels[SkillType.CruiserPiloting] = Math.Max(5, State.SkillLevels.GetValueOrDefault(SkillType.CruiserPiloting, 5));
+                State.SkillLevels[SkillType.BattleshipPiloting] = Math.Max(5, State.SkillLevels.GetValueOrDefault(SkillType.BattleshipPiloting, 5));
+                State.SkillLevels[SkillType.IndustrialPiloting] = Math.Max(5, State.SkillLevels.GetValueOrDefault(SkillType.IndustrialPiloting, 5));
+                State.SkillLevels[SkillType.CapitalPiloting] = Math.Max(5, State.SkillLevels.GetValueOrDefault(SkillType.CapitalPiloting, 5));
+            }
             ProcessOfflineProgress(State, isResumeFromOffline: true);
         }
         else
@@ -3638,6 +3647,17 @@ public sealed class GameEngine
     private void SwitchShipInternal(GameState s, string shipId)
     {
         if (!s.OwnedShipIds.Contains(shipId) || !GameCatalog.ShipById.TryGetValue(shipId, out var ship)) return;
+        if (shipId != "corvette_drifter")
+        {
+            int reqLvl = s.SkillLevels.GetValueOrDefault(ship.RequiredPilotingSkill, 0);
+            if (reqLvl < 1)
+            {
+                var skInfo = ResourceCatalog.Skill(ship.RequiredPilotingSkill);
+                ShowToast($"Requires {skInfo.DisplayName} (Level 1+). Train in SKILLS menu first!");
+                AppendLog($"Boarding {ship.Name} failed: Requires {skInfo.DisplayName} (Level 1+).", 0xFFEF4444);
+                return;
+            }
+        }
         s.ActiveShipId = shipId;
         if (!s.ShipFittings.TryGetValue(shipId, out var fitting))
         {

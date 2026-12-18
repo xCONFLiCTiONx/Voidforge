@@ -25,6 +25,7 @@ public enum ModuleCategory
 {
     MiningLaser,
     StripMiner,
+    IceHarvesting,
     Turret,
     Missile,
     ShieldBooster,
@@ -83,7 +84,8 @@ public sealed record ShipDef(
     IReadOnlyDictionary<MineralType, int> MineralBuildCost,
     string Description,
     float AlignTimeSec = 3.0f,
-    int BaseWarpStability = 0
+    int BaseWarpStability = 0,
+    SkillType RequiredPilotingSkill = SkillType.FrigatePiloting
 )
 {
     public string ClassLabel => ShipClass switch
@@ -124,6 +126,14 @@ public static class GameCatalog
         new("strip_mk2", "Sovereign Plasma Bore II", "BOR2", ModuleSlotType.High, ModuleCategory.StripMiner,
             14_500_000L, 20f, 62f, 26f, 310f, true,
             "Top-tier crystal-modulated plasma bore. 310 m3 per 20s cycle."),
+
+        // Ice Harvesting High Slots
+        new("ice_harvester_mk1", "Cryo Harvesting Beam I", "CRYO1", ModuleSlotType.High, ModuleCategory.IceHarvesting,
+            240_000L, 14f, 18f, 14f, 65f, false,
+            "Specialized subzero cryo harvesting beam designed to extract floating Ice Monolith Chunks."),
+        new("ice_strip_miner_mk1", "Glacial Strip Harvester I", "GSH1", ModuleSlotType.High, ModuleCategory.IceHarvesting,
+            1_850_000L, 20f, 55f, 22f, 240f, true,
+            "Heavy industrial glacial strip harvester for Cryo-Barges. 240 m3 ice per cycle."),
 
         // Combat High Slots
         new("laser_mk1", "Light Pulse Laser I", "PLS1", ModuleSlotType.High, ModuleCategory.Turret,
@@ -244,7 +254,13 @@ public static class GameCatalog
             4_200f, 3_200f, 2_800f, 900f, 32f, 175f, 3.2f, 24_000.0, 4, 2, 3, 3, 4, 85f, 0f, 0f, 2,
             new[] { "strip_mk1", "strip_mk1", "shield_mk2", "auto_loot_mk1", "cap_mk1", "mlu_mk1", "mlu_mk1" },
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 460_000, [MineralType.Pyroclite] = 112_000, [MineralType.Corundum] = 34_000, [MineralType.Cryolite] = 11_200, [MineralType.Nebulite] = 3_000 },
-            "Armored Harvest Barge with dual Plasma Bores, 4 defense drones, and a 24,000 m3 hold.", 4.0f, 0),
+            "Armored Harvest Barge with dual Plasma Bores, 4 defense drones, and a 24,000 m3 hold.", 4.0f, 0, SkillType.IndustrialPiloting),
+
+        new("barge_frostbite", "Frostbite Cryo-Barge", ShipClass.MiningBarge, 4_200_000L,
+            1_450f, 1_200f, 1_100f, 350f, 30f, 220f, 3.8f, 8_500.0, 2, 3, 3, 3, 4, 0f, 50f, 0f, 13,
+            new[] { "ice_harvester_mk1", "ice_harvester_mk1", "shield_mk1", "auto_loot_mk1", "ab_mk1", "mlu_mk1" },
+            new Dictionary<MineralType, int> { [MineralType.Ferrite] = 160_000, [MineralType.Pyroclite] = 34_000, [MineralType.Corundum] = 8_500, [MineralType.Cryolite] = 2_200 },
+            "Specialized subzero Cryo-Barge fitted with dual Cryo Harvesting Beams and an 8,500 m3 insulated ice hold.", 3.8f, 0, SkillType.IndustrialPiloting),
 
         new("combat_valkyrie", "Corsair", ShipClass.Cruiser, 24_000_000L,
             4_800f, 3_900f, 3_400f, 1_100f, 30f, 265f, 3.6f, 450.0, 5, 4, 3, 4, 3, 0f, 55f, 0f, 4,

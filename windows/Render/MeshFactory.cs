@@ -792,6 +792,27 @@ public static class MeshFactory
                 b.AddDetailedEngine(new Vector3( 0.40f, -0.06f, -3.88f), 0.50f, 1.72f, 1f, 3f);
                 b.AddDetailedEngine(new Vector3( 1.18f,  0.10f, -3.75f), 0.46f, 1.68f, 1f, 3f);
                 break;
+
+            case 13: // Frostbite Cryo-Barge - specialized industrial ice mining vessel
+                b.AddSmoothLoft(new()
+                {
+                    (-2.15f, 0.95f, 0.52f, 0.00f, 0.90f),
+                    (-0.55f, 1.20f, 0.62f, 0.04f, 0.88f),
+                    ( 0.90f, 0.96f, 0.48f, 0.02f, 0.92f),
+                    ( 1.95f, 0.50f, 0.28f, 0.00f, 0.96f)
+                }, 30, 0f);
+                b.AddDorsalSpine(-1.75f, 0.88f, 0.55f, 0.16f, 0.28f);
+                b.AddStructuralTruss(new Vector3(-0.85f, 0f, 0.70f), new Vector3(-1.50f, 0f, 2.45f), 0.06f, 0f);
+                b.AddStructuralTruss(new Vector3( 0.85f, 0f, 0.70f), new Vector3( 1.50f, 0f, 2.45f), 0.06f, 0f);
+                b.AddTorusXY(new Vector3(-1.50f, 0.04f, 2.60f), 0.34f, 0.06f, 28, 12, 2f);
+                b.AddTorusXY(new Vector3( 1.50f, 0.04f, 2.60f), 0.34f, 0.06f, 28, 12, 2f);
+                b.AddPressurizedOreTank(new Vector3(-0.55f, 0.42f, 0.25f), 0.34f, 1.25f, 0f, 2f);
+                b.AddPressurizedOreTank(new Vector3( 0.55f, 0.42f, 0.25f), 0.34f, 1.25f, 0f, 2f);
+                b.AddSmoothEllipsoid(new Vector3(0f, 0.62f, -0.30f), new Vector3(0.44f, 0.18f, 0.65f), 2f);
+                b.AddDetailedEngine(new Vector3(-0.72f, 0f, -2.00f), 0.34f, 1.15f, 0f, 3f);
+                b.AddDetailedEngine(new Vector3( 0.00f, 0.10f, -2.08f), 0.38f, 1.22f, 0f, 3f);
+                b.AddDetailedEngine(new Vector3( 0.72f, 0f, -2.00f), 0.34f, 1.15f, 0f, 3f);
+                break;
         }
         return b.Build();
     }

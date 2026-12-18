@@ -161,7 +161,12 @@ enum class SkillType(
     EXPLORATION("System Scanning", "Exploration", "Improves system scan speed & stash loot value by +12% per level.", 75L, "+12% Scan & Loot"),
     SOVEREIGNTY("Sector Command", "Conquest", "Boosts Border-Sec & Void-Sec conquest speed & tax income by +15% per level.", 180L, "+15% Sector Speed & Tax"),
     MANUFACTURING("Industrial Production", "Industry", "Boosts crafted item sell value (+10%/lvl), speeds build time (-10%/lvl), and unlocks +1 crafting slot per level.", 90L, "+10% Profit, -10% Time, +1 Slot"),
-    NEURAL_MULTITASKING("Neural Multitasking", "Engineering", "Train multiple skills simultaneously: unlocks 1 concurrent skill slot per level (max 5 total).", 110L, "+1 Skill Slot (Max 5)")
+    NEURAL_MULTITASKING("Neural Multitasking", "Engineering", "Train multiple skills simultaneously: unlocks 1 concurrent skill slot per level (max 5 total).", 110L, "+1 Skill Slot (Max 5)"),
+    FRIGATE_PILOTING("Frigate Command", "Piloting", "Required to pilot combat, mining, and exploration frigates.", 600L, "Unlocks Frigate-class hulls"),
+    CRUISER_PILOTING("Cruiser Command", "Piloting", "Required to pilot cruisers and battlecruisers.", 1800L, "Unlocks Cruiser-class hulls"),
+    BATTLESHIP_PILOTING("Battleship Command", "Piloting", "Required to pilot flagship battleships.", 4500L, "Unlocks Battleship-class hulls"),
+    INDUSTRIAL_PILOTING("Industrial Command", "Piloting", "Required to pilot mining barges, cryo-barges, and freighters.", 1200L, "Unlocks Industrial & Cryo hulls"),
+    CAPITAL_PILOTING("Capital Command", "Piloting", "Required to command 100m Siege Dreadnoughts.", 12000L, "Unlocks Siege Dreadnoughts")
 }
 
 data class ManufacturingRecipe(

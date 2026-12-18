@@ -19,6 +19,7 @@ enum class ModuleSlotType { HIGH, MID, LOW }
 enum class ModuleCategory {
     MINING_LASER,
     STRIP_MINER,
+    ICE_HARVESTING,
     TURRET,
     MISSILE,
     SHIELD_BOOSTER,
@@ -70,12 +71,13 @@ data class ShipDef(
     val miningBonusPct: Float = 0f,
     val combatBonusPct: Float = 0f,
     val scanBonusPct: Float = 0f,
-    val hullShapeId: Int, // 0=corvette, 1=miner, 2=barge, 3=combat, 4=cruiser, 5=battleship, 6=explorer, 7=hauler
+    val hullShapeId: Int,
     val defaultModules: List<String>,
     val mineralBuildCost: Map<MineralType, Int> = emptyMap(),
     val description: String,
     val alignTimeSec: Float = 3.0f,
-    val baseWarpStability: Int = 0
+    val baseWarpStability: Int = 0,
+    val requiredPilotingSkill: SkillType = SkillType.FRIGATE_PILOTING
 )
 
 object GameCatalog {
@@ -102,6 +104,11 @@ object GameCatalog {
             price = 14_500_000L, cycleSeconds = 20f, capCost = 62f, rangeKm = 26f, powerValue = 310f,
             requiresBarge = true,
             description = "Top-tier crystal-modulated plasma bore. 310 m³ per 20s cycle."
+        ),
+        ModuleDef(
+            "ice_harvester_mk1", "Cryo Harvesting Beam I", "CRYO1", ModuleSlotType.HIGH, ModuleCategory.ICE_HARVESTING,
+            price = 240_000L, cycleSeconds = 14f, capCost = 18f, rangeKm = 14f, powerValue = 65f,
+            description = "Specialized subzero cryo harvesting beam designed to extract floating Ice Monolith Chunks."
         ),
 
         // Combat High Slots
@@ -278,7 +285,18 @@ object GameCatalog {
             defaultModules = listOf("miner_mk1", "shield_mk2", "ab_mk1", "cap_mk1"),
             mineralBuildCost = mapOf(MineralType.FERRITE to 280_000, MineralType.PYROCLITE to 65_000, MineralType.CORUNDUM to 18_000, MineralType.CRYOLITE to 5_500),
             description = "Massive 36,000 m³ industrial ore & moon-chunk freighter.",
-            alignTimeSec = 4.8f
+            alignTimeSec = 4.8f, requiredPilotingSkill = SkillType.INDUSTRIAL_PILOTING
+        ),
+        ShipDef(
+            id = "barge_frostbite", name = "Frostbite Cryo-Barge", shipClass = ShipClass.MINING_BARGE,
+            price = 4_200_000L, maxShield = 1_450f, maxArmor = 1_200f, maxHull = 1_100f,
+            maxCap = 350f, capRechargeSec = 30f, maxSpeedMs = 220f, warpSpeedAu = 3.8f,
+            oreHoldM3 = 8_500.0, maxTargets = 4, highSlots = 2, midSlots = 3, lowSlots = 3,
+            droneBandwidth = 3, miningBonusPct = 50f, hullShapeId = 13,
+            defaultModules = listOf("ice_harvester_mk1", "ice_harvester_mk1", "shield_mk1", "auto_loot_mk1", "ab_mk1", "mlu_mk1"),
+            mineralBuildCost = mapOf(MineralType.FERRITE to 160_000, MineralType.PYROCLITE to 34_000, MineralType.CORUNDUM to 8_500, MineralType.CRYOLITE to 2_200),
+            description = "Specialized subzero Cryo-Barge fitted with dual Cryo Harvesting Beams and an 8,500 m³ insulated ice hold.",
+            alignTimeSec = 3.8f, requiredPilotingSkill = SkillType.INDUSTRIAL_PILOTING
         ),
         ShipDef(
             id = "barge_excavator", name = "Excavator", shipClass = ShipClass.MINING_BARGE,

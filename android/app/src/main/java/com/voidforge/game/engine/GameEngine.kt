@@ -71,7 +71,17 @@ class GameEngine(private val saveManager: SaveStorage) {
             )
         )
         val hydrated = hydrateShipAndSystem(initial, warpToBeltOnFreshStart = (loaded == null))
-        var initialState = processOfflineProgress(hydrated, isResumeFromOffline = (loaded != null))
+        val s = hydrated
+        val migratedSkills = if (s.ownedShipIds.size > 1 || s.activeShipId != "corvette_drifter" || s.wealth.lifetimeMiningCr > 0) {
+            s.skillLevels + mapOf(
+                SkillType.FRIGATE_PILOTING to maxOf(5, s.skillLevels[SkillType.FRIGATE_PILOTING] ?: 5),
+                SkillType.CRUISER_PILOTING to maxOf(5, s.skillLevels[SkillType.CRUISER_PILOTING] ?: 5),
+                SkillType.BATTLESHIP_PILOTING to maxOf(5, s.skillLevels[SkillType.BATTLESHIP_PILOTING] ?: 5),
+                SkillType.INDUSTRIAL_PILOTING to maxOf(5, s.skillLevels[SkillType.INDUSTRIAL_PILOTING] ?: 5),
+                SkillType.CAPITAL_PILOTING to maxOf(5, s.skillLevels[SkillType.CAPITAL_PILOTING] ?: 5)
+            )
+        } else s.skillLevels
+        var initialState = processOfflineProgress(s.copy(skillLevels = migratedSkills), isResumeFromOffline = (loaded != null))
         if (initialState.settings.syncServerUrl.isNotBlank()) {
             initialState = initialState.copy(
                 syncStatusText = "Configured (rev #${initialState.syncRevision})"
@@ -2702,6 +2712,16 @@ class GameEngine(private val saveManager: SaveStorage) {
     private fun switchShipInternal(s: GameState, shipId: String): GameState {
         if (shipId !in s.ownedShipIds) return s
         val ship = GameCatalog.shipById[shipId] ?: return s
+        if (shipId != "corvette_drifter") {
+            val lvl = s.skillLevels[ship.requiredPilotingSkill] ?: 0
+            if (lvl < 1) {
+                val skName = ship.requiredPilotingSkill.displayName
+                return s.copy(
+                    statusToast = "Requires $skName (Level 1+).",
+                    logs = appendLog(s.logs, "Boarding ${ship.name} failed: Requires $skName (Level 1+). Train in SKILLS menu first!", 0xFFEF4444)
+                )
+            }
+        }
         val fitting = s.shipFittings[shipId] ?: ship.defaultModules
         val shieldBonus = 1f + ((s.skillLevels[SkillType.SHIELD_OPS] ?: 1) - 1) * 0.08f
         val armorBonus = 1f + ((s.skillLevels[SkillType.ARMOR_OPS] ?: 1) - 1) * 0.08f

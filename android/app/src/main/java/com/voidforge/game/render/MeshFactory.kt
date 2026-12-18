@@ -1022,6 +1022,26 @@ object MeshFactory {
                     mb.addAirfoilWing(side, 0.28f, 1.15f, 0.55f, -0.22f, 0.88f, 0.08f, 0.02f, 0.16f, 0.06f, 0.02f, bioDark.first, bioDark.second, bioDark.third)
                 }
             }
+            13 -> {
+                // Frostbite Cryo-Barge - specialized industrial ice mining vessel
+                mb.addSmoothAeroHull(
+                    listOf(
+                        AeroStation(-1.15f, 0.42f, 0.24f, 0.20f),
+                        AeroStation(-0.35f, 0.54f, 0.29f, 0.23f),
+                        AeroStation(0.45f, 0.42f, 0.22f, 0.18f),
+                        AeroStation(0.95f, 0.18f, 0.10f, 0.08f)
+                    ),
+                    hullMid.first, hullMid.second, hullMid.third, sharpness = 0.72f
+                )
+                for (side in listOf(-1f, 1f)) {
+                    mb.addSmoothCanopy(side * 0.42f, -0.02f, 0.85f, 0.12f, 0.08f, 0.22f, cyan.first, cyan.second, cyan.third, 1.75f)
+                    mb.addAirfoilWing(side, 0.32f, -0.15f, -0.75f, -0.02f, 0.03f, 0.62f, -0.48f, -0.88f, -0.05f, 0.012f, hullDark.first, hullDark.second, hullDark.third)
+                }
+                mb.addSmoothCanopy(0f, 0.25f, -0.12f, 0.16f, 0.08f, 0.28f, cyan.first, cyan.second, cyan.third, 1.65f)
+                for (tx in listOf(-0.25f, 0.25f)) {
+                    mb.addEngineNacelle(tx, 0f, -1.15f, -0.82f, 0.125f, hullDark, cyan, 1.8f)
+                }
+            }
             else -> {
                 // 0: Corvette (Drifter Mk I) - ultra-sleek sculpted arrow starfighter
                 mb.addSmoothAeroHull(
