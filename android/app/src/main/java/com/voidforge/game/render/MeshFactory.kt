@@ -535,7 +535,7 @@ object MeshFactory {
                 hullR, hullG, hullB, segs = 24
             )
             addCylinderZ(cx, cy, zBack, zBack + length * 0.6f, radius * 0.78f, radius * 0.70f, 20, hullR * 0.4f, hullG * 0.4f, hullB * 0.4f)
-            addSmoothTorusXZ(cx, cy, zBack + 0.08f, radius * 0.55f, radius * 0.08f, 20, 8, glowR, glowG, glowB, em = 1.4f)
+            addSmoothTorusXZ(cy, radius * 0.55f, radius * 0.08f, radius * 0.08f, 20, 8, glowR, glowG, glowB, em = 1.4f)
             addSmoothCanopy(cx, cy, zBack + 0.02f, radius * 0.68f, radius * 0.68f, 0.05f, glowR, glowG, glowB, glowEm, stacks = 8, slices = 18)
         }
 
@@ -552,7 +552,7 @@ object MeshFactory {
                 val by = cy + 0.09f * scale
                 val bz = cz + 0.18f * scale
                 addCylinderZ(bx, by, bz, bz + 0.32f * scale, 0.024f * scale, 0.020f * scale, 10, r * 0.4f, g * 0.4f, b * 0.4f)
-                addSmoothTorusXZ(bx, by, bz + 0.30f * scale, 0.028f * scale, 0.008f * scale, 10, 6, 0.24f, 0.90f, 1.00f, em = 1.3f)
+                addSmoothTorusXZ(by, 0.028f * scale, 0.008f * scale, 0.008f * scale, 10, 6, 0.24f, 0.90f, 1.00f, em = 1.3f)
             }
         }
 
@@ -582,7 +582,7 @@ object MeshFactory {
             addSmoothCanopy(cx, cy, cz + halfL, radius, radius, radius * 0.45f, hullR, hullG, hullB, 0f, stacks = 8, slices = 16)
             addSmoothCanopy(cx, cy, cz - halfL, radius, radius, radius * 0.45f, hullR, hullG, hullB, 0f, stacks = 8, slices = 16)
             for (z in listOf(-halfL * 0.6f, 0f, halfL * 0.6f)) {
-                addSmoothTorusXZ(cx, cy, cz + z, radius * 1.02f, 0.025f, 20, 8, hullR * 0.6f, hullG * 0.6f, hullB * 0.6f)
+                addSmoothTorusXZ(cy, radius * 1.02f, 0.025f, 0.025f, 20, 8, hullR * 0.6f, hullG * 0.6f, hullB * 0.6f)
             }
             addRotatedBox(cx, cy + radius * 0.98f, cz, radius * 0.15f, 0.015f, halfL * 0.8f, 0f, 0f, 0f, glowR, glowG, glowB, 1.6f)
         }

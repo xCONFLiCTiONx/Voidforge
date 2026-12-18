@@ -98,10 +98,10 @@ class GalaxyAndEconomyTest {
 
     @Test
     fun autoInsuranceInsuresShipAutomaticallyOnPurchase() {
-        val engine = GameEngine(InMemorySaveStorage())
+        val storage = InMemorySaveStorage()
+        storage.saved = GameState(credits = 10_000_000L, autoInsureShips = true)
+        val engine = GameEngine(storage)
         try {
-            engine.buyShip("combat_viper") // Need credits first
-            engine.updateStateDirectly { it.copy(credits = 10_000_000L, autoInsureShips = true) }
             engine.buyShip("miner_prospector")
             val s = engine.state.value
             assertTrue("miner_prospector" in s.ownedShipIds)
@@ -168,22 +168,29 @@ class GalaxyAndEconomyTest {
 
     @Test
     fun moonExtractorRequiresSkillLevel1ToDeploy() {
-        val engine = GameEngine(InMemorySaveStorage())
+        val storageUntrained = InMemorySaveStorage()
+        storageUntrained.saved = GameState(credits = 5_000_000L, skillLevels = mapOf(SkillType.MOON_HARVESTING to 0))
+        val engineUntrained = GameEngine(storageUntrained)
         try {
             val moonSys = GalaxyMap.systems.first { it.moons.isNotEmpty() }
             val moon = moonSys.moons.first()
-            engine.updateStateDirectly { it.copy(credits = 5_000_000L, skillLevels = it.skillLevels + (SkillType.MOON_HARVESTING to 0)) }
 
             // Untrained skill -> deployment blocked
-            engine.deployMoonExtractor(moonSys.id, moon)
-            assertTrue(engine.state.value.moonExtractors.isEmpty())
+            engineUntrained.deployMoonExtractor(moonSys.id, moon)
+            assertTrue(engineUntrained.state.value.moonExtractors.isEmpty())
 
-            // Train to level 1 -> deployment succeeds
-            engine.updateStateDirectly { it.copy(skillLevels = it.skillLevels + (SkillType.MOON_HARVESTING to 1)) }
-            engine.deployMoonExtractor(moonSys.id, moon)
-            assertTrue(moon.id in engine.state.value.moonExtractors)
+            // Trained skill level 1 -> deployment succeeds
+            val storageTrained = InMemorySaveStorage()
+            storageTrained.saved = GameState(credits = 5_000_000L, skillLevels = mapOf(SkillType.MOON_HARVESTING to 1))
+            val engineTrained = GameEngine(storageTrained)
+            try {
+                engineTrained.deployMoonExtractor(moonSys.id, moon)
+                assertTrue(moon.id in engineTrained.state.value.moonExtractors)
+            } finally {
+                engineTrained.shutdown()
+            }
         } finally {
-            engine.shutdown()
+            engineUntrained.shutdown()
         }
     }
 

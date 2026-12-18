@@ -28,6 +28,7 @@ try {
         throw "gradlew.bat not found in $Root"
     }
 
+    $env:ANDROID_PREFS_ROOT = $null
     $tasks = @()
     if ($Clean) { $tasks += "clean" }
     $tasks += "testDebugUnitTest"
