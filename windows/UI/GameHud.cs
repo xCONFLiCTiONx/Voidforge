@@ -406,6 +406,32 @@ public sealed class GameHud
         ImGui.SameLine();
         if (ImGui.Button("SETTINGS")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Settings ? ActiveOverlay.None : ActiveOverlay.Settings); }
 
+        ImGui.SameLine();
+        bool hasServer = !string.IsNullOrWhiteSpace(s.Settings.SyncServerUrl);
+        string saveBtnText = hasServer ? "SAVE & SYNC NOW" : "SAVE NOW";
+        if (GreenButton(saveBtnText))
+        {
+            _sound.PlayClick(1.2f);
+            _engine.SaveNow();
+            if (hasServer)
+            {
+                _engine.SyncNow();
+                _engine.ShowToast("Progress Saved & Cloud Sync Triggered!");
+            }
+            else
+            {
+                _engine.ShowToast("Progress Saved Locally!");
+            }
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("EXIT"))
+        {
+            _sound.PlayClick(0.9f);
+            _engine.SaveNow();
+            if (hasServer) _engine.PushSyncOnExit();
+            ExitRequested?.Invoke();
+        }
+
         if (s.AutopilotActive && s.AutopilotRoute.Count > 0)
         {
             ImGui.Separator();
@@ -2315,11 +2341,39 @@ public sealed class GameHud
         ImGui.Separator();
         UiTextColored(new Vector4(0.65f, 0.72f, 0.82f, 1f), $"LOCAL SAVE PROFILE: {s.Settings.SyncProfileId}");
         UiTextWrapped($"Save File: {SaveManager.GetSavePath(s.Settings.SyncProfileId)}");
-        if (OrangeButton("SAVE PROGRESS NOW")) { _engine.SaveNow(); }
+        bool hasServerSettings = !string.IsNullOrWhiteSpace(s.Settings.SyncServerUrl);
+        string mainSaveText = hasServerSettings ? "SAVE & SYNC PROGRESS NOW" : "SAVE PROGRESS NOW";
+        if (GreenButton(mainSaveText))
+        {
+            _sound.PlayClick(1.2f);
+            _engine.SaveNow();
+            if (hasServerSettings)
+            {
+                _engine.SyncNow();
+                _engine.ShowToast("Progress Saved & Cloud Sync Triggered!");
+            }
+            else
+            {
+                _engine.ShowToast("Progress Saved Locally!");
+            }
+        }
         ImGui.SameLine();
-        if (ImGui.Button("PROFILES / LOGIN SCREEN")) { _engine.SaveNow(); s.ActiveOverlay = ActiveOverlay.None; s.ShowLoginScreen = true; }
+        if (ImGui.Button("PROFILES / LOGIN SCREEN"))
+        {
+            _sound.PlayClick(1.0f);
+            _engine.SaveNow();
+            if (hasServerSettings) _engine.PushSyncOnExit();
+            s.ActiveOverlay = ActiveOverlay.None;
+            s.ShowLoginScreen = true;
+        }
         ImGui.SameLine();
-        if (ImGui.Button("EXIT TO DESKTOP")) { _engine.SaveNow(); ExitRequested?.Invoke(); }
+        if (ImGui.Button("EXIT TO DESKTOP"))
+        {
+            _sound.PlayClick(0.9f);
+            _engine.SaveNow();
+            if (hasServerSettings) _engine.PushSyncOnExit();
+            ExitRequested?.Invoke();
+        }
         ImGui.End();
     }
 
@@ -2617,6 +2671,26 @@ public sealed class GameHud
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
         ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
         bool clicked = ImGui.Button(label);
+        ImGui.PopStyleColor(3);
+        return clicked;
+    }
+
+    private static bool GreenButton(string label)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.133f, 0.773f, 0.369f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.200f, 0.880f, 0.480f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
+        bool clicked = ImGui.Button(label);
+        ImGui.PopStyleColor(3);
+        return clicked;
+    }
+
+    private static bool GreenSmallButton(string label)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.133f, 0.773f, 0.369f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.200f, 0.880f, 0.480f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
+        bool clicked = ImGui.SmallButton(label);
         ImGui.PopStyleColor(3);
         return clicked;
     }

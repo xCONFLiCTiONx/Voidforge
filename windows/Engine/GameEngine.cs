@@ -370,12 +370,11 @@ public sealed class GameEngine
             stampedMs = now;
             json = SaveManager.SerializeSyncJson(State, includeSettings: false);
         }
-        if (string.IsNullOrWhiteSpace(url) || !autoSync || !meaningful) return;
+        if (string.IsNullOrWhiteSpace(url)) return;
         try
         {
-            var res = CloudSyncClient.UploadSaveAsync(url, profile, key, devId, baseRev, stampedMs, json, force: false)
-                .Wait(TimeSpan.FromMilliseconds(2500));
-            _ = res;
+            var task = CloudSyncClient.UploadSaveAsync(url, profile, key, devId, baseRev, stampedMs, json, force: true);
+            task.Wait(TimeSpan.FromMilliseconds(3500));
         }
         catch { }
     }
@@ -4612,7 +4611,7 @@ public sealed class GameEngine
         if (State.Logs.Count > 60) State.Logs.RemoveRange(60, State.Logs.Count - 60);
     }
 
-    private void ShowToast(string msg)
+    public void ShowToast(string msg)
     {
         State.StatusToast = msg;
         State.StatusToastTtl = 3.2f;
