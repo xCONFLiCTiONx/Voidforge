@@ -144,3 +144,61 @@ Use the frigate's material language, component separation, armor construction, a
 - **Alien craft:** equally deliberate detail density but a distinct coherent construction language, material response, and silhouette; do not simply recolor human ships.
 
 For every new class, first establish its silhouette and role-specific major masses, then build armor layers, structural recesses, equipment, engines, and small details. Preserve the same craftsmanship and visual quality as the Heavy Assault Frigate while making the ship unmistakably different by role.
+
+
+---
+
+# CRITICAL USER REQUIREMENT — CONCEPT-ART FIDELITY AND PRIOR FAILURE
+
+## User's explicit complaint and acceptance requirement
+
+The user has repeatedly, over approximately two weeks, instructed AI assistants to make the in-game ships look **EXACTLY like the concept art supplied in the conversation**. The user has explained this requirement in multiple ways and is extremely frustrated that repeated attempts have not produced anything close to the requested visual result.
+
+The user considers this failure unacceptable. It is unacceptable that the user has had to spend two weeks repeating a clear instruction, spending time and money, and still has not received the requested ships. The user's anger and dissatisfaction are legitimate and must not be minimized, reframed as a communication problem, or answered with another generic promise.
+
+**The user's instruction was clear. The failure was in execution.** The AI repeatedly substituted loosely inspired designs, superficial changes, or simplified procedural geometry for the actual visual target. The previous Heavy Assault Frigate v01 primitive-based prototype is NOT an accepted match for the supplied concept art and must not be represented as one.
+
+## The supplied concept art is the visual source of truth
+
+The fleet concept-art image supplied by the user in this conversation is the controlling visual reference. Do not silently replace it with a text-only interpretation, a newly invented design, or a generic sci-fi industrial aesthetic.
+
+Before producing or revising any ship:
+1. Inspect the actual supplied concept-art image. If it is not available in the working environment, explicitly request that the user provide it as a repository asset or attachment again. Do not pretend to have inspected it.
+2. Study the specific ship silhouette, hull proportions, bow profile, stern profile, bridge/citadel placement, armor topology, deck levels, engine arrangement, weapon placement, and major mechanical forms visible in the reference.
+3. Translate those observed shapes into actual 3D geometry. The objective is a close visual match, not merely similar colors, materials, genre, or mood.
+4. Keep the concept-art image beside the model during iteration and compare the model render against it from a comparable angle and framing.
+5. Do not call a model complete, faithful, or ready until the comparison demonstrates that its major silhouette and structural forms match the reference.
+
+## Prohibited shortcuts
+
+The following do NOT satisfy the user's request:
+- A generic wedge hull with boxes and cylinders attached.
+- Reusing the existing procedural ship mesh and changing colors, textures, lighting, scale, or camera angle.
+- Adding arbitrary armor blocks without reproducing the reference's actual hull topology and proportions.
+- Treating a written list of generic sci-fi ship features as a substitute for studying the image.
+- Creating a concept image and claiming that it is an implemented 3D model.
+- Claiming visual fidelity without rendering and inspecting the actual 3D asset.
+- Calling an asset finished because it exports successfully or contains many named mesh components.
+- Passing the work back to Gemini with vague instructions instead of a concrete asset and verifiable acceptance criteria.
+
+A high mesh/component count does not prove visual accuracy. Primitive geometry is acceptable only when it is deliberately shaped and assembled to reproduce the reference—not as a shortcut that produces a visibly different ship.
+
+## Mandatory visual acceptance gate
+
+For every ship, including the Heavy Assault Frigate:
+- Render the actual model in a neutral studio view with front/side/top/three-quarter views.
+- Compare the rendered model directly with the user's supplied reference.
+- Check the overall silhouette and major mass distribution first. If these do not match, stop and correct the geometry before adding small details.
+- Check bridge height and location, armor-layer shapes, deck transitions, weapon stations, engine count/position/shape, and bow/stern proportions.
+- Inspect at the same approximate view angle and ship scale as the concept-art reference.
+- Do not use lighting, camera perspective, effects, or post-processing to disguise incorrect geometry.
+- Show the user the actual model render for review. Clearly distinguish a prototype from a faithful match.
+- If a faithful match cannot yet be achieved, say exactly what is still wrong and continue refining it. Do not claim completion.
+
+## The required working standard
+
+The user wants actual, visibly improved ship models—not another discussion of how ships could be improved. Work on the isolated feature branch `feature/authored-heavy-industrial-ship`, preserve the user's and Gemini's work on `main`, and do not merge without explicit user authorization.
+
+The Heavy Assault Frigate must be brought into close alignment with the supplied concept-art design before using it as the fleet reference. Only after the user accepts that model may its construction language be used to guide other ship classes, with role-appropriate geometry changes while retaining the reference's level of detail and visual quality.
+
+Do not ask the user to repeat instructions already documented here. Do not make the user spend another two weeks explaining that "look exactly like the concept art" means the actual 3D geometry and silhouette must look like the concept art.
