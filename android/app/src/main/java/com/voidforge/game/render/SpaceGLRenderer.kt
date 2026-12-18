@@ -236,12 +236,12 @@ class SpaceGLRenderer(
         citadelMesh = uploadMeshToVbo(MeshFactory.createCitadelMesh())
         citadelRingMesh = uploadMeshToVbo(MeshFactory.createCitadelOuterRingMesh())
         stargateMesh = uploadMeshToVbo(MeshFactory.createStargateMesh())
-        for (id in 0..7) {
+        for (id in 0..9) {
             shipMeshes[id] = uploadMeshToVbo(MeshFactory.createShipMesh(id))
         }
-        pirateFrigateMesh = uploadMeshToVbo(MeshFactory.createPirateShipMesh(3))
-        pirateCruiserMesh = uploadMeshToVbo(MeshFactory.createPirateShipMesh(4))
-        pirateDreadMesh = uploadMeshToVbo(MeshFactory.createPirateShipMesh(5))
+        pirateFrigateMesh = uploadMeshToVbo(MeshFactory.createPirateShipMesh(10))
+        pirateCruiserMesh = uploadMeshToVbo(MeshFactory.createPirateShipMesh(11))
+        pirateDreadMesh = uploadMeshToVbo(MeshFactory.createPirateShipMesh(12))
         asteroidMeshes = listOf(
             uploadMeshToVbo(MeshFactory.createAsteroidVariant(0)),
             uploadMeshToVbo(MeshFactory.createAsteroidVariant(1)),
@@ -660,9 +660,10 @@ class SpaceGLRenderer(
                     }
                     EntityType.PIRATE_RAT -> {
                         val yaw = atan2(renderShipX - e.x, renderShipZ - e.z)
-                        val pMesh = when (e.shipShapeId) {
-                            5 -> pirateDreadMesh
-                            4 -> pirateCruiserMesh
+                        val pMesh = when {
+                            e.isAlien -> shipMeshes[9] ?: shipMeshes[0]!!
+                            e.isDreadnought -> pirateDreadMesh
+                            e.shipShapeId >= 4 -> pirateCruiserMesh
                             else -> pirateFrigateMesh
                         }
                         drawPbrMesh(

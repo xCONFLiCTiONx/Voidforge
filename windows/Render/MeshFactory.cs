@@ -507,7 +507,6 @@ public static class MeshFactory
                     (1.25f, 0.17f, 0.15f, 0.02f, 1f),
                     (2.12f, 0.11f, 0.11f, 0.02f, 1f)
                 }, 18, 1f);
-                // Side hydrofoil mining arms + glowing rings
                 b.AddAirfoilWing( 1f, 0.45f, 0.88f, 1.30f, -0.60f, 1.75f, 0.60f, 0.02f, 0.02f, 0.11f, 0.06f, 1f);
                 b.AddAirfoilWing(-1f, 0.45f, 0.88f, 1.30f, -0.60f, 1.75f, 0.60f, 0.02f, 0.02f, 0.11f, 0.06f, 1f);
                 b.AddTorusXY(new Vector3(-0.78f, 0.02f, 1.92f), 0.18f, 0.045f, 24, 10, 2f);

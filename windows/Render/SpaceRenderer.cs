@@ -27,7 +27,7 @@ public sealed class SpaceRenderer : IDisposable
     private readonly ParticleSystem _particles = new();
 
     // Meshes
-    private readonly GpuMesh[] _shipMeshes = new GpuMesh[10];
+    private readonly GpuMesh[] _shipMeshes = new GpuMesh[13];
     private readonly GpuMesh[] _asteroidMeshes = new GpuMesh[8];
     private GpuMesh _citadelMesh, _citadelRingMesh, _stargateMesh, _portalMesh;
     private GpuMesh _sphereMesh, _ringDiskMesh, _sovMesh, _stashMesh, _wreckMesh, _sentryMesh, _droneMesh, _thrusterMesh;
@@ -552,7 +552,7 @@ public sealed class SpaceRenderer : IDisposable
 
             case EntityType.PirateRat:
             {
-                int shape = e.IsAlien ? 9 : e.IsDreadnought ? 8 : Math.Clamp(e.ShipShapeId, 0, _shipMeshes.Length - 1);
+                int shape = e.IsAlien ? 9 : e.IsDreadnought ? 12 : (e.ShipShapeId >= 4 ? 11 : 10);
                 float yaw = MathF.Atan2(-e.X, -e.Z) + MathF.Sin(_time * 0.7f + e.Radius) * 0.2f;
                 float scale = e.IsDreadnought ? e.Radius * 0.68f : e.Radius * 0.65f;
                 var model = Matrix4.CreateScale(scale) * Matrix4.CreateRotationY(yaw) * Matrix4.CreateTranslation(pos);

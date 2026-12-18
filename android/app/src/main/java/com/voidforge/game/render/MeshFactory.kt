@@ -693,7 +693,7 @@ object MeshFactory {
         return mb.build(smoothCreaseDeg = 75f)
     }
 
-    /** Player ship meshes by hullShapeId (0..7) pointing along +Z with smooth curved aero hulls & airfoils. */
+    /** Player ship meshes by hullShapeId (0..9) pointing along +Z with smooth curved aero hulls & airfoils. */
     fun createShipMesh(hullShapeId: Int): MeshData {
         val mb = MeshBuilder()
         // Realistic weathered aerospace gunmetal / tungsten / anodized industrial palette (zero plastic/Lego primaries)
@@ -876,6 +876,46 @@ object MeshFactory {
                 mb.addEngineNacelle(-0.22f, 0f, -1.40f, -1.16f, 0.15f, hullDark, amber, 1.75f)
                 mb.addEngineNacelle(0.22f, 0f, -1.40f, -1.16f, 0.15f, hullDark, amber, 1.75f)
             }
+            8 -> {
+                // Capital Dreadnought (Aegis Sovereign) - massive siege juggernaut
+                mb.addSmoothAeroHull(
+                    listOf(
+                        AeroStation(-1.65f, 0.55f, 0.38f, 0.30f),
+                        AeroStation(-0.55f, 0.72f, 0.44f, 0.35f),
+                        AeroStation(0.65f, 0.54f, 0.34f, 0.28f),
+                        AeroStation(1.85f, 0.15f, 0.12f, 0.10f)
+                    ),
+                    hullMid.first, hullMid.second, hullMid.third, sharpness = 0.68f
+                )
+                for (side in listOf(-1f, 1f)) {
+                    mb.addCylinderZ(side * 0.48f, 0.03f, -0.40f, 1.95f, 0.14f, 0.07f, 16, hullDark.first, hullDark.second, hullDark.third)
+                    mb.addAirfoilWing(side, 0.52f, 0.35f, -1.15f, -0.02f, 0.09f, 1.68f, -0.25f, -1.32f, -0.06f, 0.026f, hullLight.first, hullLight.second, hullLight.third)
+                }
+                mb.addSmoothCanopy(0f, 0.42f, -0.38f, 0.24f, 0.14f, 0.44f, cyan.first, cyan.second, cyan.third, 1.75f)
+                mb.addSmoothTorusXZ(0f, 1.85f, 0.045f, 0.030f, 48, 12, cyan.first, cyan.second, cyan.third, 1.6f)
+                for (tx in listOf(-0.45f, -0.15f, 0.15f, 0.45f)) {
+                    mb.addEngineNacelle(tx, 0f, -1.72f, -1.38f, 0.14f, hullDark, amber, 1.85f)
+                }
+            }
+            9 -> {
+                // Alien Xenorift Biomechanical Vessel - organic mantis & bio-core halo
+                val bioGreen = Triple(0.18f, 0.96f, 0.58f)
+                val bioDark = Triple(0.12f, 0.22f, 0.18f)
+                mb.addSmoothAeroHull(
+                    listOf(
+                        AeroStation(-1.10f, 0.18f, 0.12f, 0.10f),
+                        AeroStation(-0.35f, 0.42f, 0.26f, 0.22f),
+                        AeroStation(0.40f, 0.45f, 0.28f, 0.24f),
+                        AeroStation(1.15f, 0.06f, 0.04f, 0.04f)
+                    ),
+                    bioDark.first, bioDark.second, bioDark.third, sharpness = 0.88f
+                )
+                mb.addSmoothCanopy(0f, 0.12f, 0.18f, 0.22f, 0.18f, 0.26f, bioGreen.first, bioGreen.second, bioGreen.third, 1.85f)
+                mb.addSmoothTorusXZ(0f, 0.10f, 0.65f, 0.032f, 44, 10, bioGreen.first, bioGreen.second, bioGreen.third, 1.65f)
+                for (side in listOf(-1f, 1f)) {
+                    mb.addAirfoilWing(side, 0.28f, 1.15f, 0.55f, -0.22f, 0.88f, 0.08f, 0.02f, 0.16f, 0.06f, 0.02f, bioDark.first, bioDark.second, bioDark.third)
+                }
+            }
             else -> {
                 // 0: Corvette (Drifter Mk I) - ultra-sleek sculpted arrow starfighter
                 mb.addSmoothAeroHull(
@@ -931,23 +971,69 @@ object MeshFactory {
         val crimsonArmor = Triple(0.58f, 0.13f, 0.16f)
         val redGlow = Triple(1.00f, 0.20f, 0.20f)
 
-        val scale = if (shapeId == 5) 1.25f else if (shapeId == 4) 1.1f else 1.0f
-        mb.addSmoothAeroHull(
-            listOf(
-                AeroStation(-0.96f * scale, 0.34f * scale, 0.20f * scale, 0.16f * scale),
-                AeroStation(-0.20f * scale, 0.36f * scale, 0.21f * scale, 0.16f * scale),
-                AeroStation(0.45f * scale, 0.19f * scale, 0.12f * scale, 0.10f * scale),
-                AeroStation(1.08f * scale, 0.04f * scale, 0.035f * scale, 0.035f * scale)
-            ),
-            obsidian.first, obsidian.second, obsidian.third, segs = 20, sharpness = 0.72f
-        )
-        for (side in listOf(-1f, 1f)) {
-            mb.addCylinderZ(side * 0.24f * scale, 0f, 0.18f * scale, 1.24f * scale, 0.07f * scale, 0.025f * scale, 12, crimsonArmor.first, crimsonArmor.second, crimsonArmor.third)
-            mb.addAirfoilWing(side, 0.26f * scale, 0.18f * scale, -0.45f * scale, 0.03f, 0.038f, 0.98f * scale, 0.45f * scale, 0.02f * scale, 0.12f, 0.012f, crimsonArmor.first, crimsonArmor.second, crimsonArmor.third)
+        when (shapeId) {
+            5, 12 -> {
+                // Spiked Pirate Dreadnought / Boss
+                val scale = 1.35f
+                mb.addSmoothAeroHull(
+                    listOf(
+                        AeroStation(-1.20f * scale, 0.46f * scale, 0.26f * scale, 0.20f * scale),
+                        AeroStation(-0.40f * scale, 0.60f * scale, 0.32f * scale, 0.24f * scale),
+                        AeroStation(0.40f * scale, 0.48f * scale, 0.26f * scale, 0.20f * scale),
+                        AeroStation(1.20f * scale, 0.12f * scale, 0.08f * scale, 0.06f * scale)
+                    ),
+                    obsidian.first, obsidian.second, obsidian.third, segs = 24, sharpness = 0.70f
+                )
+                for (side in listOf(-1f, 1f)) {
+                    mb.addCylinderZ(side * 0.45f * scale, 0.02f, -0.30f * scale, 1.45f * scale, 0.11f * scale, 0.05f * scale, 14, crimsonArmor.first, crimsonArmor.second, crimsonArmor.third)
+                    mb.addAirfoilWing(side, 0.40f * scale, 0.25f * scale, -0.65f * scale, 0.02f, 0.05f, 1.25f * scale, 0.65f * scale, -0.15f * scale, 0.16f, 0.015f, crimsonArmor.first, crimsonArmor.second, crimsonArmor.third)
+                }
+                mb.addSmoothCanopy(0f, 0.28f * scale, 0.15f * scale, 0.18f * scale, 0.09f * scale, 0.36f * scale, redGlow.first, redGlow.second, redGlow.third, 1.8f)
+                for (tx in listOf(-0.35f, -0.12f, 0.12f, 0.35f)) {
+                    mb.addEngineNacelle(tx * scale, 0f, -1.35f * scale, -1.05f * scale, 0.13f * scale, obsidian, redGlow, 1.85f)
+                }
+            }
+            4, 11 -> {
+                // Asymmetrical Pirate Cruiser / Ravager
+                val scale = 1.15f
+                mb.addSmoothAeroHull(
+                    listOf(
+                        AeroStation(-1.00f * scale, 0.38f * scale, 0.22f * scale, 0.18f * scale),
+                        AeroStation(-0.30f * scale, 0.50f * scale, 0.26f * scale, 0.21f * scale),
+                        AeroStation(0.40f * scale, 0.38f * scale, 0.20f * scale, 0.15f * scale),
+                        AeroStation(1.00f * scale, 0.10f * scale, 0.06f * scale, 0.05f * scale)
+                    ),
+                    crimsonArmor.first, crimsonArmor.second, crimsonArmor.third, segs = 20, sharpness = 0.72f
+                )
+                mb.addSmoothCanopy(0f, 0.08f, 0.05f, 0.24f, 0.14f, 0.30f, redGlow.first, redGlow.second, redGlow.third, 1.85f)
+                for (side in listOf(-1f, 1f)) {
+                    mb.addAirfoilWing(side, 0.34f * scale, 0.20f * scale, -0.55f * scale, 0.02f, 0.04f, 1.05f * scale, 0.45f * scale, -0.12f * scale, 0.12f, 0.012f, obsidian.first, obsidian.second, obsidian.third)
+                }
+                for (tx in listOf(-0.25f, 0f, 0.25f)) {
+                    mb.addEngineNacelle(tx * scale, 0f, -1.15f * scale, -0.90f * scale, 0.12f * scale, obsidian, redGlow, 1.8f)
+                }
+            }
+            else -> {
+                // 3, 10 or default: Pirate Raider / Frigate - Claw Interceptor
+                val scale = 1.0f
+                mb.addSmoothAeroHull(
+                    listOf(
+                        AeroStation(-0.96f * scale, 0.34f * scale, 0.20f * scale, 0.16f * scale),
+                        AeroStation(-0.20f * scale, 0.36f * scale, 0.21f * scale, 0.16f * scale),
+                        AeroStation(0.45f * scale, 0.19f * scale, 0.12f * scale, 0.10f * scale),
+                        AeroStation(1.08f * scale, 0.04f * scale, 0.035f * scale, 0.035f * scale)
+                    ),
+                    obsidian.first, obsidian.second, obsidian.third, segs = 20, sharpness = 0.72f
+                )
+                for (side in listOf(-1f, 1f)) {
+                    mb.addCylinderZ(side * 0.24f * scale, 0f, 0.18f * scale, 1.24f * scale, 0.07f * scale, 0.025f * scale, 12, crimsonArmor.first, crimsonArmor.second, crimsonArmor.third)
+                    mb.addAirfoilWing(side, 0.26f * scale, 0.18f * scale, -0.45f * scale, 0.03f, 0.038f, 0.98f * scale, 0.45f * scale, 0.02f * scale, 0.12f, 0.012f, crimsonArmor.first, crimsonArmor.second, crimsonArmor.third)
+                }
+                mb.addSmoothCanopy(0f, 0.16f * scale, 0.14f * scale, 0.08f * scale, 0.045f, 0.24f * scale, redGlow.first, redGlow.second, redGlow.third, 1.7f)
+                mb.addEngineNacelle(-0.18f * scale, 0f, -1.06f * scale, -0.84f * scale, 0.115f * scale, obsidian, redGlow, 1.8f)
+                mb.addEngineNacelle(0.18f * scale, 0f, -1.06f * scale, -0.84f * scale, 0.115f * scale, obsidian, redGlow, 1.8f)
+            }
         }
-        mb.addSmoothCanopy(0f, 0.16f * scale, 0.14f * scale, 0.08f * scale, 0.045f, 0.24f * scale, redGlow.first, redGlow.second, redGlow.third, 1.7f)
-        mb.addEngineNacelle(-0.18f * scale, 0f, -1.06f * scale, -0.84f * scale, 0.115f * scale, obsidian, redGlow, 1.8f)
-        mb.addEngineNacelle(0.18f * scale, 0f, -1.06f * scale, -0.84f * scale, 0.115f * scale, obsidian, redGlow, 1.8f)
         return mb.build(smoothCreaseDeg = 68f)
     }
 
