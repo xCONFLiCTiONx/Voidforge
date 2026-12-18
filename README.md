@@ -2,9 +2,11 @@
 
 A cross-platform 3D deep-space mining, combat, industry, and sector-conquest sandbox featuring a native **Windows OpenGL 4.6 (.NET 10 + ImGui.NET)** client, an **Android OpenGL ES 3.0 (Kotlin + Jetpack Compose)** client, and an optional self-hosted Python sync server.
 
-Mine asteroid belts, hunt pirate anomalies, scan hidden relic vaults, breach Alien Space (Xenorift), deploy passive moon extractors across all 23 systems, manufacture ships from refined minerals, break Void-Sec gatecamps and Warp Disruption Bubbles, command Capital Dreadnoughts, and conquer sector sovereignty — **100% locally playable or synced across your PC and Android devices**.
+Mine asteroid belts and subzero ice fields, hunt pirate anomalies, scan hidden relic vaults, breach Alien Space (Xenorift), deploy passive moon extractors across all 23 systems, manufacture ships from refined minerals, break Void-Sec gatecamps and Warp Disruption Bubbles, command Capital Dreadnoughts, and conquer sector sovereignty — **100% locally playable or synced across your PC and Android devices**.
 
-> **New to Voidforge?** Read the complete **[Player's Guide (`Guide.md`)](Guide.md)** for controls, ship progression, Alien Space tips, Dreadnought rules, and full ore-to-mineral tables (including where to mine Corundum and Xenonite).
+> **Documentation & Guides**:
+> - Read the complete **[Player's Guide (`Guide.md`)](Guide.md)** for controls, mining tables, combat strategies, and system security ratings.
+> - Read the **[System & Architectural Outline (`OUTLINE.md`)](OUTLINE.md)** for software design, rendering pipeline, 3D hull mesh models, skill systems, and cross-platform sync architecture.
 
 ---
 
@@ -12,15 +14,17 @@ Mine asteroid belts, hunt pirate anomalies, scan hidden relic vaults, breach Ali
 
 - **Unified PC & Android Experience**:
   - **Shared Deep Void Glass UI**: Matching tactical overview (with right-click menus and persistent Module Info), semicircular Shield / Armor / Hull / Capacitor wheel, danger banners, module racks, Login/Profile manager, and station/map/conquest panels.
-  - **Self-Hosted Cross-Device Sync ([`server/voidforge-sync`](server/voidforge-sync/README.md))**: Zero external telemetry or mandatory accounts — point clients at your own sync server instance (configured in Settings or the Login screen) to sync credits, ships, inventory, Module Vault, insurance, skills, moon extractors, and conquered sectors.
+  - **Self-Hosted Cross-Device Sync ([`server/voidforge-sync`](server/voidforge-sync/README.md))**: Zero external telemetry — point clients at your self-hosted sync server instance (configured in Settings or Login screen) to sync credits, ships, inventory, Module Vault, insurance, skills, moon extractors, and conquered sectors with 50 rolling backups.
+  - **Guaranteed Exit Save & Sync**: Clicking **"EXIT TO DESKTOP"** or closing the app synchronously saves local progress to disk and pushes your save to the server before termination.
 - **PC-Grade 3D OpenGL 4.6 Core Renderer (Windows)**:
   - **True Fullscreen** (`F11` / `Alt+Enter`), **4x MSAA HDR (`RGBA16F`)** with **Gaussian HDR Bloom** and **ACES Filmic Tone Mapping**.
-  - **Smooth Sculpted 3D Fleets & Skyboxes**: 10 non-blocky hull archetypes (Corvettes through Capital Dreadnoughts & Alien Xenorift vessels), per-system volumetric 3D FBM nebula clouds, twinkling starfields, PBR hulls, Starforges/Bulwarks/Sanctuaries, Jump Gates, asteroids, and ringed planets.
-  - **Tactical 3D VFX**: Spinning Interdiction Disruptor orbs inside Warp Disruption Bubbles that stop incoming ships at the outer rim, hexagonal Fresnel shields, volumetric additive beams, orbiting drones, GPU particles, and warp streaks.
+  - **15 Procedural 3D Ships & Hull-Conformal Shields**: 13 procedural hull archetypes (Corvettes through Capital Dreadnoughts, Alien Xenorift vessels, and the **Frostbite Cryo-Barge**). Energy shields wrap directly over the exact 3D contours of your ship hull as translucent hexagonal fresnel energy skins.
+  - **Subzero Glacial Ice Fields**: Dedicated Cryo Fields with glassy ice monoliths (`Glacial Ice Chunk`, `Clearicing Monolith`, `Blue Glaze Monolith`, `Dark Glaze Monolith`), arctic fog, freezing mist particles, and dedicated **Cryo Harvesting Beams** / **Glacial Strip Harvesters**.
+  - **Tactical 3D VFX**: Spinning Interdiction Disruptor orbs inside Warp Disruption Bubbles that stop incoming ships at the outer rim, volumetric additive beams, orbiting drones, GPU particles, and warp streaks.
 - **23-System Connected Galaxy (4 Regions)**:
   - *Aurelia Core* (Core-Sec `1.0`–`0.5`), *Cinder Reach* (Border-Sec `0.4`–`0.1`), *Obsidian Expanse* (Void-Sec `0.0`–`-0.6`), and *Abyssal Crown* (Deep Void `-0.7`–`-1.0` with Capital Dreadnoughts & twin guards in Apex Throne).
 - **Full Sandbox Progression**:
-  - **14 Ships** (up to Capital Dreadnought), **24 Fitable Modules**, **Ship Module Vault**, **Hull Insurance**, **Alien Space (Xenorift)**, **Daily 7-Day Login Supply Drops**, **12 Asteroid Ores**, **8 Refined Minerals**, **6 Moon Ores (mineable in all 23 systems)**, **14 Concurrent Skills**, **8 Industrial Manufacturing Recipes**, and **Sovereignty Passive Tax Income**.
+  - **15 Ships** (including the new *Frostbite Cryo-Barge*), **26 Fitable Modules** (with Ice Harvesters & Area Tractor Looting), **Ship Module Vault**, **Hull Insurance & One-Click "INSURE ALL"**, **Role-Filtered Module Designer with `[UPGRADE]` Badges**, **Alien Space (Xenorift)**, **Daily 7-Day Login Supply Drops**, **16 Mining Ores** (12 Asteroid + 4 Glacial Ice), **8 Refined Minerals**, **6 Moon Ores (batch "COLLECT ALL ORE" in all 23 systems)**, **19 Trainable Skills** (including Ship Command Piloting skills with auto-migration for existing saves), **8 Industrial Manufacturing Recipes**, and **Sovereignty Passive Tax Income**.
 - **Gatecamp Interdiction Counterplay**:
   - Target, lock, and destroy **Warp Disruption Bubbles** directly with turrets, missiles, or drones — or hit **Burn Out** (`B`) / **Burn Forward** (`F`) / **Crash Jump Gate** to escape without needing a target selected.
 
