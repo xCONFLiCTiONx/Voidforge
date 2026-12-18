@@ -3998,6 +3998,37 @@ public sealed class GameEngine
         }
     }
 
+    public void CollectAllMoonExtractors()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.MoonExtractors.Count == 0) { ShowToast("No active Moon Extractors."); return; }
+            int totalUnits = 0;
+            int extractorsCollected = 0;
+            foreach (var ext in s.MoonExtractors.Values)
+            {
+                if (ext.StoredUnits > 0)
+                {
+                    s.HangarMoonOres[ext.OreType] = s.HangarMoonOres.GetValueOrDefault(ext.OreType, 0) + ext.StoredUnits;
+                    totalUnits += ext.StoredUnits;
+                    ext.StoredUnits = 0;
+                    extractorsCollected++;
+                }
+            }
+            if (totalUnits > 0)
+            {
+                ShowToast($"Collected {totalUnits:N0} moon ore(s) from {extractorsCollected} extractor(s) to Hangar!");
+                AppendLog($"Collected {totalUnits:N0} moon ore(s) from {extractorsCollected} extractor(s).", 0xFF22C55E);
+                _dirty = true;
+            }
+            else
+            {
+                ShowToast("Extractors have no stored moon ore yet.");
+            }
+        }
+    }
+
     public void TakeMoonExtractorOffline(string moonId)
     {
         lock (_lock)

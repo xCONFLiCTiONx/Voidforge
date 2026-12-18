@@ -1368,7 +1368,20 @@ private fun MoonFarmingOverlay(state: GameState, engine: GameEngine) {
             if (state.moonExtractors.isNotEmpty()) {
                 item {
                     Spacer(Modifier.height(4.dp))
-                    TacticalSectionHeader("YOUR GALAXY-WIDE MOON EXTRACTORS", XColors.OrangeBright)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TacticalSectionHeader("YOUR GALAXY-WIDE MOON EXTRACTORS", XColors.OrangeBright)
+                        Button(
+                            onClick = { engine.collectAllMoonExtractors() },
+                            colors = ButtonDefaults.buttonColors(containerColor = XColors.Green, contentColor = XColors.BgDark),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("COLLECT ALL", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
                 }
                 items(state.moonExtractors.values.toList()) { ex ->
                     val sys = GalaxyMap.systemById[ex.systemId]

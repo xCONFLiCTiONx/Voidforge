@@ -2835,6 +2835,35 @@ class GameEngine(private val saveManager: SaveStorage) {
         }
     }
 
+    fun collectAllMoonExtractors() {
+        updateAndPersist { s ->
+            if (s.moonExtractors.isEmpty()) {
+                return@updateAndPersist s.copy(statusToast = "No active Moon Extractors.")
+            }
+            var totalAdded = 0
+            var count = 0
+            val nextHangarMoons = s.hangarMoonOres.toMutableMap()
+            val updatedExtractors = s.moonExtractors.mapValues { (_, ex) ->
+                if (ex.storedUnits > 0) {
+                    nextHangarMoons[ex.oreType] = (nextHangarMoons[ex.oreType] ?: 0) + ex.storedUnits
+                    totalAdded += ex.storedUnits
+                    count++
+                    ex.copy(storedUnits = 0, lastTickMs = System.currentTimeMillis())
+                } else ex
+            }
+            if (totalAdded > 0) {
+                s.copy(
+                    hangarMoonOres = nextHangarMoons,
+                    moonExtractors = updatedExtractors,
+                    statusToast = "Collected $totalAdded moon ore(s) from $count extractor(s)!",
+                    logs = appendLog(s.logs, "Collected $totalAdded moon ore(s) from $count extractor(s) to Hangar!", 0xFF22C55E)
+                )
+            } else {
+                s.copy(statusToast = "Extractors have no stored moon ore yet.")
+            }
+        }
+    }
+
     fun decommissionMoonExtractor(moonId: String) {
         updateAndPersist { s ->
             val ex = s.moonExtractors[moonId] ?: return@updateAndPersist s

@@ -2143,6 +2143,15 @@ public sealed class GameHud
 
         ImGui.Separator();
         UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), "ACTIVE EXTRACTORS");
+        if (s.MoonExtractors.Count > 0)
+        {
+            ImGui.SameLine();
+            if (GreenSmallButton("COLLECT ALL ORE"))
+            {
+                _sound.PlayClick(1.1f);
+                _engine.CollectAllMoonExtractors();
+            }
+        }
         foreach (var ext in s.MoonExtractors.Values.ToList())
         {
             UiText($"{ext.MoonName} [Lv.{ext.Level}] — {ResourceCatalog.MoonOre(ext.OreType).DisplayName}: {ext.StoredUnits}/{ext.MaxStorageUnits}");
