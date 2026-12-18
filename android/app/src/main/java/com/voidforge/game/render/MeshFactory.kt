@@ -568,7 +568,7 @@ object MeshFactory {
             val mx = (sx + ex) * 0.5f; val my = (sy + ey) * 0.5f; val mz = (sz + ez) * 0.5f
             val yaw = atan2(dx, dz)
             val pitch = -asin((dy / len).coerceIn(-1f, 1f))
-            addRotatedBox(mx, my, mz, width, width, len * 0.5f, rotX = pitch, rotY = yaw, r = r, g = g, b = b)
+            addRotatedBox(mx, my, mz, width, width, len * 0.5f, pitch, yaw, 0f, r, g, b)
         }
 
         fun addPressurizedOreTank(
@@ -584,7 +584,7 @@ object MeshFactory {
             for (z in listOf(-halfL * 0.6f, 0f, halfL * 0.6f)) {
                 addSmoothTorusXZ(cx, cy, cz + z, radius * 1.02f, 0.025f, 20, 8, hullR * 0.6f, hullG * 0.6f, hullB * 0.6f)
             }
-            addRotatedBox(cx, cy + radius * 0.98f, cz, radius * 0.15f, 0.015f, halfL * 0.8f, r = glowR, g = glowG, b = glowB, em = 1.6f)
+            addRotatedBox(cx, cy + radius * 0.98f, cz, radius * 0.15f, 0.015f, halfL * 0.8f, 0f, 0f, 0f, glowR, glowG, glowB, 1.6f)
         }
 
         /**

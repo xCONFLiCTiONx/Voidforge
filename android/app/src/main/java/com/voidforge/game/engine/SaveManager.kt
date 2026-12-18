@@ -598,5 +598,15 @@ class SaveManager(private val context: Context) : SaveStorage {
                 .replace("Astrahus", "Sanctuary")
                 .replace("Citadel", "Bastion")
         }
+
+        private fun readStringSet(arr: JSONArray?): Set<String> {
+            if (arr == null) return emptySet()
+            val set = mutableSetOf<String>()
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i, "")
+                if (s.isNotBlank()) set.add(s)
+            }
+            return set
+        }
     }
 }

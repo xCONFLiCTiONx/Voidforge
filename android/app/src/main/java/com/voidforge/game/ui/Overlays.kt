@@ -1357,7 +1357,6 @@ private fun MoonFarmingOverlay(state: GameState, engine: GameEngine) {
                                 ) {
                                     Text(if (moonLvl >= 1) "DEPLOY (500K CR)" else "REQUIRES SKILL LVL 1", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                                 }
-                            }
                             } else {
                                 Text("ACTIVE TIER ${existing.level}", color = XColors.Green, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                             }
