@@ -812,6 +812,21 @@ class SpaceGLRenderer(
                             timeSec = timeSec
                         )
                     }
+                    EntityType.RIFT_EXIT -> {
+                        drawPbrMesh(
+                            mesh = stargateMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = e.radius, scaleY = e.radius, scaleZ = e.radius,
+                            rotY = timeSec * 0.40f,
+                            sunX = sx, sunY = sy, sunZ = sz,
+                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            tintR = 0.60f, tintG = 0.20f, tintB = 0.90f,
+                            accentR = 0.85f, accentG = 0.25f, accentB = 0.98f,
+                            matType = 3,
+                            timeSec = timeSec
+                        )
+                    }
                 }
 
                 val proj = projectToScreen(e.x, e.y, e.z)

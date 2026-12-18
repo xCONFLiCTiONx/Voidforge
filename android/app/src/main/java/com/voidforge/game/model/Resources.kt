@@ -228,7 +228,7 @@ object ManufacturingCatalog {
             mineralCosts = mapOf(MineralType.CORUNDUM to 120, MineralType.CRYOLITE to 60),
             moonOreCosts = mapOf(MoonOreType.BITUMENITE to 40),
             baseDurationSeconds = 600L,
-            baseSellPrice = 64_000L,
+            baseSellPrice = 210_000L,
             accentHex = 0xFF60A5FA
         ),
         ManufacturingRecipe(

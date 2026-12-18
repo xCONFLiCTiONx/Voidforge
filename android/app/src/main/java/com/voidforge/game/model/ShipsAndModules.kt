@@ -244,7 +244,7 @@ object GameCatalog {
             defaultModules = listOf("miner_mk1", "miner_mk1", "shield_mk1", "auto_loot_mk1", "ab_mk1", "mlu_mk1"),
             mineralBuildCost = mapOf(MineralType.FERRITE to 14_000, MineralType.PYROCLITE to 3_500, MineralType.CORUNDUM to 850),
             description = "Dedicated mining frigate with twin laser hardpoints and a 1,500 m³ ore bay.",
-            alignTimeSec = 2.4f, baseWarpStability = 0, requiredPilotingSkill = SkillType.MINING_FRIGATE.let { SkillType.FRIGATE_PILOTING }
+            alignTimeSec = 2.4f, baseWarpStability = 0, requiredPilotingSkill = SkillType.FRIGATE_PILOTING
         ),
         ShipDef(
             id = "combat_viper", name = "Viper", shipClass = ShipClass.FRIGATE,

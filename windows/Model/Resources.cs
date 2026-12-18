@@ -277,7 +277,7 @@ public static class ResourceCatalog
         new("moon_polymer", "Composite Moon Polymer", 2,
             "Refined Lunar Shale & Corundum reaction alloy that doubles moon-harvest profits offline.",
             new Dictionary<MineralType, int> { [MineralType.Corundum] = 120, [MineralType.Cryolite] = 60 },
-            new Dictionary<MoonOreType, int> { [MoonOreType.Bitumenite] = 40 }, 600L, 64_000L, 0xFF60A5FA),
+            new Dictionary<MoonOreType, int> { [MoonOreType.Bitumenite] = 40 }, 600L, 210_000L, 0xFF60A5FA),
         new("cap_flux_coil", "Capacitor Flux Coil", 3,
             "High-density induction coil for Cruiser and Barge powergrids.",
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 3_200, [MineralType.Pyroclite] = 1_100, [MineralType.Corundum] = 450, [MineralType.Cryolite] = 180, [MineralType.Nebulite] = 35 },

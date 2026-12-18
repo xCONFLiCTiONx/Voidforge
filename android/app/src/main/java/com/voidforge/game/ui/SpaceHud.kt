@@ -928,7 +928,8 @@ private fun TacticalBracketsLayer(
                 EntityType.STASH -> XColors.Cyan
                 EntityType.MOON_NODE -> XColors.OrangeBright
                 EntityType.SOV_BEACON -> XColors.Purple
-                EntityType.WRECK -> XColors.TextMuted
+                EntityType.RIFT_EXIT -> XColors.Purple
+                else -> XColors.TextMuted
             }
 
             val cx = p.screenX
@@ -1585,6 +1586,7 @@ private fun OverviewEntityRow(
         EntityType.STARGATE -> XColors.Cyan to Icons.Rounded.TripOrigin
         EntityType.SENTRY_TURRET -> XColors.Cyan to Icons.Rounded.Security
         EntityType.WARP_BUBBLE -> XColors.BubblePink to Icons.Rounded.BlurCircular
+        EntityType.RIFT_EXIT -> XColors.Purple to Icons.Rounded.Cyclone
     }
     Row(
         modifier = Modifier

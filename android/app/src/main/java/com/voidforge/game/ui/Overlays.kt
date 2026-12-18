@@ -2312,7 +2312,7 @@ fun AlienWarningDialog(engine: GameEngine) {
             ) {
                 Text(
                     "WARNING — UNSTABLE XENORIFT (ALIEN SPACE)",
-                    color = XColors.RedBright,
+                    color = XColors.Red,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold
                 )

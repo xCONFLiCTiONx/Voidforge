@@ -28,7 +28,8 @@ try {
         throw "gradlew.bat not found in $Root"
     }
 
-    $env:ANDROID_PREFS_ROOT = $null
+    Remove-Item Env:\ANDROID_PREFS_ROOT -ErrorAction SilentlyContinue
+    if (-not $env:ANDROID_USER_HOME) { $env:ANDROID_USER_HOME = "$HOME\.android" }
     $tasks = @()
     if ($Clean) { $tasks += "clean" }
     $tasks += "testDebugUnitTest"
@@ -41,7 +42,7 @@ try {
     }
 
     Write-Host "Running Gradle tasks: $($tasks -join ' ')" -ForegroundColor Cyan
-    & $Gradlew @tasks --console=plain
+    & $Gradlew @tasks --console=plain --no-daemon
     if ($LASTEXITCODE -ne 0) {
         throw "Gradle build failed with exit code $LASTEXITCODE"
     }
