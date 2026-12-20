@@ -2156,7 +2156,8 @@ public sealed class GameHud
         }
         else
         {
-            UiTextDisabled($"  |  Active Extractors: {s.MoonExtractors.Count} / {moonLvl}  |  Moon Harvesting Lv.{moonLvl} (+{(moonLvl - 1) * 14}% yield)");
+            string capLabel = moonLvl >= 5 ? "Unlimited" : moonLvl.ToString();
+            UiTextDisabled($"  |  Active Extractors: {s.MoonExtractors.Count} / {capLabel}  |  Moon Harvesting Lv.{moonLvl} (+{(moonLvl - 1) * 14}% yield)");
         }
         ImGui.Separator();
 

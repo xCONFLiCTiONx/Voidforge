@@ -153,7 +153,7 @@ enum class SkillType(
     STRIP_MINING("Heavy Bore Ops", "Industry", "Increases barge/excavator plasma bore yield by +12% per level.", 120L, "+12% Bore Yield"),
     REPROCESSING("Refining Efficiency", "Industry", "Improves station ore refining efficiency by +4% per level.", 60L, "+4% Refine Efficiency"),
     ORE_COMPRESSION("Ore Hold Ops", "Industry", "Expands ship ore hold capacity by +8% per level.", 75L, "+8% Ore Hold"),
-    MOON_HARVESTING("Moon Harvesting", "Industry", "Allows +1 active Moon Extractor & +12% moon yield per level.", 150L, "+1 Extractor, +12% Yield"),
+    MOON_HARVESTING("Moon Harvesting", "Industry", "Allows +1 active Moon Extractor (Lv.5: Unlimited) & +12% moon yield per level.", 150L, "+1 Extractor (Lv.5: All), +12% Yield"),
     GUNNERY("Weapon Systems", "Combat", "Increases turret & missile damage by +8% per level.", 60L, "+8% Weapon DPS"),
     DRONE_OPS("Drone Command", "Combat", "Increases combat & mining drone efficiency by +10% per level.", 90L, "+10% Drone Output"),
     SHIELD_OPS("Shield Operations", "Defense", "Increases max shield HP & booster output by +8% per level.", 60L, "+8% Shield & Boost"),

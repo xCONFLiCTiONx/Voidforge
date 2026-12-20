@@ -1473,7 +1473,7 @@ private fun MoonFarmingOverlay(state: GameState, engine: GameEngine) {
     Column(modifier = Modifier.fillMaxSize()) {
         OverlayHeader(
             title = "MOON FARMING & EXTRACTION",
-            subtitle = if (moonLvl < 1) "REQUIRES MOON HARVESTING SKILL (LVL 1+)" else "Active Extractors: ${state.moonExtractors.size} / $moonLvl • Passively mines online & offline",
+            subtitle = if (moonLvl < 1) "REQUIRES MOON HARVESTING SKILL (LVL 1+)" else "Active Extractors: ${state.moonExtractors.size} / ${if (moonLvl >= 5) "Unlimited" else moonLvl} • Passively mines online & offline",
             credits = state.credits,
             icon = Icons.Rounded.Brightness3,
             onClose = { engine.setOverlay(ActiveOverlay.NONE) }

@@ -3987,7 +3987,7 @@ public sealed class GameEngine
                 AppendLog("Deployment failed: Requires Moon Harvesting Skill (Level 1+).", 0xFFEF4444);
                 return;
             }
-            if (s.MoonExtractors.Count >= moonLvl)
+            if (moonLvl < 5 && s.MoonExtractors.Count >= moonLvl)
             {
                 ShowToast($"Moon Extractor limit reached ({s.MoonExtractors.Count}/{moonLvl}). Upgrade Moon Harvesting skill.");
                 return;

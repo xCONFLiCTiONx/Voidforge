@@ -3135,7 +3135,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     logs = appendLog(s.logs, "Deployment failed: Requires Moon Harvesting Skill (Level 1+). Train in SKILLS menu first!", 0xFFEF4444)
                 )
             }
-            if (s.moonExtractors.size >= moonLvl) {
+            if (moonLvl < 5 && s.moonExtractors.size >= moonLvl) {
                 return@updateAndPersist s.copy(
                     statusToast = "Moon Extractor limit reached (${s.moonExtractors.size}/$moonLvl).",
                     logs = appendLog(s.logs, "Extractor slot limit reached (${s.moonExtractors.size}/$moonLvl). Upgrade Moon Harvesting skill.", 0xFFFAAD3F)

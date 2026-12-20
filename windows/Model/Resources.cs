@@ -238,7 +238,7 @@ public static class ResourceCatalog
         new(SkillType.StripMining,        "Heavy Bore Ops",        "Industry",    "Increases barge/excavator plasma bore yield by +12% per level.", 120L, "+12% Bore Yield"),
         new(SkillType.Reprocessing,       "Refining Efficiency",   "Industry",    "Improves station ore refining efficiency by +4% per level.", 60L, "+4% Refine Efficiency"),
         new(SkillType.OreCompression,     "Ore Hold Ops",          "Industry",    "Expands ship ore hold capacity by +8% per level.", 75L, "+8% Ore Hold"),
-        new(SkillType.MoonHarvesting,     "Moon Harvesting",       "Industry",    "Allows +1 active Moon Extractor & +12% moon yield per level.", 150L, "+1 Extractor, +12% Yield"),
+        new(SkillType.MoonHarvesting,     "Moon Harvesting",       "Industry",    "Allows +1 active Moon Extractor (Lv.5: Unlimited) & +12% moon yield per level.", 150L, "+1 Extractor (Lv.5: All), +12% Yield"),
         new(SkillType.Gunnery,            "Weapon Systems",        "Combat",      "Increases turret & missile damage by +8% per level.", 60L, "+8% Weapon DPS"),
         new(SkillType.DroneOps,           "Drone Command",         "Combat",      "Increases combat & mining drone efficiency by +10% per level.", 90L, "+10% Drone Output"),
         new(SkillType.ShieldOps,          "Shield Operations",     "Defense",     "Increases max shield HP & booster output by +8% per level.", 60L, "+8% Shield & Boost"),
