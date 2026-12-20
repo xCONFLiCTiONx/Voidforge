@@ -276,6 +276,7 @@ public sealed class GameSettings
     public int WindowTop { get; set; } = 80;
     public int WindowWidth { get; set; } = 1120;
     public int WindowHeight { get; set; } = 640;
+    public bool WindowMaximized { get; set; }
     public string SyncServerUrl { get; set; } = "";
     public string SyncProfileId { get; set; } = "default";
     public string SyncKey { get; set; } = "";

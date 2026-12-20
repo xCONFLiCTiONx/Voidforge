@@ -158,22 +158,28 @@ public sealed class VoidforgeWindow : GameWindow
             WindowState = WindowState.Normal;
             var cfg = _engine.State.Settings;
             var mon = Monitors.GetPrimaryMonitor();
-            int maxW = Math.Max(880, mon.HorizontalResolution - 64);
-            int maxH = Math.Max(540, mon.VerticalResolution - 96);
-            int w = Math.Clamp(cfg.WindowWidth, 880, Math.Min(1120, maxW));
-            int h = Math.Clamp(cfg.WindowHeight, 540, Math.Min(640, maxH));
+            int maxW = Math.Max(880, mon.HorizontalResolution - 32);
+            int maxH = Math.Max(540, mon.VerticalResolution - 64);
+            int w = Math.Clamp(cfg.WindowWidth, 880, maxW);
+            int h = Math.Clamp(cfg.WindowHeight, 540, maxH);
             ClientSize = new Vector2i(w, h);
-            Location = new Vector2i(Math.Max(16, (mon.HorizontalResolution - w) / 2), Math.Max(32, (mon.VerticalResolution - h) / 2));
+            Location = Program.ClampWindowLocation(cfg.WindowLeft, cfg.WindowTop, w, h, mon);
+            if (cfg.WindowMaximized)
+                WindowState = WindowState.Maximized;
             cfg.Fullscreen = false;
             ApplyDarkTitlebar();
         }
         else
         {
             var cfg = _engine.State.Settings;
-            cfg.WindowLeft = Location.X;
-            cfg.WindowTop = Location.Y;
-            cfg.WindowWidth = ClientSize.X;
-            cfg.WindowHeight = ClientSize.Y;
+            cfg.WindowMaximized = WindowState == WindowState.Maximized;
+            if (WindowState == WindowState.Normal)
+            {
+                cfg.WindowLeft = Location.X;
+                cfg.WindowTop = Location.Y;
+                cfg.WindowWidth = ClientSize.X;
+                cfg.WindowHeight = ClientSize.Y;
+            }
             WindowState = WindowState.Fullscreen;
             cfg.Fullscreen = true;
         }
@@ -467,16 +473,44 @@ public sealed class VoidforgeWindow : GameWindow
         SwapBuffers();
     }
 
-    protected override void OnUnload()
+    protected override void OnResize(ResizeEventArgs e)
     {
-        if (WindowState == WindowState.Normal)
+        base.OnResize(e);
+        if (_engine != null && WindowState == WindowState.Normal && e.Width >= 880 && e.Height >= 540)
         {
             var cfg = _engine.State.Settings;
+            cfg.WindowWidth = e.Width;
+            cfg.WindowHeight = e.Height;
+        }
+    }
+
+    protected override void OnMove(WindowPositionEventArgs e)
+    {
+        base.OnMove(e);
+        if (_engine != null && WindowState == WindowState.Normal)
+        {
+            var cfg = _engine.State.Settings;
+            cfg.WindowLeft = e.X;
+            cfg.WindowTop = e.Y;
+        }
+    }
+
+    protected override void OnUnload()
+    {
+        var cfg = _engine.State.Settings;
+        if (WindowState == WindowState.Normal)
+        {
             cfg.WindowLeft = Location.X;
             cfg.WindowTop = Location.Y;
             cfg.WindowWidth = ClientSize.X;
             cfg.WindowHeight = ClientSize.Y;
+            cfg.WindowMaximized = false;
         }
+        else if (WindowState == WindowState.Maximized)
+        {
+            cfg.WindowMaximized = true;
+        }
+        _engine.SaveSettings();
         _engine.PushSyncOnExit();
         _sound.Dispose();
         _imgui?.Dispose();
@@ -510,14 +544,19 @@ public static class Program
         var primary = Monitors.GetPrimaryMonitor();
 
         bool startFullscreen = cfg.Fullscreen && !Array.Exists(args, a => a.Equals("--windowed", StringComparison.OrdinalIgnoreCase));
-        int winW = startFullscreen ? primary.HorizontalResolution : Math.Clamp(cfg.WindowWidth, 880, 1120);
-        int winH = startFullscreen ? primary.VerticalResolution : Math.Clamp(cfg.WindowHeight, 540, 640);
+        int maxW = Math.Max(880, primary.HorizontalResolution - 32);
+        int maxH = Math.Max(540, primary.VerticalResolution - 64);
+        int winW = startFullscreen ? primary.HorizontalResolution : Math.Clamp(cfg.WindowWidth, 880, maxW);
+        int winH = startFullscreen ? primary.VerticalResolution : Math.Clamp(cfg.WindowHeight, 540, maxH);
 
         var nws = new NativeWindowSettings
         {
             Title = "Voidforge — Deep Space Sandbox",
             ClientSize = new Vector2i(winW, winH),
-            WindowState = startFullscreen ? WindowState.Fullscreen : WindowState.Normal,
+            Location = startFullscreen ? null : ClampWindowLocation(cfg.WindowLeft, cfg.WindowTop, winW, winH, primary),
+            WindowState = startFullscreen
+                ? WindowState.Fullscreen
+                : (cfg.WindowMaximized ? WindowState.Maximized : WindowState.Normal),
             CurrentMonitor = primary.Handle,
             APIVersion = new Version(4, 5),
             Profile = ContextProfile.Core,
@@ -527,5 +566,14 @@ public static class Program
 
         using var window = new VoidforgeWindow(GameWindowSettings.Default, nws, engine);
         window.Run();
+    }
+
+    public static Vector2i ClampWindowLocation(int left, int top, int width, int height, MonitorInfo mon)
+    {
+        int maxX = Math.Max(0, mon.HorizontalResolution - width);
+        int maxY = Math.Max(0, mon.VerticalResolution - height);
+        int x = left >= 0 ? Math.Clamp(left, 0, maxX) : Math.Max(16, (mon.HorizontalResolution - width) / 2);
+        int y = top >= 0 ? Math.Clamp(top, 0, maxY) : Math.Max(32, (mon.VerticalResolution - height) / 2);
+        return new Vector2i(x, y);
     }
 }

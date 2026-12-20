@@ -916,12 +916,7 @@ public sealed class GameEngine
                 }
             }
 
-            if (s.InAlienSpace)
-        {
-            ShowToast("Standard Warp locked inside Xenorift! Burn to the Extraction Conduit.");
-            return;
-        }
-        if (s.FlightMode == FlightMode.Docked)
+            if (s.FlightMode == FlightMode.Docked)
             {
                 s.ShipSpeedMs = 0f;
                 s.Shield = s.MaxShield;
@@ -1625,12 +1620,7 @@ public sealed class GameEngine
                         UpsertBeam(s, $"rat_{rat.Id}", rat.X, rat.Y, rat.Z, s.ShipX, s.ShipY, s.ShipZ,
                             1.0f, 0.22f, 0.22f, 0.16f, false, 0.35f);
                         ApplyDamageToPlayer(s, dmg);
-                        if (s.InAlienSpace)
-        {
-            ShowToast("Standard Warp locked inside Xenorift! Burn to the Extraction Conduit.");
-            return;
-        }
-        if (s.FlightMode == FlightMode.Docked) return;
+                        if (s.FlightMode == FlightMode.Docked) return;
                     }
                 }
             }
@@ -2096,12 +2086,7 @@ public sealed class GameEngine
         lock (_lock)
         {
             var s = State;
-            if (s.InAlienSpace)
-        {
-            ShowToast("Standard Warp locked inside Xenorift! Burn to the Extraction Conduit.");
-            return;
-        }
-        if (s.FlightMode == FlightMode.Docked) return;
+            if (s.FlightMode == FlightMode.Docked) return;
             var m = s.Modules.FirstOrDefault(x => x.SlotIndex == slotIndex);
             if (m == null || !GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def)) return;
             if (def.CycleSeconds <= 0f)

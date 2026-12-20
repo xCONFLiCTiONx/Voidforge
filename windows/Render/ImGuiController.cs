@@ -14,7 +14,9 @@ public sealed class ImGuiController : IDisposable
     private int _vao, _vbo, _ebo, _shader, _fontTex;
     private int _vboSize = 65536, _eboSize = 32768;
     private int _width, _height;
+    private float _hudScale = 1.0f;
     private float _dpiScale = 1.0f;
+    private bool _fontRebuildPending;
     private bool _prevLeft, _prevRight, _prevMiddle;
 
     private const string VertSrc = @"#version 450 core
@@ -41,10 +43,11 @@ void main() {
 
     public ImGuiController(int width, int height, float hudScale = 1.0f)
     {
-        _width = width;
-        _height = height;
-        // Scale crisply for 4K (3840x2160 -> ~1.65x UI scale) while staying sleek at 1080p
-        _dpiScale = Math.Clamp((height / 1080f) * hudScale, 0.85f, 2.2f);
+        _width = Math.Max(1, width);
+        _height = Math.Max(1, height);
+        _hudScale = Math.Clamp(hudScale, 0.5f, 2.5f);
+        // Scale crisply for 4K (3840x2160 -> 2.0x UI scale) while staying sleek at 1080p
+        _dpiScale = ComputeScale(_height, _hudScale);
 
         ImGui.CreateContext();
         var io = ImGui.GetIO();
@@ -55,8 +58,12 @@ void main() {
         CreateDeviceObjects();
     }
 
+    private static float ComputeScale(int height, float hudScale) =>
+        Math.Clamp((height / 1080f) * hudScale, 0.85f, 3.0f);
+
     private static void LoadFonts(ImGuiIOPtr io, float scale)
     {
+        io.Fonts.Clear();
         string segoe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "segoeui.ttf");
         float pxSize = MathF.Round(17f * scale);
         if (File.Exists(segoe))
@@ -64,6 +71,21 @@ void main() {
         else
             io.Fonts.AddFontDefault();
         io.Fonts.Build();
+    }
+
+    private void RebuildFontTexture()
+    {
+        var io = ImGui.GetIO();
+        LoadFonts(io, _dpiScale);
+        io.Fonts.GetTexDataAsRGBA32(out IntPtr pixels, out int w, out int h, out _);
+        if (_fontTex == 0)
+            _fontTex = GL.GenTexture();
+        GL.BindTexture(TextureTarget.Texture2D, _fontTex);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+        GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, w, h, 0, PixelFormat.Rgba, PixelType.UnsignedByte, pixels);
+        io.Fonts.SetTexID((IntPtr)_fontTex);
+        io.Fonts.ClearTexData();
     }
 
     public static void ApplyVoidforgeTheme(float scale)
@@ -122,6 +144,12 @@ void main() {
     {
         _width = Math.Max(1, width);
         _height = Math.Max(1, height);
+        float newScale = ComputeScale(_height, _hudScale);
+        if (Math.Abs(newScale - _dpiScale) > 0.02f)
+        {
+            _dpiScale = newScale;
+            _fontRebuildPending = true;
+        }
     }
 
     public bool WantCaptureKeyboard => ImGui.GetIO().WantCaptureKeyboard || ImGui.GetIO().WantTextInput;
@@ -173,6 +201,19 @@ void main() {
 
     public void Update(GameWindow wnd, float dt)
     {
+        if (wnd.FramebufferSize.X > 0 && wnd.FramebufferSize.Y > 0 &&
+            (wnd.FramebufferSize.X != _width || wnd.FramebufferSize.Y != _height))
+        {
+            Resize(wnd.FramebufferSize.X, wnd.FramebufferSize.Y);
+        }
+
+        if (_fontRebuildPending)
+        {
+            _fontRebuildPending = false;
+            RebuildFontTexture();
+            ApplyVoidforgeTheme(_dpiScale);
+        }
+
         var io = ImGui.GetIO();
         io.DisplaySize = new System.Numerics.Vector2(_width, _height);
         io.DisplayFramebufferScale = new System.Numerics.Vector2(1f, 1f);
