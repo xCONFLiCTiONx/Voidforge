@@ -2305,6 +2305,21 @@ public sealed class GameHud
                 _engine.ShowToast("Progress Saved Locally!");
             }
         }
+        if (s.ConqueredSystems.ContainsKey("apex_throne"))
+        {
+            ImGui.SameLine();
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.68f, 0.48f, 0.05f, 0.95f));
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.92f, 0.70f, 0.12f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(1.00f, 0.84f, 0.25f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.06f, 0.06f, 0.08f, 1f));
+            if (ImGui.Button("★ LEGACY##settings_legacy"))
+            {
+                _sound.PlayClick(1.25f);
+                _syncBuffersInit = false;
+                _engine.SetOverlay(ActiveOverlay.Victory);
+            }
+            ImGui.PopStyleColor(4);
+        }
         ImGui.Separator();
 
         UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "DISPLAY & GRAPHICS (4K / OPENGL 4.6)");
@@ -2962,20 +2977,39 @@ public sealed class GameHud
         ImGui.PushStyleColor(ImGuiCol.TitleBgActive, new Vector4(0.95f, 0.75f, 0.10f, 0.85f));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 12f * scale);
 
-        if (ImGui.Begin("VICTORY — YOU OWN VOIDFORGE!##victory_modal", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize))
+        if (ImGui.Begin("★ SOVEREIGN LEGACY — THANKS FOR PLAYING VOIDFORGE!##victory_modal", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize))
         {
             ImGui.Spacing();
-            ImGui.TextColored(new Vector4(0.98f, 0.84f, 0.12f, 1f), "GALAXY CONQUERED!");
+            ImGui.TextColored(new Vector4(0.98f, 0.84f, 0.12f, 1f), "★ BADGE UNLOCKED: SOVEREIGN CONQUEROR OF VOIDFORGE ★");
+            ImGui.TextColored(new Vector4(0.20f, 0.90f, 0.65f, 1f), "THANK YOU FOR PLAYING VOIDFORGE!");
             ImGui.Separator();
             ImGui.Spacing();
 
-            ImGui.TextWrapped("Commander, you have defeated the Voidforge Sovereign Dreadnought and claimed complete control of Apex Throne. The entire sector is now under your supreme banner!");
+            ImGui.TextWrapped("Commander, thank you for journeying from Helios Prime all the way to conquering Apex Throne! You defeated the Voidforge Sovereign Dreadnought and claimed complete control of the galaxy. Your Sovereign Conqueror Badge is now permanently displayed in your command bar.");
             ImGui.Spacing();
 
             ImGui.TextColored(new Vector4(0.20f, 0.85f, 0.95f, 1f), "SOVEREIGN VICTORY REWARDS:");
             ImGui.TextColored(new Vector4(0.98f, 0.84f, 0.12f, 1f), "  * +500,000,000 CR Sovereign Victory Bonus");
-            ImGui.TextColored(new Vector4(0.20f, 0.85f, 0.95f, 1f), "  * Quantum Sovereignty Crown & Full Sector Command");
-            ImGui.TextColored(new Vector4(0.95f, 0.50f, 0.10f, 1f), "  * Galaxy Ownership Status: 100% OWNED (23/23 Systems)");
+            ImGui.TextColored(new Vector4(0.20f, 0.85f, 0.95f, 1f), "  * Quantum Sovereignty Crown & Sovereign Conqueror Badge");
+            ImGui.TextColored(new Vector4(0.95f, 0.50f, 0.10f, 1f), $"  * Systems Conquered: {s.ConqueredSystems.Count} / {GalaxyMap.Systems.Count}");
+            ImGui.Spacing();
+            ImGui.Separator();
+            ImGui.Spacing();
+
+            int maxedSkills = s.SkillLevels.Values.Count(v => v >= 5);
+            ImGui.TextColored(new Vector4(0.98f, 0.84f, 0.12f, 1f), "COMMANDER'S HALL OF FAME STATS:");
+            ImGui.BulletText($"Liquid Credits: {GameEngine.FormatCr(s.Credits)}");
+            ImGui.BulletText($"Lifetime Combat Bounties: {GameEngine.FormatCr(s.Wealth.LifetimeRattingCr)} ({s.Wealth.TotalRatsDestroyed:N0} hostiles destroyed)");
+            ImGui.BulletText($"Lifetime Mining Revenue: {GameEngine.FormatCr(s.Wealth.LifetimeMiningCr)} ({s.Wealth.TotalOreMinedM3:N0} m3 mined)");
+            ImGui.BulletText($"Hidden Stashes Cracked: {s.Wealth.TotalStashesCracked:N0}");
+            ImGui.BulletText($"Fleet Size: {s.OwnedShipIds.Count} ships  |  Active Moon Extractors: {s.MoonExtractors.Count}  |  Maxed Skills (Lv.5): {maxedSkills}");
+            ImGui.Spacing();
+
+            ImGui.TextColored(new Vector4(0.20f, 0.85f, 0.95f, 1f), "ENDLESS ENDGAME GOALS:");
+            ImGui.BulletText("Push deeper into Alien Xenorift waves for massive XenoCore & Xenocrystal hauls");
+            ImGui.BulletText("Deploy unlimited Moon Extractors across every Border-Sec & Void-Sec moon (Moon Harvesting Lv.5)");
+            ImGui.BulletText("Hunt Sovereign & Dreadnought bosses for capital salvage jackpots");
+            ImGui.BulletText("Max out every skill, ship hull, and conquered system upgrade");
             ImGui.Spacing();
             ImGui.Separator();
             ImGui.Spacing();

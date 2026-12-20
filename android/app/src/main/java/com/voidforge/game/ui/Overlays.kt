@@ -1929,6 +1929,24 @@ private fun SettingsOverlay(state: GameState, engine: GameEngine) {
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (state.conqueredSystems.containsKey("apex_throne")) {
+                TacticalGlassSurface(cornerRadius = 11.dp, accentColor = XColors.Gold, showCornerTicks = true) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("★ SOVEREIGN CONQUEROR BADGE", color = XColors.Gold, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("Thanks for playing Voidforge! View your Legacy & Hall of Fame.", color = XColors.TextMuted, fontSize = 9.5.sp)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        TacticalActionButton("LEGACY", XColors.Gold) {
+                            engine.setOverlay(ActiveOverlay.VICTORY)
+                        }
+                    }
+                }
+            }
             TacticalGlassSurface(cornerRadius = 11.dp, accentColor = XColors.Green, showCornerTicks = true) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -2437,16 +2455,22 @@ private fun VictoryOverlay(state: GameState, engine: GameEngine) {
                         modifier = Modifier.size(64.dp)
                     )
                     Text(
-                        "GALAXY CONQUERED!",
+                        "★ BADGE: SOVEREIGN CONQUEROR ★",
                         color = XColors.Gold,
-                        fontSize = 24.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 2.sp
+                        letterSpacing = 1.5.sp
                     )
                     Text(
-                        "Commander, you have defeated the Voidforge Sovereign Dreadnought and secured complete control of Apex Throne. The entire sector is now under your supreme command. You own Voidforge!",
+                        "THANK YOU FOR PLAYING VOIDFORGE!",
+                        color = XColors.Green,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        "Commander, thank you for journeying from Helios Prime all the way to conquering Apex Throne! You defeated the Voidforge Sovereign Dreadnought and claimed complete control of the galaxy. Your Sovereign Conqueror Badge is now permanently unlocked.",
                         color = XColors.TextPrimary,
-                        fontSize = 13.5.sp,
+                        fontSize = 13.sp,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         lineHeight = 19.sp
                     )
@@ -2458,14 +2482,18 @@ private fun VictoryOverlay(state: GameState, engine: GameEngine) {
                 accentColor = XColors.Cyan,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val maxedSkills = state.skillLevels.values.count { it >= 5 }
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    TacticalSectionHeader(title = "SOVEREIGN VICTORY REWARDS", accent = XColors.Cyan)
-                    Text("★ +500,000,000 CR Sovereign Victory Bonus", color = XColors.Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text("★ Quantum Sovereignty Crown & Full Command Rights", color = XColors.Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text("★ Galaxy Ownership Status: 100% OWNED", color = XColors.OrangeBright, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    TacticalSectionHeader(title = "COMMANDER'S HALL OF FAME", accent = XColors.Cyan)
+                    Text("★ +500,000,000 CR Sovereign Victory Bonus & Conqueror Badge", color = XColors.Gold, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    Text("• Systems Conquered: ${state.conqueredSystems.size} / ${GalaxyMap.systems.size}", color = XColors.OrangeBright, fontSize = 12.sp)
+                    Text("• Liquid Credits: ${formatCr(state.credits)}", color = XColors.TextPrimary, fontSize = 12.sp)
+                    Text("• Hostiles Destroyed: ${state.wealth.totalRatsDestroyed} (${formatCr(state.wealth.lifetimeRattingCr)})", color = XColors.TextPrimary, fontSize = 12.sp)
+                    Text("• Ore Mined: ${state.wealth.totalOreMinedM3.toLong()} m³ (${formatCr(state.wealth.lifetimeMiningCr)})", color = XColors.TextPrimary, fontSize = 12.sp)
+                    Text("• Fleet: ${state.ownedShipIds.size} ships  •  Moon Extractors: ${state.moonExtractors.size}  •  Maxed Skills: $maxedSkills", color = XColors.TextMuted, fontSize = 11.5.sp)
                 }
             }
 

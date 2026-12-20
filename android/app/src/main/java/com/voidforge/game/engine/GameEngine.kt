@@ -1676,20 +1676,34 @@ class GameEngine(private val saveManager: SaveStorage) {
                 return rat
             } else {
                 explosions.add(ExplosionVfx(rat.x, rat.y, rat.z, rat.radius * 2.5f, 1.0f, 0.55f, 0.15f, 0f, 1.1f))
-                // Spawn lootable wreck with rewarding Low-Sec & Null-Sec salvage
+                // Spawn lootable wreck with rewarding Low-Sec & Null-Sec salvage (and Boss Jackpots!)
+                val isBoss = rat.isDreadnought || rat.radius >= 2.4f || rat.shipShapeId == 5 ||
+                    rat.name.contains("Overlord") || rat.name.contains("Dreadnought") ||
+                    rat.name.contains("Leviathan") || rat.name.contains("Boss")
                 val loot = mutableMapOf<LootItemType, Int>()
-                if (Random.nextFloat() < 0.78f) loot[LootItemType.SALVAGE_ALLOY] = Random.nextInt(1, 4)
-                if (rat.bountyCr >= 40_000L && Random.nextFloat() < 0.55f) loot[LootItemType.OPTICAL_CIRCUIT] = Random.nextInt(1, 3)
-                if (rat.bountyCr >= 150_000L && Random.nextFloat() < 0.42f) loot[LootItemType.ANCIENT_CORE] = 1
-                if (rat.bountyCr >= 200_000L && Random.nextFloat() < 0.35f) loot[LootItemType.FACTION_DATACORE] = 1
+                val wreckCredits: Long
+                if (isBoss) {
+                    loot[LootItemType.SALVAGE_ALLOY] = Random.nextInt(6, 13)
+                    loot[LootItemType.OPTICAL_CIRCUIT] = Random.nextInt(4, 9)
+                    loot[LootItemType.FACTION_DATACORE] = if (rat.isDreadnought) Random.nextInt(6, 11) else Random.nextInt(3, 7)
+                    loot[LootItemType.COVERT_CHIP] = if (rat.isDreadnought) Random.nextInt(6, 11) else Random.nextInt(3, 7)
+                    loot[LootItemType.XENO_CORE] = if (rat.isDreadnought || rat.isAlien) Random.nextInt(3, 6) else Random.nextInt(1, 3)
+                    wreckCredits = if (rat.isDreadnought) rat.bountyCr * 2L else rat.bountyCr
+                } else {
+                    if (Random.nextFloat() < 0.78f) loot[LootItemType.SALVAGE_ALLOY] = Random.nextInt(1, 4)
+                    if (rat.bountyCr >= 40_000L && Random.nextFloat() < 0.55f) loot[LootItemType.OPTICAL_CIRCUIT] = Random.nextInt(1, 3)
+                    if (rat.bountyCr >= 150_000L && Random.nextFloat() < 0.42f) loot[LootItemType.ANCIENT_CORE] = 1
+                    if (rat.bountyCr >= 200_000L && Random.nextFloat() < 0.35f) loot[LootItemType.FACTION_DATACORE] = 1
+                    wreckCredits = (rat.bountyCr * 0.35).toLong().coerceAtLeast(250L)
+                }
                 entities.add(
                     SpaceEntity(
                         id = "wreck_${rat.id}",
-                        name = "${rat.name} Wreck",
+                        name = if (isBoss) "★ ${rat.name} Capital Wreck" else "${rat.name} Wreck",
                         type = EntityType.WRECK,
-                        x = rat.x, y = rat.y, z = rat.z, radius = 0.8f,
+                        x = rat.x, y = rat.y, z = rat.z, radius = if (isBoss) 1.5f else 0.8f,
                         lootItems = loot,
-                        lootCredits = (rat.bountyCr * 0.35).toLong().coerceAtLeast(250L)
+                        lootCredits = wreckCredits
                     )
                 )
                 return rat

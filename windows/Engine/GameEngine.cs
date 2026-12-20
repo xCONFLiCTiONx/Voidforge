@@ -1765,25 +1765,42 @@ public sealed class GameEngine
                 AppendLog($"Destroyed {rat.Name} (+{FormatCr(ratBounty)} bounty)", 0xFF22C55E);
 
                 // Spawn salvageable wreck
-                var loot = new Dictionary<LootItemType, int> { [LootItemType.SalvageAlloy] = 1 + _rng.Next(2) };
-                if (s.CurrentSystem.Security <= 0.4 && _rng.NextDouble() < 0.45)
-                    loot[LootItemType.OpticalCircuit] = 1;
-                if (s.CurrentSystem.Security <= 0.0 && _rng.NextDouble() < 0.30)
-                    loot[LootItemType.FactionDatacore] = 1;
-                if (rat.IsAlien)
-                    loot[LootItemType.XenoCore] = 1 + (s.AlienWaveNumber >= 3 ? 1 : 0);
-                if (rat.IsDreadnought)
-                    loot[LootItemType.CovertChip] = 1 + _rng.Next(2);
+                bool isBoss = rat.IsDreadnought || rat.Radius >= 2.4f || rat.ShipShapeId == 5 ||
+                              rat.Name.Contains("Overlord") || rat.Name.Contains("Dreadnought") ||
+                              rat.Name.Contains("Leviathan") || rat.Name.Contains("Boss");
+                var loot = new Dictionary<LootItemType, int>();
+                long wreckCredits;
+                if (isBoss)
+                {
+                    loot[LootItemType.SalvageAlloy] = 6 + _rng.Next(7);
+                    loot[LootItemType.OpticalCircuit] = 4 + _rng.Next(5);
+                    loot[LootItemType.FactionDatacore] = rat.IsDreadnought ? 6 + _rng.Next(5) : 3 + _rng.Next(4);
+                    loot[LootItemType.CovertChip] = rat.IsDreadnought ? 6 + _rng.Next(5) : 3 + _rng.Next(4);
+                    loot[LootItemType.XenoCore] = (rat.IsDreadnought || rat.IsAlien) ? 3 + _rng.Next(3) : 1 + _rng.Next(2);
+                    wreckCredits = rat.IsDreadnought ? rat.BountyCr * 2 : rat.BountyCr;
+                    AppendLog($"BOSS JACKPOT! {rat.Name} dropped capital salvage & {FormatCr(wreckCredits)}!", 0xFFFFD700);
+                }
+                else
+                {
+                    loot[LootItemType.SalvageAlloy] = 1 + _rng.Next(2);
+                    if (s.CurrentSystem.Security <= 0.4 && _rng.NextDouble() < 0.45)
+                        loot[LootItemType.OpticalCircuit] = 1;
+                    if (s.CurrentSystem.Security <= 0.0 && _rng.NextDouble() < 0.30)
+                        loot[LootItemType.FactionDatacore] = 1;
+                    if (rat.IsAlien)
+                        loot[LootItemType.XenoCore] = 1 + (s.AlienWaveNumber >= 3 ? 1 : 0);
+                    wreckCredits = rat.BountyCr / 3;
+                }
 
                 s.Entities.Add(new SpaceEntity
                 {
                     Id = $"wreck_{Guid.NewGuid():N}"[..14],
-                    Name = $"{rat.Name} Wreck",
+                    Name = isBoss ? $"★ {rat.Name} Capital Wreck" : $"{rat.Name} Wreck",
                     Type = EntityType.Wreck,
                     X = rat.X, Y = rat.Y, Z = rat.Z,
-                    Radius = 1.2f,
+                    Radius = isBoss ? 1.8f : 1.2f,
                     LootItems = loot,
-                    LootCredits = rat.BountyCr / 3
+                    LootCredits = wreckCredits
                 });
 
                 // Collapse any remaining gatecamp warp bubbles if all hostile pirates were eliminated

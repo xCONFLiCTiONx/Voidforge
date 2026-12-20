@@ -56,6 +56,74 @@ public sealed class VoidforgeWindow : GameWindow
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern uint ExtractIconExW(string lpszFile, int nIconIndex, out IntPtr phiconLarge, out IntPtr phiconSmall, uint nIcons);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WINDOWPLACEMENT
+    {
+        public int length;
+        public int flags;
+        public int showCmd;
+        public POINT ptMinPosition;
+        public POINT ptMaxPosition;
+        public RECT rcNormalPosition;
+    }
+
+    private const int SW_SHOWNORMAL = 1;
+    private const int SW_SHOWMAXIMIZED = 3;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT lpwndpl);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT lpwndpl);
+
+    private unsafe void SaveWin32WindowPlacement()
+    {
+        try
+        {
+            IntPtr hwnd = GLFW.GetWin32Window(WindowPtr);
+            if (hwnd == IntPtr.Zero) return;
+            var wp = new WINDOWPLACEMENT { length = Marshal.SizeOf<WINDOWPLACEMENT>() };
+            if (!GetWindowPlacement(hwnd, ref wp)) return;
+            var cfg = _engine.State.Settings;
+            cfg.WindowLeft = wp.rcNormalPosition.Left;
+            cfg.WindowTop = wp.rcNormalPosition.Top;
+            cfg.WindowWidth = Math.Max(880, wp.rcNormalPosition.Right - wp.rcNormalPosition.Left);
+            cfg.WindowHeight = Math.Max(540, wp.rcNormalPosition.Bottom - wp.rcNormalPosition.Top);
+            cfg.WindowMaximized = wp.showCmd == SW_SHOWMAXIMIZED;
+        }
+        catch { }
+    }
+
+    private unsafe void RestoreWin32WindowPlacement()
+    {
+        try
+        {
+            IntPtr hwnd = GLFW.GetWin32Window(WindowPtr);
+            if (hwnd == IntPtr.Zero) return;
+            var cfg = _engine.State.Settings;
+            var wp = new WINDOWPLACEMENT { length = Marshal.SizeOf<WINDOWPLACEMENT>() };
+            if (!GetWindowPlacement(hwnd, ref wp)) return;
+            int w = Math.Max(880, cfg.WindowWidth);
+            int h = Math.Max(540, cfg.WindowHeight);
+            wp.rcNormalPosition = new RECT
+            {
+                Left = cfg.WindowLeft,
+                Top = cfg.WindowTop,
+                Right = cfg.WindowLeft + w,
+                Bottom = cfg.WindowTop + h
+            };
+            wp.showCmd = cfg.WindowMaximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+            SetWindowPlacement(hwnd, ref wp);
+        }
+        catch { }
+    }
+
     public VoidforgeWindow(GameWindowSettings gws, NativeWindowSettings nws, GameEngine engine)
         : base(gws, nws)
     {
@@ -72,6 +140,8 @@ public sealed class VoidforgeWindow : GameWindow
     protected override void OnLoad()
     {
         base.OnLoad();
+        if (WindowState != WindowState.Fullscreen)
+            RestoreWin32WindowPlacement();
         ApplyDarkTitlebar();
         ApplyWindowIcon();
         VSync = _engine.State.Settings.VSync ? VSyncMode.On : VSyncMode.Off;
@@ -153,33 +223,17 @@ public sealed class VoidforgeWindow : GameWindow
 
     private void ToggleFullscreen()
     {
+        var cfg = _engine.State.Settings;
         if (WindowState == WindowState.Fullscreen)
         {
             WindowState = WindowState.Normal;
-            var cfg = _engine.State.Settings;
-            var mon = Monitors.GetPrimaryMonitor();
-            int maxW = Math.Max(880, mon.HorizontalResolution - 32);
-            int maxH = Math.Max(540, mon.VerticalResolution - 64);
-            int w = Math.Clamp(cfg.WindowWidth, 880, maxW);
-            int h = Math.Clamp(cfg.WindowHeight, 540, maxH);
-            ClientSize = new Vector2i(w, h);
-            Location = Program.ClampWindowLocation(cfg.WindowLeft, cfg.WindowTop, w, h, mon);
-            if (cfg.WindowMaximized)
-                WindowState = WindowState.Maximized;
             cfg.Fullscreen = false;
+            RestoreWin32WindowPlacement();
             ApplyDarkTitlebar();
         }
         else
         {
-            var cfg = _engine.State.Settings;
-            cfg.WindowMaximized = WindowState == WindowState.Maximized;
-            if (WindowState == WindowState.Normal)
-            {
-                cfg.WindowLeft = Location.X;
-                cfg.WindowTop = Location.Y;
-                cfg.WindowWidth = ClientSize.X;
-                cfg.WindowHeight = ClientSize.Y;
-            }
+            SaveWin32WindowPlacement();
             WindowState = WindowState.Fullscreen;
             cfg.Fullscreen = true;
         }
@@ -473,43 +527,10 @@ public sealed class VoidforgeWindow : GameWindow
         SwapBuffers();
     }
 
-    protected override void OnResize(ResizeEventArgs e)
-    {
-        base.OnResize(e);
-        if (_engine != null && WindowState == WindowState.Normal && e.Width >= 880 && e.Height >= 540)
-        {
-            var cfg = _engine.State.Settings;
-            cfg.WindowWidth = e.Width;
-            cfg.WindowHeight = e.Height;
-        }
-    }
-
-    protected override void OnMove(WindowPositionEventArgs e)
-    {
-        base.OnMove(e);
-        if (_engine != null && WindowState == WindowState.Normal)
-        {
-            var cfg = _engine.State.Settings;
-            cfg.WindowLeft = e.X;
-            cfg.WindowTop = e.Y;
-        }
-    }
-
     protected override void OnUnload()
     {
-        var cfg = _engine.State.Settings;
-        if (WindowState == WindowState.Normal)
-        {
-            cfg.WindowLeft = Location.X;
-            cfg.WindowTop = Location.Y;
-            cfg.WindowWidth = ClientSize.X;
-            cfg.WindowHeight = ClientSize.Y;
-            cfg.WindowMaximized = false;
-        }
-        else if (WindowState == WindowState.Maximized)
-        {
-            cfg.WindowMaximized = true;
-        }
+        if (WindowState != WindowState.Fullscreen)
+            SaveWin32WindowPlacement();
         _engine.SaveSettings();
         _engine.PushSyncOnExit();
         _sound.Dispose();
@@ -553,10 +574,7 @@ public static class Program
         {
             Title = "Voidforge — Deep Space Sandbox",
             ClientSize = new Vector2i(winW, winH),
-            Location = startFullscreen ? null : ClampWindowLocation(cfg.WindowLeft, cfg.WindowTop, winW, winH, primary),
-            WindowState = startFullscreen
-                ? WindowState.Fullscreen
-                : (cfg.WindowMaximized ? WindowState.Maximized : WindowState.Normal),
+            WindowState = startFullscreen ? WindowState.Fullscreen : WindowState.Normal,
             CurrentMonitor = primary.Handle,
             APIVersion = new Version(4, 5),
             Profile = ContextProfile.Core,
@@ -566,14 +584,5 @@ public static class Program
 
         using var window = new VoidforgeWindow(GameWindowSettings.Default, nws, engine);
         window.Run();
-    }
-
-    public static Vector2i ClampWindowLocation(int left, int top, int width, int height, MonitorInfo mon)
-    {
-        int maxX = Math.Max(0, mon.HorizontalResolution - width);
-        int maxY = Math.Max(0, mon.VerticalResolution - height);
-        int x = left >= 0 ? Math.Clamp(left, 0, maxX) : Math.Max(16, (mon.HorizontalResolution - width) / 2);
-        int y = top >= 0 ? Math.Clamp(top, 0, maxY) : Math.Max(32, (mon.VerticalResolution - height) / 2);
-        return new Vector2i(x, y);
     }
 }
