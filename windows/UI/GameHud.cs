@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using ImGuiNET;
-using Voidforge.Audio;
 using Voidforge.Engine;
 using Voidforge.Model;
 using Voidforge.Render;
@@ -13,7 +12,6 @@ namespace Voidforge.UI;
 public sealed class GameHud
 {
     private readonly GameEngine _engine;
-    private readonly SoundEngine _sound;
     private int _overviewTab; // 0 = Space, 1 = Warp Sites
     private int _overviewFilter; // 0 = All, 1 = Ore, 2 = Hostiles, 3 = Nav
     private int _stationTab;  // 0 = Hangar/Market, 1 = Shipyard, 2 = Fitting, 3 = Industry, 4 = Agent Contracts
@@ -60,10 +58,9 @@ public sealed class GameHud
         _openSpaceContextPopup = true;
     }
 
-    public GameHud(GameEngine engine, SoundEngine sound)
+    public GameHud(GameEngine engine)
     {
         _engine = engine;
-        _sound = sound;
     }
 
     public void Draw(int width, int height, float scale, IReadOnlyList<ProjectedEntity> projected, float fps, string gpuName, IReadOnlyList<ProjectedFloatingText>? floatingTexts = null)
@@ -419,33 +416,33 @@ public sealed class GameHud
             : $"Hold: {holdUsed:0.0}/{holdCap:0} m3 ({(int)(holdPct * 100)}%)");
 
         ImGui.Spacing();
-        if (ImGui.Button("MAP")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.StarMap ? ActiveOverlay.None : ActiveOverlay.StarMap); }
+        if (ImGui.Button("MAP")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.StarMap ? ActiveOverlay.None : ActiveOverlay.StarMap); }
         ImGui.SameLine();
-        if (ImGui.Button("SKILLS")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Skills ? ActiveOverlay.None : ActiveOverlay.Skills); }
+        if (ImGui.Button("SKILLS")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Skills ? ActiveOverlay.None : ActiveOverlay.Skills); }
         ImGui.SameLine();
-        if (ImGui.Button("MOONS")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Moons ? ActiveOverlay.None : ActiveOverlay.Moons); }
+        if (ImGui.Button("MOONS")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Moons ? ActiveOverlay.None : ActiveOverlay.Moons); }
         ImGui.SameLine();
-        if (ImGui.Button("SOV")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Conquest ? ActiveOverlay.None : ActiveOverlay.Conquest); }
+        if (ImGui.Button("SOV")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Conquest ? ActiveOverlay.None : ActiveOverlay.Conquest); }
         ImGui.SameLine();
-        if (ImGui.Button("CARGO")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Cargo ? ActiveOverlay.None : ActiveOverlay.Cargo); }
+        if (ImGui.Button("CARGO")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Cargo ? ActiveOverlay.None : ActiveOverlay.Cargo); }
         ImGui.SameLine();
-        if (ImGui.Button("WEALTH")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Wealth ? ActiveOverlay.None : ActiveOverlay.Wealth); }
+        if (ImGui.Button("WEALTH")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Wealth ? ActiveOverlay.None : ActiveOverlay.Wealth); }
         ImGui.SameLine();
-        if (ImGui.Button("SCAN")) { _sound.PlayClick(1.2f); _engine.TriggerSystemScan(); }
+        if (ImGui.Button("SCAN")) { _engine.TriggerSystemScan(); }
         ImGui.SameLine();
         if (s.FlightMode == FlightMode.Docked)
         {
-            if (OrangeButton("STATION")) { _sound.PlayClick(); _engine.SetOverlay(ActiveOverlay.Station); }
+            if (OrangeButton("STATION")) { _engine.SetOverlay(ActiveOverlay.Station); }
             ImGui.SameLine();
-            if (ImGui.Button("UNDOCK")) { _sound.PlayClick(1.1f); _engine.Undock(); }
+            if (ImGui.Button("UNDOCK")) { _engine.Undock(); }
         }
         else
         {
             string dockLbl = s.IsInCitadelTether ? "DOCK" : "DOCK STARPORT";
-            if (OrangeButton(dockLbl)) { _sound.PlayClick(); _engine.DockAtCurrentStation(); }
+            if (OrangeButton(dockLbl)) { _engine.DockAtCurrentStation(); }
         }
         ImGui.SameLine();
-        if (ImGui.Button("SETTINGS")) { _sound.PlayClick(); _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Settings ? ActiveOverlay.None : ActiveOverlay.Settings); }
+        if (ImGui.Button("SETTINGS")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Settings ? ActiveOverlay.None : ActiveOverlay.Settings); }
 
         if (s.AutopilotActive && s.AutopilotRoute.Count > 0)
         {
@@ -488,7 +485,6 @@ public sealed class GameHud
             ImGui.SameLine();
             if (OrangeSmallButton("APPROACH EXIT CONDUIT"))
             {
-                _sound.PlayClick(1.15f);
                 _engine.InteractWithEntity("rift_exit_conduit");
             }
             ImGui.End();
@@ -508,7 +504,6 @@ public sealed class GameHud
                 ImGui.SameLine();
                 if (OrangeSmallButton("BURN OUT [B]##dangerburn"))
                 {
-                    _sound.PlayClick(1.15f);
                     _engine.BurnOutOfBubble();
                 }
             }
@@ -527,7 +522,7 @@ public sealed class GameHud
             UiTextColored(new Vector4(1f, 0.42f, 0.35f, 1f),
                 $"ORE HOLD FULL ({s.OreHoldUsedM3():0}/{s.OreHoldCapacityM3():0} m3) — RETURN TO STARPORT TO STORE & REFINE");
             ImGui.SameLine();
-            if (OrangeSmallButton("DOCK STARPORT##holdfull")) { _sound.PlayClick(1.1f); _engine.DockAtCurrentStation(); }
+            if (OrangeSmallButton("DOCK STARPORT##holdfull")) { _engine.DockAtCurrentStation(); }
             ImGui.End();
             ImGui.PopStyleColor(2);
             y += 42f * scale;
@@ -569,9 +564,9 @@ public sealed class GameHud
             ImGui.Begin("##DockedBanner", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
             UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"DOCKED AT {s.CurrentSystem.StationName ?? s.CurrentSiteName}");
             ImGui.SameLine();
-            if (OrangeSmallButton("STATION SERVICES")) { _sound.PlayClick(); _engine.SetOverlay(ActiveOverlay.Station); }
+            if (OrangeSmallButton("STATION SERVICES")) { _engine.SetOverlay(ActiveOverlay.Station); }
             ImGui.SameLine();
-            if (OrangeSmallButton("UNDOCK")) { _sound.PlayClick(1.1f); _engine.Undock(); }
+            if (OrangeSmallButton("UNDOCK")) { _engine.Undock(); }
             ImGui.End();
             y += 42f * scale;
         }
@@ -591,14 +586,14 @@ public sealed class GameHud
             {
                 UiTextColored(new Vector4(0.133f, 0.773f, 0.369f, 1f), "STARPORT SAFE TETHER ACTIVE (+18%/s SHIELD/ARMOR/CAP)");
                 ImGui.SameLine();
-                if (OrangeSmallButton("DOCK##tether")) { _sound.PlayClick(1.1f); _engine.DockAtCurrentStation(); }
+                if (OrangeSmallButton("DOCK##tether")) { _engine.DockAtCurrentStation(); }
             }
             if (onGridGate != null)
             {
                 float gDist = GameEngine.Dist(s.ShipX, s.ShipY, s.ShipZ, onGridGate.X, onGridGate.Y, onGridGate.Z);
                 UiTextColored(new Vector4(0.25f, 0.78f, 1.0f, 1f), $"{onGridGate.Name} ({gDist:0.0} km)");
                 ImGui.SameLine();
-                if (OrangeSmallButton("JUMP##gatebanner")) { _sound.PlayClick(1.15f); _engine.JumpCurrentStargate(); }
+                if (OrangeSmallButton("JUMP##gatebanner")) { _engine.JumpCurrentStargate(); }
             }
             ImGui.End();
         }
@@ -625,9 +620,9 @@ public sealed class GameHud
             if (s.FlightMode == FlightMode.Docked)
             {
                 UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "DOCKED IN STARPORT HANGAR");
-                if (OrangeSmallButton("STATION##ov")) { _sound.PlayClick(); _engine.SetOverlay(ActiveOverlay.Station); }
+                if (OrangeSmallButton("STATION##ov")) { _engine.SetOverlay(ActiveOverlay.Station); }
                 ImGui.SameLine();
-                if (OrangeSmallButton("UNDOCK##ov")) { _sound.PlayClick(1.1f); _engine.Undock(); }
+                if (OrangeSmallButton("UNDOCK##ov")) { _engine.Undock(); }
                 ImGui.Separator();
             }
 
@@ -785,7 +780,7 @@ public sealed class GameHud
                 if (!here)
                 {
                     string lbl = _warpDistanceKm > 0.5f ? $"WARP ({_warpDistanceKm:0}km)##{site.Id}" : $"WARP##{site.Id}";
-                    if (OrangeSmallButton(lbl)) { _sound.PlayClick(1.1f); _engine.WarpToSite(site.Id, _warpDistanceKm); }
+                    if (OrangeSmallButton(lbl)) { _engine.WarpToSite(site.Id, _warpDistanceKm); }
                 }
                 else if (site.Type == WarpSiteType.Station)
                 {
@@ -793,22 +788,22 @@ public sealed class GameHud
                     {
                         UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "DOCKED");
                         ImGui.SameLine();
-                        if (OrangeSmallButton($"STATION##ws_{site.Id}")) { _sound.PlayClick(); _engine.SetOverlay(ActiveOverlay.Station); }
+                        if (OrangeSmallButton($"STATION##ws_{site.Id}")) { _engine.SetOverlay(ActiveOverlay.Station); }
                         ImGui.SameLine();
-                        if (ImGui.SmallButton($"UNDOCK##ws_{site.Id}")) { _sound.PlayClick(1.1f); _engine.Undock(); }
+                        if (ImGui.SmallButton($"UNDOCK##ws_{site.Id}")) { _engine.Undock(); }
                     }
                     else
                     {
                         UiTextColored(new Vector4(0.20f, 0.85f, 0.45f, 1f), "ON GRID");
                         ImGui.SameLine();
-                        if (OrangeSmallButton($"DOCK##ws_{site.Id}")) { _sound.PlayClick(1.1f); _engine.DockAtCurrentStation(); }
+                        if (OrangeSmallButton($"DOCK##ws_{site.Id}")) { _engine.DockAtCurrentStation(); }
                     }
                 }
                 else if (site.Type == WarpSiteType.Stargate)
                 {
                     UiTextColored(new Vector4(0.25f, 0.78f, 1.0f, 1f), "ON GRID");
                     ImGui.SameLine();
-                    if (OrangeSmallButton($"JUMP##ws_{site.Id}")) { _sound.PlayClick(1.15f); _engine.JumpCurrentStargate(); }
+                    if (OrangeSmallButton($"JUMP##ws_{site.Id}")) { _engine.JumpCurrentStargate(); }
                 }
                 else
                 {
@@ -898,27 +893,26 @@ public sealed class GameHud
         if (holdFull)
         {
             ImGui.SameLine();
-            if (OrangeSmallButton("DOCK##barhold")) { _sound.PlayClick(1.1f); _engine.DockAtCurrentStation(); }
+            if (OrangeSmallButton("DOCK##barhold")) { _engine.DockAtCurrentStation(); }
         }
 
         // Row 3: Flight & Drone Controls
-        if (ImGui.SmallButton("STOP")) { _sound.PlayClick(0.85f); _engine.SetFlightMode(FlightMode.Idle); }
+        if (ImGui.SmallButton("STOP")) { _engine.SetFlightMode(FlightMode.Idle); }
         ImGui.SameLine();
-        if (OrangeSmallButton("FWD [F]")) { _sound.PlayClick(1.05f); _engine.BurnForward(); }
+        if (OrangeSmallButton("FWD [F]")) { _engine.BurnForward(); }
         ImGui.SameLine();
-        if (ImGui.SmallButton($"ORBIT {s.Settings.OrbitRangeKm:0}km##hud")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Orbit); }
+        if (ImGui.SmallButton($"ORBIT {s.Settings.OrbitRangeKm:0}km##hud")) { _engine.SetFlightMode(FlightMode.Orbit); }
         ImGui.SameLine(0f, 2f);
-        if (ImGui.SmallButton("-##orbhud")) { _sound.PlayClick(0.95f); _engine.StepOrbitRange(-1); }
+        if (ImGui.SmallButton("-##orbhud")) { _engine.StepOrbitRange(-1); }
         ImGui.SameLine(0f, 2f);
-        if (ImGui.SmallButton("+##orbhud")) { _sound.PlayClick(1.05f); _engine.StepOrbitRange(1); }
+        if (ImGui.SmallButton("+##orbhud")) { _engine.StepOrbitRange(1); }
         ImGui.SameLine();
-        if (ImGui.SmallButton("APPR")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.Approach); }
+        if (ImGui.SmallButton("APPR")) { _engine.SetFlightMode(FlightMode.Approach); }
         ImGui.SameLine();
-        if (ImGui.SmallButton("KEEP")) { _sound.PlayClick(); _engine.SetFlightMode(FlightMode.KeepAtRange); }
+        if (ImGui.SmallButton("KEEP")) { _engine.SetFlightMode(FlightMode.KeepAtRange); }
         ImGui.SameLine();
         if (ImGui.SmallButton(s.DronesDeployed ? $"DRN ON ({s.ActiveShip.DroneBandwidth})" : "DRN OFF"))
         {
-            _sound.PlayClick(1.1f);
             _engine.ToggleDrones();
         }
         ImGui.SameLine();
@@ -926,7 +920,7 @@ public sealed class GameHud
         ImGui.SameLine();
         if (ImGui.SmallButton("Z+")) ZoomRequested?.Invoke(1.5f);
         ImGui.SameLine();
-        if (ImGui.SmallButton("CAM")) { _sound.PlayClick(0.95f); ResetCameraRequested?.Invoke(); }
+        if (ImGui.SmallButton("CAM")) { ResetCameraRequested?.Invoke(); }
         ImGui.End();
     }
 
@@ -942,7 +936,6 @@ public sealed class GameHud
             ImGui.SameLine();
             if (ImGui.SmallButton("ALL OFF##modoff"))
             {
-                _sound.PlayClick(0.8f);
                 _engine.DeactivateAllModules();
             }
         }
@@ -951,7 +944,6 @@ public sealed class GameHud
             ImGui.SameLine();
             if (OrangeSmallButton("XENORIFT##enterrift"))
             {
-                _sound.PlayClick(1.2f);
                 _engine.RequestEnterAlienSpace();
             }
             if (ImGui.IsItemHovered())
@@ -995,19 +987,16 @@ public sealed class GameHud
                 {
                     if (def.Category == ModuleCategory.RiftDrive && !s.InAlienSpace)
                     {
-                        _sound.PlayClick(1.2f);
                         _engine.RequestEnterAlienSpace();
                     }
                     else if (!isPassive)
                     {
-                        _sound.PlayClick(isActive ? 0.85f : 1.25f);
                         _engine.ToggleModule(m.SlotIndex);
                     }
                 }
                 bool hovered = ImGui.IsItemHovered();
                 if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
                 {
-                    _sound.PlayClick(1.05f);
                     _inspectedModuleId = def.Id;
                     _inspectedModuleSlotIndex = m.SlotIndex;
                     _inspectedModulePos = ImGui.GetMousePos();
@@ -1281,7 +1270,7 @@ public sealed class GameHud
 
         UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"Credits: {GameEngine.FormatCr(s.Credits)}  |  Regional Market: {s.CurrentSystem.MarketPriceMultiplier:0.00}x  |  Ship: {s.ActiveShip.Name}");
         ImGui.SameLine();
-        if (OrangeButton("UNDOCK")) { _sound.PlayClick(1.1f); _engine.Undock(); }
+        if (OrangeButton("UNDOCK")) { _engine.Undock(); }
         ImGui.SameLine();
         if (isHome)
         {
@@ -1294,10 +1283,10 @@ public sealed class GameHud
         }
         else
         {
-            if (ImGui.Button("SET AS HOME HUB")) { _sound.PlayClick(1.1f); _engine.SetHomeCitadel(); }
+            if (ImGui.Button("SET AS HOME HUB")) { _engine.SetHomeCitadel(); }
         }
         ImGui.SameLine();
-        if (ImGui.Button("HIDE UI (STAY DOCKED)")) { _sound.PlayClick(0.9f); _engine.SetOverlay(ActiveOverlay.None); }
+        if (ImGui.Button("HIDE UI (STAY DOCKED)")) { _engine.SetOverlay(ActiveOverlay.None); }
 
         // Status strip: Home Hub badge + Hull Insurance coverage & Auto-Insure Toggle
         if (isHome)
@@ -1314,7 +1303,6 @@ public sealed class GameHud
         bool autoIns = s.AutoInsureShips;
         if (ImGui.Checkbox("AUTO-INSURE SHIPS (18% Fee)##autoins", ref autoIns))
         {
-            _sound.PlayClick(1.05f);
             _engine.ToggleAutoInsureShips();
         }
         ImGui.SameLine();
@@ -1332,7 +1320,6 @@ public sealed class GameHud
             ImGui.SameLine();
             if (OrangeSmallButton($"INSURE HULL ({GameEngine.FormatCr(insCost)})##insship"))
             {
-                _sound.PlayClick(1.15f);
                 _engine.BuyShipInsurance();
             }
         }
@@ -1344,7 +1331,6 @@ public sealed class GameHud
             ImGui.SameLine();
             if (OrangeSmallButton($"INSURE ALL ({uninsuredCount} SHIPS)##insall"))
             {
-                _sound.PlayClick(1.15f);
                 _engine.InsureAllShips();
             }
         }
@@ -1399,22 +1385,22 @@ public sealed class GameHud
                 }
                 if (owned && !active)
                 {
-                    if (OrangeSmallButton($"BOARD##{ship.Id}")) { _sound.PlayClick(1.1f); _engine.SwitchShip(ship.Id); }
+                    if (OrangeSmallButton($"BOARD##{ship.Id}")) { _engine.SwitchShip(ship.Id); }
                 }
                 else if (!owned)
                 {
-                    if (OrangeSmallButton($"BUY ({GameEngine.FormatCr(ship.Price)})##{ship.Id}")) { _sound.PlayClick(1.2f); _engine.BuyShip(ship.Id); }
+                    if (OrangeSmallButton($"BUY ({GameEngine.FormatCr(ship.Price)})##{ship.Id}")) { _engine.BuyShip(ship.Id); }
                     if (ship.MineralBuildCost.Count > 0)
                     {
                         bool canBuild = ship.MineralBuildCost.All(kv => s.HangarMinerals.GetValueOrDefault(kv.Key, 0) >= kv.Value);
                         ImGui.SameLine();
                         if (canBuild)
                         {
-                            if (OrangeSmallButton($"MANUFACTURE FROM MINERALS##{ship.Id}")) { _sound.PlayClick(1.15f); _engine.ManufactureShip(ship.Id); }
+                            if (OrangeSmallButton($"MANUFACTURE FROM MINERALS##{ship.Id}")) { _engine.ManufactureShip(ship.Id); }
                         }
                         else
                         {
-                            if (ImGui.SmallButton($"MANUFACTURE FROM MINERALS##{ship.Id}")) { _sound.PlayClick(1.1f); _engine.ManufactureShip(ship.Id); }
+                            if (ImGui.SmallButton($"MANUFACTURE FROM MINERALS##{ship.Id}")) { _engine.ManufactureShip(ship.Id); }
                         }
                     }
                 }
@@ -1446,12 +1432,10 @@ public sealed class GameHud
                 if (i > 0 && i % 6 != 0) ImGui.SameLine();
                 if (ImGui.SmallButton($"TO VAULT: {lbl}##unfit_{fm.SlotIndex}"))
                 {
-                    _sound.PlayClick(0.85f);
                     _engine.UnfitModule(fm.SlotIndex);
                 }
                 if (hasDef && ImGui.IsItemClicked(ImGuiMouseButton.Right))
                 {
-                    _sound.PlayClick(1.05f);
                     _inspectedModuleId = d!.Id;
                     _inspectedModuleSlotIndex = fm.SlotIndex;
                     _inspectedModulePos = ImGui.GetMousePos();
@@ -1476,15 +1460,14 @@ public sealed class GameHud
                     UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"[{vd.Slot}] {vd.Name} x{qty}");
                     if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
                     {
-                        _sound.PlayClick(1.05f);
                         _inspectedModuleId = vd.Id;
                         _inspectedModuleSlotIndex = -1;
                         _inspectedModulePos = ImGui.GetMousePos();
                     }
                     ImGui.SameLine();
-                    if (OrangeSmallButton($"FIT##vfit_{vd.Id}")) { _sound.PlayClick(1.1f); _engine.FitModuleFromVault(vd.Id); }
+                    if (OrangeSmallButton($"FIT##vfit_{vd.Id}")) { _engine.FitModuleFromVault(vd.Id); }
                     ImGui.SameLine();
-                    if (DangerSmallButton($"SELL 70% ({GameEngine.FormatCr(sellPrice)})##vsell_{vd.Id}")) { _sound.PlayClick(0.9f); _engine.SellVaultModule(vd.Id); }
+                    if (DangerSmallButton($"SELL 70% ({GameEngine.FormatCr(sellPrice)})##vsell_{vd.Id}")) { _engine.SellVaultModule(vd.Id); }
                 }
                 ImGui.EndChild();
             }
@@ -1528,7 +1511,6 @@ public sealed class GameHud
                 UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"[{mod.Slot}] {mod.Name} ({mod.ShortName})");
                 if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
                 {
-                    _sound.PlayClick(1.05f);
                     _inspectedModuleId = mod.Id;
                     _inspectedModuleSlotIndex = -1;
                     _inspectedModulePos = ImGui.GetMousePos();
@@ -1536,13 +1518,11 @@ public sealed class GameHud
                 ImGui.SameLine();
                 if (OrangeSmallButton($"BUY & FIT ({GameEngine.FormatCr(mod.Price)})##{mod.Id}"))
                 {
-                    _sound.PlayClick(1.15f);
                     _engine.BuyAndFitModule(mod.Id);
                 }
                 ImGui.SameLine();
                 if (ImGui.SmallButton($"+ VAULT##buyv_{mod.Id}"))
                 {
-                    _sound.PlayClick(1.05f);
                     _engine.BuyModuleToVault(mod.Id);
                 }
                 UiTextDisabled(mod.Description);
@@ -1558,7 +1538,7 @@ public sealed class GameHud
             if (doneJobs > 0)
             {
                 ImGui.SameLine();
-                if (OrangeSmallButton("COLLECT ALL COMPLETED")) { _sound.PlayClick(1.2f); _engine.CollectAllCompletedManufacturingJobs(); }
+                if (OrangeSmallButton("COLLECT ALL COMPLETED")) { _engine.CollectAllCompletedManufacturingJobs(); }
             }
             ImGui.Separator();
             ImGui.BeginChild("##IndustryList");
@@ -1571,7 +1551,6 @@ public sealed class GameHud
                 UiTextDisabled($"Requires: {mats}");
                 if (OrangeSmallButton($"START JOB ({GameEngine.FormatDuration((long)(rec.BaseDurationSeconds * s.ManufacturingTimeMultiplier()))})##{rec.Id}"))
                 {
-                    _sound.PlayClick(1.1f);
                     _engine.StartManufacturingJob(rec.Id);
                 }
                 ImGui.Separator();
@@ -1596,12 +1575,12 @@ public sealed class GameHud
                     if (c.Completed)
                     {
                         ImGui.SameLine();
-                        if (OrangeSmallButton($"CLAIM REWARD##{c.Id}")) { _sound.PlayClick(1.25f); _engine.ClaimContractReward(c.Id); }
+                        if (OrangeSmallButton($"CLAIM REWARD##{c.Id}")) { _engine.ClaimContractReward(c.Id); }
                     }
                 }
                 else
                 {
-                    if (OrangeSmallButton($"ACCEPT CONTRACT##{c.Id}")) { _sound.PlayClick(1.1f); _engine.AcceptContract(c.Id); }
+                    if (OrangeSmallButton($"ACCEPT CONTRACT##{c.Id}")) { _engine.AcceptContract(c.Id); }
                 }
                 ImGui.Separator();
             }
@@ -1624,11 +1603,10 @@ public sealed class GameHud
             .Sum(kv => GameEngine.CalculateSellPayout(ResourceCatalog.Mineral(kv.Key).BasePrice, kv.Value, mult));
         long totalAllCr = totalOreCr + totalMoonCr + totalLootCr + totalMinCr;
 
-        if (OrangeButton("REFINE ALL ORES")) { _sound.PlayClick(1.1f); _engine.RefineAllOres(); }
+        if (OrangeButton("REFINE ALL ORES")) { _engine.RefineAllOres(); }
         ImGui.SameLine();
         if (ImGui.Button($"SELL ALL HANGAR ({GameEngine.FormatCr(totalAllCr)})"))
         {
-            _sound.PlayClick(1.2f);
             _engine.SellAllHangarItems();
         }
         ImGui.SameLine();
@@ -1660,7 +1638,6 @@ public sealed class GameHud
             ImGui.SameLine();
             if (ImGui.SmallButton($"Sell All Ores ({GameEngine.FormatCr(totalOreCr)})##sell_all_ores"))
             {
-                _sound.PlayClick(1.15f);
                 _engine.SellAllHangarOres();
             }
             foreach (var item in activeOres)
@@ -1694,7 +1671,6 @@ public sealed class GameHud
             ImGui.SameLine();
             if (ImGui.SmallButton($"Sell All Moons ({GameEngine.FormatCr(totalMoonCr)})##sell_all_moons"))
             {
-                _sound.PlayClick(1.15f);
                 _engine.SellAllHangarMoonOres();
             }
             foreach (var item in activeMoons)
@@ -1728,7 +1704,6 @@ public sealed class GameHud
             ImGui.SameLine();
             if (ImGui.SmallButton($"Sell All Loot ({GameEngine.FormatCr(totalLootCr)})##sell_all_loot"))
             {
-                _sound.PlayClick(1.15f);
                 _engine.SellAllHangarLoot();
             }
             foreach (var item in activeLoot)
@@ -1768,7 +1743,6 @@ public sealed class GameHud
             ImGui.SameLine();
             if (ImGui.SmallButton($"Sell All Minerals ({GameEngine.FormatCr(totalMinCr)})##sell_all_minerals"))
             {
-                _sound.PlayClick(1.15f);
                 _engine.SellAllHangarMinerals();
             }
             foreach (var item in activeMinerals)
@@ -1826,7 +1800,6 @@ public sealed class GameHud
         {
             if (OrangeSmallButton($"Sell 1 ({GameEngine.FormatCr(unitCr)})##s1_{rowId}"))
             {
-                _sound.PlayClick(1.15f);
                 onSell(1);
             }
         }
@@ -1834,7 +1807,6 @@ public sealed class GameHud
         {
             if (ImGui.SmallButton($"Sell 1##s1_{rowId}"))
             {
-                _sound.PlayClick(1.0f);
                 onSell(1);
             }
             if (ImGui.IsItemHovered())
@@ -1846,7 +1818,6 @@ public sealed class GameHud
                 long cr10 = GameEngine.CalculateSellPayout(basePrice, 10, mult);
                 if (ImGui.SmallButton($"x10##s10_{rowId}"))
                 {
-                    _sound.PlayClick(1.05f);
                     onSell(10);
                 }
                 if (ImGui.IsItemHovered())
@@ -1859,7 +1830,6 @@ public sealed class GameHud
                 long cr100 = GameEngine.CalculateSellPayout(basePrice, 100, mult);
                 if (ImGui.SmallButton($"x100##s100_{rowId}"))
                 {
-                    _sound.PlayClick(1.08f);
                     onSell(100);
                 }
                 if (ImGui.IsItemHovered())
@@ -1871,7 +1841,6 @@ public sealed class GameHud
             ImGui.SameLine();
             if (ImGui.SmallButton($"Half##shalf_{rowId}"))
             {
-                _sound.PlayClick(1.1f);
                 onSell(half);
             }
             if (ImGui.IsItemHovered())
@@ -1880,7 +1849,6 @@ public sealed class GameHud
             ImGui.SameLine();
             if (OrangeSmallButton($"Sell Stack##sall_{rowId}"))
             {
-                _sound.PlayClick(1.18f);
                 onSell(qty);
             }
             if (ImGui.IsItemHovered())
@@ -1889,7 +1857,6 @@ public sealed class GameHud
             ImGui.SameLine();
             if (ImGui.SmallButton($"Qty...##scust_{rowId}"))
             {
-                _sound.PlayClick(0.95f);
                 _customSellCategory = category;
                 _customSellEnumId = enumId;
                 _customSellName = name;
@@ -1977,14 +1944,12 @@ public sealed class GameHud
             ImGui.Separator();
             if (OrangeButton($"SELL {_customSellQty:N0} ({GameEngine.FormatCr(payoutCr)})##ConfirmCustomSell"))
             {
-                _sound.PlayClick(1.2f);
                 ExecuteCustomSell(_customSellQty);
                 ImGui.CloseCurrentPopup();
             }
             ImGui.SameLine();
             if (ImGui.Button("CANCEL##CancelCustomSell"))
             {
-                _sound.PlayClick(0.9f);
                 ImGui.CloseCurrentPopup();
             }
 
@@ -2115,7 +2080,6 @@ public sealed class GameHud
         {
             if (OrangeButton($"ENGAGE AUTOPILOT ({route.Count} JUMPS)"))
             {
-                _sound.PlayClick(1.15f);
                 _engine.SetAutopilotDestination(chosen.Id);
             }
             ImGui.SameLine();
@@ -2159,7 +2123,6 @@ public sealed class GameHud
                 long dur = sk.BaseTrainSeconds * lvl * lvl;
                 if (OrangeSmallButton($"TRAIN Lv.{lvl + 1} ({GameEngine.FormatDuration(dur)})##{sk.Type}"))
                 {
-                    _sound.PlayClick(1.1f);
                     _engine.StartSkillTraining(sk.Type);
                 }
             }
@@ -2222,7 +2185,6 @@ public sealed class GameHud
             ImGui.SameLine();
             if (GreenSmallButton("COLLECT ALL ORE"))
             {
-                _sound.PlayClick(1.1f);
                 _engine.CollectAllMoonExtractors();
             }
         }
@@ -2239,7 +2201,6 @@ public sealed class GameHud
             ImGui.SameLine();
             if (DangerSmallButton($"TAKE OFFLINE##{ext.MoonId}"))
             {
-                _sound.PlayClick(0.9f);
                 _engine.TakeMoonExtractorOffline(ext.MoonId);
             }
             if (ImGui.IsItemHovered())
@@ -2323,7 +2284,6 @@ public sealed class GameHud
         string saveBtnText = hasServer ? "SAVE & SYNC PROGRESS NOW##top_save_sync" : "SAVE PROGRESS NOW##top_save";
         if (GreenButton(saveBtnText))
         {
-            _sound.PlayClick(1.2f);
             _engine.SaveNow();
             if (hasServer)
             {
@@ -2344,7 +2304,6 @@ public sealed class GameHud
             ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.06f, 0.06f, 0.08f, 1f));
             if (ImGui.Button("★ LEGACY##settings_legacy"))
             {
-                _sound.PlayClick(1.25f);
                 _syncBuffersInit = false;
                 _engine.SetOverlay(ActiveOverlay.Victory);
             }
@@ -2369,13 +2328,13 @@ public sealed class GameHud
             _engine.SaveSettings();
         }
         UiTextDisabled("HUD stays native resolution. Adaptive mode lowers 3D resolution under load and restores it when headroom returns.");
-        float nvidiaSharpening = s.Settings.NvidiaSharpening;
-        if (ImGui.SliderFloat("NVIDIA Image Sharpening", ref nvidiaSharpening, 0.0f, 1.0f, $"{nvidiaSharpening * 100f:0}%"))
+        float edgeSharpening = s.Settings.EdgeSharpening;
+        if (ImGui.SliderFloat("Edge Sharpening", ref edgeSharpening, 0.0f, 1.0f, $"{edgeSharpening * 100f:0}%"))
         {
-            s.Settings.NvidiaSharpening = nvidiaSharpening;
+            s.Settings.EdgeSharpening = edgeSharpening;
             _engine.SaveSettings();
         }
-        UiTextDisabled("OpenGL edge-adaptive sharpening inspired by NVIDIA Image Scaling. Helps restore detail when 3D render resolution is reduced.");
+        UiTextDisabled("Edge-adaptive spatial sharpening filter. Helps restore fine ship and starfield detail when 3D render scale is reduced.");
         int msaa = s.Settings.MsaaSamples;
         if (ImGui.SliderInt("MSAA Samples", ref msaa, 1, 8))
         {
@@ -2388,10 +2347,6 @@ public sealed class GameHud
         if (ImGui.Checkbox("HDR Multi-Pass Bloom & ACES Tone Mapping", ref bloom)) { s.Settings.BloomEnabled = bloom; _engine.SaveSettings(); }
         float bloomInt = s.Settings.BloomIntensity;
         if (ImGui.SliderFloat("Bloom Intensity", ref bloomInt, 0.1f, 1.4f)) { s.Settings.BloomIntensity = bloomInt; _engine.SaveSettings(); }
-        bool audioOn = s.Settings.AudioEnabled;
-        if (ImGui.Checkbox("Procedural Sci-Fi Audio (OpenAL)", ref audioOn)) { s.Settings.AudioEnabled = audioOn; _sound.Enabled = audioOn; _sound.MasterVolume = s.Settings.AudioVolume; _engine.SaveSettings(); }
-        float vol = s.Settings.AudioVolume;
-        if (ImGui.SliderFloat("Master Volume", ref vol, 0.0f, 1.0f)) { s.Settings.AudioVolume = vol; _sound.MasterVolume = vol; _engine.SaveSettings(); }
         bool autoMine = s.Settings.AutoMineNext;
         if (ImGui.Checkbox("Auto-Mine Next Asteroid When Depleted", ref autoMine)) { s.Settings.AutoMineNext = autoMine; _engine.SaveSettings(); }
 
@@ -2439,34 +2394,29 @@ public sealed class GameHud
 
         if (OrangeSmallButton("SAVE CONFIG"))
         {
-            _sound.PlayClick(1.05f);
             _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
         }
         ImGui.SameLine();
         if (ImGui.SmallButton("TEST"))
         {
-            _sound.PlayClick();
             _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
             _engine.TestSyncServer();
         }
         ImGui.SameLine();
         if (OrangeSmallButton("SYNC NOW"))
         {
-            _sound.PlayClick(1.1f);
             _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
             _engine.SyncNow();
         }
         ImGui.SameLine();
         if (ImGui.SmallButton("UPLOAD"))
         {
-            _sound.PlayClick(1.1f);
             _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
             _engine.ForceUploadToServer();
         }
         ImGui.SameLine();
         if (ImGui.SmallButton("DOWNLOAD"))
         {
-            _sound.PlayClick(1.1f);
             _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
             _engine.ForceDownloadFromServer();
         }
@@ -2478,7 +2428,6 @@ public sealed class GameHud
         string mainSaveText = hasServerSettings ? "SAVE & SYNC PROGRESS NOW##bot_save_sync" : "SAVE PROGRESS NOW##bot_save";
         if (GreenButton(mainSaveText))
         {
-            _sound.PlayClick(1.2f);
             _engine.SaveNow();
             if (hasServerSettings)
             {
@@ -2493,7 +2442,6 @@ public sealed class GameHud
         ImGui.SameLine();
         if (ImGui.Button("PROFILES / LOGIN SCREEN"))
         {
-            _sound.PlayClick(1.0f);
             _engine.SaveNow();
             if (hasServerSettings) _engine.PushSyncOnExit();
             s.ActiveOverlay = ActiveOverlay.None;
@@ -2502,7 +2450,6 @@ public sealed class GameHud
         ImGui.SameLine();
         if (ImGui.Button("EXIT TO DESKTOP"))
         {
-            _sound.PlayClick(0.9f);
             _engine.SaveNow();
             if (hasServerSettings) _engine.PushSyncOnExit();
             ExitRequested?.Invoke();
@@ -2555,7 +2502,6 @@ public sealed class GameHud
             ImGui.SameLine();
             if (OrangeSmallButton(isActive ? $"CONTINUE##lp_{prof.ProfileId}" : $"LOAD & LAUNCH##lp_{prof.ProfileId}"))
             {
-                _sound.PlayClick(1.15f);
                 if (isActive) _engine.LaunchFromLoginScreen();
                 else _engine.SelectAndLoadProfile(prof.ProfileId);
             }
@@ -2564,7 +2510,6 @@ public sealed class GameHud
                 ImGui.SameLine();
                 if (DangerSmallButton($"DEL##del_{prof.ProfileId}"))
                 {
-                    _sound.PlayClick(0.85f);
                     _engine.DeleteProfile(prof.ProfileId);
                 }
             }
@@ -2580,7 +2525,6 @@ public sealed class GameHud
         {
             if (!string.IsNullOrWhiteSpace(_newProfileName))
             {
-                _sound.PlayClick(1.2f);
                 _engine.CreateNewProfile(_newProfileName);
                 _newProfileName = "";
             }
@@ -2601,7 +2545,6 @@ public sealed class GameHud
         ImGui.Spacing();
         if (OrangeButton("LAUNCH ACTIVE PILOT"))
         {
-            _sound.PlayClick(1.2f);
             _engine.LaunchFromLoginScreen();
         }
         ImGui.SameLine();
@@ -2629,7 +2572,6 @@ public sealed class GameHud
         ImGui.Spacing();
         if (OrangeButton("CLAIM SUPPLY DROP"))
         {
-            _sound.PlayClick(1.25f);
             _engine.ClaimDailyLoginBonus();
         }
         ImGui.End();
@@ -2649,13 +2591,11 @@ public sealed class GameHud
         ImGui.Spacing();
         if (DangerSmallButton("BREACH XENORIFT NOW"))
         {
-            _sound.PlayClick(1.25f);
             _engine.ConfirmEnterAlienSpace();
         }
         ImGui.SameLine();
         if (ImGui.Button("CANCEL##xeno_cancel"))
         {
-            _sound.PlayClick(0.9f);
             _engine.CancelEnterAlienSpace();
         }
         ImGui.End();
@@ -2706,7 +2646,6 @@ public sealed class GameHud
                     {
                         if (OrangeSmallButton("ENTER ALIEN XENORIFT##mi_rift"))
                         {
-                            _sound.PlayClick(1.2f);
                             _engine.RequestEnterAlienSpace();
                             open = false;
                         }
@@ -2716,7 +2655,6 @@ public sealed class GameHud
                     {
                         if (OrangeSmallButton(fitted.Active ? "DEACTIVATE##mi_tog" : "ACTIVATE##mi_tog"))
                         {
-                            _sound.PlayClick(fitted.Active ? 0.85f : 1.25f);
                             _engine.ToggleModule(fitted.SlotIndex);
                         }
                         ImGui.SameLine();

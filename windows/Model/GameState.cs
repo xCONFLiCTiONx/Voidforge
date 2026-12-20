@@ -301,9 +301,7 @@ public sealed class GameSettings
     public int MsaaSamples { get; set; } = 4;
     public float RenderScale { get; set; } = 1.0f; // Internal 3D resolution scale; HUD remains native resolution.
     public bool AdaptivePerformance { get; set; } = true;
-    public float NvidiaSharpening { get; set; } = 0.35f; // Edge-adaptive final-pass sharpening (NIS-inspired, OpenGL).
-    public bool AudioEnabled { get; set; } = true;
-    public float AudioVolume { get; set; } = 0.55f;
+    public float EdgeSharpening { get; set; } = 0.35f; // Edge-adaptive final-pass spatial sharpening (0.0..1.0).
     public bool AutoMineNext { get; set; } = true;
     public float OrbitRangeKm { get; set; } = 10f;
     public int WindowLeft { get; set; } = 120;
@@ -415,9 +413,6 @@ public sealed class GameState
     public List<FloatingTextVfx> FloatingTexts { get; set; } = new();
     public List<MissileVfx> Missiles { get; set; } = new();
     public float CameraShakeIntensity { get; set; }
-    public int HitSfxCount { get; set; }
-    public int CritSfxCount { get; set; }
-    public int MineSfxCount { get; set; }
 
     // Inventory
     public Dictionary<OreType, int> OreHold { get; set; } = new();

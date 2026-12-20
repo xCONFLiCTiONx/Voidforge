@@ -1431,7 +1431,6 @@ public sealed class GameEngine
                     AdvanceContracts(s, ContractType.MiningQuota, Math.Max(1, (int)Math.Round(units * oreInfo.VolumeM3)));
                     AddFloatingText(s, rock.X, rock.Y + rock.Radius * 0.6f, rock.Z, $"+{units} {oreInfo.DisplayName}",
                         Math.Min(1f, oreInfo.R + 0.25f), Math.Min(1f, oreInfo.G + 0.25f), Math.Min(1f, oreInfo.B + 0.25f), maxAge: 1.15f);
-                    s.MineSfxCount++;
                     _dirty = true;
 
                     if (rock.RemainingUnits <= 0)
@@ -1835,12 +1834,7 @@ public sealed class GameEngine
 
         if (isCrit)
         {
-            s.CritSfxCount++;
             AddCameraShake(s, 0.07f);
-        }
-        else
-        {
-            s.HitSfxCount++;
         }
 
         if (rat.Shield > 0f)

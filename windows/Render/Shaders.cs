@@ -680,9 +680,9 @@ uniform sampler2D uSceneTex;
 uniform sampler2D uBloomTex;
 uniform float uBloomIntensity;
 uniform float uWarpFactor;
-uniform float uNvidiaSharpening;
+uniform float uEdgeSharpening;
 
-// Edge-adaptive spatial sharpening inspired by NVIDIA Image Scaling's sharpening pass.
+// VoidForge edge-adaptive spatial sharpening pass.
 // Runs in the final composite, so it costs no extra render target or draw call.
 vec3 edgeAdaptiveSharpen(sampler2D imageTex, vec2 uv, float strength) {
     vec2 texel = 1.0 / vec2(textureSize(imageTex, 0));
@@ -719,8 +719,8 @@ void main() {
         scene = texture(uSceneTex, vUv).rgb;
     }
 
-    if (uNvidiaSharpening > 0.001)
-        scene = edgeAdaptiveSharpen(uSceneTex, vUv, clamp(uNvidiaSharpening, 0.0, 1.0));
+    if (uEdgeSharpening > 0.001)
+        scene = edgeAdaptiveSharpen(uSceneTex, vUv, clamp(uEdgeSharpening, 0.0, 1.0));
 
     vec3 bloom = texture(uBloomTex, vUv).rgb;
     if (any(isnan(scene)) || any(isinf(scene))) scene = vec3(0.0);

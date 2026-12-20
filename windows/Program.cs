@@ -6,7 +6,6 @@ using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.Desktop;
 using OpenTK.Windowing.GraphicsLibraryFramework;
-using Voidforge.Audio;
 using Voidforge.Engine;
 using Voidforge.Model;
 using Voidforge.Render;
@@ -18,7 +17,6 @@ public sealed class VoidforgeWindow : GameWindow
 {
     private readonly GameEngine _engine;
     private readonly SpaceRenderer _renderer;
-    private readonly SoundEngine _sound;
     private readonly GameHud _hud;
     private ImGuiController? _imgui;
 
@@ -33,11 +31,9 @@ public sealed class VoidforgeWindow : GameWindow
     private float _recoverySeconds;
     private float _activeRenderScale = 1f;
     private string _gpuName = "GPU";
-    private FlightMode _prevFlightMode = FlightMode.Idle;
-    private int _prevExplosionCount;
-    private int _prevHitSfxCount;
-    private int _prevCritSfxCount;
-    private int _prevMineSfxCount;
+
+
+
     private IntPtr _hIconBig;
     private IntPtr _hIconSmall;
 
@@ -132,8 +128,7 @@ public sealed class VoidforgeWindow : GameWindow
     {
         _engine = engine;
         _renderer = new SpaceRenderer();
-        _sound = new SoundEngine();
-        _hud = new GameHud(_engine, _sound);
+        _hud = new GameHud(_engine);
         _hud.ToggleFullscreenRequested += ToggleFullscreen;
         _hud.ExitRequested += Close;
         _hud.ZoomRequested += delta => _renderer.ZoomCamera(delta);
@@ -153,9 +148,8 @@ public sealed class VoidforgeWindow : GameWindow
         _activeRenderScale = Math.Clamp(_engine.State.Settings.RenderScale, 0.50f, 1.0f);
         _renderer.Initialize(FramebufferSize.X, FramebufferSize.Y, _engine.State.Settings.MsaaSamples, _activeRenderScale);
         _imgui = new ImGuiController(FramebufferSize.X, FramebufferSize.Y, _engine.State.Settings.HudScale);
-        _sound.Enabled = _engine.State.Settings.AudioEnabled;
-        _sound.MasterVolume = _engine.State.Settings.AudioVolume;
-        _sound.Initialize();
+
+
         _engine.SyncOnStartup();
     }
 
@@ -306,28 +300,6 @@ public sealed class VoidforgeWindow : GameWindow
 
         _engine.Tick(dt);
 
-        // Trigger procedural OpenAL SFX on warp start & explosions
-        var s = _engine.State;
-        if (s.FlightMode != _prevFlightMode && (s.FlightMode == FlightMode.Warping || s.FlightMode == FlightMode.Jumping))
-            _sound.PlayWarp();
-        _prevFlightMode = s.FlightMode;
-
-        if (s.Explosions.Count > _prevExplosionCount)
-            _sound.PlayExplosion(0.92f + Random.Shared.NextSingle() * 0.2f);
-        _prevExplosionCount = s.Explosions.Count;
-
-        if (s.CritSfxCount > _prevCritSfxCount)
-            _sound.PlayHit(true, 0.96f + Random.Shared.NextSingle() * 0.12f);
-        _prevCritSfxCount = s.CritSfxCount;
-
-        if (s.HitSfxCount > _prevHitSfxCount)
-            _sound.PlayHit(false, 0.92f + Random.Shared.NextSingle() * 0.16f);
-        _prevHitSfxCount = s.HitSfxCount;
-
-        if (s.MineSfxCount > _prevMineSfxCount)
-            _sound.PlayMineChime(0.94f + Random.Shared.NextSingle() * 0.12f);
-        _prevMineSfxCount = s.MineSfxCount;
-
         HandleCameraAndPicking();
     }
 
@@ -405,9 +377,7 @@ public sealed class VoidforgeWindow : GameWindow
             var hit = _renderer.PickEntityAtScreen(ms.X, ms.Y, _engine.State);
             if (hit != null)
             {
-                _engine.SelectEntity(hit);
-                _sound.PlayClick(1.1f);
-                if (isDoubleClick)
+                _engine.SelectEntity(hit);                if (isDoubleClick)
                 {
                     var ent = _engine.State.Entities.Find(e => e.Id == hit);
                     if (ent != null)
@@ -425,9 +395,7 @@ public sealed class VoidforgeWindow : GameWindow
             }
             else if (isDoubleClick)
             {
-                _renderer.ResetCamera();
-                _sound.PlayClick(0.9f);
-            }
+                _renderer.ResetCamera();            }
         }
 
         // Right-Click (no drag) on a 3D entity opens entity context menu; on empty space opens EVE Space Menu
@@ -548,7 +516,6 @@ public sealed class VoidforgeWindow : GameWindow
             SaveWin32WindowPlacement();
         _engine.SaveSettings();
         _engine.PushSyncOnExit();
-        _sound.Dispose();
         _imgui?.Dispose();
         _renderer.Dispose();
         if (_hIconBig != IntPtr.Zero) { DestroyIcon(_hIconBig); _hIconBig = IntPtr.Zero; }
