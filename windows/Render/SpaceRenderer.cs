@@ -8,6 +8,8 @@ namespace Voidforge.Render;
 
 public sealed record ProjectedEntity(string EntityId, float ScreenX, float ScreenY, bool Visible, float DistanceKm);
 
+public readonly record struct ProjectedFloatingText(string Text, float ScreenX, float ScreenY, float R, float G, float B, float Progress, bool IsCrit, bool IsPlayerHit);
+
 public sealed class SpaceRenderer : IDisposable
 {
     private readonly struct GpuMesh
@@ -61,6 +63,7 @@ public sealed class SpaceRenderer : IDisposable
     private int _shadowSphereCount;
 
     public List<ProjectedEntity> ProjectedEntities { get; } = new();
+    public List<ProjectedFloatingText> ProjectedFloatingTexts { get; } = new();
 
     public void Initialize(int width, int height, int msaaSamples = 4, float renderScale = 1f)
     {
@@ -266,7 +269,16 @@ public sealed class SpaceRenderer : IDisposable
         };
 
         float fovDeg = 52f + warpFactor * 18f;
-        _view = Matrix4.LookAt(_camPos, shipPos, Vector3.UnitY);
+        var shakeOffset = Vector3.Zero;
+        if (s.CameraShakeIntensity > 0.001f && s.FlightMode != FlightMode.Docked)
+        {
+            float amp = s.CameraShakeIntensity * 0.35f;
+            shakeOffset = new Vector3(
+                MathF.Sin(_time * 47.3f) * amp,
+                MathF.Cos(_time * 53.7f) * amp * 0.8f,
+                MathF.Sin(_time * 41.1f + 1.3f) * amp);
+        }
+        _view = Matrix4.LookAt(_camPos + shakeOffset * 0.45f, shipPos + shakeOffset, Vector3.UnitY);
         _proj = Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(fovDeg), _fbWidth / (float)_fbHeight, 0.25f, 1400f);
         _viewProj = _view * _proj;
 
@@ -349,6 +361,22 @@ public sealed class SpaceRenderer : IDisposable
 
         // 3. Space Entities (Asteroids, Pirates, Citadels, Stargates, Moons, Stashes, Wrecks, Sentries)
         ProjectedEntities.Clear();
+        ProjectedFloatingTexts.Clear();
+        if (s.FlightMode != FlightMode.Docked && !s.ShowLoginScreen)
+        {
+            foreach (var ft in s.FloatingTexts)
+            {
+                var clip = new Vector4(ft.X, ft.Y, ft.Z, 1f) * _viewProj;
+                if (clip.W <= 0.1f) continue;
+                float ndcX = clip.X / clip.W;
+                float ndcY = clip.Y / clip.W;
+                if (ndcX < -1.05f || ndcX > 1.05f || ndcY < -1.05f || ndcY > 1.05f) continue;
+                float sx = (ndcX * 0.5f + 0.5f) * _fbWidth;
+                float sy = (1f - (ndcY * 0.5f + 0.5f)) * _fbHeight;
+                float progress = Math.Clamp(ft.Age / Math.Max(0.05f, ft.MaxAge), 0f, 1f);
+                ProjectedFloatingTexts.Add(new ProjectedFloatingText(ft.Text, sx, sy, ft.R, ft.G, ft.B, progress, ft.IsCrit, ft.IsPlayerHit));
+            }
+        }
         if (!hideEntitiesInHyperspace)
         {
             bool showBrackets = s.FlightMode is not (FlightMode.Warping or FlightMode.Jumping) ||

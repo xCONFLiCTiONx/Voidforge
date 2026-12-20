@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using ImGuiNET;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
@@ -61,15 +62,47 @@ void main() {
     private static float ComputeScale(int height, float hudScale) =>
         Math.Clamp((height / 1080f) * hudScale, 0.85f, 3.0f);
 
-    private static void LoadFonts(ImGuiIOPtr io, float scale)
+    private static readonly ushort[] BaseGlyphRanges =
+    {
+        0x0020, 0x00FF, // Basic Latin + Latin-1 Supplement
+        0x2010, 0x2026, // General Punctuation (–, —, •, …, quotes)
+        0x2190, 0x2193, // Arrows (←, ↑, →, ↓)
+        0
+    };
+
+    private static readonly ushort[] SymbolGlyphRanges =
+    {
+        0x25A0, 0x25FF, // Geometric Shapes (▲, ▼, ◆)
+        0x2600, 0x26FF, // Miscellaneous Symbols (★, ☆, ⚡)
+        0x2700, 0x27BF, // Dingbats (✓, ✕)
+        0
+    };
+
+    private static readonly GCHandle BaseGlyphRangesHandle = GCHandle.Alloc(BaseGlyphRanges, GCHandleType.Pinned);
+    private static readonly GCHandle SymbolGlyphRangesHandle = GCHandle.Alloc(SymbolGlyphRanges, GCHandleType.Pinned);
+
+    private static unsafe void LoadFonts(ImGuiIOPtr io, float scale)
     {
         io.Fonts.Clear();
-        string segoe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "segoeui.ttf");
+        string fontsDir = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+        string segoe = Path.Combine(fontsDir, "segoeui.ttf");
+        string segoeSym = Path.Combine(fontsDir, "seguisym.ttf");
         float pxSize = MathF.Round(17f * scale);
         if (File.Exists(segoe))
-            io.Fonts.AddFontFromFileTTF(segoe, pxSize);
+        {
+            io.Fonts.AddFontFromFileTTF(segoe, pxSize, null, BaseGlyphRangesHandle.AddrOfPinnedObject());
+            if (File.Exists(segoeSym))
+            {
+                var mergeCfg = ImGuiNative.ImFontConfig_ImFontConfig();
+                mergeCfg->MergeMode = 1;
+                io.Fonts.AddFontFromFileTTF(segoeSym, pxSize, mergeCfg, SymbolGlyphRangesHandle.AddrOfPinnedObject());
+                ImGuiNative.ImFontConfig_destroy(mergeCfg);
+            }
+        }
         else
+        {
             io.Fonts.AddFontDefault();
+        }
         io.Fonts.Build();
     }
 

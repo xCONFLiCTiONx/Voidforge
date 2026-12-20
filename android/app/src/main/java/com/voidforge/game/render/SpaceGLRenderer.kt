@@ -20,6 +20,18 @@ data class ProjectedEntity(
     val distWorld: Float
 )
 
+data class ProjectedFloatingText(
+    val text: String,
+    val screenX: Float,
+    val screenY: Float,
+    val r: Float,
+    val g: Float,
+    val b: Float,
+    val progress: Float,
+    val isCrit: Boolean,
+    val isPlayerHit: Boolean
+)
+
 class SpaceGLRenderer(
     private val stateProvider: () -> GameState
 ) : GLSurfaceView.Renderer {
@@ -33,6 +45,7 @@ class SpaceGLRenderer(
     private var cameraDist: Float = 9.5f
 
     @Volatile var projectedEntities: List<ProjectedEntity> = emptyList()
+    @Volatile var projectedFloatingTexts: List<ProjectedFloatingText> = emptyList()
     @Volatile var viewportWidth: Int = 1
     @Volatile var viewportHeight: Int = 1
 
@@ -513,10 +526,14 @@ class SpaceGLRenderer(
             cameraDist += (targetDist.coerceIn(5.0f, 38f) - cameraDist) * damp
         }
 
-        val shake = if (isWarping || isJumping) (sin(timeSec * 42f) * 0.045f) else 0f
-        val focusX = renderShipX + (if (isDockedShowcase) 3.6f else 0f) + shake
-        val focusY = renderShipY + shake * 0.5f
-        val focusZ = renderShipZ - (if (isDockedShowcase) 4.8f else 0f)
+        val warpShake = if (isWarping || isJumping) (sin(timeSec * 42f) * 0.045f) else 0f
+        val combatShakeAmp = if (!isDockedShowcase && state.cameraShakeIntensity > 0.001f) state.cameraShakeIntensity * 0.35f else 0f
+        val shakeX = warpShake + sin(timeSec * 47.3f) * combatShakeAmp
+        val shakeY = warpShake * 0.5f + cos(timeSec * 53.7f) * combatShakeAmp * 0.8f
+        val shakeZ = sin(timeSec * 41.1f + 1.3f) * combatShakeAmp
+        val focusX = renderShipX + (if (isDockedShowcase) 3.6f else 0f) + shakeX
+        val focusY = renderShipY + shakeY
+        val focusZ = renderShipZ - (if (isDockedShowcase) 4.8f else 0f) + shakeZ
         val eyeX = focusX + cameraDist * cos(cameraPitch) * sin(cameraYaw)
         val eyeY = focusY + cameraDist * sin(cameraPitch)
         val eyeZ = focusZ + cameraDist * cos(cameraPitch) * cos(cameraYaw)
@@ -834,6 +851,18 @@ class SpaceGLRenderer(
             }
         }
         projectedEntities = projectedList
+        if (!isDockedShowcase && state.floatingTexts.isNotEmpty()) {
+            val ftList = ArrayList<ProjectedFloatingText>(state.floatingTexts.size)
+            for (ft in state.floatingTexts) {
+                val proj = projectToScreen(ft.x, ft.y, ft.z)
+                if (!proj.third) continue
+                val progress = (ft.age / ft.maxAge.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
+                ftList.add(ProjectedFloatingText(ft.text, proj.first, proj.second, ft.r, ft.g, ft.b, progress, ft.isCrit, ft.isPlayerHit))
+            }
+            projectedFloatingTexts = ftList
+        } else {
+            projectedFloatingTexts = emptyList()
+        }
 
         // 5. Refined Tactical Ecliptic & Safe Tether Perimeter Rings (Line pass)
         if (!isWarping && !isJumping) {

@@ -903,16 +903,22 @@ private fun TacticalBracketsLayer(
     rendererProvider: () -> SpaceGLRenderer?
 ) {
     var projected by remember { mutableStateOf<List<ProjectedEntity>>(emptyList()) }
+    var floatingTexts by remember { mutableStateOf<List<com.voidforge.game.render.ProjectedFloatingText>>(emptyList()) }
     LaunchedEffect(rendererProvider) {
         while (true) {
             delay(33L) // ~30 Hz battery-friendly bracket refresh instead of 60-120 Hz VSync recomposition
-            val latest = rendererProvider()?.projectedEntities ?: emptyList()
+            val renderer = rendererProvider()
+            val latest = renderer?.projectedEntities ?: emptyList()
             val changed = latest.size != projected.size || latest.indices.any { i ->
                 val a = latest[i]; val b = projected[i]
                 a.id != b.id || a.inFront != b.inFront || abs(a.screenX - b.screenX) > 0.75f || abs(a.screenY - b.screenY) > 0.75f
             }
             if (changed) {
                 projected = latest
+            }
+            val latestFt = renderer?.projectedFloatingTexts ?: emptyList()
+            if (latestFt.isNotEmpty() || floatingTexts.isNotEmpty()) {
+                floatingTexts = latestFt
             }
         }
     }
@@ -930,8 +936,37 @@ private fun TacticalBracketsLayer(
     }
 
     val entityMap = remember(state.entities) { state.entities.associateBy { it.id } }
+    val floatPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+    }
 
     Canvas(modifier = Modifier.fillMaxSize()) {
+        // Subtle floating combat & mining numbers
+        for (ft in floatingTexts) {
+            val p = ft.progress
+            val easeOut = 1f - (1f - p) * (1f - p)
+            val alpha = (if (p < 0.15f) (p / 0.15f) else (1f - ((p - 0.35f) / 0.65f).coerceIn(0f, 1f))) * 0.88f
+            if (alpha <= 0.02f) continue
+            val rise = easeOut * (if (ft.isCrit) 52f else 40f)
+            floatPaint.textSize = if (ft.isCrit) 26f else 21f
+            val aInt = (alpha * 255f).toInt().coerceIn(0, 255)
+            val sInt = (alpha * 0.82f * 255f).toInt().coerceIn(0, 255)
+            drawContext.canvas.nativeCanvas.apply {
+                floatPaint.color = android.graphics.Color.argb(sInt, 10, 10, 15)
+                drawText(ft.text, ft.screenX + 1.5f, ft.screenY - rise + 1.5f, floatPaint)
+                floatPaint.color = android.graphics.Color.argb(
+                    aInt,
+                    (ft.r * 255f).toInt().coerceIn(0, 255),
+                    (ft.g * 255f).toInt().coerceIn(0, 255),
+                    (ft.b * 255f).toInt().coerceIn(0, 255)
+                )
+                drawText(ft.text, ft.screenX, ft.screenY - rise, floatPaint)
+            }
+        }
+
         for (p in projected) {
             if (!p.inFront) continue
             val e = entityMap[p.id] ?: continue

@@ -14,7 +14,7 @@ public sealed class SoundEngine : IDisposable
     private bool _ready;
     private float _masterVolume = 0.55f;
 
-    private int _bufAmbient, _bufLaser, _bufExplosion, _bufWarp, _bufClick;
+    private int _bufAmbient, _bufLaser, _bufExplosion, _bufWarp, _bufClick, _bufHit, _bufCrit, _bufMine;
     private int _srcAmbient;
     private readonly int[] _sfxSources = new int[8];
     private int _nextSfx;
@@ -45,6 +45,9 @@ public sealed class SoundEngine : IDisposable
             _bufExplosion = CreateBuffer(SynthExplosion(44100, 1.15f), 44100);
             _bufWarp      = CreateBuffer(SynthWarpSurge(44100, 1.4f), 44100);
             _bufClick     = CreateBuffer(SynthUiClick(44100, 0.06f), 44100);
+            _bufHit       = CreateBuffer(SynthHitTick(44100, 0.08f, false), 44100);
+            _bufCrit      = CreateBuffer(SynthHitTick(44100, 0.14f, true), 44100);
+            _bufMine      = CreateBuffer(SynthMineChime(44100, 0.18f), 44100);
 
             _srcAmbient = AL.GenSource();
             AL.Source(_srcAmbient, ALSourcei.Buffer, _bufAmbient);
@@ -67,6 +70,8 @@ public sealed class SoundEngine : IDisposable
     public void PlayExplosion(float pitch = 1.0f) => PlaySfx(_bufExplosion, 0.72f, pitch);
     public void PlayWarp() => PlaySfx(_bufWarp, 0.58f, 1.0f);
     public void PlayClick(float pitch = 1.0f) => PlaySfx(_bufClick, 0.28f, pitch);
+    public void PlayHit(bool isCrit, float pitch = 1.0f) => PlaySfx(isCrit ? _bufCrit : _bufHit, isCrit ? 0.34f : 0.20f, pitch);
+    public void PlayMineChime(float pitch = 1.0f) => PlaySfx(_bufMine, 0.22f, pitch);
 
     private void PlaySfx(int buf, float gain, float pitch)
     {
@@ -167,6 +172,38 @@ public sealed class SoundEngine : IDisposable
         return data;
     }
 
+    private static short[] SynthHitTick(int sr, float sec, bool isCrit)
+    {
+        int n = (int)(sr * sec);
+        var data = new short[n];
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)sr;
+            float env = MathF.Exp(-t * (isCrit ? 22f : 42f));
+            float baseFreq = isCrit ? 740f : 420f;
+            float s = MathF.Sin(2f * MathF.PI * (baseFreq * MathF.Exp(-t * 6f) + 180f) * t);
+            if (isCrit)
+                s = s * 0.65f + MathF.Sin(2f * MathF.PI * 1480f * t) * 0.35f;
+            data[i] = (short)(Math.Clamp(s * env, -1f, 1f) * (isCrit ? 17000f : 12000f));
+        }
+        return data;
+    }
+
+    private static short[] SynthMineChime(int sr, float sec)
+    {
+        int n = (int)(sr * sec);
+        var data = new short[n];
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)sr;
+            float env = MathF.Exp(-t * 16f);
+            float s = MathF.Sin(2f * MathF.PI * 880f * t) * 0.55f
+                    + MathF.Sin(2f * MathF.PI * 1320f * t) * 0.30f;
+            data[i] = (short)(Math.Clamp(s * env, -1f, 1f) * 11000f);
+        }
+        return data;
+    }
+
     public void Dispose()
     {
         if (!_ready) return;
@@ -178,6 +215,9 @@ public sealed class SoundEngine : IDisposable
         AL.DeleteBuffer(_bufExplosion);
         AL.DeleteBuffer(_bufWarp);
         AL.DeleteBuffer(_bufClick);
+        AL.DeleteBuffer(_bufHit);
+        AL.DeleteBuffer(_bufCrit);
+        AL.DeleteBuffer(_bufMine);
         ALC.MakeContextCurrent(ALContext.Null);
         ALC.DestroyContext(_context);
         ALC.CloseDevice(_device);

@@ -1941,8 +1941,12 @@ private fun SettingsOverlay(state: GameState, engine: GameEngine) {
                             Text("Thanks for playing Voidforge! View your Legacy & Hall of Fame.", color = XColors.TextMuted, fontSize = 9.5.sp)
                         }
                         Spacer(Modifier.width(8.dp))
-                        TacticalActionButton("LEGACY", XColors.Gold) {
-                            engine.setOverlay(ActiveOverlay.VICTORY)
+                        Button(
+                            onClick = { engine.setOverlay(ActiveOverlay.VICTORY) },
+                            colors = ButtonDefaults.buttonColors(containerColor = XColors.Gold, contentColor = XColors.BgDark),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("LEGACY", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold)
                         }
                     }
                 }

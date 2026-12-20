@@ -849,6 +849,7 @@ public sealed class GameEngine
             }
 
             if (s.ShieldHitFlash > 0f) s.ShieldHitFlash = Math.Max(0f, s.ShieldHitFlash - dt * 2.4f);
+            if (s.CameraShakeIntensity > 0f) s.CameraShakeIntensity = Math.Max(0f, s.CameraShakeIntensity - dt * 2.8f);
 
             if (s.ShowLoginScreen) return;
 
@@ -897,6 +898,11 @@ public sealed class GameEngine
             {
                 s.Explosions[i].Age += dt;
                 if (s.Explosions[i].Age >= s.Explosions[i].MaxAge) s.Explosions.RemoveAt(i);
+            }
+            for (int i = s.FloatingTexts.Count - 1; i >= 0; i--)
+            {
+                s.FloatingTexts[i].Age += dt;
+                if (s.FloatingTexts[i].Age >= s.FloatingTexts[i].MaxAge) s.FloatingTexts.RemoveAt(i);
             }
             foreach (var e in s.Entities)
             {
@@ -1400,10 +1406,14 @@ public sealed class GameEngine
                     s.OreHold[oreInfo.Type] = s.OreHold.GetValueOrDefault(oreInfo.Type, 0) + units;
                     s.Wealth.TotalOreMinedM3 += units * oreInfo.VolumeM3;
                     AdvanceContracts(s, ContractType.MiningQuota, Math.Max(1, (int)Math.Round(units * oreInfo.VolumeM3)));
+                    AddFloatingText(s, rock.X, rock.Y + rock.Radius * 0.6f, rock.Z, $"+{units} {oreInfo.DisplayName}",
+                        Math.Min(1f, oreInfo.R + 0.25f), Math.Min(1f, oreInfo.G + 0.25f), Math.Min(1f, oreInfo.B + 0.25f), maxAge: 1.15f);
+                    s.MineSfxCount++;
                     _dirty = true;
 
                     if (rock.RemainingUnits <= 0)
                     {
+                        AddCameraShake(s, 0.16f);
                         s.Explosions.Add(new ExplosionVfx
                         {
                             X = rock.X, Y = rock.Y, Z = rock.Z,
@@ -1681,8 +1691,36 @@ public sealed class GameEngine
         }
     }
 
+    private void AddCameraShake(GameState s, float amount)
+    {
+        s.CameraShakeIntensity = Math.Min(0.45f, Math.Max(s.CameraShakeIntensity, amount));
+    }
+
+    private void AddFloatingText(GameState s, float x, float y, float z, string text, float r, float g, float b, bool isCrit = false, bool isPlayerHit = false, float maxAge = 1.05f)
+    {
+        if (s.FloatingTexts.Count >= 24)
+            s.FloatingTexts.RemoveAt(0);
+        float jx = (float)(_rng.NextDouble() - 0.5) * 1.1f;
+        float jy = (float)(_rng.NextDouble() * 0.6);
+        float jz = (float)(_rng.NextDouble() - 0.5) * 1.1f;
+        s.FloatingTexts.Add(new FloatingTextVfx
+        {
+            X = x + jx, Y = y + jy, Z = z + jz,
+            Text = text, R = r, G = g, B = b,
+            Age = 0f, MaxAge = maxAge,
+            IsCrit = isCrit, IsPlayerHit = isPlayerHit
+        });
+    }
+
     private void ApplyDamageToPlayer(GameState s, float dmg)
     {
+        int shown = Math.Max(1, (int)Math.Round(dmg));
+        bool hitHullOrArmor = s.Shield <= 0f;
+        AddCameraShake(s, hitHullOrArmor ? 0.16f : 0.08f);
+        AddFloatingText(s, s.ShipX, s.ShipY + 1.4f, s.ShipZ, $"-{shown}",
+            hitHullOrArmor ? 0.96f : 0.98f, hitHullOrArmor ? 0.30f : 0.55f, hitHullOrArmor ? 0.30f : 0.25f,
+            isPlayerHit: true, maxAge: 0.95f);
+
         if (s.Shield > 0f)
         {
             s.ShieldHitFlash = 1.0f;
@@ -1706,13 +1744,36 @@ public sealed class GameEngine
 
     private void ApplyDamageToRat(GameState s, SpaceEntity rat, float dmg)
     {
+        bool isCrit = false;
         if (rat.IsDreadnought && s.ActiveShip.ShipClass != ShipClass.Dreadnought)
         {
             dmg *= 0.06f; // Sub-capital vessels cannot effectively pierce Dreadnought capital plating
             if (_rng.NextDouble() < 0.14)
                 AppendLog("WARNING: Sub-capital fire barely scratches Dreadnought armor! Capital Dreadnought required.", 0xFFEF4444);
         }
-        rat.HitFlash = 1.0f;
+        else if (_rng.NextDouble() < 0.12)
+        {
+            isCrit = true;
+            dmg *= 1.55f;
+        }
+
+        int shownDmg = Math.Max(1, (int)Math.Round(dmg));
+        rat.HitFlash = isCrit ? 1.35f : 1.0f;
+        AddFloatingText(s, rat.X, rat.Y + rat.Radius * 0.7f, rat.Z,
+            isCrit ? $"-{shownDmg}!" : $"-{shownDmg}",
+            isCrit ? 0.98f : 0.92f, isCrit ? 0.70f : 0.94f, isCrit ? 0.25f : 0.96f,
+            isCrit: isCrit, maxAge: isCrit ? 1.15f : 0.92f);
+
+        if (isCrit)
+        {
+            s.CritSfxCount++;
+            AddCameraShake(s, 0.07f);
+        }
+        else
+        {
+            s.HitSfxCount++;
+        }
+
         if (rat.Shield > 0f)
         {
             float a = Math.Min(rat.Shield, dmg);
@@ -1732,6 +1793,7 @@ public sealed class GameEngine
             {
                 if (rat.Type == EntityType.WarpBubble)
                 {
+                    AddCameraShake(s, 0.22f);
                     s.Explosions.Add(new ExplosionVfx { X = rat.X, Y = rat.Y, Z = rat.Z, Radius = rat.Radius * 1.4f, R = 0.95f, G = 0.24f, B = 0.60f, MaxAge = 1.25f });
                     s.Entities.Remove(rat);
                     s.LockedEntityIds.Remove(rat.Id);
@@ -1744,6 +1806,7 @@ public sealed class GameEngine
                         s.Credits += bcr0;
                         s.Wealth.LifetimeRattingCr += bcr0;
                         s.Wealth.SessionEarnedCr += bcr0;
+                        AddFloatingText(s, rat.X, rat.Y + 1.2f, rat.Z, $"+{FormatCr(bcr0)}", 0.14f, 0.85f, 0.45f, maxAge: 1.25f);
                     }
                     AppendLog($"Destroyed {rat.Name}! Interdiction field collapsed (+{FormatCr(bcr0)}).", 0xFF22C55E);
                     ShowToast("Interdiction bubble destroyed!");
@@ -1751,6 +1814,10 @@ public sealed class GameEngine
                     return;
                 }
 
+                bool isBossKill = rat.IsDreadnought || rat.Radius >= 2.4f || rat.ShipShapeId == 5 ||
+                                  rat.Name.Contains("Overlord") || rat.Name.Contains("Dreadnought") ||
+                                  rat.Name.Contains("Leviathan") || rat.Name.Contains("Boss");
+                AddCameraShake(s, isBossKill ? 0.36f : 0.20f);
                 s.Explosions.Add(new ExplosionVfx { X = rat.X, Y = rat.Y, Z = rat.Z, Radius = rat.Radius * 2.6f, R = 1.0f, G = 0.52f, B = 0.14f, MaxAge = 1.35f });
                 s.Entities.Remove(rat);
                 s.LockedEntityIds.Remove(rat.Id);
@@ -1762,6 +1829,8 @@ public sealed class GameEngine
                 s.Wealth.SessionEarnedCr += ratBounty;
                 s.Wealth.TotalRatsDestroyed++;
                 AdvanceContracts(s, ContractType.BountyHunt, 1);
+                if (ratBounty > 0)
+                    AddFloatingText(s, rat.X, rat.Y + 1.2f, rat.Z, $"+{FormatCr(ratBounty)}", 0.14f, 0.85f, 0.45f, maxAge: 1.25f);
                 AppendLog($"Destroyed {rat.Name} (+{FormatCr(ratBounty)} bounty)", 0xFF22C55E);
 
                 // Spawn salvageable wreck

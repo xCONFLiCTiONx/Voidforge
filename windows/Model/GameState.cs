@@ -177,6 +177,21 @@ public sealed class ExplosionVfx
     public float MaxAge { get; set; }
 }
 
+public sealed class FloatingTextVfx
+{
+    public float X { get; set; }
+    public float Y { get; set; }
+    public float Z { get; set; }
+    public string Text { get; set; } = "";
+    public float R { get; set; } = 1f;
+    public float G { get; set; } = 1f;
+    public float B { get; set; } = 1f;
+    public float Age { get; set; }
+    public float MaxAge { get; set; } = 1.05f;
+    public bool IsCrit { get; set; }
+    public bool IsPlayerHit { get; set; }
+}
+
 public sealed class MoonExtractorState
 {
     public string MoonId { get; set; } = "";
@@ -378,6 +393,11 @@ public sealed class GameState
     public List<SpaceEntity> Entities { get; set; } = new();
     public List<ActiveBeamVfx> Beams { get; set; } = new();
     public List<ExplosionVfx> Explosions { get; set; } = new();
+    public List<FloatingTextVfx> FloatingTexts { get; set; } = new();
+    public float CameraShakeIntensity { get; set; }
+    public int HitSfxCount { get; set; }
+    public int CritSfxCount { get; set; }
+    public int MineSfxCount { get; set; }
 
     // Inventory
     public Dictionary<OreType, int> OreHold { get; set; } = new();

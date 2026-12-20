@@ -35,6 +35,9 @@ public sealed class VoidforgeWindow : GameWindow
     private string _gpuName = "GPU";
     private FlightMode _prevFlightMode = FlightMode.Idle;
     private int _prevExplosionCount;
+    private int _prevHitSfxCount;
+    private int _prevCritSfxCount;
+    private int _prevMineSfxCount;
     private IntPtr _hIconBig;
     private IntPtr _hIconSmall;
 
@@ -313,6 +316,18 @@ public sealed class VoidforgeWindow : GameWindow
             _sound.PlayExplosion(0.92f + Random.Shared.NextSingle() * 0.2f);
         _prevExplosionCount = s.Explosions.Count;
 
+        if (s.CritSfxCount > _prevCritSfxCount)
+            _sound.PlayHit(true, 0.96f + Random.Shared.NextSingle() * 0.12f);
+        _prevCritSfxCount = s.CritSfxCount;
+
+        if (s.HitSfxCount > _prevHitSfxCount)
+            _sound.PlayHit(false, 0.92f + Random.Shared.NextSingle() * 0.16f);
+        _prevHitSfxCount = s.HitSfxCount;
+
+        if (s.MineSfxCount > _prevMineSfxCount)
+            _sound.PlayMineChime(0.94f + Random.Shared.NextSingle() * 0.12f);
+        _prevMineSfxCount = s.MineSfxCount;
+
         HandleCameraAndPicking();
     }
 
@@ -520,7 +535,7 @@ public sealed class VoidforgeWindow : GameWindow
         if (_imgui != null)
         {
             _imgui.Update(this, dt);
-            _hud.Draw(FramebufferSize.X, FramebufferSize.Y, _imgui.DpiScale, _renderer.ProjectedEntities, _fpsSmoothed, _gpuName);
+            _hud.Draw(FramebufferSize.X, FramebufferSize.Y, _imgui.DpiScale, _renderer.ProjectedEntities, _fpsSmoothed, _gpuName, _renderer.ProjectedFloatingTexts);
             _imgui.Render();
         }
 

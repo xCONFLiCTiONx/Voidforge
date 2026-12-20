@@ -796,7 +796,12 @@ class GameEngine(private val saveManager: SaveStorage) {
                 val age = ex.age + dt
                 if (age >= ex.maxAge) null else ex.copy(age = age)
             }
-            s = s.copy(beams = nextBeams, explosions = nextExplosions)
+            val nextFloatingTexts = s.floatingTexts.mapNotNull { ft ->
+                val age = ft.age + dt
+                if (age >= ft.maxAge) null else ft.copy(age = age)
+            }
+            val nextShake = (s.cameraShakeIntensity - dt * 2.8f).coerceAtLeast(0f)
+            s = s.copy(beams = nextBeams, explosions = nextExplosions, floatingTexts = nextFloatingTexts, cameraShakeIntensity = nextShake)
 
             if (s.flightMode == FlightMode.DOCKED) return@updateAndGet s
 
@@ -1025,6 +1030,18 @@ class GameEngine(private val saveManager: SaveStorage) {
             val entities = s.entities.toMutableList()
             val beams = s.beams.toMutableList()
             val explosions = s.explosions.toMutableList()
+            val floatingTexts = s.floatingTexts.toMutableList()
+            var cameraShake = s.cameraShakeIntensity
+            fun addFloatText(x: Float, y: Float, z: Float, text: String, r: Float, g: Float, b: Float, isCrit: Boolean = false, isPlayerHit: Boolean = false, maxAge: Float = 1.05f) {
+                if (floatingTexts.size >= 24) floatingTexts.removeAt(0)
+                val jx = (Random.nextFloat() - 0.5f) * 1.1f
+                val jy = Random.nextFloat() * 0.6f
+                val jz = (Random.nextFloat() - 0.5f) * 1.1f
+                floatingTexts.add(FloatingTextVfx(x + jx, y + jy, z + jz, text, r, g, b, 0f, maxAge, isCrit, isPlayerHit))
+            }
+            fun addShake(amount: Float) {
+                cameraShake = max(cameraShake, amount).coerceAtMost(0.45f)
+            }
             val oreHold = s.oreHold.toMutableMap()
             val lootHold = s.lootHold.toMutableMap()
             var credits = s.credits
@@ -1146,10 +1163,19 @@ class GameEngine(private val saveManager: SaveStorage) {
                                     oreHold[rock.oreType] = (oreHold[rock.oreType] ?: 0) + minedUnits
                                     val actualM3 = minedUnits * rock.oreType.volumeM3
                                     wealth = wealth.copy(totalOreMinedM3 = wealth.totalOreMinedM3 + actualM3)
+                                    addFloatText(
+                                        rock.x, rock.y + rock.radius * 0.6f, rock.z,
+                                        "+$minedUnits ${rock.oreType.displayName}",
+                                        (rock.oreType.colorR + 0.25f).coerceAtMost(1f),
+                                        (rock.oreType.colorG + 0.25f).coerceAtMost(1f),
+                                        (rock.oreType.colorB + 0.25f).coerceAtMost(1f),
+                                        maxAge = 1.15f
+                                    )
                                     val idx = entities.indexOfFirst { it.id == rock.id }
                                     if (idx >= 0) {
                                         val rem = rock.remainingUnits - minedUnits
                                         if (rem <= 0) {
+                                            addShake(0.16f)
                                             entities.removeAt(idx)
                                             lockedIds.remove(rock.id)
                                             explosions.add(ExplosionVfx(rock.x, rock.y, rock.z, rock.radius * 1.4f, rock.oreType.colorR, rock.oreType.colorG, rock.oreType.colorB, 0f, 0.8f))
@@ -1192,7 +1218,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                                         ttl = 0.28f
                                     )
                                 )
-                                val killRes = applyDamageToRat(entities, rat.id, dmg, explosions, lockedIds)
+                                val killRes = applyDamageToRat(entities, rat.id, dmg, explosions, lockedIds, floatingTexts, ::addShake)
                                 if (killRes != null) {
                                     if (killRes.type == EntityType.WARP_BUBBLE) {
                                         logs = appendLog(logs, "Destroyed ${killRes.name}! Interdiction collapsed.", 0xFF22C55E)
@@ -1338,7 +1364,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                                 r = 0.22f, g = 0.85f, b = 0.95f, width = 1.2f, isMining = false, ttl = 0.25f
                             )
                         )
-                        val killRes = applyDamageToRat(entities, targetRat.id, dmg, explosions, lockedIds)
+                        val killRes = applyDamageToRat(entities, targetRat.id, dmg, explosions, lockedIds, floatingTexts, ::addShake)
                         if (killRes != null) {
                             if (killRes.type == EntityType.WARP_BUBBLE) {
                                 logs = appendLog(logs, "Drones destroyed ${killRes.name}! Interdiction collapsed.", 0xFF22C55E)
@@ -1573,6 +1599,8 @@ class GameEngine(private val saveManager: SaveStorage) {
                 entities = entities,
                 beams = beams,
                 explosions = explosions,
+                floatingTexts = floatingTexts,
+                cameraShakeIntensity = cameraShake,
                 oreHold = oreHold,
                 lootHold = lootHold,
                 lockedEntityIds = lockedIds,
@@ -1650,12 +1678,35 @@ class GameEngine(private val saveManager: SaveStorage) {
         ratId: String,
         dmg: Float,
         explosions: MutableList<ExplosionVfx>,
-        lockedIds: MutableList<String>
+        lockedIds: MutableList<String>,
+        floatingTexts: MutableList<FloatingTextVfx>? = null,
+        onShake: ((Float) -> Unit)? = null
     ): SpaceEntity? {
         val idx = entities.indexOfFirst { it.id == ratId }
         if (idx < 0) return null
         val rat = entities[idx]
-        var rem = dmg
+        val isCrit = !rat.isDreadnought && Random.nextFloat() < 0.12f
+        val effectiveDmg = if (isCrit) dmg * 1.55f else dmg
+        val shownDmg = effectiveDmg.toInt().coerceAtLeast(1)
+        if (floatingTexts != null) {
+            if (floatingTexts.size >= 24) floatingTexts.removeAt(0)
+            val jx = (Random.nextFloat() - 0.5f) * 1.1f
+            val jy = Random.nextFloat() * 0.6f
+            val jz = (Random.nextFloat() - 0.5f) * 1.1f
+            floatingTexts.add(
+                FloatingTextVfx(
+                    rat.x + jx, rat.y + rat.radius * 0.7f + jy, rat.z + jz,
+                    if (isCrit) "-$shownDmg!" else "-$shownDmg",
+                    if (isCrit) 0.98f else 0.92f,
+                    if (isCrit) 0.70f else 0.94f,
+                    if (isCrit) 0.25f else 0.96f,
+                    0f, if (isCrit) 1.15f else 0.92f, isCrit, false
+                )
+            )
+        }
+        if (isCrit) onShake?.invoke(0.07f)
+
+        var rem = effectiveDmg
         var sh = rat.shield
         var ar = rat.armor
         var hu = rat.hull
@@ -1672,9 +1723,14 @@ class GameEngine(private val saveManager: SaveStorage) {
             entities.removeAt(idx)
             lockedIds.remove(rat.id)
             if (rat.type == EntityType.WARP_BUBBLE) {
+                onShake?.invoke(0.22f)
                 explosions.add(ExplosionVfx(rat.x, rat.y, rat.z, rat.radius * 2.2f, 0.95f, 0.24f, 0.60f, 0f, 1.2f))
                 return rat
             } else {
+                val isBossKill = rat.isDreadnought || rat.radius >= 2.4f || rat.shipShapeId == 5 ||
+                    rat.name.contains("Overlord") || rat.name.contains("Dreadnought") ||
+                    rat.name.contains("Leviathan") || rat.name.contains("Boss")
+                onShake?.invoke(if (isBossKill) 0.36f else 0.20f)
                 explosions.add(ExplosionVfx(rat.x, rat.y, rat.z, rat.radius * 2.5f, 1.0f, 0.55f, 0.15f, 0f, 1.1f))
                 // Spawn lootable wreck with rewarding Low-Sec & Null-Sec salvage (and Boss Jackpots!)
                 val isBoss = rat.isDreadnought || rat.radius >= 2.4f || rat.shipShapeId == 5 ||

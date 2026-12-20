@@ -116,6 +116,16 @@ data class ExplosionVfx(
     val maxAge: Float
 )
 
+data class FloatingTextVfx(
+    val x: Float, val y: Float, val z: Float,
+    val text: String,
+    val r: Float = 1f, val g: Float = 1f, val b: Float = 1f,
+    val age: Float = 0f,
+    val maxAge: Float = 1.05f,
+    val isCrit: Boolean = false,
+    val isPlayerHit: Boolean = false
+)
+
 data class MoonExtractorState(
     val moonId: String,
     val systemId: String,
@@ -274,6 +284,8 @@ data class GameState(
     val entities: List<SpaceEntity> = emptyList(),
     val beams: List<ActiveBeamVfx> = emptyList(),
     val explosions: List<ExplosionVfx> = emptyList(),
+    val floatingTexts: List<FloatingTextVfx> = emptyList(),
+    val cameraShakeIntensity: Float = 0f,
 
     // Inventory (Ore Hold on ship + Station Hangar)
     val oreHold: Map<OreType, Int> = emptyMap(),

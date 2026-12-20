@@ -66,7 +66,7 @@ public sealed class GameHud
         _sound = sound;
     }
 
-    public void Draw(int width, int height, float scale, IReadOnlyList<ProjectedEntity> projected, float fps, string gpuName)
+    public void Draw(int width, int height, float scale, IReadOnlyList<ProjectedEntity> projected, float fps, string gpuName, IReadOnlyList<ProjectedFloatingText>? floatingTexts = null)
     {
         if (width <= 0 || height <= 0) return;
         _hudTime += ImGui.GetIO().DeltaTime;
@@ -80,9 +80,13 @@ public sealed class GameHud
             return;
         }
 
-        // 1. 3D-Projected Tactical Target Brackets
+        // 1. 3D-Projected Tactical Target Brackets & Subtle Floating Combat/Mining Numbers
         if (s.FlightMode != FlightMode.Docked && s.ActiveOverlay == ActiveOverlay.None)
+        {
             DrawTacticalBrackets(s, projected, scale, _hudTime);
+            if (floatingTexts is { Count: > 0 })
+                DrawFloatingTexts(floatingTexts, scale);
+        }
 
         // 2. Top-Left System, Credits & NeoCom Bar
         DrawTopLeftBar(s, scale, width, height, fps, gpuName);
@@ -226,6 +230,32 @@ public sealed class GameHud
             if (ImGui.MenuItem("Stop Ship [Space]")) _engine.SetFlightMode(FlightMode.Idle);
             if (ImGui.MenuItem("Reset Camera [R]")) ResetCameraRequested?.Invoke();
             ImGui.EndPopup();
+        }
+    }
+
+    private static void DrawFloatingTexts(IReadOnlyList<ProjectedFloatingText> texts, float scale)
+    {
+        var dl = ImGui.GetBackgroundDrawList();
+        var font = ImGui.GetFont();
+        float baseFontSize = ImGui.GetFontSize();
+
+        foreach (var ft in texts)
+        {
+            float p = ft.Progress;
+            float easeOut = 1f - (1f - p) * (1f - p);
+            float alpha = p < 0.15f ? (p / 0.15f) : (1f - Math.Clamp((p - 0.35f) / 0.65f, 0f, 1f));
+            alpha *= 0.88f;
+            if (alpha <= 0.02f) continue;
+
+            float fontSize = baseFontSize * (ft.IsCrit ? 1.12f : 0.94f);
+            float rise = easeOut * (ft.IsCrit ? 34f : 26f) * scale;
+            var sz = font.CalcTextSizeA(fontSize, float.MaxValue, 0f, ft.Text);
+            var pos = new Vector2(ft.ScreenX - sz.X * 0.5f, ft.ScreenY - rise - sz.Y * 0.5f);
+
+            uint shadowCol = ImGui.ColorConvertFloat4ToU32(new Vector4(0.04f, 0.04f, 0.06f, alpha * 0.82f));
+            uint textCol = ImGui.ColorConvertFloat4ToU32(new Vector4(ft.R, ft.G, ft.B, alpha));
+            dl.AddText(font, fontSize, pos + new Vector2(1f, 1f), shadowCol, ft.Text);
+            dl.AddText(font, fontSize, pos, textCol, ft.Text);
         }
     }
 
