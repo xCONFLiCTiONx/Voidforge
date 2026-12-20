@@ -126,6 +126,16 @@ data class FloatingTextVfx(
     val isPlayerHit: Boolean = false
 )
 
+data class MissileVfx(
+    val startX: Float, val startY: Float, val startZ: Float,
+    val ctrlX: Float, val ctrlY: Float, val ctrlZ: Float,
+    val endX: Float, val endY: Float, val endZ: Float,
+    val targetEntityId: String? = null,
+    val age: Float = 0f,
+    val flightDuration: Float = 0.65f,
+    val r: Float = 1.0f, val g: Float = 0.56f, val b: Float = 0.16f
+)
+
 data class MoonExtractorState(
     val moonId: String,
     val systemId: String,
@@ -285,6 +295,7 @@ data class GameState(
     val beams: List<ActiveBeamVfx> = emptyList(),
     val explosions: List<ExplosionVfx> = emptyList(),
     val floatingTexts: List<FloatingTextVfx> = emptyList(),
+    val missiles: List<MissileVfx> = emptyList(),
     val cameraShakeIntensity: Float = 0f,
 
     // Inventory (Ore Hold on ship + Station Hangar)

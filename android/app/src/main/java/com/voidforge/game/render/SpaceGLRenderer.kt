@@ -425,6 +425,7 @@ class SpaceGLRenderer(
         val sceneQuiet = state.flightMode == FlightMode.IDLE &&
             state.beams.isEmpty() &&
             state.explosions.isEmpty() &&
+            state.missiles.isEmpty() &&
             state.scanWaveProgress < 0f &&
             camIdle
 
@@ -1013,8 +1014,46 @@ class SpaceGLRenderer(
                     bx1, by1, bz1,
                     bx2, by2, bz2,
                     b.r, b.g, b.b,
-                    halfWidth = if (b.isMining) 0.15f else 0.11f,
+                    halfWidth = if (b.isMining) 0.15f else (b.width * 0.08f).coerceIn(0.06f, 0.42f),
                     timeSec = timeSec,
+                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                )
+            }
+
+            // 6c2. Guided Missile Salvos with Curving Exhaust Trails
+            for (ms in state.missiles) {
+                val tHead = (ms.age / ms.flightDuration.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
+                val tTail = (tHead - 0.36f).coerceAtLeast(0f)
+                val segs = 5
+                var u0 = 1f - tTail
+                var px = u0 * u0 * ms.startX + 2f * u0 * tTail * ms.ctrlX + tTail * tTail * ms.endX
+                var py = u0 * u0 * ms.startY + 2f * u0 * tTail * ms.ctrlY + tTail * tTail * ms.endY
+                var pz = u0 * u0 * ms.startZ + 2f * u0 * tTail * ms.ctrlZ + tTail * tTail * ms.endZ
+                for (k in 1..segs) {
+                    val frac = k / segs.toFloat()
+                    val tk = tTail + (tHead - tTail) * frac
+                    val uk = 1f - tk
+                    val cx = uk * uk * ms.startX + 2f * uk * tk * ms.ctrlX + tk * tk * ms.endX
+                    val cy = uk * uk * ms.startY + 2f * uk * tk * ms.ctrlY + tk * tk * ms.endY
+                    val cz = uk * uk * ms.startZ + 2f * uk * tk * ms.ctrlZ + tk * tk * ms.endZ
+                    val hw = 0.04f + frac * 0.09f
+                    drawBillboardBeam(
+                        px, py, pz, cx, cy, cz,
+                        ms.r * (0.45f + 0.55f * frac),
+                        ms.g * (0.45f + 0.55f * frac),
+                        ms.b * (0.45f + 0.55f * frac),
+                        halfWidth = hw,
+                        timeSec = timeSec,
+                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                    )
+                    px = cx; py = cy; pz = cz
+                }
+                drawFxMesh(
+                    mesh = sphereMesh,
+                    x = px, y = py, z = pz,
+                    scaleX = 0.22f, scaleY = 0.22f, scaleZ = 0.22f,
+                    r = 1.0f, g = 0.92f, b = 0.72f,
+                    alpha = 0.95f, mode = 0, timeSec = timeSec,
                     eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
                 )
             }

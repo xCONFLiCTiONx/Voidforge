@@ -800,8 +800,28 @@ class GameEngine(private val saveManager: SaveStorage) {
                 val age = ft.age + dt
                 if (age >= ft.maxAge) null else ft.copy(age = age)
             }
+            val impactExplosions = mutableListOf<ExplosionVfx>()
+            val nextMissiles = s.missiles.mapNotNull { ms ->
+                val age = ms.age + dt
+                val tgt = if (ms.targetEntityId != null) s.entities.firstOrNull { it.id == ms.targetEntityId } else null
+                val ex = tgt?.x ?: ms.endX
+                val ey = tgt?.y ?: ms.endY
+                val ez = tgt?.z ?: ms.endZ
+                if (age >= ms.flightDuration) {
+                    impactExplosions.add(ExplosionVfx(ex, ey, ez, 0.85f, ms.r, ms.g, ms.b, 0f, 0.34f))
+                    null
+                } else {
+                    ms.copy(endX = ex, endY = ey, endZ = ez, age = age)
+                }
+            }
             val nextShake = (s.cameraShakeIntensity - dt * 2.8f).coerceAtLeast(0f)
-            s = s.copy(beams = nextBeams, explosions = nextExplosions, floatingTexts = nextFloatingTexts, cameraShakeIntensity = nextShake)
+            s = s.copy(
+                beams = nextBeams,
+                explosions = if (impactExplosions.isEmpty()) nextExplosions else nextExplosions + impactExplosions,
+                floatingTexts = nextFloatingTexts,
+                missiles = nextMissiles,
+                cameraShakeIntensity = nextShake
+            )
 
             if (s.flightMode == FlightMode.DOCKED) return@updateAndGet s
 
@@ -1031,6 +1051,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             val beams = s.beams.toMutableList()
             val explosions = s.explosions.toMutableList()
             val floatingTexts = s.floatingTexts.toMutableList()
+            val missiles = s.missiles.toMutableList()
             var cameraShake = s.cameraShakeIntensity
             fun addFloatText(x: Float, y: Float, z: Float, text: String, r: Float, g: Float, b: Float, isCrit: Boolean = false, isPlayerHit: Boolean = false, maxAge: Float = 1.05f) {
                 if (floatingTexts.size >= 24) floatingTexts.removeAt(0)
@@ -1205,19 +1226,60 @@ class GameEngine(private val saveManager: SaveStorage) {
                                 val rangeFactor = if (distKm <= def.rangeKm) 1f else (def.rangeKm / distKm).coerceIn(0.25f, 1f)
                                 val shipBonus = 1f + s.activeShip.combatBonusPct / 100f
                                 val dmg = def.powerValue * shipBonus * gunnerySkillMult * passiveWeaponMult * rangeFactor
-                                beams.add(
-                                    ActiveBeamVfx(
-                                        id = "wpn_${modState.slotIndex}_${tickCounter}",
-                                        fromX = shipX, fromY = shipY, fromZ = shipZ,
-                                        toX = rat.x, toY = rat.y, toZ = rat.z,
-                                        r = if (def.category == ModuleCategory.MISSILE) 1.0f else 0.96f,
-                                        g = if (def.category == ModuleCategory.MISSILE) 0.55f else 0.25f,
-                                        b = if (def.category == ModuleCategory.MISSILE) 0.15f else 0.20f,
-                                        width = if (def.category == ModuleCategory.MISSILE) 2.2f else 1.5f,
-                                        isMining = false,
-                                        ttl = 0.28f
+                                if (def.category == ModuleCategory.MISSILE) {
+                                    val midX = (shipX + rat.x) * 0.5f
+                                    val midY = (shipY + rat.y) * 0.5f
+                                    val midZ = (shipZ + rat.z) * 0.5f
+                                    val dx = rat.x - shipX
+                                    val dz = rat.z - shipZ
+                                    val len = hypot(dx, dz).coerceAtLeast(0.1f)
+                                    val perpX = -dz / len
+                                    val perpZ = dx / len
+                                    val spread = (len * 0.24f).coerceIn(1.8f, 6.5f)
+                                    for (k in 0 until 3) {
+                                        val side = if (k == 0) -1f else if (k == 1) 1f else 0f
+                                        val arcY = if (k == 2) spread * 0.72f else spread * 0.32f
+                                        if (missiles.size >= 36) missiles.removeAt(0)
+                                        missiles.add(
+                                            MissileVfx(
+                                                startX = shipX + perpX * side * 0.45f,
+                                                startY = shipY + (if (k == 2) 0.35f else 0f),
+                                                startZ = shipZ + perpZ * side * 0.45f,
+                                                ctrlX = midX + perpX * side * spread,
+                                                ctrlY = midY + arcY,
+                                                ctrlZ = midZ + perpZ * side * spread,
+                                                endX = rat.x, endY = rat.y, endZ = rat.z,
+                                                targetEntityId = rat.id,
+                                                age = 0f,
+                                                flightDuration = 0.54f + k * 0.09f,
+                                                r = 1.0f, g = 0.56f, b = 0.16f
+                                            )
+                                        )
+                                    }
+                                } else {
+                                    val (br, bg, bb, bw, bttl) = when (def.id) {
+                                        "rail_mk2" -> floatArrayOf(0.45f, 0.88f, 1.0f, 0.9f, 0.22f)
+                                        "tachyon_mk3" -> floatArrayOf(0.86f, 0.36f, 1.0f, 2.6f, 0.56f)
+                                        "capital_siege_mk1" -> floatArrayOf(1.0f, 0.40f, 0.08f, 4.8f, 0.72f)
+                                        else -> floatArrayOf(1.0f, 0.28f, 0.18f, 1.5f, 0.28f)
+                                    }
+                                    beams.add(
+                                        ActiveBeamVfx(
+                                            id = "wpn_${modState.slotIndex}_${tickCounter}",
+                                            fromX = shipX, fromY = shipY, fromZ = shipZ,
+                                            toX = rat.x, toY = rat.y, toZ = rat.z,
+                                            r = br, g = bg, b = bb,
+                                            width = bw,
+                                            isMining = false,
+                                            ttl = bttl
+                                        )
                                     )
-                                )
+                                    if (def.id == "rail_mk2") {
+                                        explosions.add(ExplosionVfx(rat.x, rat.y, rat.z, 0.55f, 0.55f, 0.92f, 1.0f, 0f, 0.20f))
+                                    } else if (def.id == "capital_siege_mk1") {
+                                        addShake(0.12f)
+                                    }
+                                }
                                 val killRes = applyDamageToRat(entities, rat.id, dmg, explosions, lockedIds, floatingTexts, ::addShake)
                                 if (killRes != null) {
                                     if (killRes.type == EntityType.WARP_BUBBLE) {
@@ -1600,6 +1662,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 beams = beams,
                 explosions = explosions,
                 floatingTexts = floatingTexts,
+                missiles = missiles,
                 cameraShakeIntensity = cameraShake,
                 oreHold = oreHold,
                 lootHold = lootHold,

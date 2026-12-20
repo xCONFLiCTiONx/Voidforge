@@ -192,6 +192,25 @@ public sealed class FloatingTextVfx
     public bool IsPlayerHit { get; set; }
 }
 
+public sealed class MissileVfx
+{
+    public float StartX { get; set; }
+    public float StartY { get; set; }
+    public float StartZ { get; set; }
+    public float CtrlX { get; set; }
+    public float CtrlY { get; set; }
+    public float CtrlZ { get; set; }
+    public float EndX { get; set; }
+    public float EndY { get; set; }
+    public float EndZ { get; set; }
+    public string? TargetEntityId { get; set; }
+    public float Age { get; set; }
+    public float FlightDuration { get; set; } = 0.65f;
+    public float R { get; set; } = 1.0f;
+    public float G { get; set; } = 0.56f;
+    public float B { get; set; } = 0.16f;
+}
+
 public sealed class MoonExtractorState
 {
     public string MoonId { get; set; } = "";
@@ -394,6 +413,7 @@ public sealed class GameState
     public List<ActiveBeamVfx> Beams { get; set; } = new();
     public List<ExplosionVfx> Explosions { get; set; } = new();
     public List<FloatingTextVfx> FloatingTexts { get; set; } = new();
+    public List<MissileVfx> Missiles { get; set; } = new();
     public float CameraShakeIntensity { get; set; }
     public int HitSfxCount { get; set; }
     public int CritSfxCount { get; set; }

@@ -777,6 +777,31 @@ public sealed class SpaceRenderer : IDisposable
                 b.Width, new Vector4(b.R, b.G, b.B, Math.Clamp(b.Ttl * 2.5f, 0.35f, 0.95f)));
         }
 
+        // Guided Missile Salvos with Curving Exhaust Trails
+        foreach (var ms in s.Missiles)
+        {
+            float tHead = Math.Clamp(ms.Age / Math.Max(0.05f, ms.FlightDuration), 0f, 1f);
+            float tTail = Math.Max(0f, tHead - 0.36f);
+            var p0 = new Vector3(ms.StartX, ms.StartY, ms.StartZ);
+            var p1 = new Vector3(ms.CtrlX, ms.CtrlY, ms.CtrlZ);
+            var p2 = new Vector3(ms.EndX, ms.EndY, ms.EndZ);
+            const int segs = 5;
+            Vector3 prev = EvalQuadBezier(p0, p1, p2, tTail);
+            for (int k = 1; k <= segs; k++)
+            {
+                float frac = k / (float)segs;
+                float tk = tTail + (tHead - tTail) * frac;
+                Vector3 cur = EvalQuadBezier(p0, p1, p2, tk);
+                float segAlpha = frac * frac * 0.85f;
+                float segWidth = 0.05f + frac * 0.13f;
+                DrawVolumetricBeam(prev, cur, segWidth, new Vector4(ms.R, ms.G, ms.B, segAlpha));
+                prev = cur;
+            }
+            // Bright warhead core at missile tip
+            var tipModel = Matrix4.CreateScale(0.24f) * Matrix4.CreateTranslation(prev);
+            DrawFx(_sphereMesh, tipModel, new Vector4(1.0f, 0.92f, 0.72f, 0.95f), 2f, additive: true);
+        }
+
         // Explosions
         foreach (var ex in s.Explosions)
         {
@@ -789,6 +814,12 @@ public sealed class SpaceRenderer : IDisposable
 
         // 3D GPU Particles (mining sparks, glowing ore shards, engine exhaust trails, explosion embers)
         _particles.Render(_particleProg, ref _viewProj);
+    }
+
+    private static Vector3 EvalQuadBezier(Vector3 p0, Vector3 p1, Vector3 p2, float t)
+    {
+        float u = 1f - t;
+        return u * u * p0 + 2f * u * t * p1 + t * t * p2;
     }
 
     private void DrawTacticalRing(Vector3 center, float radius, Vector4 color, float lineWidth)

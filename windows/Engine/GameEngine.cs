@@ -904,6 +904,29 @@ public sealed class GameEngine
                 s.FloatingTexts[i].Age += dt;
                 if (s.FloatingTexts[i].Age >= s.FloatingTexts[i].MaxAge) s.FloatingTexts.RemoveAt(i);
             }
+            for (int i = s.Missiles.Count - 1; i >= 0; i--)
+            {
+                var ms = s.Missiles[i];
+                ms.Age += dt;
+                if (ms.TargetEntityId != null)
+                {
+                    var tgt = s.Entities.Find(e => e.Id == ms.TargetEntityId);
+                    if (tgt != null)
+                    {
+                        ms.EndX = tgt.X; ms.EndY = tgt.Y; ms.EndZ = tgt.Z;
+                    }
+                }
+                if (ms.Age >= ms.FlightDuration)
+                {
+                    s.Explosions.Add(new ExplosionVfx
+                    {
+                        X = ms.EndX, Y = ms.EndY, Z = ms.EndZ,
+                        Radius = 0.85f, R = ms.R, G = ms.G, B = ms.B,
+                        Age = 0f, MaxAge = 0.34f
+                    });
+                    s.Missiles.RemoveAt(i);
+                }
+            }
             foreach (var e in s.Entities)
             {
                 if (e.HitFlash > 0f) e.HitFlash = Math.Max(0f, e.HitFlash - dt * 3.0f);
@@ -1457,12 +1480,58 @@ public sealed class GameEngine
                     if (effectiveDist > def.RangeKm + 6f) break;
 
                     float dmg = def.PowerValue * gunnerySkill * (1f + s.ActiveShip.CombatBonusPct / 100f) * dmgBonus;
-                    bool isMissile = def.Category == ModuleCategory.Missile;
-                    UpsertBeam(s, $"wpn_{m.SlotIndex}", s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z,
-                        isMissile ? 1.0f : 1.0f,
-                        isMissile ? 0.55f : 0.25f,
-                        isMissile ? 0.15f : 0.22f,
-                        isMissile ? 0.28f : 0.22f, false, 0.42f);
+                    if (def.Category == ModuleCategory.Missile)
+                    {
+                        // Launch a 3-missile curving salvo with staggered arcs
+                        float midX = (s.ShipX + rat.X) * 0.5f;
+                        float midY = (s.ShipY + rat.Y) * 0.5f;
+                        float midZ = (s.ShipZ + rat.Z) * 0.5f;
+                        float dx = rat.X - s.ShipX, dz = rat.Z - s.ShipZ;
+                        float len = MathF.Max(0.1f, MathF.Sqrt(dx * dx + dz * dz));
+                        float perpX = -dz / len, perpZ = dx / len;
+                        float spread = Math.Clamp(len * 0.24f, 1.8f, 6.5f);
+
+                        for (int k = 0; k < 3; k++)
+                        {
+                            float side = k == 0 ? -1f : (k == 1 ? 1f : 0f);
+                            float arcY = k == 2 ? spread * 0.72f : spread * 0.32f;
+                            if (s.Missiles.Count >= 36) s.Missiles.RemoveAt(0);
+                            s.Missiles.Add(new MissileVfx
+                            {
+                                StartX = s.ShipX + perpX * side * 0.45f,
+                                StartY = s.ShipY + (k == 2 ? 0.35f : 0f),
+                                StartZ = s.ShipZ + perpZ * side * 0.45f,
+                                CtrlX = midX + perpX * side * spread,
+                                CtrlY = midY + arcY,
+                                CtrlZ = midZ + perpZ * side * spread,
+                                EndX = rat.X, EndY = rat.Y, EndZ = rat.Z,
+                                TargetEntityId = rat.Id,
+                                Age = 0f,
+                                FlightDuration = 0.54f + k * 0.09f,
+                                R = 1.0f, G = 0.56f, B = 0.16f
+                            });
+                        }
+                    }
+                    else
+                    {
+                        // Distinct turret VFX per weapon class (Pulse Laser, Railgun, Tachyon, Capital Lance)
+                        var (r, g, b, w, ttl) = def.Id switch
+                        {
+                            "rail_mk2" => (0.45f, 0.88f, 1.0f, 0.13f, 0.22f),
+                            "tachyon_mk3" => (0.86f, 0.36f, 1.0f, 0.34f, 0.56f),
+                            "capital_siege_mk1" => (1.0f, 0.40f, 0.08f, 0.62f, 0.72f),
+                            _ => (1.0f, 0.28f, 0.18f, 0.20f, 0.28f) // Pulse laser default
+                        };
+                        UpsertBeam(s, $"wpn_{m.SlotIndex}", s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z, r, g, b, w, false, ttl);
+                        if (def.Id == "rail_mk2")
+                        {
+                            s.Explosions.Add(new ExplosionVfx { X = rat.X, Y = rat.Y, Z = rat.Z, Radius = 0.55f, R = 0.55f, G = 0.92f, B = 1.0f, Age = 0f, MaxAge = 0.20f });
+                        }
+                        else if (def.Id == "capital_siege_mk1")
+                        {
+                            AddCameraShake(s, 0.12f);
+                        }
+                    }
                     ApplyDamageToRat(s, rat, dmg);
                     break;
                 }
