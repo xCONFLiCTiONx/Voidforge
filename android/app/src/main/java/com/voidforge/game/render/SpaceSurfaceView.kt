@@ -27,6 +27,8 @@ class SpaceSurfaceView(
     private var prevX = 0f
     private var prevY = 0f
     private var downTimeMs = 0L
+    private var isWheelSwipeGesture = false
+    private var lastScrollEventMs = 0L
     private var isScaling = false
 
     private val scaleDetector = ScaleGestureDetector(
@@ -93,11 +95,10 @@ class SpaceSurfaceView(
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-        val isPointer = event.isFromSource(InputDevice.SOURCE_CLASS_POINTER) ||
-            event.isFromSource(InputDevice.SOURCE_MOUSE)
-        if (event.actionMasked == MotionEvent.ACTION_SCROLL && isPointer) {
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
             val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
             if (vScroll != 0f) {
+                lastScrollEventMs = System.currentTimeMillis()
                 zoomCameraByStep(vScroll)
                 return true
             }
@@ -107,27 +108,38 @@ class SpaceSurfaceView(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        val now = System.currentTimeMillis()
         val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (vScroll != 0f) {
+            lastScrollEventMs = now
             zoomCameraByStep(vScroll)
             return true
         }
 
         if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
+            lastScrollEventMs = now
             val v = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
             zoomCameraByStep(if (v != 0f) v else 1.0f)
+            return true
+        }
+
+        // Ignore synthetic touch events emitted immediately after a real mouse scroll event
+        if (now - lastScrollEventMs < 150L) {
             return true
         }
 
         scaleDetector.onTouchEvent(event)
         gestureDetector.onTouchEvent(event)
 
-        val now = System.currentTimeMillis()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 prevX = event.x
                 prevY = event.y
                 downTimeMs = now
+                isWheelSwipeGesture = false
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                isWheelSwipeGesture = false
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!isScaling && event.pointerCount == 1) {
@@ -135,15 +147,20 @@ class SpaceSurfaceView(
                     val dy = event.y - prevY
                     val dt = now - downTimeMs
 
-                    // Detect emulator simulated mouse wheel strokes:
-                    // Short burst gesture (< 45ms since DOWN) with large vertical jump (abs(dy) > 16f) and small horizontal movement
-                    val isEmulatorWheelSwipe = dt < 45L && abs(dy) > 16f && abs(dx) < 12f
-                    if (isEmulatorWheelSwipe) {
-                        // Convert simulated vertical swipe to zoom in/out instead of changing pitch!
-                        // dy < 0 (swipe up) -> Zoom IN
-                        // dy > 0 (swipe down) -> Zoom OUT
-                        val wheelStep = if (dy < 0f) 1.2f else -1.2f
-                        zoomCameraByStep(wheelStep)
+                    // Detect emulator/desktop mouse wheel strokes:
+                    // 1. Mouse tool with no button held down (buttonState == 0)
+                    // 2. Or a fast vertical burst (dt < 120ms, abs(dy) > 10f, abs(dx) < 8f)
+                    // Once latched, ALL remaining MOVE events in this gesture ONLY zoom and never tilt pitch.
+                    val isUnpressedMouseWheel = event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE && event.buttonState == 0
+                    if (!isWheelSwipeGesture && (isUnpressedMouseWheel || (dt < 120L && abs(dy) > 10f && abs(dx) < 8f))) {
+                        isWheelSwipeGesture = true
+                    }
+
+                    if (isWheelSwipeGesture) {
+                        if (abs(dy) > 1f) {
+                            val wheelStep = (-dy / 40f).coerceIn(-1.6f, 1.6f)
+                            zoomCameraByStep(wheelStep)
+                        }
                         prevX = event.x
                         prevY = event.y
                         return true

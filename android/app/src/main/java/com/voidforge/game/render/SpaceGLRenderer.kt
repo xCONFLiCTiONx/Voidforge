@@ -38,11 +38,11 @@ class SpaceGLRenderer(
 
     @Volatile var targetYaw: Float = 0.72f
     @Volatile var targetPitch: Float = 0.22f
-    @Volatile var targetDist: Float = 9.5f
+    @Volatile var targetDist: Float = 28.0f
 
     private var cameraYaw: Float = 0.72f
     private var cameraPitch: Float = 0.22f
-    private var cameraDist: Float = 9.5f
+    private var cameraDist: Float = 28.0f
 
     @Volatile var projectedEntities: List<ProjectedEntity> = emptyList()
     @Volatile var projectedFloatingTexts: List<ProjectedFloatingText> = emptyList()
@@ -524,7 +524,7 @@ class SpaceGLRenderer(
         } else {
             cameraYaw += (targetYaw - cameraYaw) * damp
             cameraPitch += (targetPitch.coerceIn(-1.15f, 1.25f) - cameraPitch) * damp
-            cameraDist += (targetDist.coerceIn(5.0f, 38f) - cameraDist) * damp
+            cameraDist += (targetDist.coerceIn(5.0f, 48f) - cameraDist) * damp
         }
 
         val warpShake = if (isWarping || isJumping) (sin(timeSec * 42f) * 0.045f) else 0f

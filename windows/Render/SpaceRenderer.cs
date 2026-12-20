@@ -50,8 +50,8 @@ public sealed class SpaceRenderer : IDisposable
     // Smooth Damped Orbit Camera
     public float CamYaw { get; set; } = 0.52f;
     public float CamPitch { get; set; } = 0.30f;
-    public float CamDistance { get; set; } = 16.5f;
-    private float _targetYaw = 0.52f, _targetPitch = 0.30f, _targetDist = 16.5f;
+    public float CamDistance { get; set; } = 34.0f;
+    private float _targetYaw = 0.52f, _targetPitch = 0.30f, _targetDist = 34.0f;
 
     private Matrix4 _view = Matrix4.Identity;
     private Matrix4 _proj = Matrix4.Identity;
@@ -216,7 +216,7 @@ public sealed class SpaceRenderer : IDisposable
     {
         _targetYaw = 0.52f;
         _targetPitch = 0.30f;
-        _targetDist = 16.5f;
+        _targetDist = 34.0f;
     }
 
     public string? PickEntityAtScreen(float mouseX, float mouseY, GameState s)
