@@ -422,6 +422,9 @@ public sealed class GameState
     public Dictionary<MineralType, int> HangarMinerals { get; set; } = new();
     public Dictionary<MoonOreType, int> HangarMoonOres { get; set; } = new();
     public Dictionary<LootItemType, int> HangarLoot { get; set; } = new();
+    public Dictionary<string, StationHangarStorage> StationHangars { get; set; } = new();
+    public Dictionary<MineralType, int> MineralHold { get; set; } = new();
+    [System.Text.Json.Serialization.JsonIgnore] public bool JumpPortalMapMode { get; set; }
 
     // Progression
     public Dictionary<SkillType, int> SkillLevels { get; set; } =
@@ -583,4 +586,24 @@ public sealed class GameState
             5_000_000L + (c.HasOutpost ? 12_000_000L : 0L) + (c.OreUpgradeLevel + c.AnomalyUpgradeLevel + c.DefenseLevel) * 4_000_000L);
         return Credits + EstimateCargoValue() + EstimateHangarValue() + shipsVal + extractorsVal + sovVal;
     }
+}
+
+public sealed class StationHangarStorage
+{
+    public Dictionary<OreType, int> Ores { get; set; } = new();
+    public Dictionary<MineralType, int> Minerals { get; set; } = new();
+    public Dictionary<MoonOreType, int> MoonOres { get; set; } = new();
+    public Dictionary<LootItemType, int> Loot { get; set; } = new();
+
+    public bool IsEmpty() =>
+        !Ores.Values.Any(v => v > 0) &&
+        !Minerals.Values.Any(v => v > 0) &&
+        !MoonOres.Values.Any(v => v > 0) &&
+        !Loot.Values.Any(v => v > 0);
+
+    public long EstimateValue() =>
+        Ores.Sum(kv => ResourceCatalog.Ore(kv.Key).BasePrice * kv.Value) +
+        Minerals.Sum(kv => ResourceCatalog.Mineral(kv.Key).BasePrice * kv.Value) +
+        MoonOres.Sum(kv => ResourceCatalog.MoonOre(kv.Key).BasePrice * kv.Value) +
+        Loot.Sum(kv => ResourceCatalog.Loot(kv.Key).BasePrice * kv.Value);
 }

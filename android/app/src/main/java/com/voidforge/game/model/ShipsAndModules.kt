@@ -34,7 +34,8 @@ enum class ModuleCategory {
     WEAPON_UPGRADE,
     WARP_STABILIZER,
     SECTOR_CLAIM_LINK,
-    RIFT_DRIVE
+    RIFT_DRIVE,
+    JUMP_PORTAL_DRIVE
 }
 
 data class ModuleDef(
@@ -188,6 +189,11 @@ object GameCatalog {
             price = 18_000_000L, cycleSeconds = 0f, capCost = 0f, rangeKm = 0f, powerValue = 1f,
             description = "Opens a portal into Alien Space for massive Xenocrystal and XenoCore rewards. Going AFK guarantees ship loss."
         ),
+        ModuleDef(
+            "jump_portal_mk1", "Singularity Jump Portal", "PORTAL", ModuleSlotType.MID, ModuleCategory.JUMP_PORTAL_DRIVE,
+            price = 2_500_000L, cycleSeconds = 0f, capCost = 0f, rangeKm = 0f, powerValue = 1f,
+            description = "Freighter-only singularity drive. Activate outside a Starport to open a black hole directly to any system's Starport tether."
+        ),
 
         // Low Slots
         ModuleDef(
@@ -293,10 +299,10 @@ object GameCatalog {
         ShipDef(
             id = "hauler_mammoth", name = "Titan Freighter", shipClass = ShipClass.HAULER,
             price = 6_500_000L, maxShield = 2_400f, maxArmor = 2_100f, maxHull = 2_600f,
-            maxCap = 540f, capRechargeSec = 36f, maxSpeedMs = 190f, warpSpeedAu = 3.8f,
-            oreHoldM3 = 36_000.0, maxTargets = 2, highSlots = 1, midSlots = 3, lowSlots = 3,
-            droneBandwidth = 2, hullShapeId = 7,
-            defaultModules = listOf("miner_mk1", "shield_mk2", "ab_mk1", "cap_mk1"),
+            maxCap = 540f, capRechargeSec = 36f, maxSpeedMs = 0f, warpSpeedAu = 0f,
+            oreHoldM3 = 10_000_000.0, maxTargets = 2, highSlots = 1, midSlots = 3, lowSlots = 3,
+            droneBandwidth = 0, hullShapeId = 7,
+            defaultModules = listOf("jump_portal_mk1", "shield_mk2"),
             mineralBuildCost = mapOf(MineralType.FERRITE to 210_000, MineralType.PYROCLITE to 50_000, MineralType.CORUNDUM to 13_500, MineralType.CRYOLITE to 4_000),
             description = "Massive 36,000 m³ industrial ore & moon-chunk freighter.",
             alignTimeSec = 4.8f, baseWarpStability = 0, requiredPilotingSkill = SkillType.INDUSTRIAL_PILOTING

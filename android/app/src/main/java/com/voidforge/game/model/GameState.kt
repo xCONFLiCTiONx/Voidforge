@@ -306,6 +306,9 @@ data class GameState(
     val hangarMinerals: Map<MineralType, Int> = emptyMap(),
     val hangarMoonOres: Map<MoonOreType, Int> = emptyMap(),
     val hangarLoot: Map<LootItemType, Int> = emptyMap(),
+    val stationHangars: Map<String, StationHangarStorage> = emptyMap(),
+    val mineralHold: Map<MineralType, Int> = emptyMap(),
+    val jumpPortalMapMode: Boolean = false,
 
     // Progression
     val skillLevels: Map<SkillType, Int> = SkillType.entries.associateWith { 1 },
@@ -469,4 +472,23 @@ data class GameState(
         }
         return credits + estimateCargoValue() + estimateHangarValue() + shipsVal + extractorsVal + sovVal
     }
+}
+
+data class StationHangarStorage(
+    val ores: Map<OreType, Int> = emptyMap(),
+    val minerals: Map<MineralType, Int> = emptyMap(),
+    val moonOres: Map<MoonOreType, Int> = emptyMap(),
+    val loot: Map<LootItemType, Int> = emptyMap()
+) {
+    fun isEmpty(): Boolean =
+        ores.values.none { it > 0 } &&
+        minerals.values.none { it > 0 } &&
+        moonOres.values.none { it > 0 } &&
+        loot.values.none { it > 0 }
+
+    fun estimateValue(): Long =
+        ores.entries.sumOf { (o, q) -> o.basePrice * q } +
+        minerals.entries.sumOf { (m, q) -> m.basePrice * q } +
+        moonOres.entries.sumOf { (m, q) -> m.basePrice * q } +
+        loot.entries.sumOf { (l, q) -> l.basePrice * q }
 }

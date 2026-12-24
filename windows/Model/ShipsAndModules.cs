@@ -39,7 +39,8 @@ public enum ModuleCategory
     WarpStabilizer,
     SectorClaimLink,
     AutoLoot,
-    RiftDrive
+    RiftDrive,
+    JumpPortalDrive
 }
 
 public sealed record ModuleDef(
@@ -201,6 +202,9 @@ public static class GameCatalog
         new("rift_drive_mk1", "Xenorift Dimensional Drive", "RIFT", ModuleSlotType.Mid, ModuleCategory.RiftDrive,
             18_000_000L, 0f, 0f, 0f, 1f, false,
             "Opens a portal into Alien Space for massive Xenocrystal and XenoCore rewards. Going AFK guarantees ship loss."),
+        new("jump_portal_mk1", "Singularity Jump Portal", "PORTAL", ModuleSlotType.Mid, ModuleCategory.JumpPortalDrive,
+            2_500_000L, 0f, 0f, 0f, 1f, false,
+            "Freighter-only singularity drive. Activate outside a Starport to open a black hole directly to any system's Starport tether."),
     };
 
     public static readonly IReadOnlyDictionary<string, ModuleDef> ModuleById =
@@ -245,8 +249,8 @@ public static class GameCatalog
             "Heavy gunship destroyer that shreds frigate and destroyer pirate fleets.", 2.8f, 0),
 
         new("hauler_mammoth", "Titan Freighter", ShipClass.Hauler, 6_500_000L,
-            2_400f, 2_100f, 2_600f, 540f, 36f, 190f, 3.8f, 36_000.0, 2, 1, 3, 3, 2, 0f, 0f, 0f, 7,
-            new[] { "miner_mk1", "shield_mk2", "ab_mk1", "cap_mk1" },
+            2_400f, 2_100f, 2_600f, 540f, 36f, 0f, 0f, 10_000_000.0, 2, 1, 3, 3, 0, 0f, 0f, 0f, 7,
+            new[] { "jump_portal_mk1", "shield_mk2" },
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 210_000, [MineralType.Pyroclite] = 50_000, [MineralType.Corundum] = 13_500, [MineralType.Cryolite] = 4_000 },
             "Massive 36,000 m3 industrial ore & moon-chunk freighter.", 4.8f, 0),
 

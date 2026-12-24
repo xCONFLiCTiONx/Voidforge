@@ -46,6 +46,7 @@ public sealed class GameEngine
         };
 
         State = HydrateShipAndSystem(baseState, warpToBeltOnFreshStart: isFresh);
+        InitStationHangars(State);
         if (!string.IsNullOrWhiteSpace(State.Settings.SyncServerUrl))
             State.SyncStatusText = $"Configured (rev #{State.SyncRevision})";
 
@@ -1317,6 +1318,18 @@ public sealed class GameEngine
         foreach (var m in s.Modules)
         {
             if (!m.Active || !GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def)) continue;
+            if (def.Category == ModuleCategory.JumpPortalDrive)
+            {
+                if (s.ActiveShip.ShipClass != ShipClass.Hauler)
+                {
+                    ShowToast("Singularity Jump Portal requires a Titan Freighter.");
+                    return;
+                }
+                s.JumpPortalMapMode = true;
+                s.ActiveOverlay = ActiveOverlay.StarMap;
+                ShowToast("SINGULARITY PORTAL ONLINE — Select any star system on the Star Map!");
+                return;
+            }
             if (def.CycleSeconds <= 0f) continue;
 
             // Continuous beam visual for active miners (Mining Lasers, Strip Miners & Ice Harvesters)
@@ -2104,6 +2117,11 @@ public sealed class GameEngine
             var s = State;
             if (s.FlightMode == FlightMode.Docked || s.FlightMode == FlightMode.Warping || s.FlightMode == FlightMode.Jumping)
                 return;
+            if (s.ActiveShip.ShipClass == ShipClass.Hauler && mode != FlightMode.Idle)
+            {
+                ShowToast("Titan Freighter has no sublight engines. Use Singularity Jump Portal!");
+                return;
+            }
             if (mode == FlightMode.Idle)
             {
                 s.FlightMode = FlightMode.Idle;
@@ -2265,6 +2283,18 @@ public sealed class GameEngine
             if (s.FlightMode == FlightMode.Docked) return;
             var m = s.Modules.FirstOrDefault(x => x.SlotIndex == slotIndex);
             if (m == null || !GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def)) return;
+            if (def.Category == ModuleCategory.JumpPortalDrive)
+            {
+                if (s.ActiveShip.ShipClass != ShipClass.Hauler)
+                {
+                    ShowToast("Singularity Jump Portal requires a Titan Freighter.");
+                    return;
+                }
+                s.JumpPortalMapMode = true;
+                s.ActiveOverlay = ActiveOverlay.StarMap;
+                ShowToast("SINGULARITY PORTAL ONLINE — Select any star system on the Star Map!");
+                return;
+            }
             if (def.CycleSeconds <= 0f)
             {
                 ShowToast($"{def.Name} is a passive upgrade.");
@@ -2544,6 +2574,11 @@ public sealed class GameEngine
         lock (_lock)
         {
             var s = State;
+            if (s.ActiveShip.ShipClass == ShipClass.Hauler)
+            {
+                ShowToast("Titan Freighter cannot warp! Activate Singularity Jump Portal outside the Starport.");
+                return;
+            }
             var site = s.WarpSites.FirstOrDefault(w => w.Id == siteId);
             if (site == null) return;
             WarpToSiteInternal(s, site, landingRangeKm);
@@ -2842,7 +2877,9 @@ public sealed class GameEngine
             return;
         }
         string fromSystemId = s.CurrentSystemId;
+        string prevSysId = s.CurrentSystemId;
         s.CurrentSystemId = sys.Id;
+        SwitchActiveStationHangar(s, prevSysId, sys.Id);
         s.GateCloakRemainingSec = 6.0f;
 
         if (s.AutopilotRoute.Count > 0 && s.AutopilotRoute[0] == sys.Id)
@@ -2955,7 +2992,10 @@ public sealed class GameEngine
         foreach (var kv in s.OreHold) { s.HangarOres[kv.Key] = s.HangarOres.GetValueOrDefault(kv.Key, 0) + kv.Value; transferred += kv.Value; }
         foreach (var kv in s.MoonHold) { s.HangarMoonOres[kv.Key] = s.HangarMoonOres.GetValueOrDefault(kv.Key, 0) + kv.Value; transferred += kv.Value; }
         foreach (var kv in s.LootHold) { s.HangarLoot[kv.Key] = s.HangarLoot.GetValueOrDefault(kv.Key, 0) + kv.Value; transferred += kv.Value; }
+        foreach (var kv in s.MineralHold) { s.HangarMinerals[kv.Key] = s.HangarMinerals.GetValueOrDefault(kv.Key, 0) + kv.Value; transferred += kv.Value; }
         s.OreHold.Clear();
+        s.MineralHold.Clear();
+        SaveCurrentStationHangar(s);
         s.MoonHold.Clear();
         s.LootHold.Clear();
 
@@ -2997,7 +3037,7 @@ public sealed class GameEngine
         s.ShipYaw = 0f;
         s.ShipPitch = 0f;
         s.ShipRoll = 0f;
-        s.ShipSpeedMs = 24f;
+        s.ShipSpeedMs = s.ActiveShip.ShipClass == ShipClass.Hauler ? 0f : 24f;
         s.IsInCitadelTether = citadel != null;
         s.SelectedEntityId = citadel?.Id;
         s.DronesDeployed = s.ActiveShip.DroneBandwidth > 0;
@@ -5064,5 +5104,181 @@ public sealed class GameEngine
         if (seconds < 60) return $"{seconds}s";
         if (seconds < 3600) return $"{seconds / 60}m {seconds % 60}s";
         return $"{seconds / 3600}h {(seconds % 3600) / 60}m";
+    }
+
+    // ===================== LOCALIZED STATION HANGARS & SINGULARITY FREIGHTER =====================
+
+    private static void InitStationHangars(GameState s)
+    {
+        if (s.StationHangars.Count == 0 &&
+            (s.HangarOres.Values.Any(v => v > 0) || s.HangarMinerals.Values.Any(v => v > 0) ||
+             s.HangarMoonOres.Values.Any(v => v > 0) || s.HangarLoot.Values.Any(v => v > 0)))
+        {
+            string homeId = string.IsNullOrWhiteSpace(s.HomeCitadelSystemId) ? s.CurrentSystemId : s.HomeCitadelSystemId;
+            s.StationHangars[homeId] = new StationHangarStorage
+            {
+                Ores = new Dictionary<OreType, int>(s.HangarOres),
+                Minerals = new Dictionary<MineralType, int>(s.HangarMinerals),
+                MoonOres = new Dictionary<MoonOreType, int>(s.HangarMoonOres),
+                Loot = new Dictionary<LootItemType, int>(s.HangarLoot)
+            };
+        }
+        LoadActiveStationHangar(s, s.CurrentSystemId);
+    }
+
+    private static void SaveCurrentStationHangar(GameState s, string? systemId = null)
+    {
+        string sysId = systemId ?? s.CurrentSystemId;
+        s.StationHangars[sysId] = new StationHangarStorage
+        {
+            Ores = new Dictionary<OreType, int>(s.HangarOres),
+            Minerals = new Dictionary<MineralType, int>(s.HangarMinerals),
+            MoonOres = new Dictionary<MoonOreType, int>(s.HangarMoonOres),
+            Loot = new Dictionary<LootItemType, int>(s.HangarLoot)
+        };
+    }
+
+    private static void LoadActiveStationHangar(GameState s, string systemId)
+    {
+        if (!s.StationHangars.TryGetValue(systemId, out var h))
+        {
+            h = new StationHangarStorage();
+            s.StationHangars[systemId] = h;
+        }
+        s.HangarOres = new Dictionary<OreType, int>(h.Ores);
+        s.HangarMinerals = new Dictionary<MineralType, int>(h.Minerals);
+        s.HangarMoonOres = new Dictionary<MoonOreType, int>(h.MoonOres);
+        s.HangarLoot = new Dictionary<LootItemType, int>(h.Loot);
+    }
+
+    private static void SwitchActiveStationHangar(GameState s, string oldSystemId, string newSystemId)
+    {
+        if (oldSystemId == newSystemId) return;
+        SaveCurrentStationHangar(s, oldSystemId);
+        LoadActiveStationHangar(s, newSystemId);
+    }
+
+    public long GetOtherStationsAssetValue()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            long total = 0;
+            foreach (var kv in s.StationHangars)
+            {
+                if (kv.Key == s.CurrentSystemId) continue;
+                total += kv.Value.EstimateValue();
+            }
+            return total;
+        }
+    }
+
+    public void TransferAllAssetsToCurrentStation()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.FlightMode != FlightMode.Docked) { ShowToast("Dock at a Starport to receive courier transfer."); return; }
+            long totalVal = 0;
+            foreach (var kv in s.StationHangars)
+                if (kv.Key != s.CurrentSystemId) totalVal += kv.Value.EstimateValue();
+            if (totalVal <= 0) { ShowToast("No assets stored in other Starports."); return; }
+
+            long fee = Math.Max(1_000L, (long)Math.Ceiling(totalVal * 0.10));
+            if (s.Credits < fee) { ShowToast($"Courier transfer fee is {FormatCr(fee)} (10% of {FormatCr(totalVal)})."); return; }
+
+            s.Credits -= fee;
+            int stationsMoved = 0;
+            foreach (var kv in s.StationHangars.ToList())
+            {
+                if (kv.Key == s.CurrentSystemId || kv.Value.IsEmpty()) continue;
+                stationsMoved++;
+                foreach (var o in kv.Value.Ores) s.HangarOres[o.Key] = s.HangarOres.GetValueOrDefault(o.Key, 0) + o.Value;
+                foreach (var m in kv.Value.Minerals) s.HangarMinerals[m.Key] = s.HangarMinerals.GetValueOrDefault(m.Key, 0) + m.Value;
+                foreach (var mo in kv.Value.MoonOres) s.HangarMoonOres[mo.Key] = s.HangarMoonOres.GetValueOrDefault(mo.Key, 0) + mo.Value;
+                foreach (var l in kv.Value.Loot) s.HangarLoot[l.Key] = s.HangarLoot.GetValueOrDefault(l.Key, 0) + l.Value;
+                s.StationHangars[kv.Key] = new StationHangarStorage();
+            }
+            SaveCurrentStationHangar(s);
+            ShowToast($"Transferred assets from {stationsMoved} Starport(s) (-{FormatCr(fee)})");
+            AppendLog($"Courier transferred all remote Starport assets to {s.CurrentSystem.StationName} for {FormatCr(fee)} (10% fee).", 0xFF22C55E);
+            _dirty = true;
+        }
+    }
+
+    public void LoadAllHangarIntoFreighter()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.FlightMode != FlightMode.Docked) { ShowToast("Must be docked to load freighter."); return; }
+            if (s.ActiveShip.ShipClass != ShipClass.Hauler) { ShowToast("Board the Titan Freighter to load all hangar assets!"); return; }
+
+            int count = 0;
+            foreach (var kv in s.HangarOres) { s.OreHold[kv.Key] = s.OreHold.GetValueOrDefault(kv.Key, 0) + kv.Value; count += kv.Value; }
+            foreach (var kv in s.HangarMoonOres) { s.MoonHold[kv.Key] = s.MoonHold.GetValueOrDefault(kv.Key, 0) + kv.Value; count += kv.Value; }
+            foreach (var kv in s.HangarLoot) { s.LootHold[kv.Key] = s.LootHold.GetValueOrDefault(kv.Key, 0) + kv.Value; count += kv.Value; }
+            foreach (var kv in s.HangarMinerals) { s.MineralHold[kv.Key] = s.MineralHold.GetValueOrDefault(kv.Key, 0) + kv.Value; count += kv.Value; }
+
+            if (count == 0) { ShowToast("This Starport's hangar is empty."); return; }
+
+            s.HangarOres.Clear();
+            s.HangarMoonOres.Clear();
+            s.HangarLoot.Clear();
+            s.HangarMinerals.Clear();
+            SaveCurrentStationHangar(s);
+            ShowToast($"Loaded {count:N0} units into Titan Freighter! Undock & activate Singularity Jump Portal.");
+            AppendLog($"Titan Freighter loaded {count:N0} units from {s.CurrentSystem.StationName}.", 0xFF38BDF8);
+            _dirty = true;
+        }
+    }
+
+    public void ExecuteJumpPortalToSystem(string targetSystemId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            s.JumpPortalMapMode = false;
+            if (s.FlightMode == FlightMode.Docked) { ShowToast("Undock outside the Starport to open a Singularity Jump Portal!"); return; }
+            if (s.ActiveShip.ShipClass != ShipClass.Hauler) { ShowToast("Only the Titan Freighter can use Singularity Jump Portals."); return; }
+            if (!GalaxyMap.SystemById.TryGetValue(targetSystemId, out var destSys)) return;
+            if (targetSystemId == s.CurrentSystemId) { ShowToast("Already tethered at this system's Starport."); s.ActiveOverlay = ActiveOverlay.None; return; }
+
+            string prevSysId = s.CurrentSystemId;
+            s.CurrentSystemId = destSys.Id;
+            SwitchActiveStationHangar(s, prevSysId, destSys.Id);
+
+            var sov = s.ConqueredSystems.GetValueOrDefault(destSys.Id);
+            s.WarpSites = GenerateSitesForSystem(destSys, sov);
+            var stationSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station) ?? s.WarpSites[0];
+            s.CurrentSiteId = stationSite.Id;
+            s.CurrentSiteName = stationSite.Name;
+            s.Entities = GenerateEntitiesForSite(destSys, stationSite, sov);
+            s.LockedEntityIds.Clear();
+            s.Beams.Clear();
+            s.Missiles.Clear();
+
+            var citadel = s.Entities.FirstOrDefault(e => e.Type == EntityType.Station);
+            float spawnZ = citadel != null ? citadel.Z + 45f : 27f;
+            s.FlightMode = FlightMode.Idle;
+            s.ActiveOverlay = ActiveOverlay.None;
+            s.ShipX = 0f;
+            s.ShipY = 0f;
+            s.ShipZ = spawnZ;
+            s.ShipSpeedMs = 0f;
+            s.IsInCitadelTether = citadel != null;
+            s.SelectedEntityId = citadel?.Id;
+
+            // Black-hole singularity arrival VFX
+            s.Explosions.Add(new ExplosionVfx
+            {
+                X = s.ShipX, Y = s.ShipY, Z = s.ShipZ,
+                Radius = 12f, R = 0.52f, G = 0.22f, B = 0.98f, MaxAge = 1.6f
+            });
+
+            ShowToast($"SINGULARITY JUMP COMPLETE — Tethered outside {destSys.StationName}!");
+            AppendLog($"Singularity Jump Portal collapsed outside {destSys.StationName} ({destSys.Name}). Dock to unload cargo!", 0xFFC084FC);
+            _dirty = true;
+        }
     }
 }

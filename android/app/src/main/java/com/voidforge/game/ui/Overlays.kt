@@ -349,6 +349,27 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                             Spacer(Modifier.width(5.dp))
                             Text("SELL ALL (+${formatCr(sellTotal)})", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, style = TnumStyle)
                         }
+                        if (state.activeShip.shipClass == ShipClass.HAULER) {
+                            Button(
+                                onClick = { engine.loadAllHangarIntoFreighter() },
+                                colors = ButtonDefaults.buttonColors(containerColor = XColors.Purple, contentColor = Color.White),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text("LOAD ALL", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                        val remoteVal = engine.getOtherStationsAssetValue(state)
+                        if (remoteVal > 0L) {
+                            val fee = maxOf(1_000L, kotlin.math.ceil(remoteVal * 0.10).toLong())
+                            Button(
+                                onClick = { engine.transferAllAssetsToCurrentStation() },
+                                colors = ButtonDefaults.buttonColors(containerColor = XColors.Cyan.copy(alpha = 0.22f), contentColor = XColors.Cyan),
+                                border = BorderStroke(1.dp, XColors.Cyan),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text("TRANSFER ALL (${formatCr(fee)})", fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, style = TnumStyle)
+                            }
+                        }
                     }
 
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1284,7 +1305,17 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
                                 fontSize = 10.5.sp
                             )
                         }
-                        if (route.size > 1) {
+                        if (state.jumpPortalMapMode || (state.activeShip.shipClass == ShipClass.HAULER && state.flightMode != FlightMode.DOCKED)) {
+                            Button(
+                                onClick = { engine.executeJumpPortalToSystem(selectedSys.id) },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = XColors.Purple, contentColor = Color.White),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text("SINGULARITY JUMP PORTAL -> ${selectedSys.stationName ?: selectedSys.name}", fontWeight = FontWeight.ExtraBold, fontSize = 10.sp)
+                            }
+                        }
+                        if (route.size > 1 && state.activeShip.shipClass != ShipClass.HAULER) {
                             OutlinedButton(
                                 onClick = {
                                     engine.setAutopilotDestination(selectedSys.id)

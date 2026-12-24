@@ -1956,6 +1956,9 @@ class GameEngine(private val saveManager: SaveStorage) {
             if (s.flightMode == FlightMode.DOCKED || s.flightMode == FlightMode.WARPING || s.flightMode == FlightMode.JUMPING) {
                 return@updateAction s
             }
+            if (s.activeShip.shipClass == ShipClass.HAULER && mode != FlightMode.IDLE) {
+                return@updateAction s.copy(statusToast = "Titan Freighter has no sublight engines. Use Singularity Jump Portal!")
+            }
             if (s.flightMode == FlightMode.ALIGNING && mode != FlightMode.ALIGNING) {
                 pendingWarpSite = null
                 pendingAutoJumpAfterWarp = null
@@ -1994,6 +1997,16 @@ class GameEngine(private val saveManager: SaveStorage) {
             if (s.flightMode == FlightMode.DOCKED || s.flightMode == FlightMode.WARPING || s.flightMode == FlightMode.JUMPING) return@updateAction s
             val mod = s.modules.getOrNull(slotIndex) ?: return@updateAction s
             val def = GameCatalog.moduleById[mod.moduleId] ?: return@updateAction s
+            if (def.category == ModuleCategory.JUMP_PORTAL_DRIVE) {
+                if (s.activeShip.shipClass != ShipClass.HAULER) {
+                    return@updateAction s.copy(statusToast = "Singularity Jump Portal requires a Titan Freighter.")
+                }
+                return@updateAction s.copy(
+                    jumpPortalMapMode = true,
+                    activeOverlay = ActiveOverlay.STAR_MAP,
+                    statusToast = "SINGULARITY PORTAL ONLINE — Tap any system on the Star Map!"
+                )
+            }
             if (def.cycleSeconds <= 0f) return@updateAction s // Passive module
 
             val turningOn = !mod.active
@@ -2057,6 +2070,9 @@ class GameEngine(private val saveManager: SaveStorage) {
             if (s.flightMode == FlightMode.DOCKED || s.flightMode == FlightMode.WARPING || s.flightMode == FlightMode.JUMPING) {
                 return@updateAction s
             }
+            if (s.activeShip.shipClass == ShipClass.HAULER) {
+                return@updateAction s.copy(statusToast = "Titan Freighter has no sublight engines. Use Singularity Jump Portal!")
+            }
             val newYaw = headingYaw ?: s.shipYaw
             s.copy(
                 flightMode = FlightMode.MANUAL_FORWARD,
@@ -2072,6 +2088,9 @@ class GameEngine(private val saveManager: SaveStorage) {
         updateAction { s ->
             if (s.flightMode == FlightMode.DOCKED || s.flightMode == FlightMode.WARPING || s.flightMode == FlightMode.JUMPING) {
                 return@updateAction s
+            }
+            if (s.activeShip.shipClass == ShipClass.HAULER) {
+                return@updateAction s.copy(statusToast = "Titan Freighter has no sublight engines. Use Singularity Jump Portal!")
             }
             val bubble = s.entities
                 .filter { it.type == EntityType.WARP_BUBBLE }
@@ -2256,6 +2275,9 @@ class GameEngine(private val saveManager: SaveStorage) {
     fun warpToSite(siteId: String, landingRangeKm: Float = 0f) {
         updateAction { s ->
             if (s.flightMode == FlightMode.WARPING || s.flightMode == FlightMode.JUMPING) return@updateAction s
+            if (s.activeShip.shipClass == ShipClass.HAULER) {
+                return@updateAction s.copy(statusToast = "Titan Freighter cannot warp! Use Singularity Jump Portal outside Starport.")
+            }
             val site = s.warpSites.firstOrNull { it.id == siteId } ?: return@updateAction s
             val clampedRange = landingRangeKm.coerceIn(0f, 50f)
 
@@ -2621,6 +2643,9 @@ class GameEngine(private val saveManager: SaveStorage) {
             val gateSite = s.warpSites.firstOrNull { it.type == WarpSiteType.STARGATE && it.targetSystemId == nextId }
                 ?: return@updateAction s
             if (s.flightMode == FlightMode.WARPING || s.flightMode == FlightMode.JUMPING) return@updateAction s
+            if (s.activeShip.shipClass == ShipClass.HAULER) {
+                return@updateAction s.copy(statusToast = "Titan Freighter cannot warp! Use Singularity Jump Portal outside Starport.")
+            }
 
             val baseState = if (s.flightMode == FlightMode.DOCKED) {
                 val citadelSite = s.warpSites.firstOrNull { it.type == WarpSiteType.STATION } ?: s.warpSites.first()
@@ -2665,6 +2690,9 @@ class GameEngine(private val saveManager: SaveStorage) {
     fun jumpToSystem(targetSystemId: String) {
         updateAction { s ->
             if (s.flightMode == FlightMode.WARPING || s.flightMode == FlightMode.JUMPING) return@updateAction s
+            if (s.activeShip.shipClass == ShipClass.HAULER) {
+                return@updateAction s.copy(statusToast = "Titan Freighter cannot warp! Use Singularity Jump Portal outside Starport.")
+            }
             val route = if (targetSystemId in s.currentSystem.connections) {
                 listOf(targetSystemId)
             } else {
@@ -3384,6 +3412,124 @@ class GameEngine(private val saveManager: SaveStorage) {
                 ownedModuleIds = ownedMods,
                 statusToast = "Sold ${mod.name} for ${formatCr(payout)}",
                 logs = appendLog(s.logs, "Sold stored module ${mod.name} from Vault (+${formatCr(payout)}).", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun getOtherStationsAssetValue(s: GameState = _state.value): Long {
+        return s.stationHangars.entries
+            .filter { it.key != s.currentSystemId }
+            .sumOf { it.value.estimateValue() }
+    }
+
+    fun transferAllAssetsToCurrentStation() {
+        updateAndPersist { s ->
+            if (s.flightMode != FlightMode.DOCKED) return@updateAndPersist s.copy(statusToast = "Dock at a Starport to receive courier transfer.")
+            val totalVal = getOtherStationsAssetValue(s)
+            if (totalVal <= 0L) return@updateAndPersist s.copy(statusToast = "No assets stored in other Starports.")
+            val fee = maxOf(1_000L, kotlin.math.ceil(totalVal * 0.10).toLong())
+            if (s.credits < fee) return@updateAndPersist s.copy(statusToast = "Courier fee is ${formatCr(fee)} (10% of ${formatCr(totalVal)}).")
+
+            val ores = s.hangarOres.toMutableMap()
+            val mins = s.hangarMinerals.toMutableMap()
+            val moons = s.hangarMoonOres.toMutableMap()
+            val loot = s.hangarLoot.toMutableMap()
+            val updatedHangars = s.stationHangars.toMutableMap()
+            var movedCount = 0
+            for ((sysId, h) in s.stationHangars) {
+                if (sysId == s.currentSystemId || h.isEmpty()) continue
+                movedCount++
+                h.ores.forEach { (k, v) -> ores[k] = (ores[k] ?: 0) + v }
+                h.minerals.forEach { (k, v) -> mins[k] = (mins[k] ?: 0) + v }
+                h.moonOres.forEach { (k, v) -> moons[k] = (moons[k] ?: 0) + v }
+                h.loot.forEach { (k, v) -> loot[k] = (loot[k] ?: 0) + v }
+                updatedHangars[sysId] = StationHangarStorage()
+            }
+            updatedHangars[s.currentSystemId] = StationHangarStorage(ores, mins, moons, loot)
+            s.copy(
+                credits = s.credits - fee,
+                hangarOres = ores,
+                hangarMinerals = mins,
+                hangarMoonOres = moons,
+                hangarLoot = loot,
+                stationHangars = updatedHangars,
+                statusToast = "Transferred assets from $movedCount Starport(s) (-${formatCr(fee)})",
+                logs = appendLog(s.logs, "Courier transferred all remote assets to ${s.currentSystem.stationName} (-${formatCr(fee)}).", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun loadAllHangarIntoFreighter() {
+        updateAndPersist { s ->
+            if (s.flightMode != FlightMode.DOCKED) return@updateAndPersist s.copy(statusToast = "Must be docked to load freighter.")
+            if (s.activeShip.shipClass != ShipClass.HAULER) return@updateAndPersist s.copy(statusToast = "Board the Titan Freighter to load all hangar assets!")
+            val oHold = s.oreHold.toMutableMap()
+            val mHold = s.moonHold.toMutableMap()
+            val lHold = s.lootHold.toMutableMap()
+            val minHold = s.mineralHold.toMutableMap()
+            var count = 0
+            s.hangarOres.forEach { (k, v) -> oHold[k] = (oHold[k] ?: 0) + v; count += v }
+            s.hangarMoonOres.forEach { (k, v) -> mHold[k] = (mHold[k] ?: 0) + v; count += v }
+            s.hangarLoot.forEach { (k, v) -> lHold[k] = (lHold[k] ?: 0) + v; count += v }
+            s.hangarMinerals.forEach { (k, v) -> minHold[k] = (minHold[k] ?: 0) + v; count += v }
+            if (count == 0) return@updateAndPersist s.copy(statusToast = "This Starport's hangar is empty.")
+            val updatedHangars = s.stationHangars + (s.currentSystemId to StationHangarStorage())
+            s.copy(
+                oreHold = oHold,
+                moonHold = mHold,
+                lootHold = lHold,
+                mineralHold = minHold,
+                hangarOres = emptyMap(),
+                hangarMoonOres = emptyMap(),
+                hangarLoot = emptyMap(),
+                hangarMinerals = emptyMap(),
+                stationHangars = updatedHangars,
+                statusToast = "Loaded $count units into Titan Freighter! Undock & activate Singularity Portal."
+            )
+        }
+    }
+
+    fun executeJumpPortalToSystem(targetSystemId: String) {
+        updateAndPersist { s ->
+            if (s.flightMode == FlightMode.DOCKED) return@updateAndPersist s.copy(jumpPortalMapMode = false, statusToast = "Undock outside the Starport to open a Singularity Jump Portal!")
+            if (s.activeShip.shipClass != ShipClass.HAULER) return@updateAndPersist s.copy(jumpPortalMapMode = false, statusToast = "Only the Titan Freighter can use Singularity Jump Portals.")
+            val destSys = GalaxyMap.systemById[targetSystemId] ?: return@updateAndPersist s.copy(jumpPortalMapMode = false)
+            if (targetSystemId == s.currentSystemId) return@updateAndPersist s.copy(jumpPortalMapMode = false, activeOverlay = ActiveOverlay.NONE, statusToast = "Already tethered at this system's Starport.")
+
+            val savedHangars = s.stationHangars.toMutableMap()
+            savedHangars[s.currentSystemId] = StationHangarStorage(s.hangarOres, s.hangarMinerals, s.hangarMoonOres, s.hangarLoot)
+            val destHangar = savedHangars[destSys.id] ?: StationHangarStorage()
+
+            val sov = s.conqueredSystems[destSys.id]
+            val sites = generateSitesForSystem(destSys, sov)
+            val stationSite = sites.firstOrNull { it.type == WarpSiteType.STATION } ?: sites.first()
+            val entities = generateEntitiesForSite(destSys, stationSite, sov)
+            val citadel = entities.firstOrNull { it.type == EntityType.STATION }
+            val spawnZ = if (citadel != null) citadel.z + 24f else 18f
+
+            s.copy(
+                currentSystemId = destSys.id,
+                currentSiteId = stationSite.id,
+                currentSiteName = stationSite.name,
+                warpSites = sites,
+                entities = entities,
+                lockedEntityIds = emptyList(),
+                flightMode = FlightMode.IDLE,
+                activeOverlay = ActiveOverlay.NONE,
+                jumpPortalMapMode = false,
+                shipX = 0f,
+                shipY = 0f,
+                shipZ = spawnZ,
+                shipSpeedMs = 0f,
+                isInCitadelTether = citadel != null,
+                selectedEntityId = citadel?.id,
+                hangarOres = destHangar.ores,
+                hangarMinerals = destHangar.minerals,
+                hangarMoonOres = destHangar.moonOres,
+                hangarLoot = destHangar.loot,
+                stationHangars = savedHangars,
+                statusToast = "SINGULARITY JUMP COMPLETE — Tethered outside ${destSys.stationName}!",
+                logs = appendLog(s.logs, "Singularity Jump Portal collapsed outside ${destSys.stationName}. Dock to unload cargo!", 0xFFC084FC)
             )
         }
     }

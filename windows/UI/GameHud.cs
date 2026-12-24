@@ -2269,6 +2269,24 @@ public sealed class GameHud
         {
             _engine.SellAllHangarItems();
         }
+        if (s.ActiveShip.ShipClass == ShipClass.Hauler)
+        {
+            ImGui.SameLine();
+            if (OrangeButton("LOAD ALL INTO FREIGHTER"))
+            {
+                _engine.LoadAllHangarIntoFreighter();
+            }
+        }
+        long remoteVal = _engine.GetOtherStationsAssetValue();
+        if (remoteVal > 0)
+        {
+            long fee = Math.Max(1_000L, (long)Math.Ceiling(remoteVal * 0.10));
+            ImGui.SameLine();
+            if (ImGui.Button($"TRANSFER ALL REMOTE ASSETS (10%: {GameEngine.FormatCr(fee)})"))
+            {
+                _engine.TransferAllAssetsToCurrentStation();
+            }
+        }
         ImGui.SameLine();
         UiTextDisabled("Sell 1 unit, partial stacks, a single stack, custom qty, or by category.");
         ImGui.Separator();
@@ -2738,7 +2756,17 @@ public sealed class GameHud
 
         if (chosen.Id != s.CurrentSystemId)
         {
-            if (OrangeButton($"ENGAGE AUTOPILOT ({route.Count} JUMPS)"))
+            if (s.JumpPortalMapMode || (s.ActiveShip.ShipClass == ShipClass.Hauler && s.FlightMode != FlightMode.Docked))
+            {
+                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.55f, 0.20f, 0.92f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.68f, 0.32f, 1.0f, 1f));
+                if (ImGui.Button($"OPEN SINGULARITY JUMP PORTAL -> {chosen.StationName ?? chosen.Name}"))
+                {
+                    _engine.ExecuteJumpPortalToSystem(chosen.Id);
+                }
+                ImGui.PopStyleColor(2);
+            }
+            else if (OrangeButton($"ENGAGE AUTOPILOT ({route.Count} JUMPS)"))
             {
                 _engine.SetAutopilotDestination(chosen.Id);
             }
