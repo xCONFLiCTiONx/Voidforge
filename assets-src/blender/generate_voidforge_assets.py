@@ -447,43 +447,95 @@ def build_ship_0_corvette():
 
 
 def build_ship_1_mining_frigate():
-    """Sifter / Harvester Mk II — sleek solid beveled industrial core-drill mining frigate (no antennas)."""
+    """Sifter — high-detail hard-surface industrial mining frigate with layered armor ribs, triple-bow, side sponsons & quad thrusters."""
     bm = bmesh.new()
-    # Solid sculpted multi-faceted central fuselage (tapered prow, wide mid-body, zero inverted normals)
-    fuselage = [
-        (-0.78, -1.65), ( 0.78, -1.65),
-        ( 1.02, -0.55), ( 0.94,  0.55),
-        ( 0.46,  1.45), (-0.46,  1.45),
-        (-0.94,  0.55), (-1.02, -0.55),
+
+    # 1. Main armored chassis core (deep industrial hull with ventral keel)
+    core = [
+        (-0.80, -2.05), ( 0.80, -2.05),
+        ( 0.88, -0.50), ( 0.86,  1.25),
+        ( 0.54,  1.95), (-0.54,  1.95),
+        (-0.86,  1.25), (-0.88, -0.50),
     ]
-    bm_add_hull_prism(bm, fuselage, -0.34, 0.30, bevel=0.07, mat=MAT_PRIMARY, taper_top=0.86)
+    bm_add_hull_prism(bm, core, -0.44, 0.40, bevel=0.05, mat=MAT_PRIMARY, taper_top=0.94)
 
-    # Flush dorsal armor carapace & recessed glowing cockpit canopy (no antennas)
-    carapace = [(-0.58, -1.30), (0.58, -1.30), (0.66, -0.15), (0.44, 0.88), (-0.44, 0.88), (-0.66, -0.15)]
-    bm_add_hull_prism(bm, carapace, 0.22, 0.56, bevel=0.05, mat=MAT_DARK, taper_top=0.76)
-    bm_add_box(bm, (0.0, 0.44, 0.72), (0.56, 0.14, 0.36), mat=MAT_EMISSIVE, bevel=0.03)
+    # Ventral armored keel & underbelly ribs
+    keel = [(-0.56, -1.75), (0.56, -1.75), (0.62, 1.35), (-0.62, 1.35)]
+    bm_add_hull_prism(bm, keel, -0.58, -0.38, bevel=0.04, mat=MAT_DARK, taper_top=0.92)
+    for rz in (-1.30, -0.75, -0.20, 0.35, 0.90):
+        bm_add_box(bm, (0.0, -0.54, rz), (0.98, 0.10, 0.22), mat=MAT_DARK, bevel=0.02)
 
-    # Forward armored core-drill shroud + glowing extraction lens (solidly embedded into prow)
-    bm_add_cylinder(bm, (0.0, -0.02, 1.50), 0.34, 0.24, 0.68, segs=18, mat=MAT_DARK)
-    bm_add_cylinder(bm, (0.0, -0.02, 1.90), 0.19, 0.11, 0.24, segs=16, mat=MAT_EMISSIVE)
+    # 2. Layered dorsal armor spine + transverse panel ribs (breaks up flat surfaces)
+    dorsal = [
+        (-0.66, -1.85), ( 0.66, -1.85),
+        ( 0.72,  0.95), ( 0.44,  1.68),
+        (-0.44,  1.68), (-0.72,  0.95),
+    ]
+    bm_add_hull_prism(bm, dorsal, 0.36, 0.58, bevel=0.04, mat=MAT_DARK, taper_top=0.90)
 
-    # Swept armored wings + solid beveled outboard ore-containment pods + flanking thrusters
+    # Raised armored deck plates & transverse spine ribs
+    for rz, rw, rl in ((-1.55, 1.05, 0.32), (-0.95, 1.18, 0.42), (-0.25, 1.24, 0.48), (0.45, 1.16, 0.46), (1.05, 0.94, 0.38)):
+        bm_add_box(bm, (0.0, 0.58, rz), (rw, 0.10, rl), mat=MAT_PRIMARY, bevel=0.025)
+    # Recessed center spine channel & cooling louvers
+    bm_add_box(bm, (0.0, 0.63, 0.15), (0.28, 0.06, 2.35), mat=MAT_DARK, bevel=0.015)
+    for lz in (-0.30, 0.05, 0.40, 0.75, 1.10):
+        bm_add_box(bm, (0.0, 0.66, lz), (0.20, 0.04, 0.12), mat=MAT_PRIMARY, bevel=0.01)
+
+    # 3. Aft-mid multi-tiered armored command bridge (no antennas)
+    bridge_base = [(-0.44, -1.42), (0.44, -1.42), (0.40, -0.40), (-0.40, -0.40)]
+    bm_add_hull_prism(bm, bridge_base, 0.56, 0.78, bevel=0.035, mat=MAT_DARK, taper_top=0.88)
+    bridge_top = [(-0.32, -1.28), (0.32, -1.28), (0.28, -0.52), (-0.28, -0.52)]
+    bm_add_hull_prism(bm, bridge_top, 0.76, 0.96, bevel=0.03, mat=MAT_PRIMARY, taper_top=0.84)
+    # Recessed panoramic bridge visor + roof vents
+    bm_add_box(bm, (0.0, 0.84, -0.48), (0.50, 0.09, 0.12), mat=MAT_EMISSIVE, bevel=0.015)
+    bm_add_box(bm, (0.0, 0.97, -0.92), (0.36, 0.05, 0.38), mat=MAT_DARK, bevel=0.015)
+
+    # 4. Center forward armored prow + recessed cockpit/sensor block + chin bumper
+    bm_add_box(bm, (0.0, 0.06, 1.96), (0.56, 0.54, 0.56), mat=MAT_DARK, bevel=0.04)
+    bm_add_box(bm, (0.0, 0.24, 1.94), (0.46, 0.22, 0.50), mat=MAT_PRIMARY, bevel=0.03)
+    bm_add_box(bm, (0.0, 0.08, 2.24), (0.38, 0.14, 0.10), mat=MAT_EMISSIVE, bevel=0.015)
+    bm_add_box(bm, (0.0, -0.24, 2.02), (0.48, 0.16, 0.42), mat=MAT_DARK, bevel=0.025)
+
+    # 5. Symmetric Left & Right: Heavy Forward Extraction Booms, Side Sponsons, Greebles & Quad Thrusters
     for s in (-1, 1):
-        wing = [(s * 0.60, 0.75), (s * 1.48, -0.15), (s * 1.40, -1.25), (s * 0.52, -1.32)]
-        if s < 0: wing = list(reversed(wing))
-        bm_add_hull_prism(bm, wing, -0.16, 0.16, bevel=0.04, mat=MAT_PRIMARY, taper_top=0.84)
+        # Forward blocky flanking extraction boom (upper + lower armored cowlings)
+        bm_add_box(bm, (s * 0.64,  0.02, 1.48), (0.46, 0.58, 1.24), mat=MAT_PRIMARY, bevel=0.045)
+        bm_add_box(bm, (s * 0.64,  0.26, 1.44), (0.38, 0.18, 1.05), mat=MAT_DARK, bevel=0.03)
+        bm_add_box(bm, (s * 0.64, -0.26, 1.50), (0.38, 0.18, 1.08), mat=MAT_DARK, bevel=0.03)
+        # Ribbed armor collars around each forward boom
+        for bz in (1.15, 1.55, 1.90):
+            bm_add_box(bm, (s * 0.64, 0.02, bz), (0.50, 0.62, 0.12), mat=MAT_DARK, bevel=0.02)
+        # Dual stacked glowing forward headlights / mining emitter barrels
+        bm_add_cylinder(bm, (s * 0.64,  0.12, 2.14), 0.13, 0.10, 0.22, segs=12, mat=MAT_DARK)
+        bm_add_box(bm, (s * 0.64,  0.12, 2.25), (0.20, 0.14, 0.08), mat=MAT_EMISSIVE, bevel=0.015)
+        bm_add_cylinder(bm, (s * 0.64, -0.16, 2.10), 0.12, 0.09, 0.20, segs=12, mat=MAT_DARK)
+        bm_add_box(bm, (s * 0.64, -0.16, 2.20), (0.18, 0.12, 0.07), mat=MAT_EMISSIVE, bevel=0.015)
 
-        # Solid beveled outboard ore-pod nacelle
-        pod = [(s * 0.96, -1.18), (s * 1.44, -1.18), (s * 1.50, 0.15), (s * 1.24, 0.72), (s * 0.96, 0.42)]
-        if s < 0: pod = list(reversed(pod))
-        bm_add_hull_prism(bm, pod, -0.24, 0.24, bevel=0.04, mat=MAT_DARK, taper_top=0.84)
-        bm_add_box(bm, (s * 1.46, 0.02, -0.35), (0.08, 0.10, 0.88), mat=MAT_EMISSIVE)
+        # Mid-hull heavy armored side equipment sponson + layered plates + radiator fins
+        bm_add_box(bm, (s * 1.06, -0.06, 0.18), (0.44, 0.56, 1.92), mat=MAT_DARK, bevel=0.045)
+        bm_add_box(bm, (s * 1.18,  0.04, 0.42), (0.28, 0.38, 1.12), mat=MAT_PRIMARY, bevel=0.035)
+        bm_add_box(bm, (s * 1.16, -0.22, -0.10), (0.26, 0.22, 1.25), mat=MAT_PRIMARY, bevel=0.03)
+        # Side armor ribs & recessed trim
+        for sz in (-0.45, 0.05, 0.55, 0.95):
+            bm_add_box(bm, (s * 1.28, -0.02, sz), (0.12, 0.44, 0.14), mat=MAT_DARK, bevel=0.02)
+        # Lateral stabilizer / utility arm
+        bm_add_box(bm, (s * 1.38, -0.18, 0.32), (0.34, 0.14, 0.22), mat=MAT_DARK, bevel=0.02)
+        bm_add_cylinder(bm, (s * 1.52, -0.18, 0.32), 0.08, 0.06, 0.26, segs=10, mat=MAT_PRIMARY)
 
-        # Outboard thruster nozzle
-        bm_add_engine_pod(bm, s * 1.18, 0.0, -1.30, radius=0.22, length=0.58)
+        # Massive rear-outboard armored thruster shoulder pod (chamfered upper + lower housings)
+        bm_add_box(bm, (s * 1.06,  0.18, -1.32), (0.56, 0.46, 1.22), mat=MAT_PRIMARY, bevel=0.05)
+        bm_add_box(bm, (s * 1.06,  0.38, -1.30), (0.44, 0.14, 0.96), mat=MAT_DARK, bevel=0.025)
+        bm_add_box(bm, (s * 1.18, -0.22, -1.24), (0.58, 0.52, 1.24), mat=MAT_DARK, bevel=0.05)
+        bm_add_box(bm, (s * 1.26, -0.22, -1.24), (0.46, 0.38, 0.86), mat=MAT_PRIMARY, bevel=0.035)
+        # Side thruster-pod warning/nav glow bar & cooling ribs
+        bm_add_box(bm, (s * 1.48, -0.22, -1.24), (0.06, 0.18, 0.54), mat=MAT_EMISSIVE, bevel=0.01)
+        for tz in (-1.65, -1.35, -1.05):
+            bm_add_box(bm, (s * 1.18, 0.02, tz), (0.52, 0.10, 0.12), mat=MAT_DARK, bevel=0.015)
 
-    # Central heavy main thruster
-    bm_add_engine_pod(bm, 0.0, 0.0, -1.72, radius=0.32, length=0.72)
+        # Quad-cluster rear engines with heavy armored exhaust shrouds (2 upper-inboard + 2 lower-outboard)
+        bm_add_engine_pod(bm, s * 0.50,  0.16, -2.08, radius=0.30, length=0.74)
+        bm_add_engine_pod(bm, s * 1.16, -0.22, -1.90, radius=0.28, length=0.66)
+
     return bm
 
 
