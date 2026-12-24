@@ -145,12 +145,10 @@ class SpaceSurfaceView(
                     val dy = event.y - prevY
                     val dt = now - downTimeMs
 
-                    // Detect emulator/desktop mouse wheel strokes:
-                    // 1. Mouse tool with no button held down (buttonState == 0)
-                    // 2. Or a fast vertical burst (dt < 120ms, abs(dy) > 10f, abs(dx) < 8f)
-                    // Once latched, ALL remaining MOVE events in this gesture ONLY zoom and never tilt pitch.
+                    // Only treat unpressed mouse-wheel synthetic strokes as zoom;
+                    // real 1-finger touch drags ALWAYS orbit the camera (2-finger pinch zooms).
                     val isUnpressedMouseWheel = event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE && event.buttonState == 0
-                    if (!isWheelSwipeGesture && (isUnpressedMouseWheel || (dt < 120L && abs(dy) > 10f && abs(dx) < 8f))) {
+                    if (!isWheelSwipeGesture && isUnpressedMouseWheel) {
                         isWheelSwipeGesture = true
                     }
 
