@@ -681,7 +681,7 @@ class SpaceGLRenderer(
                 r = if (state.isInCitadelTether) 0.18f else 0.16f,
                 g = if (state.isInCitadelTether) 0.88f else 0.68f,
                 b = 1.00f,
-                a = shieldAlpha,
+                alpha = shieldAlpha,
                 mode = 0,
                 timeSec = timeSec,
                 eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
