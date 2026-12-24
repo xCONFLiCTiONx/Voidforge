@@ -73,13 +73,14 @@ class GameEngine(private val saveManager: SaveStorage) {
         val hydrated = hydrateShipAndSystem(initial, warpToBeltOnFreshStart = (loaded == null))
         val s = hydrated
         val migratedSkills = if (s.ownedShipIds.size > 1 || s.activeShipId != "corvette_drifter" || s.wealth.lifetimeMiningCr > 0) {
-            s.skillLevels + mapOf(
-                SkillType.FRIGATE_PILOTING to maxOf(5, s.skillLevels[SkillType.FRIGATE_PILOTING] ?: 5),
-                SkillType.CRUISER_PILOTING to maxOf(5, s.skillLevels[SkillType.CRUISER_PILOTING] ?: 5),
-                SkillType.BATTLESHIP_PILOTING to maxOf(5, s.skillLevels[SkillType.BATTLESHIP_PILOTING] ?: 5),
-                SkillType.INDUSTRIAL_PILOTING to maxOf(5, s.skillLevels[SkillType.INDUSTRIAL_PILOTING] ?: 5),
-                SkillType.CAPITAL_PILOTING to maxOf(5, s.skillLevels[SkillType.CAPITAL_PILOTING] ?: 5)
-            )
+            val patched = s.skillLevels.toMutableMap()
+            for (ownedId in s.ownedShipIds) {
+                val ownedShip = GameCatalog.shipById[ownedId] ?: continue
+                if (ownedId != "corvette_drifter" && (patched[ownedShip.requiredPilotingSkill] ?: 0) < 1) {
+                    patched[ownedShip.requiredPilotingSkill] = 1
+                }
+            }
+            patched.toMap()
         } else s.skillLevels
         var initialState = processOfflineProgress(s.copy(skillLevels = migratedSkills), isResumeFromOffline = (loaded != null))
         if (initialState.settings.syncServerUrl.isNotBlank()) {

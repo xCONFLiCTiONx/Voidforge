@@ -51,14 +51,15 @@ public sealed class GameEngine
 
         if (!isFresh)
         {
-            // Migration safeguard: if player owns advanced ships or existing save, ensure piloting skills level 5
-            if (State.OwnedShipIds.Count > 1 || State.ActiveShipId != "corvette_drifter" || State.Wealth.LifetimeMiningCr > 0)
+            // Ensure player has at least Lv 1 piloting skill for any hull they already own (never force Lv 5)
+            foreach (var ownedId in State.OwnedShipIds)
             {
-                State.SkillLevels[SkillType.FrigatePiloting] = Math.Max(5, State.SkillLevels.GetValueOrDefault(SkillType.FrigatePiloting, 5));
-                State.SkillLevels[SkillType.CruiserPiloting] = Math.Max(5, State.SkillLevels.GetValueOrDefault(SkillType.CruiserPiloting, 5));
-                State.SkillLevels[SkillType.BattleshipPiloting] = Math.Max(5, State.SkillLevels.GetValueOrDefault(SkillType.BattleshipPiloting, 5));
-                State.SkillLevels[SkillType.IndustrialPiloting] = Math.Max(5, State.SkillLevels.GetValueOrDefault(SkillType.IndustrialPiloting, 5));
-                State.SkillLevels[SkillType.CapitalPiloting] = Math.Max(5, State.SkillLevels.GetValueOrDefault(SkillType.CapitalPiloting, 5));
+                if (ownedId != "corvette_drifter" && GameCatalog.ShipById.TryGetValue(ownedId, out var ownedShip))
+                {
+                    var req = ownedShip.RequiredPilotingSkill;
+                    if (State.SkillLevels.GetValueOrDefault(req, 0) < 1)
+                        State.SkillLevels[req] = 1;
+                }
             }
             ProcessOfflineProgress(State, isResumeFromOffline: true);
         }
