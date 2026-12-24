@@ -173,7 +173,9 @@ fun SpaceHud(
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 val modeColor = when (state.gameplayMode) {
                                     GameplayMode.EASY -> Color(0xFF38BDF8)
@@ -192,7 +194,9 @@ fun SpaceHud(
                                         color = modeColor,
                                         fontSize = 7.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.3.sp
+                                        letterSpacing = 0.3.sp,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                                 if (state.conqueredSystems.containsKey(state.currentSystemId)) {
@@ -202,6 +206,8 @@ fun SpaceHud(
                                         fontSize = 7.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         letterSpacing = 0.4.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier
                                             .background(XColors.OrangeTint, RoundedCornerShape(3.dp))
                                             .border(1.dp, XColors.Orange.copy(alpha = 0.7f), RoundedCornerShape(3.dp))
@@ -565,7 +571,7 @@ fun SpaceHud(
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(top = 32.dp, bottom = 54.dp)
+                    .padding(top = 42.dp, bottom = 58.dp)
                     .width(if (overviewCollapsed) 34.dp else 198.dp)
                     .fillMaxHeight()
             ) {
