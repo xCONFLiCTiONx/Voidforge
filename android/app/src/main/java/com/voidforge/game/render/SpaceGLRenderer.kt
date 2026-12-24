@@ -2096,12 +2096,14 @@ class SpaceGLRenderer(
                     return;
                 }
                 if (uMode == 6) {
-                    // Smooth Longitudinal Gradient Thruster Plume (z: 0 = nozzle, -1 = tail)
-                    float axial = smoothstep(-1.0, -0.04, vLocalPos.z);
+                    // Volumetric Plasma Thruster Plume (z: 0 = nozzle, -1 = tail; cubic tail dissolve + radial softness)
+                    float axial = smoothstep(-0.96, -0.04, vLocalPos.z);
+                    float tipFade = axial * axial * axial;
+                    float edgeSoft = pow(clamp(abs(dot(N, V)), 0.0, 1.0), 1.45);
                     float hotCore = smoothstep(-0.55, 0.0, vLocalPos.z);
                     float pulse = 0.86 + 0.14 * sin(vLocalPos.z * 28.0 + uTime * 36.0);
-                    vec3 col = mix(uColor.rgb, vec3(1.0, 0.98, 0.95), hotCore * 0.78);
-                    fragColor = vec4(col * 1.35, uColor.a * axial * axial * pulse);
+                    vec3 col = mix(uColor.rgb, vec3(0.96, 0.98, 1.0), hotCore * 0.78);
+                    fragColor = vec4(col * (1.45 + hotCore * 0.65), uColor.a * tipFade * edgeSoft * pulse);
                     return;
                 }
                 fragColor = uColor;

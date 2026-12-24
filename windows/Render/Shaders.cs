@@ -597,12 +597,24 @@ void main() {
         float a = uFxColor.a * (0.45 + 0.55 * fresnel);
         FragColor = vec4(uFxColor.rgb * 3.6, a);
     } else if (uMode < 3.5) {
+        // Volumetric Beams (Mining lasers, weapon beams, drone beams, safe tether)
         float pulse = 0.82 + 0.18 * sin(vUv.y * 24.0 - uTime * 18.0);
         FragColor = vec4(uFxColor.rgb * 2.8 * pulse, uFxColor.a);
-    } else {
+    } else if (uMode < 4.5) {
         // Tactical Ecliptic / Interdiction Perimeter Line Ring
         float pulse = 0.80 + 0.20 * sin(uTime * 3.2 + vLocalPos.x * 2.0);
         FragColor = vec4(uFxColor.rgb * 1.45 * pulse, uFxColor.a);
+    } else {
+        // Volumetric plasma engine plume (uMode == 5): cubic longitudinal dissolve + soft radial edge falloff
+        float axial = smoothstep(0.46, -0.42, vLocalPos.y);
+        float tipFade = axial * axial * axial;
+        float nozzleFade = smoothstep(-0.50, -0.36, vLocalPos.y);
+        float edgeSoft = pow(clamp(abs(dot(N, V)), 0.0, 1.0), 1.45);
+        float hotCore = smoothstep(0.10, -0.45, vLocalPos.y);
+        float pulse = 0.86 + 0.14 * sin(vLocalPos.y * 22.0 - uTime * 30.0);
+        vec3 col = mix(uFxColor.rgb, vec3(0.95, 0.98, 1.0), hotCore * 0.72);
+        float alpha = uFxColor.a * tipFade * nozzleFade * edgeSoft * pulse;
+        FragColor = vec4(col * (1.8 + hotCore * 1.2) * pulse, alpha);
     }
 }";
 

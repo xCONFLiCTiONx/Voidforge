@@ -561,7 +561,7 @@ public sealed class SpaceRenderer : IDisposable
                        * Matrix4.CreateRotationX(-MathF.PI * 0.5f)
                        * Matrix4.CreateTranslation(0f, 0f, plumeDist - 0.15f)
                        * shipModel;
-        DrawFx(_thrusterMesh, plumeModel, new Vector4(0.35f, 0.78f, 1.0f, 0.45f), 3f, additive: true);
+        DrawFx(_thrusterMesh, plumeModel, new Vector4(0.35f, 0.78f, 1.0f, 0.45f), 5f, additive: true);
     }
 
     private void RenderPlayerShip(GameState s, Vector3 nebulaCol, Vector3 sunDir, float warpFactor)
@@ -593,7 +593,7 @@ public sealed class SpaceRenderer : IDisposable
                        * Matrix4.CreateRotationX(-MathF.PI * 0.5f)
                        * Matrix4.CreateTranslation(0f, 0f, plumeDist - thrust * 0.6f)
                        * model;
-        DrawFx(_thrusterMesh, plumeModel, new Vector4(1.0f, 0.58f, 0.16f, 0.75f), 3f, additive: true);
+        DrawFx(_thrusterMesh, plumeModel, new Vector4(1.0f, 0.58f, 0.16f, 0.75f), 5f, additive: true);
 
         // Deployed Drones orbiting player ship (orbit radius scales cleanly outside each ship's hull)
         if (s.DronesDeployed && s.ActiveShip.DroneBandwidth > 0 && s.FlightMode is not (FlightMode.Warping or FlightMode.Jumping))
