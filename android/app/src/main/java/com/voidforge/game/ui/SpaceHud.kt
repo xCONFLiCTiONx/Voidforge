@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,7 +71,6 @@ fun SpaceHud(
     if (state.activeOverlay != ActiveOverlay.NONE) return
 
     val baseDensity = LocalDensity.current
-    val hudScale = state.settings.hudScale.coerceIn(0.75f, 1.75f)
     var overviewTab by remember { mutableIntStateOf(0) } // 0 = Local, 1 = Warp
     var overviewFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Ore, 2=Hostiles, 3=Gates/Nav
     var warpRangeKm by remember { mutableFloatStateOf(0f) }
@@ -87,18 +87,44 @@ fun SpaceHud(
         label = "pulseAlpha"
     )
 
-    CompositionLocalProvider(
-        LocalDensity provides Density(
-            density = baseDensity.density * hudScale,
-            fontScale = baseDensity.fontScale
-        )
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .displayCutoutPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp)
+    // Auto-fit HUD scale to ANY phone/tablet screen so panels NEVER overlap out of the box!
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val autoFitScale = minOf(maxWidth.value / 860f, maxHeight.value / 440f).coerceIn(0.60f, 1.15f)
+        val hudScale = (state.settings.hudScale.coerceIn(0.75f, 1.75f) * autoFitScale).coerceIn(0.56f, 1.60f)
+
+        CompositionLocalProvider(
+            LocalDensity provides Density(
+                density = baseDensity.density * hudScale,
+                fontScale = baseDensity.fontScale
+            )
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .displayCutoutPadding()
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                // Always-on-top Quick Settings Gear (guaranteed clickable on any screen size/zoom)
+                Surface(
+                    onClick = { engine.setOverlay(ActiveOverlay.SETTINGS) },
+                    color = XColors.CardGlass.copy(alpha = 0.92f),
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, XColors.Orange.copy(alpha = 0.85f)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 2.dp, end = 2.dp)
+                        .size(34.dp)
+                        .zIndex(100f)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            tint = XColors.OrangeBright,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             // === TOP-LEFT: SCULPTED TELEMETRY POD, STATUS PILL & 2x3 NEOCOM POD ===
             Column(
                 modifier = Modifier
@@ -494,7 +520,9 @@ fun SpaceHud(
 
             // === TOP-RIGHT: SCANNER & CITADEL DOCK BUTTONS ===
             Row(
-                modifier = Modifier.align(Alignment.TopEnd),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 42.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -894,6 +922,7 @@ fun SpaceHud(
                 }
             }
         }
+    }
     }
 }
 

@@ -2501,6 +2501,8 @@ class GameEngine(private val saveManager: SaveStorage) {
         updateAndPersist { s ->
             val citadelSite = s.warpSites.firstOrNull { it.type == WarpSiteType.STATION } ?: s.warpSites.first()
             val entities = generateEntitiesForSite(s.currentSystem, citadelSite, s.conqueredSystems[s.currentSystemId])
+            val citadelEntity = entities.firstOrNull { it.type == EntityType.STATION }
+            val spawnZ = if (citadelEntity != null) citadelEntity.z + citadelEntity.radius + 10f else 12f
             val nextMods = s.modules.map { m ->
                 val cat = GameCatalog.moduleById[m.moduleId]?.category
                 if (cat == ModuleCategory.SHIELD_BOOSTER || cat == ModuleCategory.AUTO_LOOT) m.copy(active = true, cycleProgress = 0f) else m
@@ -2512,7 +2514,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 entities = entities,
                 modules = nextMods,
                 dronesDeployed = s.activeShip.droneBandwidth > 0,
-                shipX = 0f, shipY = 0f, shipZ = 3.5f, shipYaw = 0f, shipSpeedMs = 0f,
+                shipX = 0f, shipY = 0f, shipZ = spawnZ, shipYaw = 0f, shipSpeedMs = 0f,
                 isInCitadelTether = true,
                 activeOverlay = ActiveOverlay.NONE,
                 logs = appendLog(s.logs, "Undocked into ${citadelSite.name} Safe Tether — Shields & Drones online.", 0xFF22C55E)

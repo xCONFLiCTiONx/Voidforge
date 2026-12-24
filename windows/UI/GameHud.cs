@@ -444,6 +444,12 @@ public sealed class GameHud
         ImGui.SameLine();
         if (ImGui.Button("SETTINGS")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Settings ? ActiveOverlay.None : ActiveOverlay.Settings); }
 
+        // Always allow F10 to open/close Settings even if HUD is heavily scaled
+        if (ImGui.IsKeyPressed(ImGuiKey.F10, false))
+        {
+            _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Settings ? ActiveOverlay.None : ActiveOverlay.Settings);
+        }
+
         if (s.AutopilotActive && s.AutopilotRoute.Count > 0)
         {
             ImGui.Separator();
