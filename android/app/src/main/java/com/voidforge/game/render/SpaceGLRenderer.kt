@@ -1916,24 +1916,24 @@ class SpaceGLRenderer(
 
                 float ndl = max(dot(N, L), 0.0);
                 float ndv = max(dot(N, V), 0.0);
-                float rimFill = max(dot(N, rimFillDir), 0.0) * 0.28;
-                float rough = mix(0.22, 0.44, pHash);
+                float rimFill = max(dot(N, rimFillDir), 0.0) * 0.06;
+                float rough = mix(0.24, 0.48, pHash);
                 vec3 F0 = mix(vec3(0.04), baseCol, metallic);
                 vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
                 float D = ggxSpec(N, H, rough);
                 vec3 kD = (1.0 - F) * (1.0 - metallic);
 
-                // Procedural cosmic environment reflection (nebula + starlight bounce on metallic hulls)
+                // Subtle cosmic environment reflection (deep-space vacuum contrast)
                 vec3 R = reflect(-V, N);
                 float envBand = exp(-pow((R.y * 0.78 - R.x * 0.48 + R.z * 0.22) * 3.0, 2.0));
-                vec3 envCol = uNebula * (0.35 + 0.55 * envBand) + vec3(0.18, 0.24, 0.34) * (0.5 + 0.5 * R.y);
-                float envSun = pow(max(dot(R, L), 0.0), mix(36.0, 8.0, rough));
-                envCol += vec3(1.0, 0.88, 0.72) * envSun * 0.75;
+                vec3 envCol = uNebula * (0.12 + 0.22 * envBand) + vec3(0.04, 0.06, 0.09) * (0.5 + 0.5 * R.y);
+                float envSun = pow(max(dot(R, L), 0.0), mix(42.0, 10.0, rough));
+                envCol += vec3(0.95, 0.86, 0.74) * envSun * 0.42;
 
-                vec3 ambient = (vec3(0.045, 0.055, 0.080) + uNebula * 0.32) * (0.78 + 0.22 * N.y);
-                vec3 lit = baseCol * kD * (ambient + ndl * vec3(1.22, 1.12, 0.98) + rimFill * mix(uNebula, vec3(0.28, 0.54, 0.86), 0.5));
-                lit += F * D * ndl * vec3(1.15, 1.08, 0.98) * 0.42;
-                lit += F * envCol * (1.0 - rough * 0.65) * 0.68;
+                vec3 ambient = (vec3(0.012, 0.016, 0.024) + uNebula * 0.09) * (0.75 + 0.25 * N.y);
+                vec3 lit = baseCol * kD * (ambient + ndl * vec3(0.94, 0.88, 0.80) + rimFill * mix(uNebula, vec3(0.20, 0.42, 0.72), 0.5));
+                lit += F * D * ndl * vec3(0.96, 0.90, 0.82) * 0.34;
+                lit += F * envCol * (1.0 - rough * 0.65) * 0.28;
 
                 // Fine architectural micro-window strips along central Citadel decks (giant sense of scale)
                 float radialR = length(vLocalPos.xz);
