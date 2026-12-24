@@ -637,6 +637,19 @@ class SpaceGLRenderer(
         }
         val hoverY = if (isDocked) sin(timeSec * 1.35f) * 0.14f + 0.15f else 0f
         val isCloaked = !isDocked && state.gateCloakRemainingSec > 0f
+        val livery = when (state.activeShip.hullShapeId) {
+            0  -> floatArrayOf(0.56f, 0.74f, 1.00f, 1.00f, 0.74f, 0.18f) // Drifter: Cobalt Steel + Solar Gold
+            1  -> floatArrayOf(1.00f, 0.78f, 0.26f, 1.00f, 0.82f, 0.24f) // Prospector/Harvester: Industrial Gold
+            2  -> floatArrayOf(1.00f, 0.58f, 0.22f, 1.00f, 0.66f, 0.14f) // Mining Barges: Titanium Amber
+            3  -> floatArrayOf(1.00f, 0.30f, 0.32f, 1.00f, 0.70f, 0.18f) // Viper/Talon: Crimson Interceptor
+            4  -> floatArrayOf(0.38f, 0.62f, 0.96f, 0.24f, 0.88f, 1.00f) // Corsair/Bastion: Royal Navy Slate
+            5  -> floatArrayOf(1.00f, 1.00f, 1.04f, 1.00f, 0.78f, 0.20f) // Colossus: Imperial Pearl + Gold
+            6  -> floatArrayOf(0.46f, 0.40f, 0.74f, 0.18f, 0.96f, 0.82f) // Specter: Midnight Violet + Teal
+            7  -> floatArrayOf(0.72f, 0.80f, 0.54f, 1.00f, 0.56f, 0.12f) // Titan Freighter: Heavy Olive-Brass
+            8  -> floatArrayOf(0.54f, 0.52f, 0.58f, 1.00f, 0.80f, 0.22f) // Aegis Sovereign: Obsidian & Gold
+            13 -> floatArrayOf(0.62f, 0.92f, 1.08f, 0.35f, 0.95f, 1.00f) // Frostbite Cryo-Barge: Glacier Blue
+            else -> floatArrayOf(0.85f, 0.88f, 0.94f, 0.96f, 0.56f, 0.16f)
+        }
         drawPbrMesh(
             mesh = shipMesh,
             x = renderShipX, y = renderShipY + hoverY, z = renderShipZ,
@@ -645,9 +658,10 @@ class SpaceGLRenderer(
             sunX = if (isDocked) 0.28f else sx, sunY = if (isDocked) 0.88f else sy, sunZ = if (isDocked) 0.38f else sz,
             nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
             eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-            tintR = if (isCloaked) 0.45f else 1.0f,
-            tintG = if (isCloaked) 0.95f else 1.0f,
-            tintB = if (isCloaked) 1.15f else 1.0f,
+            tintR = if (isCloaked) 0.45f else livery[0],
+            tintG = if (isCloaked) 0.95f else livery[1],
+            tintB = if (isCloaked) 1.15f else livery[2],
+            accentR = livery[3], accentG = livery[4], accentB = livery[5],
             matType = 0,
             alpha = if (isCloaked) 0.44f else 1.0f,
             timeSec = timeSec
@@ -701,14 +715,19 @@ class SpaceGLRenderer(
                     }
                     EntityType.PIRATE_RAT -> {
                         val yaw = atan2(renderShipX - e.x, renderShipZ - e.z)
-                        val isAlien = e.shipShapeId == 9 || e.name.contains("Xenorift", ignoreCase = true) || e.name.contains("Bio-Vessel", ignoreCase = true)
                         val isDreadnought = e.shipShapeId == 12 || e.name.contains("Dreadnought", ignoreCase = true) || e.name.contains("Abyssal", ignoreCase = true)
                         val pMesh = when {
-                            isAlien -> shipMeshes[9] ?: shipMeshes[0]!!
                             isDreadnought -> pirateDreadMesh
                             e.shipShapeId >= 4 -> pirateCruiserMesh
                             else -> pirateFrigateMesh
                         }
+                        val livery = abs((e.seed * 7f).toInt()) % 3
+                        val npcR = if (isDreadnought) 0.24f else when (livery) { 0 -> 0.26f; 1 -> 0.34f; else -> 0.22f }
+                        val npcG = if (isDreadnought) 0.22f else when (livery) { 0 -> 0.26f; 1 -> 0.20f; else -> 0.28f }
+                        val npcB = if (isDreadnought) 0.28f else when (livery) { 0 -> 0.32f; 1 -> 0.24f; else -> 0.34f }
+                        val accR = if (isDreadnought) 1.00f else when (livery) { 0 -> 1.00f; 1 -> 1.00f; else -> 0.86f }
+                        val accG = if (isDreadnought) 0.28f else when (livery) { 0 -> 0.18f; 1 -> 0.48f; else -> 0.22f }
+                        val accB = if (isDreadnought) 0.10f else when (livery) { 0 -> 0.20f; 1 -> 0.10f; else -> 0.92f }
                         drawPbrMesh(
                             mesh = pMesh,
                             x = e.x, y = e.y, z = e.z,
@@ -717,6 +736,8 @@ class SpaceGLRenderer(
                             sunX = sx, sunY = sy, sunZ = sz,
                             nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
                             eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            tintR = npcR, tintG = npcG, tintB = npcB,
+                            accentR = accR, accentG = accG, accentB = accB,
                             matType = 0,
                             timeSec = timeSec
                         )

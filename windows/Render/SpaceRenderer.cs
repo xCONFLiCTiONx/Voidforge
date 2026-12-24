@@ -514,6 +514,21 @@ public sealed class SpaceRenderer : IDisposable
         GL.Disable(EnableCap.Blend);
     }
 
+    private static (Vector3 Hull, Vector3 Accent) GetPlayerShipLivery(int hullShapeId) => hullShapeId switch
+    {
+        0  => (new Vector3(0.36f, 0.50f, 0.72f), new Vector3(1.00f, 0.74f, 0.18f)), // Drifter: Cobalt Steel + Solar Gold
+        1  => (new Vector3(0.78f, 0.58f, 0.16f), new Vector3(1.00f, 0.82f, 0.24f)), // Prospector/Harvester: Industrial Gold + Amber
+        2  => (new Vector3(0.84f, 0.44f, 0.14f), new Vector3(1.00f, 0.66f, 0.14f)), // Mining Barges/Exhumer: Titanium Amber + Molten Orange
+        3  => (new Vector3(0.74f, 0.18f, 0.20f), new Vector3(1.00f, 0.70f, 0.18f)), // Viper/Talon: Crimson Interceptor + Hot Gold
+        4  => (new Vector3(0.24f, 0.40f, 0.66f), new Vector3(0.24f, 0.88f, 1.00f)), // Corsair/Bastion: Royal Navy Slate + Electric Cyan
+        5  => (new Vector3(0.80f, 0.82f, 0.86f), new Vector3(1.00f, 0.78f, 0.20f)), // Colossus Battleship: Imperial Pearl + Championship Gold
+        6  => (new Vector3(0.28f, 0.24f, 0.48f), new Vector3(0.18f, 0.96f, 0.82f)), // Specter Explorer: Midnight Violet + Neon Teal
+        7  => (new Vector3(0.48f, 0.54f, 0.36f), new Vector3(1.00f, 0.56f, 0.12f)), // Titan Freighter: Heavy Olive-Brass + Safety Orange
+        8  => (new Vector3(0.34f, 0.32f, 0.36f), new Vector3(1.00f, 0.80f, 0.22f)), // Aegis Sovereign: Obsidian & Gold Flagship
+        13 => (new Vector3(0.42f, 0.70f, 0.88f), new Vector3(0.35f, 0.95f, 1.00f)), // Frostbite Cryo-Barge: Glacier Blue + Frost Cyan
+        _  => (new Vector3(0.52f, 0.56f, 0.62f), new Vector3(0.96f, 0.56f, 0.16f)),
+    };
+
     private void RenderDockyardHangar(GameState s, Vector3 shipPos, Vector3 nebulaCol)
     {
         // Overhead warm industrial hangar lighting
@@ -535,9 +550,9 @@ public sealed class SpaceRenderer : IDisposable
                       * Matrix4.CreateRotationZ(MathF.Sin(_time * 0.65f) * 0.025f)
                       * Matrix4.CreateTranslation(shipPos.X, shipPos.Y + hoverY, shipPos.Z);
 
-        Vector3 hullTint = shape == 8 ? new Vector3(0.58f, 0.55f, 0.50f) : new Vector3(0.52f, 0.56f, 0.62f);
-        DrawPbr(_shipMeshes[shape], shipModel, hullTint, new Vector3(0.96f, 0.52f, 0.14f),
-            0.84f, 0.28f, false, 0f, 1f, hangarAmbient, hangarLightDir);
+        var (hullTint, accentTint) = GetPlayerShipLivery(shape);
+        DrawPbr(_shipMeshes[shape], shipModel, hullTint, accentTint,
+            0.84f, 0.26f, false, 0f, 1f, hangarAmbient, hangarLightDir);
 
         // Soft idle thruster glow while docked
         float plumeDist = shape == 8 ? -4.35f : -1.85f;
@@ -564,9 +579,9 @@ public sealed class SpaceRenderer : IDisposable
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
         }
 
-        Vector3 hullTint = shape == 8 ? new Vector3(0.56f, 0.54f, 0.50f) : new Vector3(0.50f, 0.53f, 0.58f);
-        DrawPbr(_shipMeshes[shape], model, hullTint, new Vector3(0.96f, 0.52f, 0.14f),
-            0.82f, 0.30f, false, s.ShieldHitFlash * 0.4f, cloakAlpha, nebulaCol, sunDir);
+        var (hullTint, accentTint) = GetPlayerShipLivery(shape);
+        DrawPbr(_shipMeshes[shape], model, hullTint, accentTint,
+            0.84f, 0.26f, false, s.ShieldHitFlash * 0.4f, cloakAlpha, nebulaCol, sunDir);
 
         if (cloakAlpha < 0.99f) GL.Disable(EnableCap.Blend);
 
@@ -635,22 +650,30 @@ public sealed class SpaceRenderer : IDisposable
 
             case EntityType.PirateRat:
             {
-                int shape = e.IsAlien ? 9 : e.IsDreadnought ? 12 : (e.ShipShapeId >= 4 ? 11 : 10);
+                // Rival dark-fleet NPC warships (non-alien human/industrial silhouettes in dark liveries)
+                int shape = e.IsDreadnought ? 12 : (e.ShipShapeId >= 4 ? 11 : 10);
                 float yaw = MathF.Atan2(-e.X, -e.Z) + MathF.Sin(_time * 0.7f + e.Radius) * 0.2f;
                 float scale = e.IsDreadnought ? e.Radius * 0.68f : e.Radius * 0.65f;
                 var model = Matrix4.CreateScale(scale) * Matrix4.CreateRotationY(yaw) * Matrix4.CreateTranslation(pos);
-                var baseCol = e.IsAlien
-                    ? new Vector3(0.14f, 0.36f, 0.28f)
-                    : e.IsDreadnought
-                        ? new Vector3(0.32f, 0.14f, 0.16f)
-                        : new Vector3(0.26f, 0.16f, 0.18f);
-                var glowCol = e.IsAlien
-                    ? new Vector3(0.18f, 0.96f, 0.58f)
-                    : e.IsDreadnought
-                        ? new Vector3(1.0f, 0.42f, 0.12f)
-                        : new Vector3(1.0f, 0.22f, 0.22f);
+                int liveryVariant = Math.Abs((int)(e.Seed * 7f)) % 3;
+                var baseCol = e.IsDreadnought
+                    ? new Vector3(0.14f, 0.13f, 0.16f) // Matte Obsidian Dreadnought
+                    : liveryVariant switch
+                    {
+                        0 => new Vector3(0.15f, 0.15f, 0.18f), // Dark Gunmetal
+                        1 => new Vector3(0.20f, 0.12f, 0.14f), // Dark Blood-Iron
+                        _ => new Vector3(0.13f, 0.16f, 0.19f), // Stealth Charcoal
+                    };
+                var glowCol = e.IsDreadnought
+                    ? new Vector3(1.00f, 0.28f, 0.10f) // Molten Crimson-Orange
+                    : liveryVariant switch
+                    {
+                        0 => new Vector3(1.00f, 0.18f, 0.20f), // Crimson
+                        1 => new Vector3(1.00f, 0.48f, 0.10f), // Ember Orange
+                        _ => new Vector3(0.86f, 0.22f, 0.92f), // Dark Violet-Magenta
+                    };
                 DrawPbr(_shipMeshes[shape], model, baseCol, glowCol,
-                    e.IsAlien ? 0.62f : 0.75f, e.IsAlien ? 0.22f : 0.32f, false, e.HitFlash, 1f, nebulaCol, sunDir);
+                    0.82f, 0.30f, false, e.HitFlash, 1f, nebulaCol, sunDir);
                 break;
             }
 
