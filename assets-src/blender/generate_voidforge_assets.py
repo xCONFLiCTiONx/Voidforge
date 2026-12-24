@@ -632,51 +632,154 @@ def build_ship_7_hauler():
     return bm
 
 
+def bm_add_hull_prism(bm, profile_xz, y_bot, y_top, bevel=0.06, mat=MAT_PRIMARY, taper_top=0.88):
+    """
+    Create a crisp hard-surface beveled armor hull plate from a 2D (x, z) polygon profile.
+    taper_top < 1.0 angles the upper deck inward for real sloped warship glacis armor!
+    """
+    sub = bmesh.new()
+    cx = sum(p[0] for p in profile_xz) / len(profile_xz)
+    cz = sum(p[1] for p in profile_xz) / len(profile_xz)
+    bot_verts = [sub.verts.new(Vector((x, y_bot, z))) for (x, z) in profile_xz]
+    top_verts = [sub.verts.new(Vector((cx + (x - cx) * taper_top, y_top, cz + (z - cz) * taper_top))) for (x, z) in profile_xz]
+    n = len(profile_xz)
+    sub.faces.new(list(reversed(bot_verts)))
+    sub.faces.new(top_verts)
+    for i in range(n):
+        ni = (i + 1) % n
+        sub.faces.new((bot_verts[i], bot_verts[ni], top_verts[ni], top_verts[i]))
+    bmesh.ops.recalc_face_normals(sub, faces=sub.faces)
+    if bevel > 0.0:
+        bmesh.ops.bevel(
+            sub,
+            geom=list(sub.edges),
+            offset=bevel,
+            offset_type='OFFSET',
+            segments=2,
+            profile=0.5,
+            affect='EDGES',
+        )
+    for f in sub.faces:
+        f.material_index = mat
+        f.smooth = False  # Crisp hard-surface warship armor facets!
+    merge_bmesh(bm, sub)
+    sub.free()
+
+
+def bm_add_capital_turret(bm, x, y, z, scale=1.0, barrels=3):
+    """Hard-surface angular capital warship turret with recessed mantlet and tapered barrels."""
+    # Armored barbette base deeply embedded
+    bm_add_cylinder(bm, (x, y - 0.06 * scale, z), 0.24 * scale, 0.20 * scale, 0.22 * scale, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    # Sloped angular turret housing
+    prof = [
+        (x - 0.20 * scale, z - 0.24 * scale),
+        (x + 0.20 * scale, z - 0.24 * scale),
+        (x + 0.16 * scale, z + 0.20 * scale),
+        (x - 0.16 * scale, z + 0.20 * scale),
+    ]
+    bm_add_hull_prism(bm, prof, y, y + 0.18 * scale, bevel=0.025 * scale, mat=MAT_PRIMARY, taper_top=0.82)
+    # Multi-barrel railgun battery
+    offsets = [-0.075 * scale, 0.0, 0.075 * scale] if barrels == 3 else [-0.055 * scale, 0.055 * scale]
+    for ox in offsets:
+        bm_add_cylinder(bm, (x + ox, y + 0.09 * scale, z + 0.34 * scale), 0.026 * scale, 0.016 * scale, 0.56 * scale, segs=8, mat=MAT_DARK)
+
+
 def build_ship_8_dreadnought():
-    """Aegis Sovereign — COLOSSAL badass arrowhead capital killer dreadnought (~10.5 units long!)."""
+    """
+    Aegis Sovereign — True hard-surface Capital Dreadnought.
+    Sloped angular glacis armor, twin split-prow mandibles flanking a recessed glowing
+    Siege Lance accelerator trench, stepped battle-decks, armored Command Citadel,
+    6 triple-barrel capital turrets, recessed broadside hangar bays, and 6 armored thruster bells.
+    """
     bm = bmesh.new()
-    # Massive razor-sharp sculpted arrowhead main hull
-    bm_add_loft(bm, [
-        (-4.60, 2.65, 0.95,  0.00, 0.72),
-        (-2.40, 3.10, 1.12,  0.04, 0.70),
-        ( 0.20, 2.45, 0.92,  0.00, 0.70),
-        ( 2.80, 1.38, 0.58, -0.06, 0.72),
-        ( 4.80, 0.48, 0.26, -0.12, 0.78),
-        ( 5.85, 0.12, 0.10, -0.16, 0.90),
-    ], segs=32, mat=MAT_PRIMARY)
 
-    # Stepped armored dorsal battle-deck & ventral keel fin
-    bm_add_sculpted_pod(bm, 0, 0.92, -1.45, 1.55, 0.46, 5.40, segs=24, mat=MAT_DARK, chine=0.72)
-    bm_add_sculpted_pod(bm, 0, -0.78, -0.60, 0.48, 0.56, 6.20, segs=20, mat=MAT_DARK, chine=0.80)
+    # 1. MAIN LOWER ARMORED KEEL & CORE CHASSIS (wide, sloped angular warship wedge)
+    lower_hull = [
+        (-2.85, -4.60), ( 2.85, -4.60),
+        ( 3.65, -2.20), ( 2.55,  1.20),
+        ( 1.25,  4.40), ( 0.48,  5.60),
+        (-0.48,  5.60), (-1.25,  4.40),
+        (-2.55,  1.20), (-3.65, -2.20),
+    ]
+    bm_add_hull_prism(bm, lower_hull, -0.72, 0.12, bevel=0.08, mat=MAT_DARK, taper_top=1.02)
 
-    # Glowing spinal Siege Lance railgun trench running down the prow
-    bm_add_cylinder(bm, (0, 0.42, 2.85), 0.28, 0.18, 5.40, segs=18, mat=MAT_DARK)
-    bm_add_sculpted_pod(bm, 0, 0.68, 2.85, 0.12, 0.08, 4.90, segs=14, mat=MAT_ENGINE)
-
-    # Towering Capital Command Bridge Citadel with glowing panoramic visor
-    bm_add_sculpted_pod(bm, 0, 1.48, -2.55, 1.05, 0.58, 2.65, segs=24, mat=MAT_PRIMARY, chine=0.74)
-    bm_add_sculpted_pod(bm, 0, 2.02, -2.85, 0.68, 0.34, 1.45, segs=20, mat=MAT_DARK, chine=0.76)
-    bm_add_sphere(bm, (0, 2.08, -2.20), (0.54, 0.14, 0.24), segs=18, rings=10, mat=MAT_EMISSIVE)
-    bm_add_sensor_mast(bm, -0.40, 2.28, -3.05, height=1.05)
-    bm_add_sensor_mast(bm,  0.40, 2.28, -3.05, height=0.82)
-
-    # Heavy centerline dorsal siege turrets
-    bm_add_turret(bm, 0, 1.32,  0.55, scale=2.10, barrels=2)
-    bm_add_turret(bm, 0, 1.02,  2.15, scale=1.85, barrels=2)
-
+    # 2. TWIN SPLIT-PROW ARMORED UPPER MANDIBLE HULLS (leaving deep central Siege Lance trench!)
     for s in (-1, 1):
-        # Swept razor-edged capital battle-wings + armored flank sponsons
-        bm_add_wing(bm, s, 0.60, 4.45, 0.95, -3.45, -1.95, -4.45, 0.0, -0.22, thick=0.44, mat=MAT_PRIMARY)
-        bm_add_sculpted_pod(bm, s * 2.55, 0.08, -1.35, 0.62, 0.52, 4.90, segs=22, mat=MAT_DARK, chine=0.76)
-        bm_add_sculpted_pod(bm, s * 3.12, 0.18, -1.35, 0.08, 0.12, 3.80, segs=12, mat=MAT_EMISSIVE)
-        # Flank twin-barrel capital broadside turrets (4 flank + 2 center = 6 massive turrets!)
-        bm_add_turret(bm, s * 1.85, 0.84,  0.35, scale=1.75, barrels=2)
-        bm_add_turret(bm, s * 2.35, 0.62, -1.55, scale=1.75, barrels=2)
-        # Colossal 7-engine capital thruster array (3 per side + 1 huge center)
-        bm_add_engine_pod(bm, s * 2.15,  0.22, -4.55, radius=0.58, length=1.55)
-        bm_add_engine_pod(bm, s * 1.45, -0.28, -4.65, radius=0.52, length=1.45)
-        bm_add_engine_pod(bm, s * 0.85,  0.24, -4.70, radius=0.56, length=1.50)
-    bm_add_engine_pod(bm, 0.0, 0.0, -4.82, radius=0.72, length=1.65)
+        mandible = [
+            (s * 0.42, -3.90), (s * 2.75, -3.90),
+            (s * 3.45, -1.90), (s * 2.40,  1.25),
+            (s * 1.28,  4.55), (s * 0.58,  5.85),
+            (s * 0.38,  5.85), (s * 0.38,  1.20),
+        ]
+        if s < 0:
+            mandible = list(reversed(mandible))
+        bm_add_hull_prism(bm, mandible, 0.02, 0.74, bevel=0.07, mat=MAT_PRIMARY, taper_top=0.90)
+
+        # Raised outer armored glacis shoulder plates
+        shoulder = [
+            (s * 1.35, -3.60), (s * 2.85, -3.40),
+            (s * 3.15, -1.40), (s * 2.15,  1.45),
+            (s * 1.15,  2.85), (s * 0.95,  1.20),
+        ]
+        if s < 0:
+            shoulder = list(reversed(shoulder))
+        bm_add_hull_prism(bm, shoulder, 0.62, 0.98, bevel=0.05, mat=MAT_DARK, taper_top=0.86)
+
+        # Recessed glowing tactical armor light strips along flanks
+        bm_add_box(bm, (s * 3.32, 0.18, -1.85), (0.20, 0.14, 2.85), mat=MAT_EMISSIVE)
+        # Recessed illuminated side Hangar Bay slit (shows capital scale!)
+        bm_add_box(bm, (s * 2.95, -0.18, 0.25), (0.28, 0.34, 1.55), mat=MAT_DARK)
+        bm_add_box(bm, (s * 3.04, -0.18, 0.25), (0.10, 0.18, 1.28), mat=MAT_ENGINE)
+
+        # 2x Heavy Flank Triple-Barrel Capital Turrets per side
+        bm_add_capital_turret(bm, s * 1.65, 0.96,  1.05, scale=1.45, barrels=3)
+        bm_add_capital_turret(bm, s * 2.25, 0.96, -1.15, scale=1.55, barrels=3)
+
+        # Armored Engine Cowling + 3 massive recessed thruster bells per side (6 total!)
+        bm_add_box(bm, (s * 1.75, 0.05, -4.45), (1.85, 1.18, 0.95), mat=MAT_DARK, bevel=0.08)
+        bm_add_engine_pod(bm, s * 2.25,  0.18, -4.85, radius=0.44, length=0.90)
+        bm_add_engine_pod(bm, s * 1.35,  0.22, -4.92, radius=0.48, length=0.95)
+        bm_add_engine_pod(bm, s * 1.80, -0.32, -4.88, radius=0.40, length=0.88)
+
+    # 3. CENTRAL RECESSED SIEGE LANCE ACCELERATOR TRENCH (glowing plasma coils + cross-ribs)
+    bm_add_box(bm, (0, 0.18, 1.95), (0.76, 0.30, 6.80), mat=MAT_DARK)
+    bm_add_box(bm, (0, 0.36, 2.45), (0.22, 0.12, 6.10), mat=MAT_ENGINE)
+    for z_coil in (-0.4, 0.8, 2.0, 3.2, 4.4):
+        bm_add_box(bm, (0, 0.44, z_coil), (0.86, 0.12, 0.18), mat=MAT_DARK, bevel=0.02)
+        bm_add_box(bm, (0, 0.50, z_coil), (0.34, 0.06, 0.08), mat=MAT_EMISSIVE)
+
+    # 4. STEPPED ARMORED SUPERSTRUCTURE & COMMAND CITADEL TOWER (stern)
+    deck1 = [
+        (-1.65, -4.15), ( 1.65, -4.15),
+        ( 1.85, -1.80), ( 1.15,  0.35),
+        (-1.15,  0.35), (-1.85, -1.80),
+    ]
+    bm_add_hull_prism(bm, deck1, 0.55, 1.28, bevel=0.06, mat=MAT_PRIMARY, taper_top=0.84)
+
+    deck2 = [
+        (-1.15, -3.95), ( 1.15, -3.95),
+        ( 1.25, -2.25), ( 0.82, -1.10),
+        (-0.82, -1.10), (-1.25, -2.25),
+    ]
+    bm_add_hull_prism(bm, deck2, 1.18, 1.78, bevel=0.05, mat=MAT_DARK, taper_top=0.82)
+
+    # Wide Commanding T-Bridge Tower + Glowing Panoramic Command Visor
+    bridge_head = [
+        (-1.75, -3.55), ( 1.75, -3.55),
+        ( 1.55, -2.55), (-1.55, -2.55),
+    ]
+    bm_add_hull_prism(bm, bridge_head, 1.68, 2.18, bevel=0.05, mat=MAT_PRIMARY, taper_top=0.88)
+    bm_add_box(bm, (0, 1.96, -2.55), (2.45, 0.16, 0.18), mat=MAT_EMISSIVE)
+    bm_add_sensor_mast(bm, -1.15, 2.16, -3.05, height=0.85)
+    bm_add_sensor_mast(bm,  1.15, 2.16, -3.05, height=0.85)
+
+    # 2x Centerline Heavy Dorsal Siege Turrets (6 triple-barrel turrets total!)
+    bm_add_capital_turret(bm, 0, 1.24, -0.35, scale=1.75, barrels=3)
+    bm_add_capital_turret(bm, 0, 1.74, -1.75, scale=1.55, barrels=3)
+
+    # Ventral armored keel spine
+    bm_add_box(bm, (0, -0.82, -0.95), (1.35, 0.45, 6.20), mat=MAT_DARK, bevel=0.08)
+
     return bm
 
 
