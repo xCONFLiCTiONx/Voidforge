@@ -2152,7 +2152,6 @@ public sealed class GameEngine
             s.AlignProgress = 0f;
             s.PendingInteractEntityId = null;
             s.GateCloakRemainingSec = 0f;
-            AppendLog("Sub-light engines engaged -> Burning forward along current heading.", 0xFF38BDF8);
         }
     }
 

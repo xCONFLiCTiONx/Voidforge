@@ -2078,8 +2078,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 flightMode = FlightMode.MANUAL_FORWARD,
                 shipYaw = newYaw,
                 gateCloakRemainingSec = 0f,
-                dangerAlertText = if (s.inWarpBubble) "INTERDICTION BUBBLE! Burning past perimeter..." else s.dangerAlertText,
-                logs = appendLog(s.logs, "Sub-light engines engaged -> Burning forward at ${(s.activeShip.maxSpeedMs * 3.2f).toInt()} m/s", 0xFF38BDF8)
+                dangerAlertText = if (s.inWarpBubble) "INTERDICTION BUBBLE! Burning past perimeter..." else s.dangerAlertText
             )
         }
     }
