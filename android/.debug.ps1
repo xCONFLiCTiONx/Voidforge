@@ -26,8 +26,8 @@ try {
     if ($Clean) { $tasks += "clean" }
     $tasks += "assembleDebug"
 
-    Write-Host "Building fast incremental Debug APK (daemon + parallel + cache)..." -ForegroundColor Cyan
-    & $Gradlew @tasks --parallel --build-cache --configuration-cache --console=plain -x lint -x test
+    Write-Host "Building fast incremental Debug APK (warm daemon + parallel)..." -ForegroundColor Cyan
+    & $Gradlew @tasks --no-watch-fs --parallel --no-build-cache --console=plain -x lint -x test
     if ($LASTEXITCODE -ne 0) {
         throw "Gradle debug build failed with exit code $LASTEXITCODE"
     }

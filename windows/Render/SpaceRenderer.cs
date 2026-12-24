@@ -610,18 +610,12 @@ public sealed class SpaceRenderer : IDisposable
             }
         }
 
-        // 3D Conformal Hexagonal Fresnel Energy Shield (vibrating glowing electric-blue shield mesh)
-        bool shieldBoostActive = s.Modules.Exists(m => m.Active &&
-            GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.ShieldBooster);
-        float shieldVis = s.ShieldHitFlash * 0.85f + (shieldBoostActive ? 0.34f : 0.20f) + 0.06f * MathF.Sin(_time * 9f) + (s.IsInCitadelTether ? 0.28f : 0f);
-        if (s.Shield > 1f && shieldVis > 0.05f)
+        // Conformal Hexagonal Power-Grid Shield Skin (wraps the ship cleanly at 45% opacity)
+        if (s.Shield > 1f)
         {
-            var shColor = s.IsInCitadelTether
-                ? new Vector4(0.18f, 0.92f, 0.85f, Math.Min(0.85f, shieldVis))
-                : new Vector4(0.18f, 0.68f, 1.0f, Math.Min(0.85f, shieldVis));
-            float shScale = 1.032f + 0.007f * MathF.Sin(_time * 14f);
-            var shModel = Matrix4.CreateScale(shScale) * model;
-            DrawFx(_shipMeshes[shape], shModel, shColor, 0f, additive: true);
+            var shColor = new Vector4(0.30f, 0.76f, 1.0f, 0.45f);
+            var shModel = Matrix4.CreateScale(1.028f) * model;
+            DrawFx(_shipMeshes[shape], shModel, shColor, 0f, additive: false);
         }
     }
 

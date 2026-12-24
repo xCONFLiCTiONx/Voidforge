@@ -561,13 +561,29 @@ void main() {
     float fresnel = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 2.4);
 
     if (uMode < 0.5) {
-        vec2 p = vLocalPos.xz * 10.5 + vLocalPos.y * 7.0;
-        float hex = abs(sin(p.x * 2.4) * cos(p.y * 2.4) * sin((p.x + p.y) * 1.2));
-        float grid = smoothstep(0.58, 0.88, hex);
-        float pulse = 0.62 + 0.38 * sin(uTime * 2.7 + vLocalPos.y * 11.0 + sin(vLocalPos.x * 8.0) * 0.6);
-        float alpha = clamp((fresnel * 0.72 + grid * 0.42) * uFxColor.a * pulse, 0.0, 0.78);
-        vec3 shieldCol = mix(uFxColor.rgb * 0.75, vec3(0.68, 0.92, 1.0), grid * 0.34);
-        FragColor = vec4(shieldCol * (0.95 + grid * 1.45), alpha);
+        // Conformal Ship Power-Grid Hex Shield: lighter blue inner cells, darker blue mesh lines, fluid electrical pulses @ 45% opacity
+        vec3 an = abs(N);
+        vec2 uv = (an.y >= an.x && an.y >= an.z) ? vLocalPos.xz * 2.6
+                : (an.x >= an.y && an.x >= an.z) ? vLocalPos.zy * 2.6
+                : vLocalPos.xy * 2.6;
+        vec2 r = vec2(1.0, 1.73205);
+        vec2 h = r * 0.5;
+        vec2 a = mod(uv, r) - h;
+        vec2 b = mod(uv - h, r) - h;
+        vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+        vec2 ag = abs(gv);
+        float d = max(dot(ag, normalize(vec2(1.0, 1.73205))), ag.x);
+        float meshLine = smoothstep(0.41, 0.48, d);
+        float nodeDot = smoothstep(0.465, 0.495, d);
+        float flowWave = pow(0.5 + 0.5 * sin(vLocalPos.z * 2.1 - uTime * 2.3), 5.0);
+        float sparkWave = pow(0.5 + 0.5 * sin(vLocalPos.z * 3.4 - uTime * 2.9 + vLocalPos.x * 2.2), 9.0);
+        vec3 innerBlue = vec3(0.32, 0.78, 1.00);
+        vec3 meshDarkBlue = vec3(0.05, 0.22, 0.72);
+        vec3 pulseCyan = vec3(0.75, 0.96, 1.00);
+        vec3 col = mix(innerBlue, meshDarkBlue, meshLine);
+        col = mix(col, pulseCyan, meshLine * flowWave * 0.65 + nodeDot * sparkWave * 0.90);
+        col += vec3(0.10, 0.35, 0.65) * fresnel * 0.45;
+        FragColor = vec4(col, uFxColor.a);
     } else if (uMode < 1.5) {
         vec2 c = vUv - 0.5;
         float d = length(c) * 2.0;

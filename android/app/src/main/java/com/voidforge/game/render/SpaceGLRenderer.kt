@@ -667,27 +667,22 @@ class SpaceGLRenderer(
             timeSec = timeSec
         )
 
-        // Glowing, vibrating blue conformal energy shield mesh around player ship
+        // Conformal Hexagonal Power-Grid Shield Skin (wraps the ship cleanly at 45% opacity)
         if (!isDocked && state.shield > 1f) {
-            val shieldPulse = 1.032f + 0.008f * sin(timeSec * 14f)
-            val shieldAlpha = (0.28f + 0.07f * sin(timeSec * 9f) + if (state.isInCitadelTether) 0.14f else 0f).coerceAtMost(0.75f)
-            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
             GLES30.glDepthMask(false)
             drawFxMesh(
                 mesh = shipMesh,
                 x = renderShipX, y = renderShipY + hoverY, z = renderShipZ,
-                scaleX = shipScale * shieldPulse, scaleY = shipScale * shieldPulse, scaleZ = shipScale * shieldPulse,
+                scaleX = shipScale * 1.028f, scaleY = shipScale * 1.028f, scaleZ = shipScale * 1.028f,
                 rotY = renderShipYaw, rotZ = renderShipRoll,
-                r = if (state.isInCitadelTether) 0.18f else 0.16f,
-                g = if (state.isInCitadelTether) 0.88f else 0.68f,
-                b = 1.00f,
-                alpha = shieldAlpha,
-                mode = 0,
+                r = 0.30f, g = 0.76f, b = 1.00f,
+                alpha = 0.45f,
+                mode = 7,
                 timeSec = timeSec,
                 eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
             )
             GLES30.glDepthMask(true)
-            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         }
 
         // Orbiting combat drones
@@ -2059,6 +2054,32 @@ class SpaceGLRenderer(
                     float perpDist = length(toFrag - L * proj);
                     float shadow = (proj < 0.0) ? smoothstep(uPlanetRadius * 0.90, uPlanetRadius * 1.05, perpDist) : 1.0;
                     fragColor = vec4(uColor.rgb * ringlet * (0.12 + 0.88 * shadow), uColor.a * (0.25 + 0.75 * shadow));
+                    return;
+                }
+                if (uMode == 7) {
+                    // Conformal Ship Power-Grid Hex Shield: lighter blue inner cells, darker blue mesh lines, fluid electrical pulses @ 45% opacity
+                    vec3 an = abs(N);
+                    vec2 uv = (an.y >= an.x && an.y >= an.z) ? vLocalPos.xz * 2.6
+                            : (an.x >= an.y && an.x >= an.z) ? vLocalPos.zy * 2.6
+                            : vLocalPos.xy * 2.6;
+                    vec2 r = vec2(1.0, 1.73205);
+                    vec2 h = r * 0.5;
+                    vec2 a = mod(uv, r) - h;
+                    vec2 b = mod(uv - h, r) - h;
+                    vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+                    float d = hexDist(gv);
+                    float meshLine = smoothstep(0.41, 0.48, d);
+                    float nodeDot = smoothstep(0.465, 0.495, d);
+                    // Controlled fluid electrical pulse traveling smoothly along the mesh lines
+                    float flowWave = pow(0.5 + 0.5 * sin(vLocalPos.z * 2.1 - uTime * 2.3), 5.0);
+                    float sparkWave = pow(0.5 + 0.5 * sin(vLocalPos.z * 3.4 - uTime * 2.9 + vLocalPos.x * 2.2), 9.0);
+                    vec3 innerBlue = vec3(0.32, 0.78, 1.00);
+                    vec3 meshDarkBlue = vec3(0.05, 0.22, 0.72);
+                    vec3 pulseCyan = vec3(0.75, 0.96, 1.00);
+                    vec3 col = mix(innerBlue, meshDarkBlue, meshLine);
+                    col = mix(col, pulseCyan, meshLine * flowWave * 0.65 + nodeDot * sparkWave * 0.90);
+                    col += vec3(0.10, 0.35, 0.65) * fresnel * 0.45;
+                    fragColor = vec4(col, uColor.a);
                     return;
                 }
                 if (uMode == 5) {

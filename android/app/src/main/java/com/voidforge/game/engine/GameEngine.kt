@@ -182,7 +182,10 @@ class GameEngine(private val saveManager: SaveStorage) {
             activeOverlay = if (restoredDocked) ActiveOverlay.STATION else ActiveOverlay.NONE,
             shipX = restoredX,
             shipY = restoredY,
-            shipZ = restoredZ,
+            shipZ = if (isStation && !restoredDocked) {
+                val st = entities.firstOrNull { it.type == EntityType.STATION }
+                if (st != null && hypot(restoredX - st.x, restoredZ - st.z) < 28.125f) st.z + 28.125f else restoredZ
+            } else restoredZ,
             shipYaw = if (!warpToBeltOnFreshStart && !isStation) base.shipYaw else 0f,
             isInCitadelTether = isStation && !restoredDocked,
             logs = listOf(
@@ -2236,12 +2239,14 @@ class GameEngine(private val saveManager: SaveStorage) {
             // If docked, undock into Starport tether first before initiating warp
             val baseState = if (s.flightMode == FlightMode.DOCKED) {
                 val citadelSite = s.warpSites.firstOrNull { it.type == WarpSiteType.STATION } ?: s.warpSites.first()
+                val stEntities = generateEntitiesForSite(s.currentSystem, citadelSite, s.conqueredSystems[s.currentSystemId])
+                val stEnt = stEntities.firstOrNull { it.type == EntityType.STATION }
                 s.copy(
                     flightMode = FlightMode.IDLE,
                     currentSiteId = citadelSite.id,
                     currentSiteName = citadelSite.name,
-                    entities = generateEntitiesForSite(s.currentSystem, citadelSite, s.conqueredSystems[s.currentSystemId]),
-                    shipX = 0f, shipY = 0f, shipZ = 3.5f,
+                    entities = stEntities,
+                    shipX = 0f, shipY = 0f, shipZ = if (stEnt != null) stEnt.z + 28.125f else 28.125f,
                     isInCitadelTether = true,
                     activeOverlay = ActiveOverlay.NONE
                 )
@@ -2502,7 +2507,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             val citadelSite = s.warpSites.firstOrNull { it.type == WarpSiteType.STATION } ?: s.warpSites.first()
             val entities = generateEntitiesForSite(s.currentSystem, citadelSite, s.conqueredSystems[s.currentSystemId])
             val citadelEntity = entities.firstOrNull { it.type == EntityType.STATION }
-            val spawnZ = if (citadelEntity != null) citadelEntity.z + 45f else 45f
+            val spawnZ = if (citadelEntity != null) citadelEntity.z + 28.125f else 28.125f
             val nextMods = s.modules.map { m ->
                 val cat = GameCatalog.moduleById[m.moduleId]?.category
                 if (cat == ModuleCategory.SHIELD_BOOSTER || cat == ModuleCategory.AUTO_LOOT) m.copy(active = true, cycleProgress = 0f) else m
@@ -2596,12 +2601,14 @@ class GameEngine(private val saveManager: SaveStorage) {
 
             val baseState = if (s.flightMode == FlightMode.DOCKED) {
                 val citadelSite = s.warpSites.firstOrNull { it.type == WarpSiteType.STATION } ?: s.warpSites.first()
+                val stEntities = generateEntitiesForSite(s.currentSystem, citadelSite, s.conqueredSystems[s.currentSystemId])
+                val stEnt = stEntities.firstOrNull { it.type == EntityType.STATION }
                 s.copy(
                     flightMode = FlightMode.IDLE,
                     currentSiteId = citadelSite.id,
                     currentSiteName = citadelSite.name,
-                    entities = generateEntitiesForSite(s.currentSystem, citadelSite, s.conqueredSystems[s.currentSystemId]),
-                    shipX = 0f, shipY = 0f, shipZ = 3.5f,
+                    entities = stEntities,
+                    shipX = 0f, shipY = 0f, shipZ = if (stEnt != null) stEnt.z + 28.125f else 28.125f,
                     isInCitadelTether = true,
                     activeOverlay = ActiveOverlay.NONE
                 )
@@ -2647,12 +2654,14 @@ class GameEngine(private val saveManager: SaveStorage) {
 
             val baseState = if (s.flightMode == FlightMode.DOCKED) {
                 val citadelSite = s.warpSites.firstOrNull { it.type == WarpSiteType.STATION } ?: s.warpSites.first()
+                val stEntities = generateEntitiesForSite(s.currentSystem, citadelSite, s.conqueredSystems[s.currentSystemId])
+                val stEnt = stEntities.firstOrNull { it.type == EntityType.STATION }
                 s.copy(
                     flightMode = FlightMode.IDLE,
                     currentSiteId = citadelSite.id,
                     currentSiteName = citadelSite.name,
-                    entities = generateEntitiesForSite(s.currentSystem, citadelSite, s.conqueredSystems[s.currentSystemId]),
-                    shipX = 0f, shipY = 0f, shipZ = 3.5f,
+                    entities = stEntities,
+                    shipX = 0f, shipY = 0f, shipZ = if (stEnt != null) stEnt.z + 28.125f else 28.125f,
                     isInCitadelTether = true,
                     activeOverlay = ActiveOverlay.NONE
                 )
