@@ -29,9 +29,9 @@ public sealed class SpaceRenderer : IDisposable
     private readonly ParticleSystem _particles = new();
 
     // Meshes
-    private readonly GpuMesh[] _shipMeshes = new GpuMesh[13];
+    private readonly GpuMesh[] _shipMeshes = new GpuMesh[14];
     private readonly GpuMesh[] _asteroidMeshes = new GpuMesh[8];
-    private GpuMesh _citadelMesh, _citadelRingMesh, _stargateMesh, _portalMesh;
+    private GpuMesh _citadelMesh, _citadelRingMesh, _dockyardHangarMesh, _stargateMesh, _portalMesh;
     private GpuMesh _sphereMesh, _ringDiskMesh, _sovMesh, _stashMesh, _wreckMesh, _sentryMesh, _droneMesh, _thrusterMesh;
     private int _emptyVao, _dustVao, _dustVbo, _dustCount;
     private int _beamVao, _beamVbo;
@@ -89,13 +89,14 @@ public sealed class SpaceRenderer : IDisposable
         _emptyVao = GL.GenVertexArray();
 
         for (int i = 0; i < _shipMeshes.Length; i++)
-            _shipMeshes[i] = UploadMesh(MeshFactory.CreateShipMesh(i));
+            _shipMeshes[i] = UploadMesh(VfMeshLoader.LoadOrFallback($"ship_{i}", () => MeshFactory.CreateShipMesh(i)));
         for (int i = 0; i < _asteroidMeshes.Length; i++)
-            _asteroidMeshes[i] = UploadMesh(MeshFactory.CreateAsteroidVariant(i));
+            _asteroidMeshes[i] = UploadMesh(VfMeshLoader.LoadOrFallback($"asteroid_{i}", () => MeshFactory.CreateAsteroidVariant(i)));
 
-        _citadelMesh = UploadMesh(MeshFactory.CreateCitadelMesh());
-        _citadelRingMesh = UploadMesh(MeshFactory.CreateCitadelOuterRingMesh());
-        _stargateMesh = UploadMesh(MeshFactory.CreateStargateMesh());
+        _citadelMesh = UploadMesh(VfMeshLoader.LoadOrFallback("citadel", MeshFactory.CreateCitadelMesh));
+        _citadelRingMesh = UploadMesh(VfMeshLoader.LoadOrFallback("citadel_ring", MeshFactory.CreateCitadelOuterRingMesh));
+        _dockyardHangarMesh = UploadMesh(VfMeshLoader.LoadOrFallback("dockyard_hangar", MeshFactory.CreateCitadelMesh));
+        _stargateMesh = UploadMesh(VfMeshLoader.LoadOrFallback("stargate", MeshFactory.CreateStargateMesh));
         _portalMesh = UploadMesh(MeshFactory.CreatePortalDiscMesh());
         _sphereMesh = UploadMesh(MeshFactory.CreateSmoothSphereMesh(48, 72));
         _ringDiskMesh = UploadMesh(MeshFactory.CreateRingDiskMesh());
@@ -252,11 +253,14 @@ public sealed class SpaceRenderer : IDisposable
         CamDistance += (_targetDist - CamDistance) * damp;
 
         var shipPos = new Vector3(s.ShipX, s.ShipY, s.ShipZ);
-        float cp = MathF.Cos(CamPitch);
+        bool inDockyard = s.FlightMode == FlightMode.Docked && !s.ShowLoginScreen;
+        float effPitch = inDockyard ? Math.Clamp(CamPitch, -0.10f, 0.52f) : CamPitch;
+        float effDist = inDockyard ? Math.Clamp(CamDistance, 6.2f, 11.5f) : CamDistance;
+        float cp = MathF.Cos(effPitch);
         _camPos = shipPos + new Vector3(
-            MathF.Sin(CamYaw) * cp * CamDistance,
-            MathF.Sin(CamPitch) * CamDistance,
-            MathF.Cos(CamYaw) * cp * CamDistance);
+            MathF.Sin(CamYaw) * cp * effDist,
+            MathF.Sin(effPitch) * effDist + (inDockyard ? 0.6f : 0f),
+            MathF.Cos(CamYaw) * cp * effDist);
 
         float warpFactor = s.FlightMode switch
         {
@@ -356,47 +360,57 @@ public sealed class SpaceRenderer : IDisposable
         GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
         GL.DepthMask(true);
 
-        // 2. Monumental Background Ringed Gas Giant Planet
-        RenderBackgroundPlanet(shipPos, shipFwd, s, nebulaCol, sunDir, sys.SunAngleRad, warpFactor);
+        // 2. Monumental Background Ringed Gas Giant Planet (hidden when inside dockyard hangar)
+        if (!inDockyard)
+        {
+            RenderBackgroundPlanet(shipPos, shipFwd, s, nebulaCol, sunDir, sys.SunAngleRad, warpFactor);
+        }
 
-        // 3. Space Entities (Asteroids, Pirates, Citadels, Stargates, Moons, Stashes, Wrecks, Sentries)
+        // 3. Space Entities OR Dockyard Hangar Interior
         ProjectedEntities.Clear();
         ProjectedFloatingTexts.Clear();
-        if (s.FlightMode != FlightMode.Docked && !s.ShowLoginScreen)
+        if (inDockyard)
         {
-            foreach (var ft in s.FloatingTexts)
+            RenderDockyardHangar(s, shipPos, nebulaCol);
+        }
+        else
+        {
+            if (!s.ShowLoginScreen)
             {
-                var clip = new Vector4(ft.X, ft.Y, ft.Z, 1f) * _viewProj;
-                if (clip.W <= 0.1f) continue;
-                float ndcX = clip.X / clip.W;
-                float ndcY = clip.Y / clip.W;
-                if (ndcX < -1.05f || ndcX > 1.05f || ndcY < -1.05f || ndcY > 1.05f) continue;
-                float sx = (ndcX * 0.5f + 0.5f) * _fbWidth;
-                float sy = (1f - (ndcY * 0.5f + 0.5f)) * _fbHeight;
-                float progress = Math.Clamp(ft.Age / Math.Max(0.05f, ft.MaxAge), 0f, 1f);
-                ProjectedFloatingTexts.Add(new ProjectedFloatingText(ft.Text, sx, sy, ft.R, ft.G, ft.B, progress, ft.IsCrit, ft.IsPlayerHit));
+                foreach (var ft in s.FloatingTexts)
+                {
+                    var clip = new Vector4(ft.X, ft.Y, ft.Z, 1f) * _viewProj;
+                    if (clip.W <= 0.1f) continue;
+                    float ndcX = clip.X / clip.W;
+                    float ndcY = clip.Y / clip.W;
+                    if (ndcX < -1.05f || ndcX > 1.05f || ndcY < -1.05f || ndcY > 1.05f) continue;
+                    float sx = (ndcX * 0.5f + 0.5f) * _fbWidth;
+                    float sy = (1f - (ndcY * 0.5f + 0.5f)) * _fbHeight;
+                    float progress = Math.Clamp(ft.Age / Math.Max(0.05f, ft.MaxAge), 0f, 1f);
+                    ProjectedFloatingTexts.Add(new ProjectedFloatingText(ft.Text, sx, sy, ft.R, ft.G, ft.B, progress, ft.IsCrit, ft.IsPlayerHit));
+                }
             }
-        }
-        if (!hideEntitiesInHyperspace)
-        {
-            bool showBrackets = s.FlightMode is not (FlightMode.Warping or FlightMode.Jumping) ||
-                                (s.FlightMode == FlightMode.Warping && s.WarpDestinationLoaded && s.WarpArrivalOffset < 120f);
-            foreach (var e in s.Entities)
+            if (!hideEntitiesInHyperspace)
             {
-                if (showBrackets)
-                    ProjectEntity(e, s, entityOffset);
-                RenderEntity(e, entityOffset, nebulaCol, sunDir);
+                bool showBrackets = s.FlightMode is not (FlightMode.Warping or FlightMode.Jumping) ||
+                                    (s.FlightMode == FlightMode.Warping && s.WarpDestinationLoaded && s.WarpArrivalOffset < 120f);
+                foreach (var e in s.Entities)
+                {
+                    if (showBrackets)
+                        ProjectEntity(e, s, entityOffset);
+                    RenderEntity(e, entityOffset, nebulaCol, sunDir);
+                }
             }
-        }
 
-        // 4. Player Ship + Thruster Plumes + Drones + 3D Hex Fresnel Shield
-        if (s.FlightMode != FlightMode.Docked)
-        {
-            RenderPlayerShip(s, nebulaCol, sunDir, warpFactor);
-        }
+            // 4. Player Ship + Thruster Plumes + Drones + 3D Hex Fresnel Shield
+            if (s.FlightMode != FlightMode.Docked)
+            {
+                RenderPlayerShip(s, nebulaCol, sunDir, warpFactor);
+            }
 
-        // 5. Additive VFX (Beams, Citadel Safe Tether, Explosions, Scan Wave, Warp Bubbles, Space Dust)
-        RenderVfx(s, shipPos, warpFactor, hideEntitiesInHyperspace, entityOffset);
+            // 5. Additive VFX (Beams, Citadel Safe Tether, Explosions, Scan Wave, Warp Bubbles, Space Dust)
+            RenderVfx(s, shipPos, warpFactor, hideEntitiesInHyperspace, entityOffset);
+        }
 
         // ===== PASS 2: RESOLVE MSAA -> HDR TEXTURE =====
         GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _msaaFbo);
@@ -498,6 +512,41 @@ public sealed class SpaceRenderer : IDisposable
         DrawMesh(_ringDiskMesh);
         GL.DepthMask(true);
         GL.Disable(EnableCap.Blend);
+    }
+
+    private void RenderDockyardHangar(GameState s, Vector3 shipPos, Vector3 nebulaCol)
+    {
+        // Overhead warm industrial hangar lighting
+        var hangarLightDir = new Vector3(0.28f, 0.88f, 0.38f).Normalized();
+        var hangarAmbient = Vector3.Lerp(nebulaCol, new Vector3(0.24f, 0.28f, 0.36f), 0.65f);
+
+        // 1. Render the 3D Station Dockyard Hangar interior centered on the docking pad
+        var hangarModel = Matrix4.CreateTranslation(shipPos);
+        DrawPbr(_dockyardHangarMesh, hangarModel,
+            new Vector3(0.32f, 0.35f, 0.40f),
+            new Vector3(0.96f, 0.56f, 0.16f),
+            0.78f, 0.34f, false, 0f, 1f, hangarAmbient, hangarLightDir);
+
+        // 2. Render the player's docked ship floating gently over the illuminated docking pad
+        int shape = Math.Clamp(s.ActiveShip.HullShapeId, 0, _shipMeshes.Length - 1);
+        float hoverY = MathF.Sin(_time * 1.35f) * 0.14f + 0.15f;
+        float dockScale = shape == 8 ? 0.68f : 1.0f; // Fit colossal Dreadnought cleanly inside the bay
+        var shipModel = Matrix4.CreateScale(dockScale)
+                      * Matrix4.CreateRotationZ(MathF.Sin(_time * 0.65f) * 0.025f)
+                      * Matrix4.CreateTranslation(shipPos.X, shipPos.Y + hoverY, shipPos.Z);
+
+        Vector3 hullTint = shape == 8 ? new Vector3(0.58f, 0.55f, 0.50f) : new Vector3(0.52f, 0.56f, 0.62f);
+        DrawPbr(_shipMeshes[shape], shipModel, hullTint, new Vector3(0.96f, 0.52f, 0.14f),
+            0.84f, 0.28f, false, 0f, 1f, hangarAmbient, hangarLightDir);
+
+        // Soft idle thruster glow while docked
+        float plumeDist = shape == 8 ? -4.35f : -1.85f;
+        float plumeScale = shape == 8 ? 0.85f : 0.48f;
+        var plumeModel = Matrix4.CreateScale(plumeScale, 0.42f + 0.08f * MathF.Sin(_time * 5f), plumeScale)
+                       * Matrix4.CreateRotationX(-MathF.PI * 0.5f)
+                       * Matrix4.CreateTranslation(0f, 0f, plumeDist - 0.15f)
+                       * shipModel;
+        DrawFx(_thrusterMesh, plumeModel, new Vector4(0.35f, 0.78f, 1.0f, 0.45f), 3f, additive: true);
     }
 
     private void RenderPlayerShip(GameState s, Vector3 nebulaCol, Vector3 sunDir, float warpFactor)

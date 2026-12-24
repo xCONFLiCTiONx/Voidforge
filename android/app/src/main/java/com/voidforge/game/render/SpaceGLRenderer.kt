@@ -1,5 +1,6 @@
 package com.voidforge.game.render
 
+import android.content.res.AssetManager
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
@@ -33,7 +34,8 @@ data class ProjectedFloatingText(
 )
 
 class SpaceGLRenderer(
-    private val stateProvider: () -> GameState
+    private val stateProvider: () -> GameState,
+    private val assets: AssetManager? = null
 ) : GLSurfaceView.Renderer {
 
     @Volatile var targetYaw: Float = 0.72f
@@ -113,6 +115,7 @@ class SpaceGLRenderer(
     private lateinit var dustStreakBuffer: FloatBuffer
     private lateinit var citadelMesh: MeshData
     private lateinit var citadelRingMesh: MeshData
+    private lateinit var dockyardHangarMesh: MeshData
     private lateinit var stargateMesh: MeshData
     private lateinit var pirateFrigateMesh: MeshData
     private lateinit var pirateCruiserMesh: MeshData
@@ -245,21 +248,20 @@ class SpaceGLRenderer(
         }
         beamQuadBuffer = ByteBuffer.allocateDirect(4 * 5 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
-        // Upload static procedural meshes once to GPU VBOs for zero per-frame CPU->GPU vertex streaming
-        citadelMesh = uploadMeshToVbo(MeshFactory.createCitadelMesh())
-        citadelRingMesh = uploadMeshToVbo(MeshFactory.createCitadelOuterRingMesh())
-        stargateMesh = uploadMeshToVbo(MeshFactory.createStargateMesh())
-        for (id in 0..9) {
-            shipMeshes[id] = uploadMeshToVbo(MeshFactory.createShipMesh(id))
+        // Upload Blender-generated .vfmesh models (with procedural fallback) to GPU VBOs
+        citadelMesh = uploadMeshToVbo(VfMeshLoader.loadOrFallback(assets, "citadel") { MeshFactory.createCitadelMesh() })
+        citadelRingMesh = uploadMeshToVbo(VfMeshLoader.loadOrFallback(assets, "citadel_ring") { MeshFactory.createCitadelOuterRingMesh() })
+        dockyardHangarMesh = uploadMeshToVbo(VfMeshLoader.loadOrFallback(assets, "dockyard_hangar") { MeshFactory.createCitadelMesh() })
+        stargateMesh = uploadMeshToVbo(VfMeshLoader.loadOrFallback(assets, "stargate") { MeshFactory.createStargateMesh() })
+        for (id in 0..13) {
+            shipMeshes[id] = uploadMeshToVbo(VfMeshLoader.loadOrFallback(assets, "ship_$id") { MeshFactory.createShipMesh(id.coerceAtMost(9)) })
         }
-        pirateFrigateMesh = uploadMeshToVbo(MeshFactory.createPirateShipMesh(10))
-        pirateCruiserMesh = uploadMeshToVbo(MeshFactory.createPirateShipMesh(11))
-        pirateDreadMesh = uploadMeshToVbo(MeshFactory.createPirateShipMesh(12))
-        asteroidMeshes = listOf(
-            uploadMeshToVbo(MeshFactory.createAsteroidVariant(0)),
-            uploadMeshToVbo(MeshFactory.createAsteroidVariant(1)),
-            uploadMeshToVbo(MeshFactory.createAsteroidVariant(2))
-        )
+        pirateFrigateMesh = shipMeshes[10] ?: uploadMeshToVbo(MeshFactory.createPirateShipMesh(10))
+        pirateCruiserMesh = shipMeshes[11] ?: uploadMeshToVbo(MeshFactory.createPirateShipMesh(11))
+        pirateDreadMesh = shipMeshes[12] ?: uploadMeshToVbo(MeshFactory.createPirateShipMesh(12))
+        asteroidMeshes = (0 until 8).map { idx ->
+            uploadMeshToVbo(VfMeshLoader.loadOrFallback(assets, "asteroid_$idx") { MeshFactory.createAsteroidVariant(idx % 3) })
+        }
         sphereMesh = uploadMeshToVbo(MeshFactory.createSmoothSphereMesh())
         flatRingMesh = uploadMeshToVbo(MeshFactory.createFlatRingDiskMesh())
         sovHubMesh = uploadMeshToVbo(MeshFactory.createSovHubMesh())
@@ -608,21 +610,39 @@ class SpaceGLRenderer(
             timeSec = timeSec
         )
 
-        // 3. Player Ship (with Gate Cloak translucent shimmer)
+        // 3. Player Ship (or Dockyard Hangar Interior when Docked!)
+        val isDocked = state.flightMode == FlightMode.DOCKED
+        if (isDocked) {
+            // Render 3D Station Dockyard Hangar interior around the docked ship
+            drawPbrMesh(
+                mesh = dockyardHangarMesh,
+                x = renderShipX, y = renderShipY, z = renderShipZ,
+                scaleX = 1.0f, scaleY = 1.0f, scaleZ = 1.0f,
+                rotY = 0f,
+                sunX = 0.28f, sunY = 0.88f, sunZ = 0.38f,
+                nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                tintR = 0.62f, tintG = 0.66f, tintB = 0.72f,
+                matType = 3,
+                timeSec = timeSec
+            )
+        }
         val shipMesh = shipMeshes[state.activeShip.hullShapeId] ?: shipMeshes[0]!!
         val shipScale = when (state.activeShip.hullShapeId) {
+            8 -> if (isDocked) 0.68f else 1.0f
             5 -> 1.55f
             4, 2 -> 1.28f
             7 -> 1.35f
             else -> 1.0f
         }
-        val isCloaked = state.gateCloakRemainingSec > 0f
+        val hoverY = if (isDocked) sin(timeSec * 1.35f) * 0.14f + 0.15f else 0f
+        val isCloaked = !isDocked && state.gateCloakRemainingSec > 0f
         drawPbrMesh(
             mesh = shipMesh,
-            x = renderShipX, y = renderShipY, z = renderShipZ,
+            x = renderShipX, y = renderShipY + hoverY, z = renderShipZ,
             scaleX = shipScale, scaleY = shipScale, scaleZ = shipScale,
-            rotY = renderShipYaw, rotZ = renderShipRoll,
-            sunX = sx, sunY = sy, sunZ = sz,
+            rotY = if (isDocked) 0f else renderShipYaw, rotZ = if (isDocked) sin(timeSec * 0.65f) * 0.025f else renderShipRoll,
+            sunX = if (isDocked) 0.28f else sx, sunY = if (isDocked) 0.88f else sy, sunZ = if (isDocked) 0.38f else sz,
             nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
             eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
             tintR = if (isCloaked) 0.45f else 1.0f,
@@ -634,7 +654,7 @@ class SpaceGLRenderer(
         )
 
         // Orbiting combat drones
-        if (state.dronesDeployed && state.activeShip.droneBandwidth > 0 && !isWarping && !isJumping) {
+        if (!isDocked && state.dronesDeployed && state.activeShip.droneBandwidth > 0 && !isWarping && !isJumping) {
             for (d in 0 until state.activeShip.droneBandwidth) {
                 val a = timeSec * 1.9f + d * (2f * PI.toFloat() / state.activeShip.droneBandwidth)
                 drawPbrMesh(
@@ -654,7 +674,7 @@ class SpaceGLRenderer(
 
         // 4. Space Entities (Solid PBR Pass)
         val projectedList = ArrayList<ProjectedEntity>(state.entities.size)
-        if (!isWarping && !isJumping) {
+        if (!isDocked && !isWarping && !isJumping) {
             for (e in state.entities) {
                 when (e.type) {
                     EntityType.ASTEROID -> {

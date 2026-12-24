@@ -22,7 +22,7 @@ class SpaceSurfaceView(
     private val onTapEntity: (String) -> Unit
 ) : GLSurfaceView(context) {
 
-    val spaceRenderer = SpaceGLRenderer(stateProvider)
+    val spaceRenderer = SpaceGLRenderer(stateProvider, context.assets)
 
     private var prevX = 0f
     private var prevY = 0f
