@@ -5085,9 +5085,24 @@ public sealed class GameEngine
                 ? (float)(1.85 - sys.Security * 0.9)
                 : (float)(2.45 - sys.Security * 1.35);
         float mult = danger * (1f + (tier - 1) * 0.45f) * (isBoss ? 2.15f : 1f);
+        // Roll distinct enemy archetype so every grid has visual & tactical variety!
+        // Archetype 0: Twin-Mandible Fang Interceptor (ship_10) — fast, aggressive diver
+        // Archetype 1: Mantis Scythe Hunter (ship_9) — agile flanker/kiter
+        // Archetype 2: Hammerhead Ravager Gunship (ship_11) — tankier, longer range
+        int archetype = isBoss ? 2 : _rng.Next(3);
+        int shapeId = archetype switch { 0 => 10, 1 => 9, _ => 11 };
+        float hpMult = archetype == 2 ? 1.22f : (archetype == 0 ? 0.88f : 1.0f);
+        float spdMult = archetype == 0 ? 1.18f : (archetype == 1 ? 1.10f : 0.86f);
+        float rngBonus = archetype == 2 ? 4f : (archetype == 1 ? 2f : 0f);
+        float radBase = isBoss ? 2.8f : (archetype == 2 ? 1.75f : (archetype == 1 ? 1.55f : 1.40f));
+
         string name = isBoss
             ? "Syndicate Commander"
-            : (sys.Security >= 0.5 ? "Onyx Raider" : sys.Security >= 0.1 ? "Cinder Raider" : "Obsidian Enforcer");
+            : (sys.Security >= 0.5
+                ? archetype switch { 0 => "Onyx Fang", 1 => "Viper-Bane Mantis", _ => "Rustclaw Gunship" }
+                : sys.Security >= 0.1
+                    ? archetype switch { 0 => "Cinder Fang", 1 => "Razor Mantis", _ => "Blood-Iron Ravager" }
+                    : archetype switch { 0 => "Obsidian Stalker", 1 => "Abyssal Mantis", _ => "Void-Reaver Cruiser" });
 
         // Calibrated DPS progression:
         // - Core-Sec (0.5..1.0): 21.5..24 DPS -> Drifter Mk I MUST run both shield + armor rep; Sifter/Viper survive with 1 shield.
@@ -5107,15 +5122,15 @@ public sealed class GameEngine
             Type = EntityType.PirateRat,
             IsDreadnought = false,
             X = x, Y = y, Z = z,
-            Radius = isBoss ? 2.8f : 1.5f,
-            Shield = 240f * mult, MaxShield = 240f * mult,
-            Armor = 210f * mult, MaxArmor = 210f * mult,
-            Hull = 190f * mult, MaxHull = 190f * mult,
+            Radius = radBase,
+            Shield = 240f * mult * hpMult, MaxShield = 240f * mult * hpMult,
+            Armor = 210f * mult * hpMult, MaxArmor = 210f * mult * hpMult,
+            Hull = 190f * mult * hpMult, MaxHull = 190f * mult * hpMult,
             Dps = ratDps,
-            AttackRangeKm = isBoss ? 28f : 20f,
+            AttackRangeKm = (isBoss ? 28f : 20f) + rngBonus,
             BountyCr = (long)(12_000L * mult * sys.MarketPriceMultiplier),
-            SpeedMs = isBoss ? 155f : 235f,
-            ShipShapeId = isBoss ? 5 : 3,
+            SpeedMs = (isBoss ? 155f : 235f) * spdMult,
+            ShipShapeId = shapeId,
             Seed = (float)(_rng.NextDouble() * 100.0),
             AiStrafeDir = _rng.NextDouble() < 0.5 ? -1f : 1f,
             AiFireCooldown = 0.8f + (float)_rng.NextDouble() * 1.0f,

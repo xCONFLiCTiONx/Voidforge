@@ -871,23 +871,102 @@ def build_ship_8_dreadnought():
 
 
 def build_ship_9_alien():
-    """Dark Spec-Ops NPC Interceptor (placeholder until Alien ships are designed later)."""
-    return build_ship_10_pirate_frigate()
+    """Mantis Hunter / Alien Stinger — swept tri-blade predator scythe-wing vessel."""
+    bm = bmesh.new()
+    # Sleek tapered central predator fuselage
+    core = [(-0.42, -1.55), (0.42, -1.55), (0.68, -0.35), (0.52, 0.95), (0.14, 2.05), (-0.14, 2.05), (-0.52, 0.95), (-0.68, -0.35)]
+    bm_add_hull_prism(bm, core, -0.24, 0.28, bevel=0.04, mat=MAT_PRIMARY, taper_top=0.76)
+    # Raised dorsal spine crest + glowing plasma core
+    crest = [(-0.14, -1.35), (0.14, -1.35), (0.20, 0.35), (0.08, 1.45), (-0.08, 1.45), (-0.20, 0.35)]
+    bm_add_hull_prism(bm, crest, 0.20, 0.68, bevel=0.03, mat=MAT_DARK, taper_top=0.65)
+    bm_add_box(bm, (0.0, 0.30, 0.35), (0.36, 0.16, 0.95), mat=MAT_EMISSIVE)
+    # Ventral keel blade
+    bm_add_hull_prism(bm, [(-0.10, -1.10), (0.10, -1.10), (0.08, 1.15), (-0.08, 1.15)], -0.58, -0.18, bevel=0.02, mat=MAT_DARK, taper_top=0.80)
+    # Forward-swept scythe wings + side plasma stingers
+    for s in (-1, 1):
+        bm_add_wing(bm, s, 0.45, 2.25, 0.20, -0.95, 1.65, 0.55, 0.02, -0.12, thick=0.14, mat=MAT_PRIMARY)
+        bm_add_box(bm, (s * 1.45, -0.05, 0.55), (0.26, 0.18, 1.25), mat=MAT_DARK, bevel=0.02)
+        bm_add_box(bm, (s * 1.45, -0.05, 1.12), (0.12, 0.10, 0.38), mat=MAT_EMISSIVE)
+        bm_add_engine_pod(bm, s * 0.44, 0.0, -1.52, radius=0.22, length=0.68)
+    bm_add_engine_pod(bm, 0.0, 0.02, -1.60, radius=0.26, length=0.72)
+    return bm
 
 
 def build_ship_10_pirate_frigate():
-    """Dark NPC Frigate — crisp hard-surface rival warship."""
-    return build_ship_3_combat_frigate()
+    """Onyx Fang / Cinder Fang — aggressive forward-swept twin-mandible pirate interceptor."""
+    bm = bmesh.new()
+    # Compact angular rear body
+    body = [(-0.85, -1.55), (0.85, -1.55), (1.05, -0.25), (0.72, 0.65), (-0.72, 0.65), (-1.05, -0.25)]
+    bm_add_hull_prism(bm, body, -0.28, 0.30, bevel=0.04, mat=MAT_PRIMARY, taper_top=0.82)
+    # Armored cockpit hump + glowing crimson slit visor
+    cockpit = [(-0.42, -0.95), (0.42, -0.95), (0.34, 0.45), (-0.34, 0.45)]
+    bm_add_hull_prism(bm, cockpit, 0.24, 0.54, bevel=0.03, mat=MAT_DARK, taper_top=0.72)
+    bm_add_box(bm, (0.0, 0.38, 0.40), (0.54, 0.10, 0.18), mat=MAT_EMISSIVE)
+    # Twin long serrated forward mandible prongs (distinctive fork silhouette!)
+    for s in (-1, 1):
+        prong = [(s * 0.42, -0.40), (s * 0.98, -0.40), (s * 0.88, 1.35), (s * 0.48, 2.25), (s * 0.34, 1.95)]
+        if s < 0: prong = list(reversed(prong))
+        bm_add_hull_prism(bm, prong, -0.22, 0.22, bevel=0.03, mat=MAT_PRIMARY, taper_top=0.84)
+        # Inner glowing weapon rail on each mandible
+        bm_add_box(bm, (s * 0.46, 0.02, 1.15), (0.14, 0.12, 1.25), mat=MAT_EMISSIVE)
+        # Stubby aggressive side stabilizer fins
+        bm_add_wing(bm, s, 0.85, 1.75, -0.15, -1.25, -0.55, -1.45, 0.0, 0.16, thick=0.14, mat=MAT_DARK)
+        bm_add_engine_pod(bm, s * 0.52, 0.0, -1.52, radius=0.28, length=0.72)
+    return bm
 
 
 def build_ship_11_pirate_cruiser():
-    """Dark NPC Cruiser — crisp hard-surface rival warship."""
-    return build_ship_4_cruiser()
+    """Ravager / Void-Reaver — brutalist hammerhead pirate gunship cruiser with broadside sponsons."""
+    bm = bmesh.new()
+    # Heavy central spine hull
+    spine = [(-0.92, -2.65), (0.92, -2.65), (1.12, -0.45), (0.88, 1.65), (-0.88, 1.65), (-1.12, -0.45)]
+    bm_add_hull_prism(bm, spine, -0.48, 0.50, bevel=0.06, mat=MAT_PRIMARY, taper_top=0.86)
+    # Wide armored hammerhead prow across the front!
+    prow = [(-2.15, 1.25), (2.15, 1.25), (1.85, 2.55), (-1.85, 2.55)]
+    bm_add_hull_prism(bm, prow, -0.38, 0.42, bevel=0.06, mat=MAT_DARK, taper_top=0.88)
+    bm_add_box(bm, (0.0, 0.04, 2.48), (2.85, 0.16, 0.18), mat=MAT_EMISSIVE)
+    # Raised armored bridge citadel & dorsal gun battery
+    bridge = [(-0.68, -2.05), (0.68, -2.05), (0.58, -0.75), (-0.58, -0.75)]
+    bm_add_hull_prism(bm, bridge, 0.42, 1.05, bevel=0.04, mat=MAT_PRIMARY, taper_top=0.80)
+    bm_add_box(bm, (0.0, 0.82, -0.78), (0.86, 0.12, 0.16), mat=MAT_EMISSIVE)
+    bm_add_capital_turret(bm, 0.0, 0.46, 0.45, scale=0.95, barrels=2)
+    # Heavy broadside weapon sponsons & triple rear thrusters
+    for s in (-1, 1):
+        bm_add_box(bm, (s * 1.28, 0.02, -0.45), (0.72, 0.54, 2.15), mat=MAT_DARK, bevel=0.05)
+        bm_add_box(bm, (s * 1.56, 0.02, -0.45), (0.14, 0.18, 1.55), mat=MAT_EMISSIVE)
+        bm_add_capital_turret(bm, s * 1.25, 0.28, -0.45, scale=0.78, barrels=2)
+        bm_add_engine_pod(bm, s * 0.72, 0.0, -2.62, radius=0.38, length=0.95)
+    bm_add_engine_pod(bm, 0.0, 0.02, -2.68, radius=0.44, length=1.02)
+    return bm
 
 
 def build_ship_12_pirate_dread():
-    """Dark NPC Capital Dreadnought — crisp hard-surface rival capital warship."""
-    return build_ship_8_dreadnought()
+    """Abyssal Dreadnought — colossal spiked obsidian siege fortress with twin ram prows."""
+    bm = bmesh.new()
+    # Massive central fortress hull
+    core = [(-2.15, -4.40), (2.15, -4.40), (2.55, -1.20), (2.10, 2.40), (-2.10, 2.40), (-2.55, -1.20)]
+    bm_add_hull_prism(bm, core, -1.05, 1.05, bevel=0.10, mat=MAT_PRIMARY, taper_top=0.86)
+    # Towering stepped citadel superstructure
+    cit1 = [(-1.45, -3.55), (1.45, -3.55), (1.35, 0.85), (-1.35, 0.85)]
+    bm_add_hull_prism(bm, cit1, 0.92, 1.85, bevel=0.08, mat=MAT_DARK, taper_top=0.84)
+    cit2 = [(-0.95, -3.15), (0.95, -3.15), (0.82, -1.35), (-0.82, -1.35)]
+    bm_add_hull_prism(bm, cit2, 1.72, 2.55, bevel=0.06, mat=MAT_PRIMARY, taper_top=0.80)
+    bm_add_box(bm, (0.0, 2.18, -1.38), (1.28, 0.20, 0.22), mat=MAT_EMISSIVE)
+    # Exposed molten furnace core down the dorsal center
+    bm_add_box(bm, (0.0, 1.45, 0.85), (0.72, 0.42, 2.45), mat=MAT_EMISSIVE)
+    # Twin massive forward siege ram prows + broadside armor wings + 4 capital turrets
+    for s in (-1, 1):
+        ram = [(s * 0.72, 1.65), (s * 2.05, 1.65), (s * 1.72, 4.85), (s * 0.85, 5.25)]
+        if s < 0: ram = list(reversed(ram))
+        bm_add_hull_prism(bm, ram, -0.78, 0.78, bevel=0.08, mat=MAT_PRIMARY, taper_top=0.82)
+        bm_add_box(bm, (s * 1.32, 0.0, 3.65), (0.34, 0.45, 2.65), mat=MAT_EMISSIVE)
+        # Heavy spiked broadside armor sponsons
+        bm_add_wing(bm, s, 2.10, 3.95, 1.25, -3.25, -0.45, -3.65, 0.0, -0.15, thick=0.68, mat=MAT_DARK)
+        bm_add_capital_turret(bm, s * 1.45, 0.95, 1.45, scale=1.35, barrels=3)
+        bm_add_capital_turret(bm, s * 1.85, 0.95, -1.65, scale=1.35, barrels=3)
+        bm_add_engine_pod(bm, s * 1.45, 0.0, -4.35, radius=0.68, length=1.45)
+    bm_add_engine_pod(bm, 0.0, 0.0, -4.42, radius=0.82, length=1.55)
+    return bm
 
 
 def build_ship_13_cryo_barge():

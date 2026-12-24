@@ -622,16 +622,16 @@ class SpaceGLRenderer(
         // 3. Player Ship (or Dockyard Hangar Interior when Docked!)
         val isDocked = state.flightMode == FlightMode.DOCKED
         if (isDocked) {
-            // Render 3D Station Dockyard Hangar interior with bright indoor hangar lighting (matType = 4)
+            // Render 3D Station Dockyard Hangar interior with clear indoor hangar lighting (matType = 4)
             drawPbrMesh(
                 mesh = dockyardHangarMesh,
                 x = renderShipX, y = renderShipY, z = renderShipZ,
                 scaleX = 1.0f, scaleY = 1.0f, scaleZ = 1.0f,
                 rotY = 0f,
-                sunX = 0.22f, sunY = 0.92f, sunZ = 0.32f,
-                nr = 0.35f, ng = 0.40f, nb = 0.48f,
+                sunX = 0.25f, sunY = 0.90f, sunZ = 0.35f,
+                nr = 0.48f, ng = 0.52f, nb = 0.62f,
                 eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-                tintR = 0.82f, tintG = 0.86f, tintB = 0.92f,
+                tintR = 0.92f, tintG = 0.95f, tintB = 1.00f,
                 matType = 4,
                 timeSec = timeSec
             )
@@ -664,14 +664,16 @@ class SpaceGLRenderer(
             x = renderShipX, y = renderShipY + hoverY, z = renderShipZ,
             scaleX = shipScale, scaleY = shipScale, scaleZ = shipScale,
             rotY = if (isDocked) 0f else renderShipYaw, rotZ = if (isDocked) sin(timeSec * 0.65f) * 0.025f else renderShipRoll,
-            sunX = if (isDocked) 0.28f else sx, sunY = if (isDocked) 0.88f else sy, sunZ = if (isDocked) 0.38f else sz,
-            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+            sunX = if (isDocked) 0.32f else sx, sunY = if (isDocked) 0.85f else sy, sunZ = if (isDocked) 0.42f else sz,
+            nr = if (isDocked) 0.58f else sys.nebulaR,
+            ng = if (isDocked) 0.62f else sys.nebulaG,
+            nb = if (isDocked) 0.74f else sys.nebulaB,
             eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
             tintR = if (isCloaked) 0.45f else livery[0],
             tintG = if (isCloaked) 0.95f else livery[1],
             tintB = if (isCloaked) 1.15f else livery[2],
             accentR = livery[3], accentG = livery[4], accentB = livery[5],
-            matType = 0,
+            matType = if (isDocked) 4 else 0,
             alpha = if (isCloaked) 0.44f else 1.0f,
             timeSec = timeSec
         )
@@ -756,10 +758,11 @@ class SpaceGLRenderer(
                     }
                     EntityType.PIRATE_RAT -> {
                         val yaw = if (e.headingYaw != 0f) e.headingYaw else atan2(renderShipX - e.x, renderShipZ - e.z)
-                        val isDreadnought = e.shipShapeId == 12 || e.name.contains("Dreadnought", ignoreCase = true) || e.name.contains("Abyssal", ignoreCase = true)
+                        val isDreadnought = e.isDreadnought || e.shipShapeId == 12 || e.name.contains("Dreadnought", ignoreCase = true) || e.name.contains("Abyssal", ignoreCase = true)
                         val pMesh = when {
                             isDreadnought -> pirateDreadMesh
-                            e.shipShapeId >= 4 -> pirateCruiserMesh
+                            e.shipShapeId == 9 -> shipMeshes[9] ?: pirateFrigateMesh
+                            e.shipShapeId == 11 || e.shipShapeId == 4 || e.shipShapeId == 5 -> pirateCruiserMesh
                             else -> pirateFrigateMesh
                         }
                         val livery = abs((e.seed * 7f).toInt()) % 3
@@ -1966,11 +1969,12 @@ class SpaceGLRenderer(
                 float envSun = pow(max(dot(R, L), 0.0), mix(42.0, 10.0, rough));
                 envCol += vec3(0.95, 0.86, 0.74) * envSun * 0.42;
 
-                float shipBoost = (uMatType == 4) ? 2.6 : (uMatType == 0 ? 1.0 : 0.45);
+                float shipBoost = (uMatType == 4) ? 3.2 : (uMatType == 0 ? 1.0 : 0.45);
                 vec3 ambient = (vec3(0.055, 0.065, 0.085) + uNebula * 0.18) * shipBoost * (0.78 + 0.22 * N.y);
-                vec3 lit = baseCol * kD * (ambient + ndl * vec3(1.05, 0.98, 0.90) + rimFill * mix(uNebula, vec3(0.28, 0.56, 0.92), 0.5));
+                float hangarKey = (uMatType == 4) ? (max(dot(N, normalize(vec3(-0.35, 0.65, 0.65))), 0.0) * 0.55) : 0.0;
+                vec3 lit = baseCol * kD * (ambient + (ndl + hangarKey) * vec3(1.05, 0.98, 0.90) + rimFill * mix(uNebula, vec3(0.28, 0.56, 0.92), 0.5));
                 lit += F * D * ndl * vec3(1.05, 0.98, 0.90) * 0.44;
-                lit += F * envCol * (1.0 - rough * 0.65) * (uMatType == 4 ? 0.65 : (uMatType == 0 ? 0.52 : 0.28));
+                lit += F * envCol * (1.0 - rough * 0.65) * (uMatType == 4 ? 0.85 : (uMatType == 0 ? 0.52 : 0.28));
 
                 // Fine architectural micro-window strips along central Citadel decks (giant sense of scale)
                 float radialR = length(vLocalPos.xz);

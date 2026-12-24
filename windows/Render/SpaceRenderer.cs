@@ -655,8 +655,16 @@ public sealed class SpaceRenderer : IDisposable
 
             case EntityType.PirateRat:
             {
-                // Rival dark-fleet NPC warships (non-alien human/industrial silhouettes in dark liveries)
-                int shape = e.IsDreadnought ? 12 : (e.ShipShapeId >= 4 ? 11 : 10);
+                // Distinct enemy warship silhouettes: ship_9 (Mantis), ship_10 (Fang), ship_11 (Ravager), ship_12 (Dreadnought)
+                int shape = e.IsDreadnought ? 12 : e.ShipShapeId switch
+                {
+                    9  => 9,
+                    10 => 10,
+                    11 => 11,
+                    12 => 12,
+                    >= 4 => 11,
+                    _  => 10
+                };
                 float yaw = e.HeadingYaw != 0f
                     ? e.HeadingYaw
                     : MathF.Atan2(-e.X, -e.Z) + MathF.Sin(_time * 0.7f + e.Radius) * 0.2f;

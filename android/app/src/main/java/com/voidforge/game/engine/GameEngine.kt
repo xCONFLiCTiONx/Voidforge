@@ -4424,47 +4424,57 @@ class GameEngine(private val saveManager: SaveStorage) {
         val strafeDir = if (rng.nextFloat() < 0.5f) -1f else 1f
         val fireCd = 0.8f + rng.nextFloat() * 1.0f
         val vertOff = (rng.nextFloat() - 0.5f) * 4.5f
+        val variant = rng.nextInt(3) // 0=Fang (10), 1=Mantis (9), 2=Ravager (11)
         return when (tier.coerceIn(1, 6)) {
             1 -> SpaceEntity(
-                id, "Corsair Scout$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 0.7f,
+                id,
+                when (variant) { 0 -> "Onyx Fang"; 1 -> "Viper-Bane Mantis"; else -> "Rustclaw Gunship" } + labelSuffix,
+                EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z,
+                if (variant == 2) 0.82f else 0.72f,
                 shield = 110f, maxShield = 110f, armor = 80f, maxArmor = 80f, hull = 70f, maxHull = 70f,
                 dps = 22f, attackRangeKm = 18f, bountyCr = 2_500L + rng.nextLong(700L), speedMs = if (isTackler) 340f else 240f,
-                shipShapeId = 3, seed = seedVal, scramStrength = scram,
+                shipShapeId = when (variant) { 0 -> 10; 1 -> 9; else -> 11 }, seed = seedVal, scramStrength = scram,
                 aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
             )
             2 -> SpaceEntity(
-                id, "Raider Frigate$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 0.85f,
+                id,
+                when (variant) { 0 -> "Cinder Fang"; 1 -> "Razor Mantis"; else -> "Blood-Iron Ravager" } + labelSuffix,
+                EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z,
+                if (variant == 2) 0.95f else 0.85f,
                 shield = 280f, maxShield = 280f, armor = 220f, maxArmor = 220f, hull = 180f, maxHull = 180f,
                 dps = 30f, attackRangeKm = 20f, bountyCr = 18_000L + rng.nextLong(6_000L), speedMs = if (isTackler) 350f else 230f,
-                shipShapeId = 3, seed = seedVal, scramStrength = scram,
+                shipShapeId = when (variant) { 0 -> 10; 1 -> 9; else -> 11 }, seed = seedVal, scramStrength = scram,
                 aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
             )
             3 -> SpaceEntity(
-                id, "Syndicate Destroyer$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 1.05f,
+                id,
+                when (variant) { 0 -> "Obsidian Stalker"; 1 -> "Abyssal Mantis"; else -> "Void-Reaver Gunship" } + labelSuffix,
+                EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 1.05f,
                 shield = 720f, maxShield = 720f, armor = 580f, maxArmor = 580f, hull = 460f, maxHull = 460f,
                 dps = 48f, attackRangeKm = 22f, bountyCr = 68_000L + rng.nextLong(20_000L), speedMs = if (isTackler) 290f else 195f,
-                shipShapeId = 3, seed = seedVal, scramStrength = scram,
+                shipShapeId = when (variant) { 0 -> 10; 1 -> 9; else -> 11 }, seed = seedVal, scramStrength = scram,
                 aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
             )
             4 -> SpaceEntity(
-                id, "Cartel Cruiser$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 1.3f,
+                id, (if (variant == 1) "Syndicate Mantis Cruiser" else "Cartel Hammerhead Cruiser") + labelSuffix,
+                EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 1.3f,
                 shield = 1_950f, maxShield = 1_950f, armor = 1_550f, maxArmor = 1_550f, hull = 1_200f, maxHull = 1_200f,
                 dps = 95f, attackRangeKm = 28f, bountyCr = 210_000L + rng.nextLong(60_000L), speedMs = if (isTackler) 240f else 165f,
-                shipShapeId = 4, seed = seedVal, scramStrength = scram,
+                shipShapeId = if (variant == 1) 9 else 11, seed = seedVal, scramStrength = scram,
                 aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
             )
             5 -> SpaceEntity(
                 id, "Null Warlord Battlecruiser$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 1.65f,
                 shield = 4_800f, maxShield = 4_800f, armor = 3_900f, maxArmor = 3_900f, hull = 3_100f, maxHull = 3_100f,
                 dps = 195f, attackRangeKm = 34f, bountyCr = 520_000L + rng.nextLong(130_000L), speedMs = 140f,
-                shipShapeId = 4, seed = seedVal, scramStrength = scram,
+                shipShapeId = 11, seed = seedVal, scramStrength = scram,
                 aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
             )
             else -> SpaceEntity(
                 id, if (isApexBoss) "Voidforge Sovereign Dreadnought$labelSuffix" else "Abyssal Dreadnought$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 2.2f,
                 shield = 12_500f, maxShield = 12_500f, armor = 10_200f, maxArmor = 10_200f, hull = 8_400f, maxHull = 8_400f,
                 dps = 380f, attackRangeKm = 42f, bountyCr = 1_450_000L + rng.nextLong(350_000L), speedMs = 105f,
-                shipShapeId = 5, seed = seedVal, scramStrength = scram, isDreadnought = true,
+                shipShapeId = 12, seed = seedVal, scramStrength = scram, isDreadnought = true,
                 aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
             )
         }
