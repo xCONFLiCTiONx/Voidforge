@@ -92,24 +92,24 @@ public sealed record LootItemInfo(
 
 public enum SkillType
 {
+    NeuralMultitasking,
     Mining,
-    StripMining,
-    Reprocessing,
     OreCompression,
-    MoonHarvesting,
-    Gunnery,
-    DroneOps,
+    Reprocessing,
+    FrigatePiloting,
     ShieldOps,
     ArmorOps,
     Capacitor,
+    Gunnery,
+    DroneOps,
     Exploration,
-    Sovereignty,
-    Manufacturing,
-    NeuralMultitasking,
-    FrigatePiloting,
-    CruiserPiloting,
-    BattleshipPiloting,
     IndustrialPiloting,
+    StripMining,
+    Manufacturing,
+    CruiserPiloting,
+    MoonHarvesting,
+    BattleshipPiloting,
+    Sovereignty,
     CapitalPiloting
 }
 

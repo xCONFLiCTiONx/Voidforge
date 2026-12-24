@@ -829,6 +829,29 @@ fun SpaceHud(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp),
                                 verticalArrangement = Arrangement.spacedBy(1.5.dp)
                             ) {
+                                val hasTrainableSkill = SkillType.entries.any { (state.skillLevels[it] ?: 1) < 5 }
+                                if (state.activeTrainings.isEmpty() && hasTrainableSkill) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.clickable { engine.setOverlay(ActiveOverlay.SKILLS) }
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(4.dp)
+                                                .clip(CircleShape)
+                                                .background(XColors.OrangeBright)
+                                        )
+                                        Text(
+                                            text = "No skills training — tap to queue SKILLS",
+                                            color = XColors.OrangeBright,
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                                 state.logs.take(2).forEach { entry ->
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
