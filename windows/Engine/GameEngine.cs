@@ -1127,7 +1127,6 @@ public sealed class GameEngine
                 s.ShipPitch = 0f;
                 s.ShipRoll = 0f;
                 s.GateCloakRemainingSec = 0f;
-                AppendLog($"Warp drive active -> {s.WarpTargetSiteName} ({s.WarpDistanceTotalAu:0.1} AU)", 0xFF38BDF8);
             }
             return;
         }
@@ -2539,7 +2538,6 @@ public sealed class GameEngine
                 return;
             }
             s.DronesDeployed = !s.DronesDeployed;
-            AppendLog(s.DronesDeployed ? $"Launched {s.ActiveShip.DroneBandwidth} combat/mining drones." : "Recalled drones to bay.", 0xFF38BDF8);
         }
     }
 
@@ -2550,7 +2548,6 @@ public sealed class GameEngine
             var s = State;
             if (s.FlightMode == FlightMode.Docked || s.ScanWaveProgress >= 0f) return;
             s.ScanWaveProgress = 0.01f;
-            AppendLog($"Scanning {s.CurrentSystem.Name} for hidden stashes & moons...", 0xFF38BDF8);
         }
     }
 
@@ -2825,8 +2822,6 @@ public sealed class GameEngine
                 d.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.Turret or ModuleCategory.Missile)
                 m.Active = false;
         }
-        string rangeLabel = landingRangeKm > 0.5f ? $" at {landingRangeKm:0} km" : "";
-        AppendLog($"Aligning to {site.Name}{rangeLabel} ({distAu:0.1} AU)...", 0xFF38BDF8);
     }
 
     public void CancelWarp()
@@ -2838,7 +2833,16 @@ public sealed class GameEngine
             {
                 s.FlightMode = FlightMode.Idle;
                 s.AlignProgress = 0f;
-                ShowToast("Warp alignment aborted.");
+                s.WarpTargetSiteId = null;
+                s.WarpTargetSiteName = null;
+                s.AutoDockOnArrival = false;
+                bool wasAutopilot = s.AutopilotActive;
+                if (wasAutopilot)
+                {
+                    s.AutopilotActive = false;
+                    s.AutopilotRoute.Clear();
+                }
+                ShowToast(wasAutopilot ? "Autopilot & warp alignment aborted." : "Warp alignment aborted.");
             }
         }
     }
@@ -2953,11 +2957,6 @@ public sealed class GameEngine
                 AppendLog($"INTERDICTED! Dropped at outer edge of Warp Disruption Bubble near {dest.Name}. Burn forward to gate or destroy bubble!", 0xFFEF4444);
                 ShowToast("Caught at edge of Warp Bubble!");
             }
-            else
-            {
-                string rangeStr = s.WarpLandingRangeKm > 0.5f ? $" ({s.WarpLandingRangeKm:0} km)" : "";
-                AppendLog($"Arrived at {dest.Name}{rangeStr}.", 0xFFF4F4F5);
-            }
 
             // Mining belt trips no longer spawn random ambush Dreadnoughts (Dreadnoughts are final boss only)
             if (dest.Type == WarpSiteType.CombatAnomaly)
@@ -3026,7 +3025,6 @@ public sealed class GameEngine
                 d.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.Turret or ModuleCategory.Missile)
                 m.Active = false;
         }
-        AppendLog($"Engaging Jump Gate transit to {targetSys.Name} ({FormatSec(targetSys.Security)})...", 0xFF38BDF8);
     }
 
     private void LoadJumpDestinationGrid(GameState s, string? targetSystemId)
@@ -3064,7 +3062,6 @@ public sealed class GameEngine
         s.JumpDestinationLoaded = true;
         EnsureContractsPopulated(s);
 
-        AppendLog($"Entered {sys.Name} [{sys.SecurityBandLabel} {FormatSec(sys.Security)}] — 6s Gate Cloak active.", sys.SecurityColorHex);
         _dirty = true;
     }
 
@@ -3212,8 +3209,6 @@ public sealed class GameEngine
                 m.CycleProgress = 0f;
             }
         }
-
-        AppendLog($"Undocked from {s.CurrentSystem.StationName}. Safe Tether & Defense Systems active.", 0xFF38BDF8);
     }
 
     public void SetHomeCitadel()
@@ -3687,7 +3682,6 @@ public sealed class GameEngine
         }
         if (s.FlightMode == FlightMode.Docked) UndockInternal(s);
                 s.ActiveOverlay = ActiveOverlay.None;
-                AppendLog($"Autopilot engaged: {route.Count} jump(s) to {GalaxyMap.SystemById[targetSystemId].Name}.", 0xFF38BDF8);
             }
         }
     }

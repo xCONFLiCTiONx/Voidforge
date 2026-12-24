@@ -867,8 +867,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                             warpDistanceRemainingAu = gateSite.distanceAu,
                             warpTargetSiteName = gateSite.name,
                             gateCloakRemainingSec = 0f,
-                            dangerAlertText = null,
-                            logs = appendLog(s.logs, "Autopilot aligning -> ${gateSite.name} (${String.format("%.1f", gateSite.distanceAu)} AU)", 0xFF38BDF8)
+                            dangerAlertText = null
                         )
                     }
                 }
@@ -908,8 +907,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                         shipSpeedMs = s.activeShip.warpSpeedAu * 1_000_000f * 0.25f,
                         gateCloakRemainingSec = 0f,
                         isInCitadelTether = false,
-                        dangerAlertText = null,
-                        logs = appendLog(s.logs, "Warp drive engaged -> ${s.warpTargetSiteName ?: "Destination"}!", 0xFF38BDF8)
+                        dangerAlertText = null
                     )
                 }
                 return@updateAndGet s.copy(
@@ -2283,8 +2281,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             val next = !s.dronesDeployed
             s.copy(
                 dronesDeployed = next,
-                gateCloakRemainingSec = 0f,
-                logs = appendLog(s.logs, if (next) "Launched ${s.activeShip.droneBandwidth} combat drones." else "Recalled drones to bay.", 0xFF38BDF8)
+                gateCloakRemainingSec = 0f
             )
         }
     }
@@ -2293,8 +2290,7 @@ class GameEngine(private val saveManager: SaveStorage) {
         updateAction { s ->
             if (s.flightMode == FlightMode.DOCKED || s.flightMode == FlightMode.WARPING || s.flightMode == FlightMode.JUMPING || s.scanWaveProgress >= 0f) return@updateAction s
             s.copy(
-                scanWaveProgress = 0.01f,
-                logs = appendLog(s.logs, "Scanning ${s.currentSystem.name} for hidden stashes & moons...", 0xFF38BDF8)
+                scanWaveProgress = 0.01f
             )
         }
     }
@@ -2490,8 +2486,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 selectedEntityId = null,
                 gateCloakRemainingSec = 0f,
                 dangerAlertText = null,
-                modules = baseState.modules.map { it.copy(active = false, cycleProgress = 0f, targetEntityId = null) },
-                logs = appendLog(baseState.logs, "Aligning for warp -> ${site.name}$rangeSuffix (${String.format("%.1f", site.distanceAu)} AU)", 0xFFFAAD3F)
+                modules = baseState.modules.map { it.copy(active = false, cycleProgress = 0f, targetEntityId = null) }
             )
         }
     }
@@ -2507,8 +2502,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 alignProgress = 0f,
                 warpTargetSiteName = null,
                 autoDockOnArrival = false,
-                autopilotActive = false,
-                logs = appendLog(s.logs, "Warp alignment cancelled.", 0xFFA1A1AA)
+                autopilotActive = false
             )
         }
     }
@@ -2533,8 +2527,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             warpTargetSiteName = null,
             autoDockOnArrival = false,
             isInCitadelTether = (site.type == WarpSiteType.STATION && landingRange <= 0.5f),
-            selectedEntityId = entities.firstOrNull()?.id,
-            logs = appendLog(s.logs, "Arrived at ${site.name}$rangeSuffix.", 0xFFF4F4F5)
+            selectedEntityId = entities.firstOrNull()?.id
         )
 
         val shouldAutoDock = pendingAutoDockOnWarp || s.autoDockOnArrival
@@ -2565,8 +2558,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             warpScrambleStrength = 0,
             inWarpBubble = false,
             dangerAlertText = null,
-            modules = s.modules.map { it.copy(active = false, cycleProgress = 0f, targetEntityId = null) },
-            logs = appendLog(s.logs, "Activating Jump Gate -> ${destSys.name} (${formatSec(destSys.security)})...", 0xFF38BDF8)
+            modules = s.modules.map { it.copy(active = false, cycleProgress = 0f, targetEntityId = null) }
         )
     }
 
@@ -2611,7 +2603,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             selectedEntityId = entities.firstOrNull { it.type == EntityType.PIRATE_RAT }?.id ?: entities.firstOrNull()?.id,
             dangerAlertText = if (hasBubble) "INTERDICTION BUBBLE! Cloak 6s" else if (hasCamp) "GATECAMP DETECTED! Cloak 6s" else null,
             saveUpdatedAtMs = System.currentTimeMillis(),
-            logs = appendLog(s.logs, arrivalLog, if (hasCamp || hasBubble) 0xFFEF4444 else nextSys.securityBand.colorHex)
+            logs = if (hasCamp || hasBubble) appendLog(s.logs, arrivalLog, 0xFFEF4444) else s.logs
         )
     }
 
@@ -2659,8 +2651,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 lockedEntityIds = emptyList(),
                 selectedEntityId = null,
                 gateCloakRemainingSec = 0f,
-                modules = s.modules.map { it.copy(active = false, cycleProgress = 0f, targetEntityId = null) },
-                logs = appendLog(s.logs, "Aligning to ${citadelSite.name} for docking (${String.format("%.1f", citadelSite.distanceAu)} AU)...", 0xFF22C55E)
+                modules = s.modules.map { it.copy(active = false, cycleProgress = 0f, targetEntityId = null) }
             )
         }
     }
@@ -2726,8 +2717,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 dronesDeployed = s.activeShip.droneBandwidth > 0,
                 shipX = 0f, shipY = 0f, shipZ = spawnZ, shipYaw = 0f, shipSpeedMs = 0f,
                 isInCitadelTether = true,
-                activeOverlay = ActiveOverlay.NONE,
-                logs = appendLog(s.logs, "Undocked into ${citadelSite.name} Safe Tether — Shields & Drones online.", 0xFF22C55E)
+                activeOverlay = ActiveOverlay.NONE
             )
         }
     }
@@ -2749,8 +2739,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             val targetName = GalaxyMap.systemById[targetSystemId]?.name ?: targetSystemId
             s.copy(
                 autopilotRoute = route,
-                autopilotActive = false,
-                logs = appendLog(s.logs, "Route plotted to $targetName (${route.size} jumps). Tap WARP GATE or AUTO to travel.", 0xFFFAAD3F)
+                autopilotActive = false
             )
         }
     }
@@ -2775,14 +2764,12 @@ class GameEngine(private val saveManager: SaveStorage) {
                         warpDistanceRemainingAu = gateSite.distanceAu,
                         warpTargetSiteName = gateSite.name,
                         gateCloakRemainingSec = 0f,
-                        activeOverlay = ActiveOverlay.NONE,
-                        logs = appendLog(s.logs, "Autopilot engaged! Aligning -> ${gateSite.name}", 0xFFFAAD3F)
+                        activeOverlay = ActiveOverlay.NONE
                     )
                 }
             }
             s.copy(
-                autopilotActive = next,
-                logs = appendLog(s.logs, if (next) "Autopilot engaged." else "Autopilot paused.", 0xFFFAAD3F)
+                autopilotActive = next
             )
         }
     }
@@ -2791,8 +2778,7 @@ class GameEngine(private val saveManager: SaveStorage) {
         updateAction { s ->
             s.copy(
                 autopilotRoute = emptyList(),
-                autopilotActive = false,
-                logs = appendLog(s.logs, "Autopilot route cleared.", 0xFFA1A1AA)
+                autopilotActive = false
             )
         }
     }
@@ -2841,8 +2827,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 warpDistanceRemainingAu = gateSite.distanceAu,
                 warpTargetSiteName = gateSite.name,
                 activeOverlay = ActiveOverlay.NONE,
-                gateCloakRemainingSec = 0f,
-                logs = appendLog(baseState.logs, "Aligning -> ${gateSite.name} (${String.format("%.1f", gateSite.distanceAu)} AU)", 0xFF38BDF8)
+                gateCloakRemainingSec = 0f
             )
         }
     }
