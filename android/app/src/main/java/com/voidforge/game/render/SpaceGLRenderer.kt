@@ -743,10 +743,11 @@ class SpaceGLRenderer(
                         )
                     }
                     EntityType.STATION -> {
+                        val cScale = e.radius * 0.72f
                         drawPbrMesh(
                             mesh = citadelMesh,
                             x = e.x, y = e.y, z = e.z,
-                            scaleX = e.radius, scaleY = e.radius, scaleZ = e.radius,
+                            scaleX = cScale, scaleY = cScale, scaleZ = cScale,
                             rotY = timeSec * 0.032f,
                             sunX = sx, sunY = sy, sunZ = sz,
                             nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
@@ -757,7 +758,7 @@ class SpaceGLRenderer(
                         drawPbrMesh(
                             mesh = citadelRingMesh,
                             x = e.x, y = e.y, z = e.z,
-                            scaleX = e.radius, scaleY = e.radius, scaleZ = e.radius,
+                            scaleX = cScale, scaleY = cScale, scaleZ = cScale,
                             rotY = -timeSec * 0.08f,
                             sunX = sx, sunY = sy, sunZ = sz,
                             nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,

@@ -81,10 +81,8 @@ class SpaceSurfaceView(
     }
 
     fun zoomCameraByStep(vScroll: Float) {
-        // vScroll > 0: Scroll Up -> Zoom IN (reduce camera distance targetDist)
-        // vScroll < 0: Scroll Down -> Zoom OUT (increase camera distance targetDist)
         if (vScroll == 0f) return
-        val factor = 0.86.pow(vScroll.toDouble()).toFloat()
+        val factor = 0.86.pow(-vScroll.toDouble()).toFloat()
         spaceRenderer.targetDist = (spaceRenderer.targetDist * factor).coerceIn(4.5f, 48.0f)
     }
 
