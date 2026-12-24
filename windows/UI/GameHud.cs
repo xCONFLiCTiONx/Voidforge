@@ -72,8 +72,11 @@ public sealed class GameHud
         _openContextPopup = true;
     }
 
-    public void OpenSpaceContextMenu()
+    private (float X, float Z)? _spaceContextWorldPos;
+
+    public void OpenSpaceContextMenu((float X, float Z)? worldPos = null)
     {
+        _spaceContextWorldPos = worldPos;
         _openSpaceContextPopup = true;
     }
 
@@ -104,25 +107,39 @@ public sealed class GameHud
                 DrawFloatingTexts(floatingTexts, scale);
         }
 
+        bool warpLocked = s.FlightMode is FlightMode.Aligning or FlightMode.Warping or FlightMode.Jumping;
+
         // 2. Top-Left System, Credits & NeoCom Bar
+        if (warpLocked) ImGui.BeginDisabled();
         DrawTopLeftBar(s, scale, width, height, fps, gpuName);
+        if (warpLocked) ImGui.EndDisabled();
 
         // 3. Top-Center Status / Warp / Danger Banner
         DrawTopCenterBanners(s, width, scale);
 
         // 4. Locked Target Cards (EVE-style horizontal target strip)
         if (s.FlightMode != FlightMode.Docked && s.ActiveOverlay == ActiveOverlay.None && s.LockedEntityIds.Count > 0)
+        {
+            if (warpLocked) ImGui.BeginDisabled();
             DrawLockedTargetsBar(s, width, scale);
+            if (warpLocked) ImGui.EndDisabled();
+        }
 
         // 5. Right-Side Tactical Overview (Space Entities & Warp Sites)
         if (s.ActiveOverlay == ActiveOverlay.None)
+        {
+            if (warpLocked) ImGui.BeginDisabled();
             DrawOverviewPanel(s, width, height, scale);
+            if (warpLocked) ImGui.EndDisabled();
+        }
 
         // 6. Bottom-Center Ship Wheel + Bottom-Right Module Rack
         if (s.FlightMode != FlightMode.Docked && s.ActiveOverlay == ActiveOverlay.None)
         {
+            if (warpLocked) ImGui.BeginDisabled();
             DrawShipWheel(s, width, height, scale);
             DrawModuleRack(s, width, height, scale);
+            if (warpLocked) ImGui.EndDisabled();
         }
 
         // 7. Bottom-Left Combat & Activity Log
@@ -219,6 +236,19 @@ public sealed class GameHud
         {
             UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"{s.CurrentSystem.Name} — SPACE MENU");
             ImGui.Separator();
+
+            bool warpLocked = s.FlightMode is FlightMode.Aligning or FlightMode.Warping or FlightMode.Jumping;
+            if (_spaceContextWorldPos.HasValue)
+            {
+                if (warpLocked) ImGui.BeginDisabled();
+                if (ImGui.MenuItem("Move Here"))
+                {
+                    var pt = _spaceContextWorldPos.Value;
+                    _engine.FlyToPoint(pt.X, pt.Z);
+                }
+                if (warpLocked) ImGui.EndDisabled();
+                ImGui.Separator();
+            }
 
             if (ImGui.BeginMenu("Warp To (0 km)"))
             {
@@ -497,6 +527,7 @@ public sealed class GameHud
     {
         float cx = width * 0.5f;
         float y = 14f * scale;
+        bool warpLocked = s.FlightMode is FlightMode.Aligning or FlightMode.Warping or FlightMode.Jumping;
 
         if (s.InAlienSpace)
         {
@@ -547,7 +578,9 @@ public sealed class GameHud
             UiTextColored(new Vector4(1f, 0.42f, 0.35f, 1f),
                 $"ORE HOLD FULL ({s.OreHoldUsedM3():0}/{s.OreHoldCapacityM3():0} m3) — RETURN TO STARPORT TO STORE & REFINE");
             ImGui.SameLine();
+            if (warpLocked) ImGui.BeginDisabled();
             if (OrangeSmallButton("DOCK STARPORT##holdfull")) { _engine.DockAtCurrentStation(); }
+            if (warpLocked) ImGui.EndDisabled();
             ImGui.End();
             ImGui.PopStyleColor(2);
             y += 42f * scale;
@@ -611,7 +644,9 @@ public sealed class GameHud
             {
                 UiTextColored(new Vector4(0.133f, 0.773f, 0.369f, 1f), "STARPORT SAFE TETHER ACTIVE (+18%/s SHIELD/ARMOR/CAP)");
                 ImGui.SameLine();
+                if (warpLocked) ImGui.BeginDisabled();
                 if (OrangeSmallButton("DOCK##tether")) { _engine.DockAtCurrentStation(); }
+                if (warpLocked) ImGui.EndDisabled();
             }
             if (onGridGate != null)
             {
@@ -2916,7 +2951,7 @@ public sealed class GameHud
         ImGui.BeginChild("##SkillsList");
         foreach (var sk in ResourceCatalog.Skills)
         {
-            int lvl = s.SkillLevels.GetValueOrDefault(sk.Type, 1);
+            int lvl = s.SkillLevels.GetValueOrDefault(sk.Type, 0);
             var tr = s.ActiveTrainings.FirstOrDefault(t => t.Skill == sk.Type);
             UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{sk.DisplayName}  Lv.{lvl}/5  [{sk.Category}]");
             ImGui.SameLine();

@@ -393,9 +393,12 @@ public sealed class VoidforgeWindow : GameWindow
                     }
                 }
             }
-            else if (isDoubleClick)
+            else if (isDoubleClick && _engine.State.FlightMode != FlightMode.Docked && _engine.State.ActiveOverlay == ActiveOverlay.None)
             {
-                _renderer.ResetCamera();            }
+                var pt = _renderer.ScreenToWorldOnShipPlane(ms.X, ms.Y, _engine.State);
+                if (pt.HasValue)
+                    _engine.FlyToPoint(pt.Value.X, pt.Value.Z);
+            }
         }
 
         // Right-Click (no drag) on a 3D entity opens entity context menu; on empty space opens EVE Space Menu
@@ -409,7 +412,8 @@ public sealed class VoidforgeWindow : GameWindow
             }
             else if (_engine.State.FlightMode != FlightMode.Docked && _engine.State.ActiveOverlay == ActiveOverlay.None)
             {
-                _hud.OpenSpaceContextMenu();
+                var pt = _renderer.ScreenToWorldOnShipPlane(ms.X, ms.Y, _engine.State);
+                _hud.OpenSpaceContextMenu(pt.HasValue ? (pt.Value.X, pt.Value.Z) : null);
             }
         }
     }

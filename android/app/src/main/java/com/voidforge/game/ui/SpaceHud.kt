@@ -530,6 +530,9 @@ fun SpaceHud(
             }
 
             // === TOP-RIGHT: SCANNER & CITADEL DOCK BUTTONS ===
+            val isWarpLocked = state.flightMode == FlightMode.ALIGNING ||
+                state.flightMode == FlightMode.WARPING ||
+                state.flightMode == FlightMode.JUMPING
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -543,7 +546,8 @@ fun SpaceHud(
                     text = if (scanning) "SCANNING" else "SCAN",
                     bg = XColors.CyanTint.copy(alpha = 0.92f),
                     fg = XColors.Cyan,
-                    border = if (scanning) XColors.Cyan else XColors.Cyan.copy(alpha = 0.72f)
+                    border = if (scanning) XColors.Cyan else XColors.Cyan.copy(alpha = 0.72f),
+                    enabled = !isWarpLocked
                 ) { engine.triggerSystemScan() }
 
                 if (state.flightMode == FlightMode.DOCKED) {
@@ -552,14 +556,16 @@ fun SpaceHud(
                         text = "STATION",
                         bg = XColors.OrangeTint.copy(alpha = 0.92f),
                         fg = XColors.OrangeBright,
-                        border = XColors.Orange
+                        border = XColors.Orange,
+                        enabled = !isWarpLocked
                     ) { engine.setOverlay(ActiveOverlay.STATION) }
                     HudIconPillButton(
                         icon = Icons.Rounded.RocketLaunch,
                         text = "UNDOCK",
                         bg = XColors.GreenTint.copy(alpha = 0.92f),
                         fg = XColors.Green,
-                        border = XColors.Green
+                        border = XColors.Green,
+                        enabled = !isWarpLocked
                     ) { engine.undock() }
                 } else {
                     val atCitadel = state.currentSiteId.startsWith("station_")
@@ -584,7 +590,8 @@ fun SpaceHud(
                         text = dockLabel,
                         bg = dockBg.copy(alpha = 0.92f),
                         fg = dockFg,
-                        border = dockFg
+                        border = dockFg,
+                        enabled = !isWarpLocked
                     ) { engine.dockAtCurrentStation() }
                 }
             }
@@ -1268,7 +1275,7 @@ private fun TravelBanner(
                     )
                 }
                 if (actionLabel != null && onAction != null) {
-                    HudPillButton(actionLabel, XColors.RedTint, XColors.Red, XColors.Red, onAction)
+                    HudPillButton(actionLabel, XColors.RedTint, XColors.Red, XColors.Red, onClick = onAction)
                 }
             }
             Box(
@@ -1949,17 +1956,18 @@ private fun HudPillButton(
     bg: Color,
     fg: Color,
     border: Color = bg,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Surface(
-        color = bg,
+        color = bg.copy(alpha = if (enabled) bg.alpha else bg.alpha * 0.45f),
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, border),
-        modifier = Modifier.clickable { onClick() }
+        border = BorderStroke(1.dp, border.copy(alpha = if (enabled) border.alpha else border.alpha * 0.4f)),
+        modifier = Modifier.clickable(enabled = enabled) { onClick() }
     ) {
         Text(
             text = text,
-            color = fg,
+            color = fg.copy(alpha = if (enabled) fg.alpha else fg.alpha * 0.45f),
             fontSize = 8.8.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.3.sp,
@@ -1975,23 +1983,24 @@ private fun HudIconPillButton(
     bg: Color,
     fg: Color,
     border: Color = bg,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Surface(
-        color = bg,
+        color = bg.copy(alpha = if (enabled) bg.alpha else bg.alpha * 0.45f),
         shape = RoundedCornerShape(9.dp),
-        border = BorderStroke(1.dp, border),
-        modifier = Modifier.clickable { onClick() }
+        border = BorderStroke(1.dp, border.copy(alpha = if (enabled) border.alpha else border.alpha * 0.4f)),
+        modifier = Modifier.clickable(enabled = enabled) { onClick() }
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(12.5.dp))
+            Icon(icon, contentDescription = null, tint = fg.copy(alpha = if (enabled) fg.alpha else fg.alpha * 0.45f), modifier = Modifier.size(12.5.dp))
             Text(
                 text = text,
-                color = fg,
+                color = fg.copy(alpha = if (enabled) fg.alpha else fg.alpha * 0.45f),
                 fontSize = 8.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 0.4.sp

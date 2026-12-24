@@ -18,8 +18,9 @@ import kotlin.math.pow
 @SuppressLint("ViewConstructor")
 class SpaceSurfaceView(
     context: Context,
-    stateProvider: () -> GameState,
-    private val onTapEntity: (String) -> Unit
+    private val stateProvider: () -> GameState,
+    private val onTapEntity: (String) -> Unit,
+    private val onFlyToPoint: (Float, Float) -> Unit
 ) : GLSurfaceView(context) {
 
     val spaceRenderer = SpaceGLRenderer(stateProvider, context.assets)
@@ -54,8 +55,13 @@ class SpaceSurfaceView(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onDoubleTap(e: MotionEvent): Boolean {
-                spaceRenderer.resetCamera()
-                return true
+                val s = stateProvider()
+                val pt = spaceRenderer.screenToWorldOnShipPlane(e.x, e.y, s.shipX, s.shipY, s.shipZ)
+                if (pt != null) {
+                    onFlyToPoint(pt.first, pt.second)
+                    return true
+                }
+                return false
             }
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {

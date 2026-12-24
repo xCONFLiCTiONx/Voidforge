@@ -178,6 +178,7 @@ class SpaceGLRenderer(
     private val projMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
     private val vpMatrix = FloatArray(16)
+    @Volatile private var lastVpMatrix = FloatArray(16)
     private val modelMatrix = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
 
@@ -552,6 +553,7 @@ class SpaceGLRenderer(
 
         Matrix.setLookAtM(viewMatrix, 0, eyeX, eyeY, eyeZ, focusX, focusY, focusZ, 0f, 1f, 0f)
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
+        lastVpMatrix = vpMatrix.copyOf()
 
         var fx = focusX - eyeX; var fy = focusY - eyeY; var fz = focusZ - eyeZ
         val fl = sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-5f)
@@ -703,6 +705,7 @@ class SpaceGLRenderer(
         }
 
         // Orbiting combat drones (orbit radius scales cleanly outside each ship's hull)
+        val dronePositions = ArrayList<FloatArray>()
         if (!isDocked && state.dronesDeployed && state.activeShip.droneBandwidth > 0 && !isWarping && !isJumping) {
             val droneOrbitR = when (state.activeShip.hullShapeId) {
                 8 -> 7.2f
@@ -714,11 +717,15 @@ class SpaceGLRenderer(
             for (d in 0 until state.activeShip.droneBandwidth) {
                 val a = timeSec * 1.45f + d * (2f * PI.toFloat() / state.activeShip.droneBandwidth)
                 val r = droneOrbitR + (d % 2) * 0.8f
+                val dx = renderShipX + cos(a) * r
+                val dy = renderShipY + 0.85f + sin(a * 2f) * 0.45f
+                val dz = renderShipZ + sin(a) * r
+                dronePositions.add(floatArrayOf(dx, dy, dz))
                 drawPbrMesh(
                     mesh = droneMesh,
-                    x = renderShipX + cos(a) * r,
-                    y = renderShipY + 0.85f + sin(a * 2f) * 0.45f,
-                    z = renderShipZ + sin(a) * r,
+                    x = dx,
+                    y = dy,
+                    z = dz,
                     scaleX = 0.44f, scaleY = 0.44f, scaleZ = 0.44f,
                     rotY = -a,
                     sunX = sx, sunY = sy, sunZ = sz,
@@ -1085,9 +1092,15 @@ class SpaceGLRenderer(
 
             // 6c. Volumetric Camera-Billboarded Beams
             for (b in state.beams) {
-                val bx1 = if (b.id.startsWith("mine_")) renderShipX else b.fromX
-                val by1 = if (b.id.startsWith("mine_")) renderShipY else b.fromY
-                val bz1 = if (b.id.startsWith("mine_")) renderShipZ else b.fromZ
+                var bx1 = if (b.id.startsWith("mine_")) renderShipX else b.fromX
+                var by1 = if (b.id.startsWith("mine_")) renderShipY else b.fromY
+                var bz1 = if (b.id.startsWith("mine_")) renderShipZ else b.fromZ
+                if (dronePositions.isNotEmpty() && (b.id.startsWith("drone_atk_") || b.id.startsWith("drone_mine_"))) {
+                    val parts = b.id.split("_")
+                    val dIdx = parts.getOrNull(2)?.toIntOrNull() ?: 0
+                    val dp = dronePositions[dIdx % dronePositions.size]
+                    bx1 = dp[0]; by1 = dp[1]; bz1 = dp[2]
+                }
                 val bx2 = if (b.id == "tether") renderShipX else b.toX
                 val by2 = if (b.id == "tether") renderShipY else b.toY
                 val bz2 = if (b.id == "tether") renderShipZ else b.toZ
@@ -1266,6 +1279,49 @@ class SpaceGLRenderer(
         if (diff > PI.toFloat()) diff -= 2f * PI.toFloat()
         if (diff < -PI.toFloat()) diff += 2f * PI.toFloat()
         return a + diff * t.coerceIn(0f, 1f)
+    }
+
+    fun screenToWorldOnShipPlane(screenX: Float, screenY: Float, shipX: Float, shipY: Float, shipZ: Float): Pair<Float, Float>? {
+        if (width <= 0 || height <= 0) return null
+        val vp = lastVpMatrix
+        val invVp = FloatArray(16)
+        if (!Matrix.invertM(invVp, 0, vp, 0)) return null
+
+        val ndcX = (2f * screenX / width) - 1f
+        val ndcY = 1f - (2f * screenY / height)
+
+        val nearClip = FloatArray(4)
+        val farClip = FloatArray(4)
+        Matrix.multiplyMV(nearClip, 0, invVp, 0, floatArrayOf(ndcX, ndcY, -1f, 1f), 0)
+        Matrix.multiplyMV(farClip, 0, invVp, 0, floatArrayOf(ndcX, ndcY, 1f, 1f), 0)
+        if (abs(nearClip[3]) < 1e-6f || abs(farClip[3]) < 1e-6f) return null
+
+        val nx = nearClip[0] / nearClip[3]
+        val ny = nearClip[1] / nearClip[3]
+        val nz = nearClip[2] / nearClip[3]
+        val fx = farClip[0] / farClip[3]
+        val fy = farClip[1] / farClip[3]
+        val fz = farClip[2] / farClip[3]
+
+        val dx = fx - nx
+        val dy = fy - ny
+        val dz = fz - nz
+        val len = sqrt(dx * dx + dy * dy + dz * dz)
+        if (len < 1e-6f) return null
+        val rx = dx / len
+        val ry = dy / len
+        val rz = dz / len
+
+        if (abs(ry) > 1e-4f) {
+            val t = (shipY - ny) / ry
+            if (t > 0.5f && t < 400f) {
+                return Pair(nx + rx * t, nz + rz * t)
+            }
+        }
+
+        val flatLen = hypot(rx, rz)
+        if (flatLen < 1e-6f) return null
+        return Pair(shipX + (rx / flatLen) * 60f, shipZ + (rz / flatLen) * 60f)
     }
 
     private fun projectToScreen(wx: Float, wy: Float, wz: Float): Triple<Float, Float, Boolean> {

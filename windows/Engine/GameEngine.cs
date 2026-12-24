@@ -1279,6 +1279,27 @@ public sealed class GameEngine
                 }
             }
         }
+        else if (s.FlightMode == FlightMode.MoveToPoint)
+        {
+            float dx = s.MoveTargetX - s.ShipX;
+            float dz = s.MoveTargetZ - s.ShipZ;
+            float dist = MathF.Sqrt(dx * dx + dz * dz);
+            if (dist < 1.2f)
+            {
+                s.FlightMode = FlightMode.Idle;
+                s.ShipSpeedMs = Lerp(s.ShipSpeedMs, 0f, dt * 3.0f);
+            }
+            else
+            {
+                float desiredYaw = MathF.Atan2(dx, dz);
+                s.ShipYaw = NormalizeAngle(s.ShipYaw + NormalizeAngle(desiredYaw - s.ShipYaw) * Math.Clamp(dt * 3.8f, 0f, 1f));
+                float targetSpd = dist < 4.0f ? maxSpeedMs * Math.Clamp(dist / 4.0f, 0.25f, 1f) : maxSpeedMs;
+                s.ShipSpeedMs = Lerp(s.ShipSpeedMs, targetSpd, dt * 2.4f);
+                s.ShipX += MathF.Sin(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
+                s.ShipZ += MathF.Cos(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
+                if (s.ShipSpeedMs > 15f) s.GateCloakRemainingSec = 0f;
+            }
+        }
         else if (s.FlightMode == FlightMode.ManualForward)
         {
             s.ShipSpeedMs = Lerp(s.ShipSpeedMs, maxSpeedMs, dt * 2.4f);
@@ -1620,8 +1641,11 @@ public sealed class GameEngine
         if (rat != null && Math.Max(0f, Dist(s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z) - rat.Radius) <= 55f)
         {
             float dmg = 28f * count * droneSkill;
-            UpsertBeam(s, "drone_atk", s.ShipX + 1.4f, s.ShipY + 0.8f, s.ShipZ, rat.X, rat.Y, rat.Z,
-                0.35f, 0.85f, 1.0f, 0.14f, false, 0.40f);
+            for (int di = 0; di < count; di++)
+            {
+                UpsertBeam(s, $"drone_atk_{di}", s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z,
+                    0.35f, 0.85f, 1.0f, 0.11f, false, 0.40f);
+            }
             ApplyDamageToRat(s, rat, dmg);
             return;
         }
@@ -1646,8 +1670,11 @@ public sealed class GameEngine
                 rock.RemainingUnits -= units;
                 s.OreHold[oreInfo.Type] = s.OreHold.GetValueOrDefault(oreInfo.Type, 0) + units;
                 s.Wealth.TotalOreMinedM3 += units * oreInfo.VolumeM3;
-                UpsertBeam(s, "drone_mine", s.ShipX - 1.2f, s.ShipY + 0.7f, s.ShipZ, rock.X, rock.Y, rock.Z,
-                    0.22f, 0.95f, 0.65f, 0.12f, true, 0.55f);
+                for (int di = 0; di < count; di++)
+                {
+                    UpsertBeam(s, $"drone_mine_{di}", s.ShipX, s.ShipY, s.ShipZ, rock.X, rock.Y, rock.Z,
+                        0.22f, 0.95f, 0.65f, 0.10f, true, 0.55f);
+                }
                 _dirty = true;
                 if (rock.RemainingUnits <= 0)
                 {
@@ -1760,6 +1787,17 @@ public sealed class GameEngine
             float vx = 0f, vy = 0f, vz = 0f;
             float targetBank = 0f;
 
+            if (rat.IsDreadnought)
+            {
+                // Dreadnoughts are stationary siege platforms that slowly track the player with endless range
+                vx = 0f; vy = 0f; vz = 0f; targetBank = 0f;
+                float desiredYaw = MathF.Atan2(dirX, dirZ);
+                rat.HeadingYaw = NormalizeAngle(rat.HeadingYaw + NormalizeAngle(desiredYaw - rat.HeadingYaw) * Math.Clamp(dt * 0.45f, 0f, 1f));
+                // Capital shield regeneration: default layouts cannot break its tank
+                if (rat.Shield > 0f && rat.Shield < rat.MaxShield)
+                    rat.Shield = Math.Min(rat.MaxShield, rat.Shield + rat.MaxShield * 0.012f * dt);
+            }
+            else
             switch (rat.AiState)
             {
                 case 0: // Intercept with subtle weave
@@ -2273,6 +2311,27 @@ public sealed class GameEngine
             {
                 ShowToast("Select a target first.");
             }
+        }
+    }
+
+    public void FlyToPoint(float x, float z)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.FlightMode is FlightMode.Docked or FlightMode.Aligning or FlightMode.Warping or FlightMode.Jumping)
+                return;
+            if (s.ActiveShip.ShipClass == ShipClass.Hauler)
+            {
+                ShowToast("Titan Freighter has no sublight engines. Use Singularity Jump Portal!");
+                return;
+            }
+            s.MoveTargetX = x;
+            s.MoveTargetZ = z;
+            s.FlightMode = FlightMode.MoveToPoint;
+            s.AlignProgress = 0f;
+            s.PendingInteractEntityId = null;
+            s.GateCloakRemainingSec = 0f;
         }
     }
 
@@ -2930,9 +2989,9 @@ public sealed class GameEngine
                         Armor = 68_000f, MaxArmor = 68_000f,
                         Hull = 60_000f, MaxHull = 60_000f,
                         Dps = 2_400f,
-                        AttackRangeKm = 46f,
+                        AttackRangeKm = 9999f,
                         BountyCr = 12_500_000L,
-                        SpeedMs = 95f,
+                        SpeedMs = 0f,
                         ScramStrength = 3
                     };
                     s.Entities.Add(dread);
@@ -3069,6 +3128,7 @@ public sealed class GameEngine
             return;
         }
         if (s.FlightMode == FlightMode.Docked) { s.ActiveOverlay = ActiveOverlay.Station; return; }
+        if (s.FlightMode is FlightMode.Aligning or FlightMode.Warping or FlightMode.Jumping) return;
             var stationSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station);
             if (stationSite == null)
             {
@@ -3957,6 +4017,17 @@ public sealed class GameEngine
             var s = State;
             if (!GameCatalog.ShipById.TryGetValue(shipId, out var ship)) return;
             if (s.OwnedShipIds.Contains(shipId)) { SwitchShipInternal(s, shipId); return; }
+            if (shipId != "corvette_drifter")
+            {
+                int reqLvl = s.SkillLevels.GetValueOrDefault(ship.RequiredPilotingSkill, 0);
+                if (reqLvl < 1)
+                {
+                    var skInfo = ResourceCatalog.Skill(ship.RequiredPilotingSkill);
+                    ShowToast($"Requires {skInfo.DisplayName} (Level 1+). Train in SKILLS menu first!");
+                    AppendLog($"Cannot buy {ship.Name}: Requires {skInfo.DisplayName} (Level 1+).", 0xFFEF4444);
+                    return;
+                }
+            }
             if (s.Credits < ship.Price) { ShowToast($"Insufficient credits ({FormatCr(ship.Price)} needed)."); return; }
             s.Credits -= ship.Price;
             s.OwnedShipIds.Add(shipId);
@@ -5072,9 +5143,9 @@ public sealed class GameEngine
                 Armor = 68_000f * capScale, MaxArmor = 68_000f * capScale,
                 Hull = 60_000f * capScale, MaxHull = 60_000f * capScale,
                 Dps = 2_450f * capScale,
-                AttackRangeKm = 46f,
+                AttackRangeKm = 9999f,
                 BountyCr = (long)(12_500_000L * capScale),
-                SpeedMs = 95f,
+                SpeedMs = 0f,
                 ShipShapeId = 8
             };
         }

@@ -86,9 +86,17 @@ public sealed record ShipDef(
     string Description,
     float AlignTimeSec = 3.0f,
     int BaseWarpStability = 0,
-    SkillType RequiredPilotingSkill = SkillType.FrigatePiloting
+    SkillType? RequiredPilotingSkillOverride = null
 )
 {
+    public SkillType RequiredPilotingSkill => RequiredPilotingSkillOverride ?? ShipClass switch
+    {
+        ShipClass.MiningBarge or ShipClass.Exhumer or ShipClass.Hauler => SkillType.IndustrialPiloting,
+        ShipClass.Cruiser or ShipClass.Battlecruiser => SkillType.CruiserPiloting,
+        ShipClass.Battleship => SkillType.BattleshipPiloting,
+        ShipClass.Dreadnought => SkillType.CapitalPiloting,
+        _ => SkillType.FrigatePiloting
+    };
     public string ClassLabel => ShipClass switch
     {
         ShipClass.Corvette      => "Scout",

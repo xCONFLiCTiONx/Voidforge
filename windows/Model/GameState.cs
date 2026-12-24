@@ -37,7 +37,8 @@ public enum FlightMode
     Aligning,
     Warping,
     Jumping,
-    ManualForward
+    ManualForward,
+    MoveToPoint
 }
 
 public enum WarpSiteType
@@ -361,6 +362,8 @@ public sealed class GameState
     public float ShipPitch { get; set; }
     public float ShipRoll { get; set; }
     public float ShipSpeedMs { get; set; }
+    public float MoveTargetX { get; set; }
+    public float MoveTargetZ { get; set; }
     public float Shield { get; set; } = 220f;
     public float MaxShield { get; set; } = 220f;
     public float Armor { get; set; } = 180f;
@@ -439,7 +442,15 @@ public sealed class GameState
 
     // Progression
     public Dictionary<SkillType, int> SkillLevels { get; set; } =
-        Enum.GetValues<SkillType>().ToDictionary(s => s, _ => 1);
+        Enum.GetValues<SkillType>().ToDictionary(s => s, s => s is
+            SkillType.FrigatePiloting or
+            SkillType.IndustrialPiloting or
+            SkillType.CruiserPiloting or
+            SkillType.BattleshipPiloting or
+            SkillType.CapitalPiloting or
+            SkillType.StripMining or
+            SkillType.MoonHarvesting or
+            SkillType.Sovereignty ? 0 : 1);
     public List<SkillTrainingState> ActiveTrainings { get; set; } = new();
     public List<ManufacturingJob> ManufacturingJobs { get; set; } = new();
     public HashSet<string> ScannedMoonIds { get; set; } = new();

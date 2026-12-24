@@ -56,7 +56,8 @@ class MainActivity : ComponentActivity() {
                             SpaceSurfaceView(
                                 context = ctx,
                                 stateProvider = { engine.liveState },
-                                onTapEntity = { entityId -> engine.selectEntity(entityId) }
+                                onTapEntity = { entityId -> engine.selectEntity(entityId) },
+                                onFlyToPoint = { x, z -> engine.flyToPoint(x, z) }
                             ).also {
                                 glView = it
                             }

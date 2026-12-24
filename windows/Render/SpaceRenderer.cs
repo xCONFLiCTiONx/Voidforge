@@ -56,6 +56,7 @@ public sealed class SpaceRenderer : IDisposable
     private Matrix4 _view = Matrix4.Identity;
     private Matrix4 _proj = Matrix4.Identity;
     private Matrix4 _viewProj = Matrix4.Identity;
+    private readonly List<Vector3> _dronePositions = new();
     private Vector3 _camPos;
     private Vector3 _warpDustOffset;
     private float _time;
@@ -218,6 +219,37 @@ public sealed class SpaceRenderer : IDisposable
         _targetYaw = 0.52f;
         _targetPitch = 0.30f;
         _targetDist = 34.0f;
+    }
+
+    public Vector3? ScreenToWorldOnShipPlane(float mouseX, float mouseY, GameState s)
+    {
+        if (_fbWidth <= 0 || _fbHeight <= 0) return null;
+        float ndcX = (2f * mouseX / _fbWidth) - 1f;
+        float ndcY = 1f - (2f * mouseY / _fbHeight);
+
+        Matrix4.Invert(_viewProj, out var invVp);
+        var nearClip = new Vector4(ndcX, ndcY, -1f, 1f) * invVp;
+        var farClip = new Vector4(ndcX, ndcY, 1f, 1f) * invVp;
+        if (MathF.Abs(nearClip.W) < 1e-6f || MathF.Abs(farClip.W) < 1e-6f) return null;
+
+        var nearPos = nearClip.Xyz / nearClip.W;
+        var farPos = farClip.Xyz / farClip.W;
+        var dir = farPos - nearPos;
+        if (dir.LengthSquared < 1e-6f) return null;
+        dir = Vector3.Normalize(dir);
+
+        if (MathF.Abs(dir.Y) > 1e-4f)
+        {
+            float t = (s.ShipY - nearPos.Y) / dir.Y;
+            if (t > 0.5f && t < 400f)
+                return nearPos + dir * t;
+        }
+
+        // Fallback when clicking near or above the horizon: fly 60 units in ray's XZ direction
+        var flatDir = new Vector3(dir.X, 0f, dir.Z);
+        if (flatDir.LengthSquared < 1e-6f) return null;
+        flatDir = Vector3.Normalize(flatDir);
+        return new Vector3(s.ShipX + flatDir.X * 60f, s.ShipY, s.ShipZ + flatDir.Z * 60f);
     }
 
     public string? PickEntityAtScreen(float mouseX, float mouseY, GameState s)
@@ -596,6 +628,7 @@ public sealed class SpaceRenderer : IDisposable
         DrawFx(_thrusterMesh, plumeModel, new Vector4(1.0f, 0.58f, 0.16f, 0.75f), 5f, additive: true);
 
         // Deployed Drones orbiting player ship (orbit radius scales cleanly outside each ship's hull)
+        _dronePositions.Clear();
         if (s.DronesDeployed && s.ActiveShip.DroneBandwidth > 0 && s.FlightMode is not (FlightMode.Warping or FlightMode.Jumping))
         {
             int count = s.ActiveShip.DroneBandwidth;
@@ -612,6 +645,7 @@ public sealed class SpaceRenderer : IDisposable
                 float a = _time * 1.35f + (i / (float)count) * MathF.PI * 2f;
                 float r = baseR + (i % 2) * 0.9f;
                 var dPos = new Vector3(s.ShipX + MathF.Cos(a) * r, s.ShipY + MathF.Sin(a * 1.6f) * 0.9f, s.ShipZ + MathF.Sin(a) * r);
+                _dronePositions.Add(dPos);
                 var dModel = Matrix4.CreateScale(0.55f) * Matrix4.CreateRotationY(-a) * Matrix4.CreateTranslation(dPos);
                 DrawPbr(_droneMesh, dModel, new Vector3(0.62f, 0.68f, 0.75f), new Vector3(0.24f, 0.85f, 1.0f),
                     0.7f, 0.3f, false, 0f, 1f, nebulaCol, sunDir);
@@ -867,7 +901,16 @@ public sealed class SpaceRenderer : IDisposable
         // Mining / Weapon / Drone / Sentry Beams
         foreach (var b in s.Beams)
         {
-            DrawVolumetricBeam(new Vector3(b.FromX, b.FromY, b.FromZ), new Vector3(b.ToX, b.ToY, b.ToZ),
+            var fromPos = new Vector3(b.FromX, b.FromY, b.FromZ);
+            if (_dronePositions.Count > 0 && (b.Id.StartsWith("drone_atk_") || b.Id.StartsWith("drone_mine_")))
+            {
+                int lastUnderscore = b.Id.LastIndexOf('_');
+                if (lastUnderscore >= 0 && int.TryParse(b.Id[(lastUnderscore + 1)..], out int dIdx))
+                    fromPos = _dronePositions[dIdx % _dronePositions.Count];
+                else
+                    fromPos = _dronePositions[0];
+            }
+            DrawVolumetricBeam(fromPos, new Vector3(b.ToX, b.ToY, b.ToZ),
                 b.Width, new Vector4(b.R, b.G, b.B, Math.Clamp(b.Ttl * 2.5f, 0.35f, 0.95f)));
         }
 

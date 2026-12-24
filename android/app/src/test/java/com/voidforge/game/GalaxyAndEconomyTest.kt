@@ -99,7 +99,11 @@ class GalaxyAndEconomyTest {
     @Test
     fun autoInsuranceInsuresShipAutomaticallyOnPurchase() {
         val storage = InMemorySaveStorage()
-        storage.saved = GameState(credits = 10_000_000L, autoInsureShips = true)
+        storage.saved = GameState(
+            credits = 10_000_000L,
+            autoInsureShips = true,
+            skillLevels = GameState().skillLevels + (SkillType.FRIGATE_PILOTING to 1)
+        )
         val engine = GameEngine(storage)
         try {
             engine.buyShip("miner_prospector")

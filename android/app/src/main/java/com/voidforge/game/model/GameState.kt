@@ -30,7 +30,8 @@ enum class FlightMode {
     ALIGNING,
     WARPING,
     JUMPING,
-    MANUAL_FORWARD
+    MANUAL_FORWARD,
+    MOVE_TO_POINT
 }
 
 enum class WarpSiteType {
@@ -265,6 +266,8 @@ data class GameState(
     val shipZ: Float = 0f,
     val shipYaw: Float = 0f,
     val shipSpeedMs: Float = 0f,
+    val moveTargetX: Float = 0f,
+    val moveTargetZ: Float = 0f,
     val shield: Float = 220f,
     val maxShield: Float = 220f,
     val armor: Float = 180f,
@@ -321,7 +324,19 @@ data class GameState(
     val jumpPortalMapMode: Boolean = false,
 
     // Progression
-    val skillLevels: Map<SkillType, Int> = SkillType.entries.associateWith { 1 },
+    val skillLevels: Map<SkillType, Int> = SkillType.entries.associateWith {
+        when (it) {
+            SkillType.FRIGATE_PILOTING,
+            SkillType.INDUSTRIAL_PILOTING,
+            SkillType.CRUISER_PILOTING,
+            SkillType.BATTLESHIP_PILOTING,
+            SkillType.CAPITAL_PILOTING,
+            SkillType.STRIP_MINING,
+            SkillType.MOON_HARVESTING,
+            SkillType.SOVEREIGNTY -> 0
+            else -> 1
+        }
+    },
     val activeTrainings: List<SkillTrainingState> = emptyList(),
     val manufacturingJobs: List<ManufacturingJob> = emptyList(),
     val scannedMoonIds: Set<String> = emptySet(),

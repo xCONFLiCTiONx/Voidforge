@@ -1039,6 +1039,25 @@ class GameEngine(private val saveManager: SaveStorage) {
                         }
                     }
                 }
+                FlightMode.MOVE_TO_POINT -> {
+                    val dx = s.moveTargetX - shipX
+                    val dz = s.moveTargetZ - shipZ
+                    val dist = hypot(dx, dz)
+                    if (dist < 1.2f) {
+                        shipSpeed = lerp(shipSpeed, 0f, dt * 3f)
+                    } else {
+                        val desiredYaw = atan2(dx, dz)
+                        var diff = desiredYaw - shipYaw
+                        while (diff > PI.toFloat()) diff -= (PI * 2.0).toFloat()
+                        while (diff < -PI.toFloat()) diff += (PI * 2.0).toFloat()
+                        shipYaw += diff * min(1f, dt * 3.8f)
+                        val targetSpd = if (dist < 4.0f) maxSpeed * (dist / 4.0f).coerceIn(0.25f, 1f) else maxSpeed
+                        shipSpeed = lerp(shipSpeed, targetSpd, dt * 2.5f)
+                        val move = (shipSpeed / 100f) * dt
+                        shipX += sin(shipYaw) * move
+                        shipZ += cos(shipYaw) * move
+                    }
+                }
                 FlightMode.MANUAL_FORWARD -> {
                     shipSpeed = lerp(shipSpeed, maxSpeed, dt * 2.5f)
                     val move = (shipSpeed / 100f) * dt
@@ -1422,14 +1441,16 @@ class GameEngine(private val saveManager: SaveStorage) {
                         ?: if (!s.isInCitadelTether && !isCloaked) entities.firstOrNull { it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE } else null
                     if (targetRat != null) {
                         val dmg = 28f * s.activeShip.droneBandwidth * droneMult
-                        beams.add(
-                            ActiveBeamVfx(
-                                id = "drone_${tickCounter}",
-                                fromX = shipX + 1.2f, fromY = shipY + 0.6f, fromZ = shipZ + 1.2f,
-                                toX = targetRat.x, toY = targetRat.y, toZ = targetRat.z,
-                                r = 0.22f, g = 0.85f, b = 0.95f, width = 1.2f, isMining = false, ttl = 0.25f
+                        for (di in 0 until s.activeShip.droneBandwidth) {
+                            beams.add(
+                                ActiveBeamVfx(
+                                    id = "drone_atk_${di}_${tickCounter}",
+                                    fromX = shipX, fromY = shipY, fromZ = shipZ,
+                                    toX = targetRat.x, toY = targetRat.y, toZ = targetRat.z,
+                                    r = 0.22f, g = 0.85f, b = 0.95f, width = 1.0f, isMining = false, ttl = 0.35f
+                                )
                             )
-                        )
+                        }
                         val killRes = applyDamageToRat(entities, targetRat.id, dmg, explosions, lockedIds, floatingTexts, ::addShake)
                         if (killRes != null) {
                             if (killRes.type == EntityType.WARP_BUBBLE) {
@@ -1475,14 +1496,16 @@ class GameEngine(private val saveManager: SaveStorage) {
                             if (minedUnits > 0) {
                                 oreHold[lockedRock.oreType] = (oreHold[lockedRock.oreType] ?: 0) + minedUnits
                                 wealth = wealth.copy(totalOreMinedM3 = wealth.totalOreMinedM3 + minedUnits * lockedRock.oreType.volumeM3)
-                                beams.add(
-                                    ActiveBeamVfx(
-                                        id = "drone_mine_${tickCounter}",
-                                        fromX = shipX - 1.2f, fromY = shipY + 0.5f, fromZ = shipZ + 1.2f,
-                                        toX = lockedRock.x, toY = lockedRock.y, toZ = lockedRock.z,
-                                        r = 0.22f, g = 0.90f, b = 1.0f, width = 1.1f, isMining = true, ttl = 0.35f
+                                for (di in 0 until s.activeShip.droneBandwidth) {
+                                    beams.add(
+                                        ActiveBeamVfx(
+                                            id = "drone_mine_${di}_${tickCounter}",
+                                            fromX = shipX, fromY = shipY, fromZ = shipZ,
+                                            toX = lockedRock.x, toY = lockedRock.y, toZ = lockedRock.z,
+                                            r = 0.22f, g = 0.90f, b = 1.0f, width = 0.95f, isMining = true, ttl = 0.40f
+                                        )
                                     )
-                                )
+                                }
                                 val idx = entities.indexOfFirst { it.id == lockedRock.id }
                                 if (idx >= 0) {
                                     val rem = lockedRock.remainingUnits - minedUnits
@@ -1639,8 +1662,15 @@ class GameEngine(private val saveManager: SaveStorage) {
                 var vy: Float
                 var vz: Float
                 var targetBank: Float
+                var nextShield = e.shield
 
-                when (aiState) {
+                if (e.isDreadnought) {
+                    // Dreadnoughts are stationary siege platforms with endless range and capital shield regen
+                    vx = 0f; vy = 0f; vz = 0f; targetBank = 0f
+                    if (nextShield > 0f && nextShield < e.maxShield) {
+                        nextShield = min(e.maxShield, nextShield + e.maxShield * 0.012f * dt)
+                    }
+                } else when (aiState) {
                     0 -> { // Intercept with subtle weave
                         val weave = sin(e.seed + aiTimer * 2.1f) * 0.35f
                         vx = (dirX + tanX * (weave + packSpread)) * baseSpd * 1.15f
@@ -1687,7 +1717,13 @@ class GameEngine(private val saveManager: SaveStorage) {
                 val nz = e.z + vz * dt
 
                 var nextYaw = e.headingYaw
-                if (vx * vx + vz * vz > 0.0001f) {
+                if (e.isDreadnought) {
+                    val desiredYaw = atan2(dirX, dirZ)
+                    var diff = desiredYaw - nextYaw
+                    while (diff > PI.toFloat()) diff -= (PI * 2.0).toFloat()
+                    while (diff < -PI.toFloat()) diff += (PI * 2.0).toFloat()
+                    nextYaw += diff * min(1f, dt * 0.45f)
+                } else if (vx * vx + vz * vz > 0.0001f) {
                     val desiredYaw = atan2(vx, vz)
                     var diff = desiredYaw - nextYaw
                     while (diff > PI.toFloat()) diff -= (PI * 2.0).toFloat()
@@ -1749,7 +1785,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     aiState = aiState, aiTimer = aiTimer, aiStrafeDir = aiStrafeDir,
                     aiFireCooldown = nextCooldown, aiBurstRemaining = aiBurst,
                     aiVertOffset = aiVert, headingYaw = nextYaw, bankRoll = nextBank,
-                    aiLastHpRatio = curHpRatio
+                    shield = nextShield, aiLastHpRatio = curHpRatio
                 )
             }
 
@@ -1877,8 +1913,11 @@ class GameEngine(private val saveManager: SaveStorage) {
         val idx = entities.indexOfFirst { it.id == ratId }
         if (idx < 0) return null
         val rat = entities[idx]
+        val baseDmg = if (rat.isDreadnought && liveState.activeShip.shipClass != ShipClass.DREADNOUGHT) {
+            dmg * 0.06f
+        } else dmg
         val isCrit = !rat.isDreadnought && Random.nextFloat() < 0.12f
-        val effectiveDmg = if (isCrit) dmg * 1.55f else dmg
+        val effectiveDmg = if (isCrit) baseDmg * 1.55f else baseDmg
         val shownDmg = effectiveDmg.toInt().coerceAtLeast(1)
         if (floatingTexts != null) {
             if (floatingTexts.size >= 24) floatingTexts.removeAt(0)
@@ -2181,6 +2220,28 @@ class GameEngine(private val saveManager: SaveStorage) {
                 modules = s.modules.map { it.copy(active = false, cycleProgress = 0f, targetEntityId = null) },
                 beams = s.beams.filterNot { it.id.startsWith("mine_") || it.id.startsWith("wpn_") },
                 logs = appendLog(s.logs, "Deactivated $turnedOff module(s).", 0xFFA1A1AA)
+            )
+        }
+    }
+
+    fun flyToPoint(x: Float, z: Float) {
+        updateAction { s ->
+            if (s.flightMode == FlightMode.DOCKED ||
+                s.flightMode == FlightMode.ALIGNING ||
+                s.flightMode == FlightMode.WARPING ||
+                s.flightMode == FlightMode.JUMPING
+            ) {
+                return@updateAction s
+            }
+            if (s.activeShip.shipClass == ShipClass.HAULER) {
+                return@updateAction s.copy(statusToast = "Titan Freighter has no sublight engines. Use Singularity Jump Portal!")
+            }
+            s.copy(
+                flightMode = FlightMode.MOVE_TO_POINT,
+                moveTargetX = x,
+                moveTargetZ = z,
+                alignProgress = 0f,
+                gateCloakRemainingSec = 0f
             )
         }
     }
@@ -2584,6 +2645,9 @@ class GameEngine(private val saveManager: SaveStorage) {
         updateAction { s ->
             if (s.flightMode == FlightMode.DOCKED) {
                 return@updateAction s.copy(activeOverlay = ActiveOverlay.STATION)
+            }
+            if (s.flightMode == FlightMode.ALIGNING || s.flightMode == FlightMode.WARPING || s.flightMode == FlightMode.JUMPING) {
+                return@updateAction s
             }
             val citadelSite = s.warpSites.firstOrNull { it.type == WarpSiteType.STATION }
                 ?: return@updateAction s
@@ -3303,6 +3367,16 @@ class GameEngine(private val saveManager: SaveStorage) {
         updateAndPersist { s ->
             val ship = GameCatalog.shipById[shipId] ?: return@updateAndPersist s
             if (shipId in s.ownedShipIds) return@updateAndPersist switchShipInternal(s, shipId)
+            if (shipId != "corvette_drifter") {
+                val reqLvl = s.skillLevels[ship.requiredPilotingSkill] ?: 0
+                if (reqLvl < 1) {
+                    val skName = ship.requiredPilotingSkill.displayName
+                    return@updateAndPersist s.copy(
+                        statusToast = "Requires $skName (Level 1+). Train in SKILLS menu first!",
+                        logs = appendLog(s.logs, "Cannot buy ${ship.name}: Requires $skName (Level 1+).", 0xFFEF4444)
+                    )
+                }
+            }
             if (s.credits < ship.price) {
                 return@updateAndPersist s.copy(logs = appendLog(s.logs, "Insufficient credits for ${ship.name} (need ${formatCr(ship.price)}).", 0xFFEF4444))
             }
@@ -4470,13 +4544,16 @@ class GameEngine(private val saveManager: SaveStorage) {
                 shipShapeId = 11, seed = seedVal, scramStrength = scram,
                 aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
             )
-            else -> SpaceEntity(
-                id, if (isApexBoss) "Voidforge Sovereign Dreadnought$labelSuffix" else "Abyssal Dreadnought$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 2.2f,
-                shield = 12_500f, maxShield = 12_500f, armor = 10_200f, maxArmor = 10_200f, hull = 8_400f, maxHull = 8_400f,
-                dps = 380f, attackRangeKm = 42f, bountyCr = 1_450_000L + rng.nextLong(350_000L), speedMs = 105f,
-                shipShapeId = 12, seed = seedVal, scramStrength = scram, isDreadnought = true,
-                aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
-            )
+            else -> {
+                val capScale = if (isApexBoss) 1.77f else 1.25f
+                SpaceEntity(
+                    id, if (isApexBoss) "Voidforge Sovereign Dreadnought$labelSuffix" else "Abyssal Dreadnought$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 5.4f,
+                    shield = 72_000f * capScale, maxShield = 72_000f * capScale, armor = 68_000f * capScale, maxArmor = 68_000f * capScale, hull = 60_000f * capScale, maxHull = 60_000f * capScale,
+                    dps = 2_450f * capScale, attackRangeKm = 9999f, bountyCr = (12_500_000L * capScale).toLong(), speedMs = 0f,
+                    shipShapeId = 12, seed = seedVal, scramStrength = scram, isDreadnought = true,
+                    aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
+                )
+            }
         }
     }
 
