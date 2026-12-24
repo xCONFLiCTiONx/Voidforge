@@ -797,6 +797,19 @@ class SpaceGLRenderer(
                             matType = 3,
                             timeSec = timeSec
                         )
+                        // Conformal Electrical Micro-Hex Shield wrapping the Starport
+                        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                        GLES30.glDepthMask(false)
+                        drawFxMesh(
+                            mesh = citadelMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = cScale * 1.028f, scaleY = cScale * 1.028f, scaleZ = cScale * 1.028f,
+                            rotY = timeSec * 0.032f,
+                            r = 0.32f, g = 0.80f, b = 1.00f, alpha = 0.14f,
+                            mode = 7, timeSec = timeSec,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                        )
+                        GLES30.glDepthMask(true)
                         drawPbrMesh(
                             mesh = citadelRingMesh,
                             x = e.x, y = e.y, z = e.z,

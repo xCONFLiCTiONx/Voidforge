@@ -691,6 +691,10 @@ public sealed class SpaceRenderer : IDisposable
                     0.85f, 0.28f, false, 0f, 1f, nebulaCol, sunDir);
                 DrawPbr(_citadelRingMesh, ringModel, new Vector3(0.30f, 0.34f, 0.40f), new Vector3(0.24f, 0.82f, 1.0f),
                     0.85f, 0.30f, false, 0f, 1f, nebulaCol, sunDir);
+                // Conformal Electrical Micro-Hex Shield wrapping the Starport
+                var stShieldCol = new Vector4(0.32f, 0.80f, 1.0f, 0.14f);
+                DrawFx(_citadelMesh, Matrix4.CreateScale(1.028f) * coreModel, stShieldCol, 0f, additive: false);
+                DrawFx(_citadelRingMesh, Matrix4.CreateScale(1.028f) * ringModel, stShieldCol, 0f, additive: false);
                 break;
             }
 
