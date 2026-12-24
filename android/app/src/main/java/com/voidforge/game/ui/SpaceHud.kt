@@ -872,18 +872,6 @@ fun SpaceHud(
                     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.Start),
                     verticalAlignment = Alignment.Bottom
                 ) {
-                    if (state.modules.any { it.active }) {
-                        item(key = "all_off") {
-                            ModuleButton(
-                                icon = Icons.Rounded.Close,
-                                label = "OFF",
-                                active = false,
-                                progress = 0f,
-                                accent = XColors.Red,
-                                onClick = { engine.deactivateAllModules() }
-                            )
-                        }
-                    }
                     if (state.activeShip.droneBandwidth > 0) {
                         item(key = "drn") {
                             ModuleButton(
