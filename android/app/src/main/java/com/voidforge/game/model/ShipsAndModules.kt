@@ -1,7 +1,7 @@
 package com.voidforge.game.model
 
 enum class ShipClass(val label: String) {
-    CORVETTE("Corvette"),
+    Scout("Scout"),
     MINING_FRIGATE("Mining Frigate"),
     MINING_BARGE("Harvest Barge"),
     EXHUMER("Deep Excavator"),
@@ -226,17 +226,17 @@ object GameCatalog {
 
     val ships: List<ShipDef> = listOf(
         ShipDef(
-            id = "corvette_drifter", name = "Drifter Mk I", shipClass = ShipClass.CORVETTE,
+            id = "corvette_drifter", name = "Drifter Mk I", shipClass = ShipClass.Scout,
             price = 0L, maxShield = 220f, maxArmor = 180f, maxHull = 160f,
             maxCap = 140f, capRechargeSec = 28f, maxSpeedMs = 310f, warpSpeedAu = 4.5f,
             oreHoldM3 = 180.0, maxTargets = 2, highSlots = 2, midSlots = 1, lowSlots = 1,
             droneBandwidth = 2, miningBonusPct = 0f, combatBonusPct = 0f, hullShapeId = 0,
             defaultModules = listOf("miner_mk1", "laser_mk1", "shield_mk1", "armor_mk1"),
-            description = "Starter utility corvette with active shield defense and twin combat/mining drones.",
+            description = "Starter utility Scout with active shield defense and twin combat/mining drones.",
             alignTimeSec = 2.2f, baseWarpStability = 0, requiredPilotingSkill = SkillType.FRIGATE_PILOTING
         ),
         ShipDef(
-            id = "miner_prospector", name = "Prospector", shipClass = ShipClass.MINING_FRIGATE,
+            id = "miner_prospector", name = "Sifter", shipClass = ShipClass.MINING_FRIGATE,
             price = 350_000L, maxShield = 480f, maxArmor = 360f, maxHull = 320f,
             maxCap = 240f, capRechargeSec = 32f, maxSpeedMs = 280f, warpSpeedAu = 4.2f,
             oreHoldM3 = 1_500.0, maxTargets = 3, highSlots = 2, midSlots = 3, lowSlots = 2,

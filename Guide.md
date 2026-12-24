@@ -108,7 +108,7 @@ Refining converts raw asteroid ore and ice in your **Station Hangar -> REFINE AL
 Advanced hulls require their respective **Ship Command Skill** (Level 1+) to board:
 
 1. **Starter**: *Drifter Mk I* (Free, starter hull, Level 0 skill required)
-2. **Frigates & Explorers**: *Prospector* (`350K`, Mining), *Viper* (`450K`, Combat), *Specter* (`1.65M`, Covert Explorer), *Harvester Mk II* (`2.4M`, Mining), *Talon* (`3.2M`, Destroyer) — *Requires Frigate Command*
+2. **Frigates & Explorers**: *Sifter* (`350K`, Mining), *Viper* (`450K`, Combat), *Specter* (`1.65M`, Covert Explorer), *Harvester Mk II* (`2.4M`, Mining), *Talon* (`3.2M`, Destroyer) — *Requires Frigate Command*
 3. **Mining Barges & Cryo-Barges**: *Frostbite Cryo-Barge* (`4.2M`, Ice Mining), *Excavator* (`18.5M`, Harvest Barge), *Vanguard Harvester* (`68M`, Harvest Barge), *Titan Freighter* (`6.5M`, Hauler) — *Requires Industrial Command*
 4. **Cruisers & Battlecruisers**: *Corsair* (`24M`, Cruiser), *Bastion* (`85M`, Battlecruiser) — *Requires Cruiser Command*
 5. **Deep Void & Capitals**: *Sovereign Bore* (`380M`, Exhumer), *Colossus* (`420M`, Battleship — *Requires Battleship Command*), *Aegis Sovereign* (`1.85B`, Capital Dreadnought — *Requires Capital Command*)

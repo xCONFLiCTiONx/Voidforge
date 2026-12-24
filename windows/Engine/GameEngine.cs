@@ -4536,7 +4536,8 @@ public sealed class GameEngine
 
             case WarpSiteType.AsteroidBelt:
             {
-                var ores = sys.AvailableOres();
+                var ores = sys.AvailableOres().Where(o => !o.ToString().StartsWith("Ice")).ToList();
+                if (ores.Count == 0) ores.Add(OreType.Veldite);
                 int count = 14 + sys.CitadelTier * 2;
                 double sizeBoost = 1.0 + (sov?.OreUpgradeLevel ?? 0) * 0.35;
                 for (int i = 0; i < count; i++)

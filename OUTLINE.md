@@ -45,8 +45,8 @@ Voidforge features 15 distinct flyable and enemy ship models generated via param
 ### 3D Hull Archetypes
 | ID | Code Name | Display Name | Role / Class | Key Features |
 | :---: | :--- | :--- | :--- | :--- |
-| `0` | `corvette_drifter` | **Drifter Mk I** | Starter Corvette | Free lifetime starter hull, active shield & twin drones |
-| `1` | `miner_prospector` | **Prospector** | Mining Frigate | Catamaran extraction rig, 1,500 m³ ore hold |
+| `0` | `corvette_drifter` | **Drifter Mk I** | Starter Scout | Free lifetime starter hull, active shield & twin drones |
+| `1` | `miner_prospector` | **Sifter** | Mining Frigate | Catamaran extraction rig, 1,500 m³ ore hold |
 | `1` | `miner_harvester` | **Harvester Mk II** | Mining Frigate | Tri-cutter mining frigate, 4,200 m³ ore hold |
 | `2` | `barge_excavator` | **Excavator** | Mining Barge | Dual plasma bores, 24,000 m³ ore hold, 4 defense drones |
 | `2` | `barge_vanguard` | **Vanguard Harvester** | Mining Barge | Triple plasma bores, 52,000 m³ ore hold, 5 defense drones |
@@ -96,7 +96,7 @@ Yields: Refined Minerals (Ferrite, Xenonite)   Yields: Cryo Isotopes & Minerals
 
 The **Fitting & Module Vault** window automatically filters candidate modules based on your active ship's role to streamline module selection:
 
-- **Mining Ships** (`Prospector`, `Frostbite`, `Excavator`, `Vanguard`, `Sovereign Bore`): Displays mining lasers, strip miners, cryo harvesters, ore scanners, cargo expanders, shield boosters, and drone bays. Hides combat railguns, missile launchers, and siege lances.
+- **Mining Ships** (`Sifter`, `Frostbite`, `Excavator`, `Vanguard`, `Sovereign Bore`): Displays mining lasers, strip miners, cryo harvesters, ore scanners, cargo expanders, shield boosters, and drone bays. Hides combat railguns, missile launchers, and siege lances.
 - **Combat Ships** (`Drifter`, `Viper`, `Talon`, `Corsair`, `Bastion`, `Colossus`, `Aegis Sovereign`): Displays turrets, railguns, missile launchers, siege lances, shields, armor, combat drones, and warp disruptors. Hides mining lasers and strip miners.
 - **Explorers & Transports**: Displays role-appropriate scanners, cloaks, surge drives, and cargo expanders.
 - **`[UPGRADE]` Badges**: Candidate modules that exceed fitted stats (higher DPS, higher mining m3/s, or higher shield boost) feature a bright green `[UPGRADE]` indicator.

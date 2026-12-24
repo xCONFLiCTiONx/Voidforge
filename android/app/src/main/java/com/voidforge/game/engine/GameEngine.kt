@@ -3748,7 +3748,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 )
             }
             WarpSiteType.ASTEROID_BELT -> {
-                val ores = sys.availableOres()
+                val ores = sys.availableOres().filter { !it.isIce }.ifEmpty { listOf(OreType.VELDITE) }
                 val rockCount = 14 + (sov?.oreUpgradeLevel ?: 0) * 2
                 val sizeBoost = 1.0 + (sov?.oreUpgradeLevel ?: 0) * 0.35
                 for (i in 0 until rockCount) {

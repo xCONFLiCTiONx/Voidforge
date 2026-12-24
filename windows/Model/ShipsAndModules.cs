@@ -90,7 +90,7 @@ public sealed record ShipDef(
 {
     public string ClassLabel => ShipClass switch
     {
-        ShipClass.Corvette      => "Corvette",
+        ShipClass.Corvette      => "Scout",
         ShipClass.MiningFrigate => "Mining Frigate",
         ShipClass.MiningBarge   => "Harvest Barge",
         ShipClass.Exhumer       => "Deep Excavator",
@@ -212,9 +212,9 @@ public static class GameCatalog
             220f, 180f, 160f, 140f, 28f, 310f, 4.5f, 180.0, 2, 2, 1, 1, 2, 0f, 0f, 0f, 0,
             new[] { "miner_mk1", "laser_mk1", "shield_mk1", "armor_mk1" },
             new Dictionary<MineralType, int>(),
-            "Starter utility corvette with active shield defense and twin combat/mining drones.", 2.2f, 0),
+            "Starter utility scout with active shield defense and twin combat/mining drones.", 2.2f, 0),
 
-        new("miner_prospector", "Prospector", ShipClass.MiningFrigate, 350_000L,
+        new("miner_prospector", "Sifter", ShipClass.MiningFrigate, 350_000L,
             480f, 360f, 320f, 240f, 32f, 280f, 4.2f, 1_500.0, 3, 2, 3, 2, 2, 25f, 0f, 0f, 1,
             new[] { "miner_mk1", "miner_mk1", "shield_mk1", "auto_loot_mk1", "ab_mk1", "mlu_mk1" },
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 14_000, [MineralType.Pyroclite] = 3_500, [MineralType.Corundum] = 850 },

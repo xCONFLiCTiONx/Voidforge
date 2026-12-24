@@ -27,7 +27,7 @@ Every system contains a dockable Starport (**Sanctuary**, **Bulwark**, or **Star
 - **Counterplay**: Target, lock, and destroy the **Warp Disruption Bubble** directly with turrets, missiles, or drones; crash back through the **Jump Gate**; fit **Drive Stabilizers**; or tap **BURN OUT** / **FWD** (`F` / `B`) with your **Afterburner** or **5MN Surge Drive** to break out of the bubble perimeter without needing any target selected.
 
 ### 13 Ships, Drones & 22 Modules
-- **Fleet Progression (13 Ships / 11 Classes)**: From *Drifter Mk I* Corvette, *Prospector* / *Harvester Mk II* Mining Frigates, *Viper* Frigate, *Specter* Explorer, *Talon* Destroyer, and *Titan Freighter* up to *Excavator* / *Vanguard Harvester* Harvest Barges, *Corsair* Cruiser, *Bastion* Battlecruiser, *Sovereign Bore* Excavator, and *Colossus* Battleship.
+- **Fleet Progression (13 Ships / 11 Classes)**: From *Drifter Mk I* Scout, *Sifter* / *Harvester Mk II* Mining Frigates, *Viper* Frigate, *Specter* Explorer, *Talon* Destroyer, and *Titan Freighter* up to *Excavator* / *Vanguard Harvester* Harvest Barges, *Corsair* Cruiser, *Bastion* Battlecruiser, *Sovereign Bore* Excavator, and *Colossus* Battleship.
 - **Fitting & Manufacturing (22 Modules)**: Fit High, Mid, and Low slots (`Ore Cutters`, `Plasma Bores`, `Pulse/Rail/Tachyon Turrets`, `Heavy Missiles`, `Shield Boosters`, `Armor Repairers`, `Area Tractor Collector`, `Afterburner`, `Surge Drive`, `Cap Battery`, `Relic & Data Analyzer`, `Sector Claim Link`, `Ore Yield/Weapon Upgrades`, `Drive Stabilizers`).
 
 ### Custom 60 FPS OpenGL ES 3.0 Engine & Deep Void Glass HUD
