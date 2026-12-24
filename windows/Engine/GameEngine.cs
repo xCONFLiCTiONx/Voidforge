@@ -1860,15 +1860,20 @@ public sealed class GameEngine
             }
         }
 
-        // Alien Space (Xenorift) continuous escalating swarm OR Belt pirate pop-in
+        // Alien Space (Xenorift) paced wave survival with 15s loot breather between waves
         if (s.InAlienSpace)
         {
             _beltRatRespawnTimer -= dt;
             int aliveAliens = s.Entities.Count(e => e.Type == EntityType.PirateRat && e.IsAlien);
-            if (aliveAliens == 0 || _beltRatRespawnTimer <= 0f)
+            if (aliveAliens == 0 && _beltRatRespawnTimer > 15f)
+            {
+                _beltRatRespawnTimer = 15f;
+                ShowToast("Wave cleared! 15s to loot before next wave...");
+            }
+            if (_beltRatRespawnTimer <= 0f && aliveAliens <= 1)
             {
                 s.AlienWaveNumber++;
-                _beltRatRespawnTimer = Math.Max(14f, 26f - s.AlienWaveNumber * 1.4f);
+                _beltRatRespawnTimer = 50f;
                 SpawnAlienWave(s, s.AlienWaveNumber);
             }
         }
@@ -3631,8 +3636,8 @@ public sealed class GameEngine
 
     private void SpawnAlienWave(GameState s, int wave)
     {
-        int count = Math.Min(7, 2 + wave);
-        float scale = 1f + (wave - 1) * 0.48f;
+        int count = Math.Min(5, 1 + (wave + 1) / 2);
+        float scale = 1f + (wave - 1) * 0.30f;
         for (int i = 0; i < count; i++)
         {
             float ang = (i / (float)count) * MathF.PI * 2f + wave * 0.4f;
@@ -3655,7 +3660,7 @@ public sealed class GameEngine
                 MaxArmor = (heavy ? 1_900f : 800f) * scale,
                 Hull = (heavy ? 1_600f : 700f) * scale,
                 MaxHull = (heavy ? 1_600f : 700f) * scale,
-                Dps = (heavy ? 210f : 95f) * scale,
+                Dps = (heavy ? 155f : 72f) * scale,
                 AttackRangeKm = 32f,
                 BountyCr = (long)((heavy ? 950_000L : 320_000L) * scale),
                 SpeedMs = heavy ? 195f : 275f,

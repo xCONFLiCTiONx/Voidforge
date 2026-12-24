@@ -67,16 +67,20 @@ public sealed class ParticleSystem : IDisposable
 
     public void EmitExplosion(Vector3 pos, float radius, Vector3 tint)
     {
-        // Bright flash core + fiery embers + glowing hull debris
-        for (int i = 0; i < 65; i++)
+        // Bright arcade flash core + fiery embers + fast shockwave sparks
+        for (int i = 0; i < 110; i++)
         {
             var dir = RandomUnitVec();
-            float spd = (3.5f + (float)_rng.NextDouble() * 14f) * Math.Clamp(radius * 0.45f, 0.7f, 2.5f);
-            bool hotCore = i < 20;
-            var col = hotCore ? new Vector3(1.0f, 0.92f, 0.70f) : tint * (0.85f + (float)_rng.NextDouble() * 0.4f);
+            bool shockRing = i >= 80;
+            if (shockRing) dir = new Vector3(dir.X, dir.Y * 0.12f, dir.Z).Normalized();
+            float spd = (shockRing ? 12f + (float)_rng.NextDouble() * 14f : 4.0f + (float)_rng.NextDouble() * 16f) * Math.Clamp(radius * 0.48f, 0.8f, 2.6f);
+            bool hotCore = i < 28;
+            var col = hotCore
+                ? new Vector3(1.0f, 0.95f, 0.75f)
+                : (shockRing ? new Vector3(MathF.Min(1f, tint.X + 0.35f), MathF.Min(1f, tint.Y + 0.35f), MathF.Min(1f, tint.Z + 0.35f)) : tint * (0.9f + (float)_rng.NextDouble() * 0.4f));
             Emit(pos + dir * (radius * 0.25f), dir * spd, col,
-                hotCore ? 1.8f + (float)_rng.NextDouble() * 1.4f : 0.7f + (float)_rng.NextDouble() * 1.1f,
-                0.45f + (float)_rng.NextDouble() * 1.15f, 0.92f);
+                hotCore ? 2.1f + (float)_rng.NextDouble() * 1.5f : (shockRing ? 1.1f + (float)_rng.NextDouble() * 0.8f : 0.85f + (float)_rng.NextDouble() * 1.2f),
+                0.45f + (float)_rng.NextDouble() * 1.2f, shockRing ? 0.89f : 0.92f);
         }
     }
 
@@ -103,13 +107,13 @@ public sealed class ParticleSystem : IDisposable
         foreach (var b in s.Beams)
         {
             var hitPos = new Vector3(b.ToX, b.ToY, b.ToZ);
-            int sparks = b.IsMining ? 2 : 3;
+            int sparks = b.IsMining ? 4 : 6;
             for (int i = 0; i < sparks; i++)
             {
                 var dir = RandomUnitVec();
-                float spd = b.IsMining ? 2.2f + (float)_rng.NextDouble() * 4.5f : 5f + (float)_rng.NextDouble() * 9f;
-                Emit(hitPos + dir * 0.35f, dir * spd, new Vector3(b.R * 1.2f, b.G * 1.1f, b.B * 1.1f),
-                    b.IsMining ? 0.65f : 0.9f, 0.35f + (float)_rng.NextDouble() * 0.45f, 0.93f);
+                float spd = b.IsMining ? 2.8f + (float)_rng.NextDouble() * 5.5f : 6.5f + (float)_rng.NextDouble() * 11f;
+                Emit(hitPos + dir * 0.35f, dir * spd, new Vector3(MathF.Min(1f, b.R * 1.35f), MathF.Min(1f, b.G * 1.25f), MathF.Min(1f, b.B * 1.25f)),
+                    b.IsMining ? 0.8f : 1.1f, 0.35f + (float)_rng.NextDouble() * 0.50f, 0.92f);
             }
         }
 

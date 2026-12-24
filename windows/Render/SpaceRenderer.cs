@@ -305,16 +305,7 @@ public sealed class SpaceRenderer : IDisposable
         };
 
         float fovDeg = 52f + warpFactor * 18f;
-        var shakeOffset = Vector3.Zero;
-        if (s.CameraShakeIntensity > 0.001f && s.FlightMode != FlightMode.Docked)
-        {
-            float amp = s.CameraShakeIntensity * 0.35f;
-            shakeOffset = new Vector3(
-                MathF.Sin(_time * 47.3f) * amp,
-                MathF.Cos(_time * 53.7f) * amp * 0.8f,
-                MathF.Sin(_time * 41.1f + 1.3f) * amp);
-        }
-        _view = Matrix4.LookAt(_camPos + shakeOffset * 0.45f, shipPos + shakeOffset, Vector3.UnitY);
+        _view = Matrix4.LookAt(_camPos, shipPos, Vector3.UnitY);
         _proj = Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(fovDeg), _fbWidth / (float)_fbHeight, 0.25f, 1400f);
         _viewProj = _view * _proj;
 
@@ -947,14 +938,51 @@ public sealed class SpaceRenderer : IDisposable
             DrawFx(_sphereMesh, tipModel, new Vector4(1.0f, 0.92f, 0.72f, 0.95f), 2f, additive: true);
         }
 
-        // Explosions
+        // Arcade Explosions (hot flash core + fireball + dual expanding shockwave rings)
         foreach (var ex in s.Explosions)
         {
             float t = Math.Clamp(ex.Age / Math.Max(0.1f, ex.MaxAge), 0f, 1f);
-            float r = ex.Radius * (0.25f + t * 1.45f);
+            float r = ex.Radius * (0.28f + t * 1.55f);
             float a = (1f - t) * (1f - t);
-            var model = Matrix4.CreateScale(r) * Matrix4.CreateTranslation(ex.X, ex.Y, ex.Z);
-            DrawFx(_sphereMesh, model, new Vector4(ex.R, ex.G, ex.B, a), 2f, additive: true);
+            var pos = new Vector3(ex.X, ex.Y, ex.Z);
+
+            // Outer glowing fireball
+            var model = Matrix4.CreateScale(r) * Matrix4.CreateTranslation(pos);
+            DrawFx(_sphereMesh, model, new Vector4(ex.R, ex.G, ex.B, a * 0.95f), 2f, additive: true);
+
+            // White-hot arcade core flash in early frames
+            if (t < 0.35f)
+            {
+                float coreT = 1f - t / 0.35f;
+                var coreModel = Matrix4.CreateScale(ex.Radius * (0.45f + t * 1.2f)) * Matrix4.CreateTranslation(pos);
+                DrawFx(_sphereMesh, coreModel, new Vector4(1.0f, 0.96f, 0.82f, coreT), 2f, additive: true);
+            }
+
+            // Dual expanding neon shockwave rings
+            float ringR1 = ex.Radius * (0.4f + t * 3.4f);
+            DrawTacticalRing(pos, ringR1, new Vector4(MathF.Min(1f, ex.R + 0.35f), MathF.Min(1f, ex.G + 0.25f), MathF.Min(1f, ex.B + 0.2f), a * 0.95f), 2.8f);
+            float ringR2 = ex.Radius * (0.2f + t * 2.2f);
+            DrawTacticalRing(pos, ringR2, new Vector4(1.0f, 0.92f, 0.65f, a * 0.75f), 1.8f);
+        }
+
+        // Arcade Beam Muzzle & Impact Flashes
+        if (!hideEntitiesInHyperspace)
+        {
+            foreach (var b in s.Beams)
+            {
+                float pulse = 0.75f + 0.25f * MathF.Sin(_time * 42f + b.ToX);
+                float hitScale = (b.IsMining ? 0.55f : 0.72f) * pulse;
+                var hitPos = new Vector3(b.ToX, b.ToY, b.ToZ) + entityOffset;
+                var hitModel = Matrix4.CreateScale(hitScale) * Matrix4.CreateTranslation(hitPos);
+                DrawFx(_sphereMesh, hitModel, new Vector4(MathF.Min(1f, b.R + 0.35f), MathF.Min(1f, b.G + 0.35f), MathF.Min(1f, b.B + 0.35f), 0.85f), 2f, additive: true);
+
+                if (!b.IsMining)
+                {
+                    var muzzlePos = new Vector3(b.FromX, b.FromY, b.FromZ) + entityOffset;
+                    var muzzleModel = Matrix4.CreateScale(0.36f * pulse) * Matrix4.CreateTranslation(muzzlePos);
+                    DrawFx(_sphereMesh, muzzleModel, new Vector4(1.0f, 0.95f, 0.78f, 0.80f), 2f, additive: true);
+                }
+            }
         }
 
         // 3D GPU Particles (mining sparks, glowing ore shards, engine exhaust trails, explosion embers)

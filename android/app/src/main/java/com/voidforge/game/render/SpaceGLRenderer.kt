@@ -539,14 +539,9 @@ class SpaceGLRenderer(
             cameraDist += (targetDist.coerceIn(5.0f, 48f) - cameraDist) * damp
         }
 
-        val warpShake = if (isWarping || isJumping) (sin(timeSec * 42f) * 0.045f) else 0f
-        val combatShakeAmp = if (!isDockedShowcase && state.cameraShakeIntensity > 0.001f) state.cameraShakeIntensity * 0.35f else 0f
-        val shakeX = warpShake + sin(timeSec * 47.3f) * combatShakeAmp
-        val shakeY = warpShake * 0.5f + cos(timeSec * 53.7f) * combatShakeAmp * 0.8f
-        val shakeZ = sin(timeSec * 41.1f + 1.3f) * combatShakeAmp
-        val focusX = renderShipX + (if (isDockedShowcase) 3.6f else 0f) + shakeX
-        val focusY = renderShipY + shakeY
-        val focusZ = renderShipZ - (if (isDockedShowcase) 4.8f else 0f) + shakeZ
+        val focusX = renderShipX + (if (isDockedShowcase) 3.6f else 0f)
+        val focusY = renderShipY
+        val focusZ = renderShipZ - (if (isDockedShowcase) 4.8f else 0f)
         val eyeX = focusX + cameraDist * cos(cameraPitch) * sin(cameraYaw)
         val eyeY = focusY + cameraDist * sin(cameraPitch)
         val eyeZ = focusZ + cameraDist * cos(cameraPitch) * cos(cameraYaw)
