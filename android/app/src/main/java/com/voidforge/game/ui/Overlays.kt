@@ -315,7 +315,7 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             TacticalSegmentedTabBar(
-                tabs = listOf("HANGAR & REFINE", mfgTabTitle, "SHIPYARD", "FITTING", "STARPORT"),
+                tabs = listOf("HANGAR & REFINE", mfgTabTitle, "SHIPYARD", "SHIP LAYOUT", "STARPORT"),
                 selectedIndex = tab,
                 onSelect = { tab = it }
             )
@@ -843,145 +843,7 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
             }
 
             3 -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    item {
-                        TacticalGlassSurface(
-                            cornerRadius = 11.dp,
-                            accentColor = XColors.Orange,
-                            showCornerTicks = true
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                TacticalSectionHeader(
-                                    title = "ACTIVE FITTING • ${state.activeShip.name.uppercase()}",
-                                    accent = XColors.OrangeBright,
-                                    trailing = "WARP STAB +${state.playerWarpStability()}"
-                                )
-                                listOf(
-                                    Triple(ModuleSlotType.HIGH, "HIGH", state.activeShip.highSlots),
-                                    Triple(ModuleSlotType.MID, "MID", state.activeShip.midSlots),
-                                    Triple(ModuleSlotType.LOW, "LOW", state.activeShip.lowSlots)
-                                ).forEach { (slotType, lbl, maxSlots) ->
-                                    val fittedInSlot = state.modules.mapNotNull { GameCatalog.moduleById[it.moduleId] }.filter { it.slot == slotType }
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(lbl, color = XColors.TextMuted, fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp, modifier = Modifier.width(36.dp))
-                                        for (slotIdx in 0 until maxSlots) {
-                                            val mod = fittedInSlot.getOrNull(slotIdx)
-                                            if (mod != null) {
-                                                val sCol = when (slotType) {
-                                                    ModuleSlotType.HIGH -> XColors.Orange
-                                                    ModuleSlotType.MID -> XColors.Cyan
-                                                    ModuleSlotType.LOW -> XColors.Purple
-                                                }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .background(sCol.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
-                                                        .border(1.dp, sCol.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
-                                                        .padding(horizontal = 7.dp, vertical = 3.dp)
-                                                ) {
-                                                    Text(mod.shortName, color = XColors.TextPrimary, fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold)
-                                                }
-                                            } else {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .background(Color(0x550C1018), RoundedCornerShape(6.dp))
-                                                        .border(1.dp, XColors.BorderDark, RoundedCornerShape(6.dp))
-                                                        .padding(horizontal = 7.dp, vertical = 3.dp)
-                                                ) {
-                                                    Text("EMPTY", color = XColors.TextSubtle, fontSize = 8.sp, fontWeight = FontWeight.SemiBold)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    val ship = state.activeShip
-                    val isMiningShip = ship.id in listOf("miner_prospector", "barge_vanguard", "barge_excavator", "barge_sovereign_bore")
-                    val isCombatShip = ship.id in listOf("corvette_drifter", "frigate_viper", "destroyer_talon", "cruiser_corsair", "battlecruiser_bastion", "battleship_colossus", "dreadnought_aegis")
-
-                    val fittedMiningYield = state.modules.maxOfOrNull { m -> GameCatalog.moduleById[m.moduleId]?.let { if (it.category == ModuleCategory.MINING_LASER || it.category == ModuleCategory.STRIP_MINER) it.powerValue / maxOf(1f, it.cycleSeconds) else 0f } ?: 0f } ?: 0f
-                    val fittedDps = state.modules.maxOfOrNull { m -> GameCatalog.moduleById[m.moduleId]?.let { if (it.category == ModuleCategory.TURRET || it.category == ModuleCategory.MISSILE) it.powerValue / maxOf(0.5f, it.cycleSeconds) else 0f } ?: 0f } ?: 0f
-                    val fittedShield = state.modules.maxOfOrNull { m -> GameCatalog.moduleById[m.moduleId]?.let { if (it.category == ModuleCategory.SHIELD_BOOSTER) it.powerValue else 0f } ?: 0f } ?: 0f
-
-                    val filteredModules = GameCatalog.modules.filter { mod ->
-                        if (isMiningShip && (mod.category == ModuleCategory.TURRET || mod.category == ModuleCategory.MISSILE || mod.category == ModuleCategory.WARP_STABILIZER)) false
-                        else if (isCombatShip && (mod.category == ModuleCategory.MINING_LASER || mod.category == ModuleCategory.STRIP_MINER || mod.category == ModuleCategory.MINING_UPGRADE)) false
-                        else true
-                    }
-
-                    items(filteredModules) { mod ->
-                        val isUpgrade = when (mod.category) {
-                            ModuleCategory.MINING_LASER, ModuleCategory.STRIP_MINER -> (mod.powerValue / maxOf(1f, mod.cycleSeconds)) > fittedMiningYield + 0.1f
-                            ModuleCategory.TURRET, ModuleCategory.MISSILE -> (mod.powerValue / maxOf(0.5f, mod.cycleSeconds)) > fittedDps + 0.5f
-                            ModuleCategory.SHIELD_BOOSTER -> mod.powerValue > fittedShield + 1f
-                            else -> false
-                        }
-                        val slotAccent = when (mod.slot) {
-                            ModuleSlotType.HIGH -> XColors.Orange
-                            ModuleSlotType.MID -> XColors.Cyan
-                            ModuleSlotType.LOW -> XColors.Purple
-                        }
-                        TacticalGlassSurface(cornerRadius = 9.dp) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(3.dp)
-                                            .height(26.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(if (isUpgrade) XColors.Green else slotAccent)
-                                    )
-                                    Column {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text(mod.name, color = XColors.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                                            if (isUpgrade) {
-                                                Text(
-                                                    "UPGRADE",
-                                                    color = XColors.Green,
-                                                    fontSize = 7.5.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    modifier = Modifier
-                                                        .background(XColors.Green.copy(alpha = 0.18f), RoundedCornerShape(4.dp))
-                                                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                                                )
-                                            }
-                                            Text(
-                                                mod.slot.name,
-                                                color = slotAccent,
-                                                fontSize = 7.5.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                modifier = Modifier
-                                                    .background(slotAccent.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
-                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                                            )
-                                        }
-                                        Text(mod.description, color = XColors.TextMuted, fontSize = 9.5.sp)
-                                    }
-                                }
-                                Button(
-                                    onClick = { engine.buyAndFitModule(mod.id) },
-                                    enabled = state.credits >= mod.price,
-                                    colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = XColors.BgDark),
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
-                                    Text("FIT ${formatCr(mod.price)}", fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, style = TnumStyle)
-                                }
-                            }
-                        }
-                    }
-                }
+                ShipLayoutTab(state = state, engine = engine)
             }
 
             else -> {
@@ -2584,6 +2446,441 @@ private fun VictoryOverlay(state: GameState, engine: GameEngine) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+
+private enum class LayoutPickSource { NONE, FITTED, VAULT, STORE }
+
+@Composable
+private fun ShipLayoutTab(state: GameState, engine: GameEngine) {
+    val ship = state.activeShip
+    var rightTab by remember { mutableIntStateOf(0) } // 0 = Store, 1 = Vault
+    var slotFilter by remember { mutableIntStateOf(0) } // 0 = All, 1 = High, 2 = Mid, 3 = Low
+    var showAll by remember { mutableStateOf(false) }
+
+    var pickSource by remember { mutableStateOf(LayoutPickSource.NONE) }
+    var pickModId by remember { mutableStateOf<String?>(null) }
+    var pickSlotIndex by remember { mutableIntStateOf(-1) }
+    var pickSlotType by remember { mutableStateOf(ModuleSlotType.HIGH) }
+
+    fun clearPick() {
+        pickSource = LayoutPickSource.NONE
+        pickModId = null
+        pickSlotIndex = -1
+    }
+
+    fun slotAccent(slot: ModuleSlotType): Color = when (slot) {
+        ModuleSlotType.HIGH -> XColors.Orange
+        ModuleSlotType.MID -> XColors.Cyan
+        ModuleSlotType.LOW -> XColors.Purple
+    }
+
+    Row(
+        modifier = Modifier.fillMaxSize().padding(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // ── LEFT PANE: INTERACTIVE SHIP SCHEMATIC & HARDPOINT DECK ──
+        TacticalGlassSurface(
+            modifier = Modifier.weight(1.2f).fillMaxHeight(),
+            cornerRadius = 11.dp,
+            accentColor = XColors.Cyan,
+            showCornerTicks = true
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Blueprint grid + radar rings background
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val step = 28.dp.toPx()
+                    val gridCol = Color(0x1C38BDF8)
+                    var gx = step
+                    while (gx < size.width) {
+                        drawLine(gridCol, Offset(gx, 0f), Offset(gx, size.height), strokeWidth = 1f)
+                        gx += step
+                    }
+                    var gy = step
+                    while (gy < size.height) {
+                        drawLine(gridCol, Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f)
+                        gy += step
+                    }
+                    val c = Offset(size.width * 0.5f, size.height * 0.45f)
+                    val r = minOf(size.width, size.height) * 0.28f
+                    drawCircle(Color(0x2238BDF8), radius = r * 1.15f, center = c, style = Stroke(1.4f))
+                    drawCircle(Color(0x2AF38020), radius = r * 0.78f, center = c, style = Stroke(1.6f))
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(10.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TacticalSectionHeader(
+                        title = "SHIP SCHEMATIC // ${ship.name.uppercase()}",
+                        accent = XColors.OrangeBright,
+                        trailing = if (pickSource != LayoutPickSource.NONE) "TAP SLOT TO PLACE" else "WARP STAB +${state.playerWarpStability()}"
+                    )
+
+                    listOf(
+                        Triple(ModuleSlotType.HIGH, "HIGH SLOTS", ship.highSlots),
+                        Triple(ModuleSlotType.MID, "MID SLOTS", ship.midSlots),
+                        Triple(ModuleSlotType.LOW, "LOW SLOTS", ship.lowSlots)
+                    ).forEach { (slotType, label, maxSlots) ->
+                        val fitted = state.modules.filter { GameCatalog.moduleById[it.moduleId]?.slot == slotType }
+                        val accent = slotAccent(slotType)
+                        val isCompatible = pickSource != LayoutPickSource.NONE && pickSlotType == slotType
+
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "$label [${fitted.size}/$maxSlots]",
+                                color = accent,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.6.sp
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                for (i in 0 until maxSlots) {
+                                    val fm = fitted.getOrNull(i)
+                                    val def = fm?.let { GameCatalog.moduleById[it.moduleId] }
+                                    val isSelected = pickSource == LayoutPickSource.FITTED && fm != null && fm.slotIndex == pickSlotIndex
+                                    val borderColor = when {
+                                        isSelected -> XColors.OrangeBright
+                                        isCompatible -> XColors.Green
+                                        def != null -> accent.copy(alpha = 0.75f)
+                                        else -> XColors.BorderDark
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(62.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                when {
+                                                    isSelected -> XColors.OrangeTint
+                                                    isCompatible -> XColors.Green.copy(alpha = 0.14f)
+                                                    def != null -> Color(0xCC121724)
+                                                    else -> Color(0x660B0E17)
+                                                }
+                                            )
+                                            .border(if (isSelected || isCompatible) 1.8.dp else 1.dp, borderColor, RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                if (isCompatible) {
+                                                    when (pickSource) {
+                                                        LayoutPickSource.FITTED -> {
+                                                            if (fm != null && fm.slotIndex != pickSlotIndex) {
+                                                                engine.reorderModule(pickSlotIndex, fm.slotIndex)
+                                                            }
+                                                            clearPick()
+                                                        }
+                                                        LayoutPickSource.VAULT -> {
+                                                            pickModId?.let { engine.fitModuleFromVault(it, fm?.slotIndex ?: -1) }
+                                                            clearPick()
+                                                        }
+                                                        LayoutPickSource.STORE -> {
+                                                            pickModId?.let { engine.buyAndFitModule(it, fm?.slotIndex ?: -1) }
+                                                            clearPick()
+                                                        }
+                                                        LayoutPickSource.NONE -> Unit
+                                                    }
+                                                } else if (fm != null && def != null) {
+                                                    if (isSelected) clearPick()
+                                                    else {
+                                                        pickSource = LayoutPickSource.FITTED
+                                                        pickModId = def.id
+                                                        pickSlotIndex = fm.slotIndex
+                                                        pickSlotType = def.slot
+                                                    }
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (def != null && fm != null) {
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center
+                                            ) {
+                                                ModuleVectorIcon(
+                                                    category = def.category,
+                                                    tint = accent,
+                                                    modifier = Modifier.size(26.dp)
+                                                )
+                                                Spacer(Modifier.height(2.dp))
+                                                Text(
+                                                    def.shortName,
+                                                    color = XColors.TextPrimary,
+                                                    fontSize = 8.5.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            // Quick unfit badge
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(2.dp)
+                                                    .size(15.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xCCDC2626))
+                                                    .clickable {
+                                                        engine.unfitModule(fm.slotIndex)
+                                                        if (isSelected) clearPick()
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text("×", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                                            }
+                                        } else {
+                                            Text(
+                                                if (isCompatible) "ATTACH" else "EMPTY",
+                                                color = if (isCompatible) XColors.Green else XColors.TextSubtle,
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Telemetry footer
+                    val ehp = (state.maxShield + state.maxArmor + state.maxHull).toInt()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xAA0C101A), RoundedCornerShape(7.dp))
+                            .border(1.dp, XColors.BorderDark, RoundedCornerShape(7.dp))
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("EHP $ehp", color = XColors.Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold, style = TnumStyle)
+                        Text("CAP ${state.maxCapacitor.toInt()}", color = XColors.OrangeBright, fontSize = 9.sp, fontWeight = FontWeight.Bold, style = TnumStyle)
+                        Text("HOLD ${ship.oreHoldM3.toInt()}m³", color = XColors.Green, fontSize = 9.sp, fontWeight = FontWeight.Bold, style = TnumStyle)
+                        Text("WARP ${ship.warpSpeedAu} AU/s", color = XColors.Purple, fontSize = 9.sp, fontWeight = FontWeight.Bold, style = TnumStyle)
+                    }
+                }
+            }
+        }
+
+        // ── RIGHT PANE: MODULE STORE & MODULE VAULT DOCK ──
+        TacticalGlassSurface(
+            modifier = Modifier.weight(1.0f).fillMaxHeight(),
+            cornerRadius = 11.dp,
+            accentColor = if (rightTab == 0) XColors.Orange else XColors.Cyan
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                TacticalSegmentedTabBar(
+                    tabs = listOf("STORE", "VAULT (${state.ownedModuleIds.size})"),
+                    selectedIndex = rightTab,
+                    onSelect = { rightTab = it }
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(0 to "ALL", 1 to "HIGH", 2 to "MID", 3 to "LOW").forEach { (idx, lbl) ->
+                        val active = slotFilter == idx
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(if (active) XColors.OrangeTint else Color(0x660E121D))
+                                .border(1.dp, if (active) XColors.Orange else XColors.BorderDark, RoundedCornerShape(5.dp))
+                                .clickable { slotFilter = idx }
+                                .padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(lbl, color = if (active) XColors.OrangeBright else XColors.TextMuted, fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                }
+
+                if (rightTab == 1) {
+                    val grouped = state.ownedModuleIds.groupingBy { it }.eachCount().entries.toList()
+                        .mapNotNull { (id, qty) -> GameCatalog.moduleById[id]?.let { it to qty } }
+                        .filter { (m, _) -> slotFilter == 0 || (slotFilter == 1 && m.slot == ModuleSlotType.HIGH) || (slotFilter == 2 && m.slot == ModuleSlotType.MID) || (slotFilter == 3 && m.slot == ModuleSlotType.LOW) }
+
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (grouped.isEmpty()) {
+                            item {
+                                Text(
+                                    "Vault is empty. Tap × on a fitted slot or buy spares (+ VAULT) from Store.",
+                                    color = XColors.TextMuted,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.padding(8.dp)
+                                )
+                            }
+                        }
+                        items(grouped) { (mod, qty) ->
+                            val accent = slotAccent(mod.slot)
+                            val selected = pickSource == LayoutPickSource.VAULT && pickModId == mod.id
+                            val sellCr = maxOf(1_000L, (mod.price * 0.70).toLong())
+                            TacticalGlassSurface(
+                                cornerRadius = 8.dp,
+                                accentColor = if (selected) XColors.Green else accent.copy(alpha = 0.45f)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (selected) clearPick()
+                                            else {
+                                                pickSource = LayoutPickSource.VAULT
+                                                pickModId = mod.id
+                                                pickSlotIndex = -1
+                                                pickSlotType = mod.slot
+                                            }
+                                        }
+                                        .padding(7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    ModuleVectorIcon(mod.category, accent, Modifier.size(24.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${mod.name} x$qty", color = XColors.TextPrimary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(if (selected) "TAP A ${mod.slot.name} SLOT TO ATTACH" else mod.slot.name, color = if (selected) XColors.Green else accent, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = Alignment.End) {
+                                        Button(
+                                            onClick = { engine.fitModuleFromVault(mod.id); clearPick() },
+                                            colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = XColors.BgDark),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(22.dp),
+                                            shape = RoundedCornerShape(5.dp)
+                                        ) {
+                                            Text("FIT", fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { engine.sellVaultModule(mod.id); clearPick() },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(20.dp),
+                                            shape = RoundedCornerShape(5.dp)
+                                        ) {
+                                            Text("SELL ${formatCr(sellCr)}", color = XColors.Red, fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val isMiningShip = ship.shipClass == ShipClass.MINING_FRIGATE || ship.shipClass == ShipClass.MINING_BARGE || ship.shipClass == ShipClass.EXHUMER
+                    val isCombatShip = ship.shipClass in listOf(ShipClass.FRIGATE, ShipClass.DESTROYER, ShipClass.CRUISER, ShipClass.BATTLECRUISER, ShipClass.BATTLESHIP, ShipClass.DREADNOUGHT)
+                    val filtered = GameCatalog.modules.filter { mod ->
+                        val slotOk = slotFilter == 0 || (slotFilter == 1 && mod.slot == ModuleSlotType.HIGH) || (slotFilter == 2 && mod.slot == ModuleSlotType.MID) || (slotFilter == 3 && mod.slot == ModuleSlotType.LOW)
+                        val roleOk = showAll || !(isMiningShip && mod.category in listOf(ModuleCategory.TURRET, ModuleCategory.MISSILE, ModuleCategory.WARP_STABILIZER)) &&
+                            !(isCombatShip && mod.category in listOf(ModuleCategory.MINING_LASER, ModuleCategory.STRIP_MINER, ModuleCategory.MINING_UPGRADE))
+                        slotOk && roleOk
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = showAll, onCheckedChange = { showAll = it }, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Show All Modules", color = XColors.TextMuted, fontSize = 9.sp)
+                    }
+
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(filtered) { mod ->
+                            val accent = slotAccent(mod.slot)
+                            val selected = pickSource == LayoutPickSource.STORE && pickModId == mod.id
+                            TacticalGlassSurface(
+                                cornerRadius = 8.dp,
+                                accentColor = if (selected) XColors.Green else accent.copy(alpha = 0.45f)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (selected) clearPick()
+                                            else {
+                                                pickSource = LayoutPickSource.STORE
+                                                pickModId = mod.id
+                                                pickSlotIndex = -1
+                                                pickSlotType = mod.slot
+                                            }
+                                        }
+                                        .padding(7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    ModuleVectorIcon(mod.category, accent, Modifier.size(24.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(mod.name, color = XColors.TextPrimary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            if (selected) "TAP A ${mod.slot.name} SLOT TO BUY & ATTACH" else "${mod.slot.name} • ${formatCr(mod.price)}",
+                                            color = if (selected) XColors.Green else XColors.TextMuted,
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            style = TnumStyle
+                                        )
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = Alignment.End) {
+                                        Button(
+                                            onClick = { engine.buyAndFitModule(mod.id); clearPick() },
+                                            enabled = state.credits >= mod.price,
+                                            colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = XColors.BgDark),
+                                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(22.dp),
+                                            shape = RoundedCornerShape(5.dp)
+                                        ) {
+                                            Text("FIT", fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { engine.buyModuleToVault(mod.id) },
+                                            enabled = state.credits >= mod.price,
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(20.dp),
+                                            shape = RoundedCornerShape(5.dp)
+                                        ) {
+                                            Text("+VAULT", color = XColors.Cyan, fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModuleVectorIcon(category: ModuleCategory, tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val c = Offset(size.width * 0.5f, size.height * 0.5f)
+        val r = minOf(size.width, size.height) * 0.42f
+        val stroke = Stroke(width = maxOf(1.6f, size.minDimension * 0.08f), cap = StrokeCap.Round)
+        when (category) {
+            ModuleCategory.MINING_LASER, ModuleCategory.STRIP_MINER, ModuleCategory.ICE_HARVESTING -> {
+                drawLine(tint, Offset(c.x - r * 0.8f, c.y + r * 0.8f), Offset(c.x + r * 0.35f, c.y - r * 0.35f), strokeWidth = stroke.width * 1.3f, cap = StrokeCap.Round)
+                drawCircle(tint, radius = r * 0.38f, center = Offset(c.x + r * 0.48f, c.y - r * 0.48f))
+            }
+            ModuleCategory.TURRET, ModuleCategory.MISSILE -> {
+                drawCircle(tint, radius = r * 0.36f, center = Offset(c.x - r * 0.3f, c.y + r * 0.3f))
+                drawLine(tint, Offset(c.x - r * 0.15f, c.y + r * 0.05f), Offset(c.x + r * 0.78f, c.y - r * 0.78f), strokeWidth = stroke.width * 1.3f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(c.x + r * 0.05f, c.y + r * 0.25f), Offset(c.x + r * 0.88f, c.y - r * 0.55f), strokeWidth = stroke.width * 1.1f, cap = StrokeCap.Round)
+            }
+            ModuleCategory.SHIELD_BOOSTER -> {
+                drawCircle(tint, radius = r * 0.88f, center = c, style = stroke)
+                drawLine(tint, Offset(c.x - r * 0.38f, c.y + r * 0.12f), Offset(c.x, c.y - r * 0.32f), strokeWidth = stroke.width * 1.2f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(c.x, c.y - r * 0.32f), Offset(c.x + r * 0.38f, c.y + r * 0.12f), strokeWidth = stroke.width * 1.2f, cap = StrokeCap.Round)
+            }
+            ModuleCategory.ARMOR_REPAIRER -> {
+                drawRect(tint.copy(alpha = 0.45f), topLeft = Offset(c.x - r * 0.75f, c.y - r * 0.75f), size = Size(r * 1.5f, r * 1.5f), style = stroke)
+                drawLine(tint, Offset(c.x, c.y - r * 0.45f), Offset(c.x, c.y + r * 0.45f), strokeWidth = stroke.width * 1.5f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(c.x - r * 0.45f, c.y), Offset(c.x + r * 0.45f, c.y), strokeWidth = stroke.width * 1.5f, cap = StrokeCap.Round)
+            }
+            ModuleCategory.AFTERBURNER, ModuleCategory.MICROWARPDRIVE -> {
+                drawLine(tint, Offset(c.x - r * 0.8f, c.y), Offset(c.x + r * 0.8f, c.y), strokeWidth = stroke.width * 1.4f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(c.x + r * 0.25f, c.y - r * 0.42f), Offset(c.x + r * 0.85f, c.y), strokeWidth = stroke.width * 1.3f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(c.x + r * 0.25f, c.y + r * 0.42f), Offset(c.x + r * 0.85f, c.y), strokeWidth = stroke.width * 1.3f, cap = StrokeCap.Round)
+            }
+            else -> {
+                drawCircle(tint.copy(alpha = 0.4f), radius = r * 0.85f, center = c, style = stroke)
+                drawCircle(tint, radius = r * 0.36f, center = c)
             }
         }
     }

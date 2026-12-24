@@ -2246,6 +2246,7 @@ public sealed class GameEngine
             for (int i = 0; i < s.Modules.Count; i++)
                 s.Modules[i].SlotIndex = i;
 
+            s.ShipFittings[s.ActiveShipId] = s.Modules.Select(m => m.ModuleId).ToList();
             s.SaveUpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             _saveManager.Save(s);
         }
@@ -3895,7 +3896,9 @@ public sealed class GameEngine
         _dirty = true;
     }
 
-    public void BuyAndFitModule(string moduleId)
+    public void BuyAndFitModule(string moduleId) => BuyAndFitModuleToSlot(moduleId, -1);
+
+    public void BuyAndFitModuleToSlot(string moduleId, int targetSlotIndex)
     {
         lock (_lock)
         {
@@ -3926,7 +3929,14 @@ public sealed class GameEngine
                     sameSlotIndices.Add(i);
 
             s.Credits -= mod.Price;
-            if (sameSlotIndices.Count < maxForSlot)
+            if (targetSlotIndex >= 0 && targetSlotIndex < fitting.Count &&
+                GameCatalog.ModuleById.TryGetValue(fitting[targetSlotIndex], out var targetMod) &&
+                targetMod.Slot == mod.Slot)
+            {
+                s.OwnedModuleIds.Add(fitting[targetSlotIndex]);
+                fitting[targetSlotIndex] = moduleId;
+            }
+            else if (sameSlotIndices.Count < maxForSlot)
                 fitting.Add(moduleId);
             else if (sameSlotIndices.Count > 0)
             {
@@ -3957,7 +3967,9 @@ public sealed class GameEngine
         }
     }
 
-    public void FitModuleFromVault(string moduleId)
+    public void FitModuleFromVault(string moduleId) => FitModuleFromVaultToSlot(moduleId, -1);
+
+    public void FitModuleFromVaultToSlot(string moduleId, int targetSlotIndex)
     {
         lock (_lock)
         {
@@ -3989,7 +4001,14 @@ public sealed class GameEngine
                     sameSlotIndices.Add(i);
 
             s.OwnedModuleIds.RemoveAt(idx);
-            if (sameSlotIndices.Count < maxForSlot)
+            if (targetSlotIndex >= 0 && targetSlotIndex < fitting.Count &&
+                GameCatalog.ModuleById.TryGetValue(fitting[targetSlotIndex], out var targetMod) &&
+                targetMod.Slot == mod.Slot)
+            {
+                s.OwnedModuleIds.Add(fitting[targetSlotIndex]);
+                fitting[targetSlotIndex] = moduleId;
+            }
+            else if (sameSlotIndices.Count < maxForSlot)
                 fitting.Add(moduleId);
             else if (sameSlotIndices.Count > 0)
             {

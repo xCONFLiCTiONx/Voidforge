@@ -14,7 +14,16 @@ public sealed class GameHud
     private readonly GameEngine _engine;
     private int _overviewTab; // 0 = Space, 1 = Warp Sites
     private int _overviewFilter; // 0 = All, 1 = Ore, 2 = Hostiles, 3 = Nav
-    private int _stationTab;  // 0 = Hangar/Market, 1 = Shipyard, 2 = Fitting, 3 = Industry, 4 = Agent Contracts
+    private int _stationTab;  // 0 = Ship Layout, 1 = Hangar/Market, 2 = Shipyard, 3 = Industry, 4 = Agent Contracts
+    private int _fittingRightTab; // 0 = Module Store, 1 = Module Vault
+    private int _fittingSlotFilter; // 0 = All, 1 = High, 2 = Mid, 3 = Low
+
+    private enum LayoutDragSource { None, FittedSlot, Vault, Store }
+    private LayoutDragSource _layoutDragSource = LayoutDragSource.None;
+    private string? _layoutDragModuleId;
+    private int _layoutDragFromSlotIndex = -1;
+    private ModuleSlotType _layoutDragSlotType;
+    private bool _layoutDragDropHandled;
     private float _warpDistanceKm; // 0, 10, 30, 50 km
     private bool _syncBuffersInit;
     private string _syncUrlInput = "";
@@ -1331,331 +1340,911 @@ public sealed class GameHud
 
     private void DrawStationOverlay(GameState s, int width, int height, float scale)
     {
-        BeginCenteredModal($"STARPORT SERVICES — {s.CurrentSystem.StationName}", width, height, 0.84f, 0.84f);
+        BeginCenteredModal($"STARPORT COMMAND DECK — {s.CurrentSystem.StationName}", width, height, 0.90f, 0.88f);
         bool isHome = s.HomeCitadelSystemId == s.CurrentSystemId;
         bool isInsured = _engine.IsShipInsured(s.ActiveShipId);
         long insCost = _engine.GetInsuranceCost(s.ActiveShipId);
+        int doneJobs = s.ManufacturingJobs.Count(j => j.Completed);
+        int readyContracts = s.Contracts.Count(c => c.Completed);
 
-        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"Credits: {GameEngine.FormatCr(s.Credits)}  |  Regional Market: {s.CurrentSystem.MarketPriceMultiplier:0.00}x  |  Ship: {s.ActiveShip.Name}");
-        ImGui.SameLine();
-        if (OrangeButton("UNDOCK")) { _engine.Undock(); }
-        ImGui.SameLine();
-        if (isHome)
-        {
-            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.06f, 0.22f, 0.12f, 1f));
-            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.20f, 0.92f, 0.50f, 1f));
-            ImGui.BeginDisabled();
-            ImGui.Button("HOME HUB ACTIVE");
-            ImGui.EndDisabled();
-            ImGui.PopStyleColor(2);
-        }
-        else
-        {
-            if (ImGui.Button("SET AS HOME HUB")) { _engine.SetHomeCitadel(); }
-        }
-        ImGui.SameLine();
-        if (ImGui.Button("HIDE UI (STAY DOCKED)")) { _engine.SetOverlay(ActiveOverlay.None); }
+        // ── ARCADE COMMAND HEADER BANNER ──
+        var dl = ImGui.GetWindowDrawList();
+        var hdrMin = ImGui.GetCursorScreenPos();
+        float availW = ImGui.GetContentRegionAvail().X;
+        float hdrH = 66f * scale;
+        var hdrMax = new Vector2(hdrMin.X + availW, hdrMin.Y + hdrH);
 
-        // Status strip: Home Hub badge + Hull Insurance coverage & Auto-Insure Toggle
+        dl.AddRectFilledMultiColor(
+            hdrMin, hdrMax,
+            ImGui.ColorConvertFloat4ToU32(new Vector4(0.08f, 0.10f, 0.15f, 0.96f)),
+            ImGui.ColorConvertFloat4ToU32(new Vector4(0.14f, 0.09f, 0.07f, 0.96f)),
+            ImGui.ColorConvertFloat4ToU32(new Vector4(0.09f, 0.07f, 0.08f, 0.96f)),
+            ImGui.ColorConvertFloat4ToU32(new Vector4(0.06f, 0.08f, 0.12f, 0.96f)));
+        dl.AddRect(hdrMin, hdrMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.95f, 0.50f, 0.13f, 0.55f)), 8f * scale, ImDrawFlags.None, 1.4f * scale);
+        DrawArcadeCornerTicks(dl, hdrMin, hdrMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.98f, 0.68f, 0.25f, 0.95f)), 10f * scale, 2f * scale);
+
+        ImGui.SetCursorScreenPos(new Vector2(hdrMin.X + 12f * scale, hdrMin.Y + 8f * scale));
+        ImGui.BeginGroup();
+        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{(s.CurrentSystem.StationName ?? "STARPORT").ToUpperInvariant()}");
+        ImGui.SameLine();
+        UiTextDisabled("  //  ");
+        ImGui.SameLine();
+        UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"{s.ActiveShip.Name.ToUpperInvariant()} [{s.ActiveShip.ClassLabel}]");
+        ImGui.SameLine();
+        UiTextDisabled("  //  ");
+        ImGui.SameLine();
+        UiTextColored(new Vector4(0.20f, 0.92f, 0.50f, 1f), $"CR {GameEngine.FormatCr(s.Credits)}");
+        ImGui.SameLine();
+        UiTextDisabled($"  (Market {s.CurrentSystem.MarketPriceMultiplier:0.00}x)");
+
+        // Second header row: Home Hub, Auto-Insure, Insurance status
         if (isHome)
-            UiTextColored(new Vector4(0.20f, 0.90f, 0.48f, 1f), $"★ CURRENT HOME HUB ({s.CurrentSystem.StationName})");
+            UiTextColored(new Vector4(0.20f, 0.90f, 0.48f, 1f), "★ HOME HUB ACTIVE");
         else
         {
             string homeSys = GalaxyMap.SystemById.TryGetValue(s.HomeCitadelSystemId, out var hs) ? hs.Name : s.HomeCitadelSystemId;
             UiTextDisabled($"Home Hub: {homeSys}");
+            ImGui.SameLine();
+            if (ImGui.SmallButton("SET HOME##sethome")) { _engine.SetHomeCitadel(); }
         }
         ImGui.SameLine();
         UiTextDisabled("  |  ");
         ImGui.SameLine();
-
         bool autoIns = s.AutoInsureShips;
-        if (ImGui.Checkbox("AUTO-INSURE SHIPS (18% Fee)##autoins", ref autoIns))
-        {
+        if (ImGui.Checkbox("AUTO-INSURE (18%)##autoins", ref autoIns))
             _engine.ToggleAutoInsureShips();
-        }
         ImGui.SameLine();
         UiTextDisabled("  |  ");
         ImGui.SameLine();
-
         if (isInsured)
         {
             UiTextColored(new Vector4(0.20f, 0.88f, 0.48f, 1f),
-                s.ActiveShipId == "corvette_drifter" ? "HULL INSURED (Starter Coverage)" : "HULL INSURED (Replacement Protected)");
+                s.ActiveShipId == "corvette_drifter" ? "HULL INSURED (Starter)" : "HULL INSURED");
         }
         else
         {
-            UiTextColored(new Vector4(0.96f, 0.32f, 0.32f, 1f), "UNINSURED (SHIP LOST FOREVER IF DESTROYED)");
+            UiTextColored(new Vector4(0.96f, 0.32f, 0.32f, 1f), "UNINSURED!");
             ImGui.SameLine();
-            if (OrangeSmallButton($"INSURE HULL ({GameEngine.FormatCr(insCost)})##insship"))
-            {
+            if (OrangeSmallButton($"INSURE ({GameEngine.FormatCr(insCost)})##insship"))
                 _engine.BuyShipInsurance();
-            }
         }
         int uninsuredCount = s.OwnedShipIds.Count(id => id != "corvette_drifter" && !s.InsuredShipIds.Contains(id));
         if (uninsuredCount > 0)
         {
             ImGui.SameLine();
-            UiTextDisabled("  |  ");
-            ImGui.SameLine();
-            if (OrangeSmallButton($"INSURE ALL ({uninsuredCount} SHIPS)##insall"))
-            {
+            if (OrangeSmallButton($"INSURE ALL ({uninsuredCount})##insall"))
                 _engine.InsureAllShips();
-            }
         }
-        ImGui.Separator();
+        ImGui.EndGroup();
 
-        if (ImGui.BeginTabBar("##StationTabs"))
+        // Right-aligned UNDOCK & HIDE UI buttons
+        float btnW = 112f * scale;
+        float hideW = 86f * scale;
+        ImGui.SetCursorScreenPos(new Vector2(hdrMax.X - btnW - hideW - 22f * scale, hdrMin.Y + 14f * scale));
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.95f, 0.46f, 0.10f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(1.00f, 0.62f, 0.20f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.05f, 0.05f, 0.07f, 1f));
+        if (ImGui.Button("UNDOCK", new Vector2(btnW, 38f * scale))) { _engine.Undock(); }
+        ImGui.PopStyleColor(3);
+        ImGui.SameLine();
+        if (ImGui.Button("HIDE UI", new Vector2(hideW, 38f * scale))) { _engine.SetOverlay(ActiveOverlay.None); }
+
+        ImGui.SetCursorScreenPos(new Vector2(hdrMin.X, hdrMax.Y + 8f * scale));
+
+        // ── STYLIZED ARCADE ICON NAVIGATION BAR ──
+        DrawArcadeStationTabs(s, availW, scale, doneJobs, readyContracts);
+        ImGui.Spacing();
+
+        // ── TAB CONTENT ──
+        switch (_stationTab)
         {
-            if (ImGui.BeginTabItem("Hangar & Market")) { _stationTab = 0; ImGui.EndTabItem(); }
-            if (ImGui.BeginTabItem($"Shipyard ({GameCatalog.Ships.Count} Ships)")) { _stationTab = 1; ImGui.EndTabItem(); }
-            if (ImGui.BeginTabItem($"Fitting & Module Vault ({GameCatalog.Modules.Count} Modules)")) { _stationTab = 2; ImGui.EndTabItem(); }
-            if (ImGui.BeginTabItem("Industrial Manufacturing")) { _stationTab = 3; ImGui.EndTabItem(); }
-            if (ImGui.BeginTabItem("Agent Contracts")) { _stationTab = 4; ImGui.EndTabItem(); }
-            ImGui.EndTabBar();
+            case 0:
+                DrawShipLayoutTab(s, scale);
+                break;
+            case 1:
+                DrawHangarAndMarketTab(s, scale);
+                break;
+            case 2:
+                DrawArcadeShipyardTab(s, scale);
+                break;
+            case 3:
+                DrawArcadeIndustryTab(s, scale);
+                break;
+            default:
+                DrawArcadeContractsTab(s, scale);
+                break;
         }
 
-        if (_stationTab == 0)
+        // Render drag ghost on foreground if actively dragging a module
+        if (_layoutDragSource != LayoutDragSource.None)
         {
-            DrawHangarAndMarketTab(s, scale);
-        }
-        else if (_stationTab == 1)
-        {
-            ImGui.BeginChild("##ShipyardList");
-            foreach (var ship in GameCatalog.Ships)
+            DrawLayoutDragGhost(scale);
+            if (!ImGui.IsMouseDown(ImGuiMouseButton.Left))
             {
-                bool owned = s.OwnedShipIds.Contains(ship.Id);
-                bool active = s.ActiveShipId == ship.Id;
-                UiTextColored(active ? new Vector4(0.20f, 0.85f, 0.45f, 1f) : new Vector4(0.98f, 0.68f, 0.25f, 1f),
-                    $"{ship.Name} [{ship.ClassLabel}] {(active ? "(ACTIVE)" : owned ? "(OWNED)" : "")}");
-                UiTextWrapped(ship.Description);
-                UiTextDisabled($"Shield {ship.MaxShield:N0} | Armor {ship.MaxArmor:N0} | Hold {ship.OreHoldM3:N0} m3 | Warp {ship.WarpSpeedAu:0.1} AU/s | Slots H:{ship.HighSlots} M:{ship.MidSlots} L:{ship.LowSlots} | Drones: {ship.DroneBandwidth}");
-                if (ship.MineralBuildCost.Count > 0)
-                {
-                    long minVal = ship.MineralBuildValue();
-                    bool canBuild = ship.MineralBuildCost.All(kv => s.HangarMinerals.GetValueOrDefault(kv.Key, 0) >= kv.Value);
-                    UiTextColored(canBuild ? new Vector4(0.20f, 0.88f, 0.48f, 1f) : new Vector4(0.22f, 0.74f, 0.97f, 1f),
-                        $"Blueprint Minerals (Worth {GameEngine.FormatCr(minVal)} vs {GameEngine.FormatCr(ship.Price)} Buy — ~50% Less Ore!){(canBuild ? " [READY TO BUILD]" : "")}:");
-                    int mIdx = 0;
-                    foreach (var kv in ship.MineralBuildCost)
-                    {
-                        int have = s.HangarMinerals.GetValueOrDefault(kv.Key, 0);
-                        bool hasEnough = have >= kv.Value;
-                        if (mIdx % 4 != 0)
-                        {
-                            ImGui.SameLine();
-                            UiTextDisabled("  |  ");
-                            ImGui.SameLine();
-                        }
-                        UiTextColored(hasEnough ? new Vector4(0.20f, 0.88f, 0.48f, 1f) : new Vector4(0.96f, 0.44f, 0.36f, 1f),
-                            $"{ResourceCatalog.Mineral(kv.Key).DisplayName}: {have:N0}/{kv.Value:N0}");
-                        mIdx++;
-                    }
-                }
-                if (owned && !active)
-                {
-                    if (OrangeSmallButton($"BOARD##{ship.Id}")) { _engine.SwitchShip(ship.Id); }
-                }
-                else if (!owned)
-                {
-                    if (OrangeSmallButton($"BUY ({GameEngine.FormatCr(ship.Price)})##{ship.Id}")) { _engine.BuyShip(ship.Id); }
-                    if (ship.MineralBuildCost.Count > 0)
-                    {
-                        bool canBuild = ship.MineralBuildCost.All(kv => s.HangarMinerals.GetValueOrDefault(kv.Key, 0) >= kv.Value);
-                        ImGui.SameLine();
-                        if (canBuild)
-                        {
-                            if (OrangeSmallButton($"MANUFACTURE FROM MINERALS##{ship.Id}")) { _engine.ManufactureShip(ship.Id); }
-                        }
-                        else
-                        {
-                            if (ImGui.SmallButton($"MANUFACTURE FROM MINERALS##{ship.Id}")) { _engine.ManufactureShip(ship.Id); }
-                        }
-                    }
-                }
-                ImGui.Separator();
+                _layoutDragSource = LayoutDragSource.None;
+                _layoutDragModuleId = null;
+                _layoutDragFromSlotIndex = -1;
+                _layoutDragDropHandled = false;
             }
-            ImGui.EndChild();
         }
-        else if (_stationTab == 2)
+
+        ImGui.End();
+    }
+
+    private static void DrawArcadeCornerTicks(ImDrawListPtr dl, Vector2 min, Vector2 max, uint col, float len, float thick)
+    {
+        dl.AddLine(min, new Vector2(min.X + len, min.Y), col, thick);
+        dl.AddLine(min, new Vector2(min.X, min.Y + len), col, thick);
+        dl.AddLine(new Vector2(max.X, min.Y), new Vector2(max.X - len, min.Y), col, thick);
+        dl.AddLine(new Vector2(max.X, min.Y), new Vector2(max.X, min.Y + len), col, thick);
+        dl.AddLine(new Vector2(min.X, max.Y), new Vector2(min.X + len, max.Y), col, thick);
+        dl.AddLine(new Vector2(min.X, max.Y), new Vector2(min.X, max.Y - len), col, thick);
+        dl.AddLine(max, new Vector2(max.X - len, max.Y), col, thick);
+        dl.AddLine(max, new Vector2(max.X, max.Y - len), col, thick);
+    }
+
+    private void DrawArcadeStationTabs(GameState s, float availW, float scale, int doneJobs, int readyContracts)
+    {
+        var tabs = new (int Id, string Label, string Badge, Vector4 Accent)[]
         {
-            var ship = s.ActiveShip;
-            int highUsed = s.Modules.Count(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Slot == ModuleSlotType.High);
-            int midUsed = s.Modules.Count(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Slot == ModuleSlotType.Mid);
-            int lowUsed = s.Modules.Count(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Slot == ModuleSlotType.Low);
+            (0, "SHIP LAYOUT", $"{s.Modules.Count}/{s.ActiveShip.HighSlots + s.ActiveShip.MidSlots + s.ActiveShip.LowSlots}", new Vector4(0.95f, 0.50f, 0.13f, 1f)),
+            (1, "HANGAR & MARKET", "", new Vector4(0.22f, 0.74f, 0.97f, 1f)),
+            (2, "SHIPYARD", $"{s.OwnedShipIds.Count}/{GameCatalog.Ships.Count}", new Vector4(0.98f, 0.68f, 0.25f, 1f)),
+            (3, "INDUSTRY", doneJobs > 0 ? $"{doneJobs} READY" : "", new Vector4(0.20f, 0.88f, 0.48f, 1f)),
+            (4, "CONTRACTS", readyContracts > 0 ? $"{readyContracts} CLAIM" : "", new Vector4(0.76f, 0.52f, 1.0f, 1f)),
+        };
+
+        float gap = 8f * scale;
+        float tabW = (availW - gap * (tabs.Length - 1)) / tabs.Length;
+        float tabH = 44f * scale;
+        var dl = ImGui.GetWindowDrawList();
+        var startPos = ImGui.GetCursorScreenPos();
+
+        for (int i = 0; i < tabs.Length; i++)
+        {
+            var t = tabs[i];
+            var pMin = new Vector2(startPos.X + i * (tabW + gap), startPos.Y);
+            var pMax = new Vector2(pMin.X + tabW, pMin.Y + tabH);
+            bool active = _stationTab == t.Id;
+
+            ImGui.SetCursorScreenPos(pMin);
+            if (ImGui.InvisibleButton($"##ArcadeTab_{t.Id}", new Vector2(tabW, tabH)))
+                _stationTab = t.Id;
+            bool hovered = ImGui.IsItemHovered();
+
+            uint bgCol = active
+                ? ImGui.ColorConvertFloat4ToU32(new Vector4(t.Accent.X * 0.22f, t.Accent.Y * 0.22f, t.Accent.Z * 0.22f, 0.95f))
+                : hovered
+                    ? ImGui.ColorConvertFloat4ToU32(new Vector4(0.15f, 0.16f, 0.20f, 0.92f))
+                    : ImGui.ColorConvertFloat4ToU32(new Vector4(0.09f, 0.10f, 0.13f, 0.90f));
+            uint borderCol = active
+                ? ImGui.ColorConvertFloat4ToU32(t.Accent)
+                : hovered
+                    ? ImGui.ColorConvertFloat4ToU32(new Vector4(0.45f, 0.48f, 0.56f, 0.85f))
+                    : ImGui.ColorConvertFloat4ToU32(new Vector4(0.20f, 0.22f, 0.28f, 0.85f));
+
+            dl.AddRectFilled(pMin, pMax, bgCol, 7f * scale);
+            dl.AddRect(pMin, pMax, borderCol, 7f * scale, ImDrawFlags.None, (active ? 1.8f : 1.0f) * scale);
+            if (active)
+            {
+                dl.AddRectFilled(
+                    new Vector2(pMin.X + 10f * scale, pMax.Y - 3f * scale),
+                    new Vector2(pMax.X - 10f * scale, pMax.Y),
+                    ImGui.ColorConvertFloat4ToU32(t.Accent), 2f * scale);
+            }
+
+            // Tab vector icon
+            var iconC = new Vector2(pMin.X + 22f * scale, pMin.Y + tabH * 0.5f);
+            uint icCol = ImGui.ColorConvertFloat4ToU32(active ? t.Accent : new Vector4(0.68f, 0.72f, 0.78f, 1f));
+            DrawStationTabIcon(dl, iconC, 9.5f * scale, t.Id, icCol, scale);
+
+            // Tab label
+            uint txtCol = ImGui.ColorConvertFloat4ToU32(active ? new Vector4(0.98f, 0.98f, 1f, 1f) : new Vector4(0.75f, 0.78f, 0.84f, 1f));
+            dl.AddText(new Vector2(pMin.X + 38f * scale, pMin.Y + (string.IsNullOrEmpty(t.Badge) ? 14f : 8f) * scale), txtCol, t.Label);
+
+            if (!string.IsNullOrEmpty(t.Badge))
+            {
+                dl.AddText(new Vector2(pMin.X + 38f * scale, pMin.Y + 24f * scale),
+                    ImGui.ColorConvertFloat4ToU32(t.Accent), t.Badge);
+            }
+        }
+
+        ImGui.SetCursorScreenPos(new Vector2(startPos.X, startPos.Y + tabH + 6f * scale));
+    }
+
+    private static void DrawStationTabIcon(ImDrawListPtr dl, Vector2 c, float r, int tabId, uint col, float scale)
+    {
+        float th = MathF.Max(1.4f, 1.6f * scale);
+        switch (tabId)
+        {
+            case 0: // Ship Layout (ship chevron + hardpoint dots)
+                dl.AddTriangle(
+                    new Vector2(c.X, c.Y - r),
+                    new Vector2(c.X + r * 0.85f, c.Y + r * 0.75f),
+                    new Vector2(c.X - r * 0.85f, c.Y + r * 0.75f), col, th);
+                dl.AddCircleFilled(new Vector2(c.X, c.Y + r * 0.1f), r * 0.22f, col, 8);
+                break;
+            case 1: // Hangar & Market (hexagonal ore crate)
+                dl.AddNgon(c, r * 0.92f, col, 6, th);
+                dl.AddLine(new Vector2(c.X - r * 0.55f, c.Y), new Vector2(c.X + r * 0.55f, c.Y), col, th);
+                dl.AddLine(new Vector2(c.X, c.Y - r * 0.55f), new Vector2(c.X, c.Y + r * 0.55f), col, th);
+                break;
+            case 2: // Shipyard (swept wing hull)
+                dl.AddQuad(
+                    new Vector2(c.X, c.Y - r),
+                    new Vector2(c.X + r, c.Y + r * 0.4f),
+                    new Vector2(c.X, c.Y + r * 0.9f),
+                    new Vector2(c.X - r, c.Y + r * 0.4f), col, th);
+                break;
+            case 3: // Industry (gear ring)
+                dl.AddCircle(c, r * 0.72f, col, 12, th);
+                dl.AddCircleFilled(c, r * 0.28f, col, 8);
+                break;
+            default: // Contracts (diamond mission badge)
+                dl.AddQuad(
+                    new Vector2(c.X, c.Y - r),
+                    new Vector2(c.X + r * 0.8f, c.Y),
+                    new Vector2(c.X, c.Y + r),
+                    new Vector2(c.X - r * 0.8f, c.Y), col, th);
+                break;
+        }
+    }
+
+    private static Vector4 SlotAccentColor(ModuleSlotType slot) => slot switch
+    {
+        ModuleSlotType.High => new Vector4(0.95f, 0.50f, 0.13f, 1f),
+        ModuleSlotType.Mid  => new Vector4(0.22f, 0.74f, 0.97f, 1f),
+        _                   => new Vector4(0.76f, 0.52f, 1.00f, 1f)
+    };
+
+    private static string FormatModuleShortStat(ModuleDef m) => m.Category switch
+    {
+        ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.IceHarvesting
+            => $"{m.PowerValue / MathF.Max(1f, m.CycleSeconds):0.1} m3/s",
+        ModuleCategory.Turret or ModuleCategory.Missile
+            => $"{m.PowerValue / MathF.Max(0.5f, m.CycleSeconds):0.0} DPS",
+        ModuleCategory.ShieldBooster => $"+{m.PowerValue:0} SHD",
+        ModuleCategory.ArmorRepairer => $"+{m.PowerValue:0} ARM",
+        ModuleCategory.Afterburner or ModuleCategory.Microwarpdrive => $"+{m.PowerValue * 100f:0}% SPD",
+        ModuleCategory.CapBattery => $"+{m.PowerValue:0} CAP",
+        ModuleCategory.MiningUpgrade => $"+{m.PowerValue * 100f:0}% YLD",
+        ModuleCategory.WeaponUpgrade => $"+{m.PowerValue * 100f:0}% DMG",
+        ModuleCategory.WarpStabilizer => $"+{m.PowerValue:0} STAB",
+        _ => m.ShortName
+    };
+
+    private void DrawShipLayoutTab(GameState s, float scale)
+    {
+        var ship = s.ActiveShip;
+        var avail = ImGui.GetContentRegionAvail();
+        float leftW = avail.X * 0.57f;
+        float rightW = avail.X - leftW - 10f * scale;
+
+        // ── LEFT PANE: INTERACTIVE SHIP SCHEMATIC & HARDPOINT DECK ──
+        ImGui.BeginChild("##ShipLayoutLeft", new Vector2(leftW, avail.Y), ImGuiChildFlags.None);
+        {
+            var dl = ImGui.GetWindowDrawList();
+            var pMin = ImGui.GetCursorScreenPos();
+            var pSize = ImGui.GetContentRegionAvail();
+            var pMax = pMin + pSize;
+
+            // Blueprint grid background
+            dl.AddRectFilled(pMin, pMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.05f, 0.065f, 0.095f, 0.96f)), 10f * scale);
+            uint gridCol = ImGui.ColorConvertFloat4ToU32(new Vector4(0.14f, 0.26f, 0.38f, 0.20f));
+            float step = 28f * scale;
+            for (float gx = pMin.X + step; gx < pMax.X; gx += step)
+                dl.AddLine(new Vector2(gx, pMin.Y), new Vector2(gx, pMax.Y), gridCol, 1f);
+            for (float gy = pMin.Y + step; gy < pMax.Y; gy += step)
+                dl.AddLine(new Vector2(pMin.X, gy), new Vector2(pMax.X, gy), gridCol, 1f);
+
+            // Center radar rings + ship hull wireframe
+            var shipCenter = new Vector2(pMin.X + pSize.X * 0.5f, pMin.Y + pSize.Y * 0.43f);
+            float ringR = MathF.Min(pSize.X, pSize.Y) * 0.24f;
+            float pulse = 0.55f + 0.35f * MathF.Sin(_hudTime * 2.2f);
+            dl.AddCircle(shipCenter, ringR * 1.15f, ImGui.ColorConvertFloat4ToU32(new Vector4(0.22f, 0.74f, 0.97f, 0.14f)), 48, 1.2f * scale);
+            dl.AddCircle(shipCenter, ringR * 0.78f, ImGui.ColorConvertFloat4ToU32(new Vector4(0.95f, 0.50f, 0.13f, 0.18f * pulse)), 40, 1.4f * scale);
+            DrawShipWireframe(dl, shipCenter, ringR * 0.72f, ship.ShipClass, ImGui.ColorConvertFloat4ToU32(new Vector4(0.95f, 0.60f, 0.22f, 0.42f)), scale);
+
+            dl.AddRect(pMin, pMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.22f, 0.48f, 0.68f, 0.45f)), 10f * scale, ImDrawFlags.None, 1.3f * scale);
+            DrawArcadeCornerTicks(dl, pMin, pMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.22f, 0.74f, 0.97f, 0.85f)), 12f * scale, 2f * scale);
+
+            // Top schematic title + drag hint
+            ImGui.SetCursorScreenPos(new Vector2(pMin.X + 14f * scale, pMin.Y + 10f * scale));
+            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"SHIP SCHEMATIC // {ship.Name.ToUpperInvariant()}");
+            ImGui.SameLine();
+            UiTextDisabled("   (Drag modules between slots, from Vault/Store, or drop on Vault to unfit)");
+
+            // Partition fitted modules by slot type
+            var highFitted = s.Modules.Where(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Slot == ModuleSlotType.High).ToList();
+            var midFitted = s.Modules.Where(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Slot == ModuleSlotType.Mid).ToList();
+            var lowFitted = s.Modules.Where(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Slot == ModuleSlotType.Low).ToList();
+
+            float bankY = pMin.Y + 42f * scale;
+            float bankSpacing = MathF.Max(88f * scale, (pSize.Y - 155f * scale) / 3f);
+
+            DrawHardpointBankRow(dl, s, pMin.X + 16f * scale, bankY, pSize.X - 32f * scale, "HIGH SLOTS", ModuleSlotType.High, ship.HighSlots, highFitted, scale);
+            DrawHardpointBankRow(dl, s, pMin.X + 16f * scale, bankY + bankSpacing, pSize.X - 32f * scale, "MID SLOTS", ModuleSlotType.Mid, ship.MidSlots, midFitted, scale);
+            DrawHardpointBankRow(dl, s, pMin.X + 16f * scale, bankY + bankSpacing * 2f, pSize.X - 32f * scale, "LOW SLOTS", ModuleSlotType.Low, ship.LowSlots, lowFitted, scale);
+
+            // Bottom Live Telemetry Strip
+            float teleY = pMax.Y - 76f * scale;
+            var teleMin = new Vector2(pMin.X + 12f * scale, teleY);
+            var teleMax = new Vector2(pMax.X - 12f * scale, pMax.Y - 10f * scale);
+            dl.AddRectFilled(teleMin, teleMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.07f, 0.085f, 0.12f, 0.92f)), 7f * scale);
+            dl.AddRect(teleMin, teleMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.24f, 0.28f, 0.36f, 0.8f)), 7f * scale);
+
             double wpnDps = _engine.ComputeWeaponDps(s);
             double drnDps = _engine.ComputeDroneDps(s);
             double mineRate = _engine.ComputeMiningM3PerSec(s);
             float ehp = s.MaxShield + s.MaxArmor + s.MaxHull;
 
-            UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f),
-                $"SLOTS: High {highUsed}/{ship.HighSlots}  |  Mid {midUsed}/{ship.MidSlots}  |  Low {lowUsed}/{ship.LowSlots}   ||   DPS: {wpnDps + drnDps:0.0} (Wpn {wpnDps:0.0} + Drn {drnDps:0.0})  |  Mining: {mineRate:0.1} m3/s  |  Total HP: {ehp:N0}  |  Warp: {ship.WarpSpeedAu:0.1} AU/s");
+            ImGui.SetCursorScreenPos(new Vector2(teleMin.X + 12f * scale, teleMin.Y + 8f * scale));
+            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"DPS: {wpnDps + drnDps:0.0}");
+            ImGui.SameLine(); UiTextDisabled($" (Wpn {wpnDps:0.0} + Drn {drnDps:0.0})   |   ");
+            ImGui.SameLine(); UiTextColored(new Vector4(0.20f, 0.90f, 0.50f, 1f), $"MINING: {mineRate:0.1} m3/s");
+            ImGui.SameLine(); UiTextDisabled("   |   ");
+            ImGui.SameLine(); UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"EHP: {ehp:N0}");
+            ImGui.SameLine(); UiTextDisabled("   |   ");
+            ImGui.SameLine(); UiTextColored(new Vector4(0.76f, 0.52f, 1.0f, 1f), $"WARP: {ship.WarpSpeedAu:0.1} AU/s (+{s.PlayerWarpStability()} STAB)");
 
-            UiTextDisabled("Fitted Modules (Click to move to Vault  |  Right-click for Info):");
-            var modsSnap = s.Modules.ToList();
-            for (int i = 0; i < modsSnap.Count; i++)
-            {
-                var fm = modsSnap[i];
-                bool hasDef = GameCatalog.ModuleById.TryGetValue(fm.ModuleId, out var d);
-                string lbl = hasDef ? $"[{d!.Slot}] {d.ShortName}" : fm.ModuleId;
-                if (i > 0 && i % 6 != 0) ImGui.SameLine();
-                if (ImGui.SmallButton($"TO VAULT: {lbl}##unfit_{fm.SlotIndex}"))
-                {
-                    _engine.UnfitModule(fm.SlotIndex);
-                }
-                if (hasDef && ImGui.IsItemClicked(ImGuiMouseButton.Right))
-                {
-                    _inspectedModuleId = d!.Id;
-                    _inspectedModuleSlotIndex = fm.SlotIndex;
-                    _inspectedModulePos = ImGui.GetMousePos();
-                }
-            }
-
-            ImGui.Separator();
-            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"SHIP MODULE VAULT ({s.OwnedModuleIds.Count} stored)");
-            if (s.OwnedModuleIds.Count == 0)
-            {
-                UiTextDisabled("Vault is empty. Unfit fitted gear or buy spare modules (+ VAULT) below — never lose bought modules again!");
-            }
-            else
-            {
-                ImGui.BeginChild("##ModuleVaultBox", new Vector2(0f, 128f * scale), ImGuiChildFlags.Borders);
-                var grouped = s.OwnedModuleIds.GroupBy(id => id).ToList();
-                foreach (var g in grouped)
-                {
-                    if (!GameCatalog.ModuleById.TryGetValue(g.Key, out var vd)) continue;
-                    int qty = g.Count();
-                    long sellPrice = Math.Max(1_000L, (long)Math.Round(vd.Price * 0.70));
-                    UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"[{vd.Slot}] {vd.Name} x{qty}");
-                    if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
-                    {
-                        _inspectedModuleId = vd.Id;
-                        _inspectedModuleSlotIndex = -1;
-                        _inspectedModulePos = ImGui.GetMousePos();
-                    }
-                    ImGui.SameLine();
-                    if (OrangeSmallButton($"FIT##vfit_{vd.Id}")) { _engine.FitModuleFromVault(vd.Id); }
-                    ImGui.SameLine();
-                    if (DangerSmallButton($"SELL 70% ({GameEngine.FormatCr(sellPrice)})##vsell_{vd.Id}")) { _engine.SellVaultModule(vd.Id); }
-                }
-                ImGui.EndChild();
-            }
-
-            ImGui.Separator();
-            ImGui.Checkbox("Show All Modules (Unfiltered)", ref _showAllModulesFilter);
-            ImGui.SameLine();
-            UiTextDisabled($"Showing modules suitable for {ship.Name} [{ship.ClassLabel}]");
-
-            float fittedMiningYield = s.Modules.Max(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && (d.Category == ModuleCategory.MiningLaser || d.Category == ModuleCategory.StripMiner) ? (d.PowerValue / Math.Max(1f, d.CycleSeconds)) : 0f);
-            float fittedDps = s.Modules.Max(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && (d.Category == ModuleCategory.Turret || d.Category == ModuleCategory.Missile) ? (d.PowerValue / Math.Max(0.5f, d.CycleSeconds)) : 0f);
-            float fittedShieldBoost = s.Modules.Max(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.ShieldBooster ? d.PowerValue : 0f);
-
-            bool isMiningShip = ship.Id is "miner_prospector" or "barge_vanguard" or "barge_excavator" or "barge_sovereign_bore";
-            bool isCombatShip = ship.Id is "corvette_drifter" or "frigate_viper" or "destroyer_talon" or "cruiser_corsair" or "battlecruiser_bastion" or "battleship_colossus" or "dreadnought_aegis";
-
-            ImGui.BeginChild("##ModulesList");
-            foreach (var mod in GameCatalog.Modules)
-            {
-                if (!_showAllModulesFilter)
-                {
-                    if (isMiningShip && mod.Category is ModuleCategory.Turret or ModuleCategory.Missile or ModuleCategory.WarpStabilizer)
-                        continue;
-                    if (isCombatShip && mod.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.MiningUpgrade)
-                        continue;
-                }
-
-                bool isUpgrade = false;
-                if (mod.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner)
-                    isUpgrade = (mod.PowerValue / Math.Max(1f, mod.CycleSeconds)) > fittedMiningYield + 0.1f;
-                else if (mod.Category is ModuleCategory.Turret or ModuleCategory.Missile)
-                    isUpgrade = (mod.PowerValue / Math.Max(0.5f, mod.CycleSeconds)) > fittedDps + 0.5f;
-                else if (mod.Category == ModuleCategory.ShieldBooster)
-                    isUpgrade = mod.PowerValue > fittedShieldBoost + 1f;
-
-                if (isUpgrade)
-                {
-                    UiTextColored(new Vector4(0.20f, 0.88f, 0.48f, 1f), "[UPGRADE]");
-                    ImGui.SameLine();
-                }
-                UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"[{mod.Slot}] {mod.Name} ({mod.ShortName})");
-                if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
-                {
-                    _inspectedModuleId = mod.Id;
-                    _inspectedModuleSlotIndex = -1;
-                    _inspectedModulePos = ImGui.GetMousePos();
-                }
-                ImGui.SameLine();
-                if (OrangeSmallButton($"BUY & FIT ({GameEngine.FormatCr(mod.Price)})##{mod.Id}"))
-                {
-                    _engine.BuyAndFitModule(mod.Id);
-                }
-                ImGui.SameLine();
-                if (ImGui.SmallButton($"+ VAULT##buyv_{mod.Id}"))
-                {
-                    _engine.BuyModuleToVault(mod.Id);
-                }
-                UiTextDisabled(mod.Description);
-                ImGui.Separator();
-            }
-            ImGui.EndChild();
+            ImGui.SetCursorScreenPos(new Vector2(teleMin.X + 12f * scale, teleMin.Y + 32f * scale));
+            UiTextDisabled($"SHIELD {s.MaxShield:N0}   •   ARMOR {s.MaxArmor:N0}   •   HULL {s.MaxHull:N0}   •   CAP {s.MaxCapacitor:N0}   •   ORE HOLD {ship.OreHoldM3:N0} m3");
         }
-        else if (_stationTab == 3)
+        ImGui.EndChild();
+
+        ImGui.SameLine(0f, 10f * scale);
+
+        // ── RIGHT PANE: MODULE STORE & MODULE VAULT DOCK ──
+        var rightStart = ImGui.GetCursorScreenPos();
+        ImGui.BeginChild("##ShipLayoutRight", new Vector2(rightW, avail.Y), ImGuiChildFlags.Borders);
         {
-            int activeJobs = s.ManufacturingJobs.Count(j => !j.Completed);
-            int doneJobs = s.ManufacturingJobs.Count(j => j.Completed);
-            UiText($"Slots: {activeJobs}/{s.MaxManufacturingSlots()}  |  Completed: {doneJobs}");
-            if (doneJobs > 0)
+            var rdl = ImGui.GetWindowDrawList();
+            var rMin = rightStart;
+            var rMax = new Vector2(rMin.X + rightW, rMin.Y + avail.Y);
+
+            // Drop-to-Vault overlay when dragging a fitted module over the right pane
+            bool draggingFitted = _layoutDragSource == LayoutDragSource.FittedSlot;
+            var mouse = ImGui.GetMousePos();
+            bool overRight = mouse.X >= rMin.X && mouse.X <= rMax.X && mouse.Y >= rMin.Y && mouse.Y <= rMax.Y;
+            if (draggingFitted && overRight)
             {
-                ImGui.SameLine();
-                if (OrangeSmallButton("COLLECT ALL COMPLETED")) { _engine.CollectAllCompletedManufacturingJobs(); }
-            }
-            ImGui.Separator();
-            ImGui.BeginChild("##IndustryList");
-            foreach (var rec in ResourceCatalog.Recipes)
-            {
-                long payout = (long)(rec.BaseSellPrice * s.ManufacturingValueMultiplier());
-                UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"[T{rec.Tier}] {rec.Name}  ->  Payout: {GameEngine.FormatCr(payout)}");
-                UiTextDisabled(rec.Description);
-                string mats = string.Join(", ", rec.MineralCosts.Select(kv => $"{ResourceCatalog.Mineral(kv.Key).DisplayName} x{kv.Value:N0}"));
-                UiTextDisabled($"Requires: {mats}");
-                if (OrangeSmallButton($"START JOB ({GameEngine.FormatDuration((long)(rec.BaseDurationSeconds * s.ManufacturingTimeMultiplier()))})##{rec.Id}"))
+                rdl.AddRectFilled(rMin, rMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.95f, 0.45f, 0.12f, 0.16f)), 6f * scale);
+                rdl.AddRect(rMin, rMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.98f, 0.65f, 0.22f, 0.95f)), 6f * scale, ImDrawFlags.None, 2.5f * scale);
+                if (!ImGui.IsMouseDown(ImGuiMouseButton.Left) && !_layoutDragDropHandled)
                 {
-                    _engine.StartManufacturingJob(rec.Id);
+                    _engine.UnfitModule(_layoutDragFromSlotIndex);
+                    _layoutDragDropHandled = true;
                 }
-                ImGui.Separator();
             }
-            ImGui.EndChild();
-        }
-        else
-        {
-            UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f),
-                $"AGENT STANDING: {s.AgentStanding:0.00}  |  COMPLETED CONTRACTS: {s.CompletedContractsCount}  (Higher standing boosts contract payouts!)");
-            ImGui.Separator();
-            ImGui.BeginChild("##ContractsList");
-            foreach (var c in s.Contracts.ToList())
+
+            // Sub-tab switcher: MODULE STORE | MODULE VAULT
+            float subBtnW = (ImGui.GetContentRegionAvail().X - 6f * scale) * 0.5f;
+            if (ArcadeToggleButton("MODULE STORE", _fittingRightTab == 0, new Vector4(0.95f, 0.50f, 0.13f, 1f), new Vector2(subBtnW, 30f * scale)))
+                _fittingRightTab = 0;
+            ImGui.SameLine(0f, 6f * scale);
+            if (ArcadeToggleButton($"MODULE VAULT ({s.OwnedModuleIds.Count})", _fittingRightTab == 1, new Vector4(0.22f, 0.74f, 0.97f, 1f), new Vector2(subBtnW, 30f * scale)))
+                _fittingRightTab = 1;
+
+            // Slot filter pills
+            ImGui.Spacing();
+            float pillW = (ImGui.GetContentRegionAvail().X - 18f * scale) * 0.25f;
+            if (ArcadeToggleButton("ALL", _fittingSlotFilter == 0, new Vector4(0.75f, 0.78f, 0.85f, 1f), new Vector2(pillW, 22f * scale))) _fittingSlotFilter = 0;
+            ImGui.SameLine(0f, 6f * scale);
+            if (ArcadeToggleButton("HIGH", _fittingSlotFilter == 1, SlotAccentColor(ModuleSlotType.High), new Vector2(pillW, 22f * scale))) _fittingSlotFilter = 1;
+            ImGui.SameLine(0f, 6f * scale);
+            if (ArcadeToggleButton("MID", _fittingSlotFilter == 2, SlotAccentColor(ModuleSlotType.Mid), new Vector2(pillW, 22f * scale))) _fittingSlotFilter = 2;
+            ImGui.SameLine(0f, 6f * scale);
+            if (ArcadeToggleButton("LOW", _fittingSlotFilter == 3, SlotAccentColor(ModuleSlotType.Low), new Vector2(pillW, 22f * scale))) _fittingSlotFilter = 3;
+
+            if (_fittingRightTab == 0)
             {
-                UiTextColored(c.Completed ? new Vector4(0.20f, 0.85f, 0.45f, 1f) : new Vector4(0.98f, 0.68f, 0.25f, 1f),
-                    $"[{c.Type}] {c.Title}  —  Reward: {GameEngine.FormatCr(c.RewardCr)} (+{c.StandingGain:0.00} Standing)");
-                UiTextWrapped(c.Description);
-                if (c.Accepted)
+                ImGui.Checkbox("Show All Modules (Unfiltered)##showallmod", ref _showAllModulesFilter);
+            }
+            else if (draggingFitted)
+            {
+                UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "DROP HERE TO UNFIT MODULE INTO VAULT");
+            }
+            ImGui.Separator();
+
+            if (_fittingRightTab == 1)
+            {
+                // VAULT LIST
+                ImGui.BeginChild("##VaultScrollList", Vector2.Zero, ImGuiChildFlags.None);
+                if (s.OwnedModuleIds.Count == 0)
                 {
-                    float pct = Math.Clamp(c.CurrentAmount / (float)Math.Max(1, c.TargetAmount), 0f, 1f);
-                    ImGui.ProgressBar(pct, new Vector2(280f * scale, 14f * scale), $"{c.CurrentAmount:N0} / {c.TargetAmount:N0}");
-                    if (c.Completed)
-                    {
-                        ImGui.SameLine();
-                        if (OrangeSmallButton($"CLAIM REWARD##{c.Id}")) { _engine.ClaimContractReward(c.Id); }
-                    }
+                    UiTextDisabled("Module Vault is empty.");
+                    UiTextDisabled("Drag fitted modules here or buy spares (+ VAULT) from the Store.");
                 }
                 else
                 {
-                    if (OrangeSmallButton($"ACCEPT CONTRACT##{c.Id}")) { _engine.AcceptContract(c.Id); }
+                    var grouped = s.OwnedModuleIds.GroupBy(id => id).ToList();
+                    foreach (var g in grouped)
+                    {
+                        if (!GameCatalog.ModuleById.TryGetValue(g.Key, out var vd)) continue;
+                        if (!MatchesSlotFilter(vd.Slot)) continue;
+                        DrawModuleDockCard(s, vd, isVault: true, vaultQty: g.Count(), isUpgrade: false, scale: scale);
+                    }
                 }
-                ImGui.Separator();
+                ImGui.EndChild();
             }
-            ImGui.EndChild();
+            else
+            {
+                // STORE LIST
+                float fittedMiningYield = s.Modules.Count == 0 ? 0f : s.Modules.Max(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && (d.Category == ModuleCategory.MiningLaser || d.Category == ModuleCategory.StripMiner) ? (d.PowerValue / Math.Max(1f, d.CycleSeconds)) : 0f);
+                float fittedDps = s.Modules.Count == 0 ? 0f : s.Modules.Max(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && (d.Category == ModuleCategory.Turret || d.Category == ModuleCategory.Missile) ? (d.PowerValue / Math.Max(0.5f, d.CycleSeconds)) : 0f);
+                float fittedShieldBoost = s.Modules.Count == 0 ? 0f : s.Modules.Max(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.ShieldBooster ? d.PowerValue : 0f);
+
+                bool isMiningShip = ship.ShipClass is ShipClass.MiningFrigate or ShipClass.MiningBarge or ShipClass.Exhumer;
+                bool isCombatShip = ship.ShipClass is ShipClass.Corvette or ShipClass.Frigate or ShipClass.Destroyer or ShipClass.Cruiser or ShipClass.Battlecruiser or ShipClass.Battleship or ShipClass.Dreadnought;
+
+                ImGui.BeginChild("##StoreScrollList", Vector2.Zero, ImGuiChildFlags.None);
+                foreach (var mod in GameCatalog.Modules)
+                {
+                    if (!MatchesSlotFilter(mod.Slot)) continue;
+                    if (!_showAllModulesFilter)
+                    {
+                        if (isMiningShip && mod.Category is ModuleCategory.Turret or ModuleCategory.Missile or ModuleCategory.WarpStabilizer)
+                            continue;
+                        if (isCombatShip && mod.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.MiningUpgrade)
+                            continue;
+                    }
+
+                    bool isUpgrade = false;
+                    if (mod.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner)
+                        isUpgrade = (mod.PowerValue / Math.Max(1f, mod.CycleSeconds)) > fittedMiningYield + 0.1f;
+                    else if (mod.Category is ModuleCategory.Turret or ModuleCategory.Missile)
+                        isUpgrade = (mod.PowerValue / Math.Max(0.5f, mod.CycleSeconds)) > fittedDps + 0.5f;
+                    else if (mod.Category == ModuleCategory.ShieldBooster)
+                        isUpgrade = mod.PowerValue > fittedShieldBoost + 1f;
+
+                    DrawModuleDockCard(s, mod, isVault: false, vaultQty: 0, isUpgrade: isUpgrade, scale: scale);
+                }
+                ImGui.EndChild();
+            }
+        }
+        ImGui.EndChild();
+    }
+
+    private bool MatchesSlotFilter(ModuleSlotType slot) => _fittingSlotFilter switch
+    {
+        1 => slot == ModuleSlotType.High,
+        2 => slot == ModuleSlotType.Mid,
+        3 => slot == ModuleSlotType.Low,
+        _ => true
+    };
+
+    private static bool ArcadeToggleButton(string label, bool active, Vector4 accent, Vector2 size)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Button, active ? new Vector4(accent.X * 0.28f, accent.Y * 0.28f, accent.Z * 0.28f, 0.98f) : new Vector4(0.11f, 0.12f, 0.16f, 0.95f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(accent.X * 0.38f, accent.Y * 0.38f, accent.Z * 0.38f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Border, active ? accent : new Vector4(0.24f, 0.26f, 0.32f, 0.9f));
+        ImGui.PushStyleColor(ImGuiCol.Text, active ? new Vector4(0.98f, 0.98f, 1f, 1f) : new Vector4(0.70f, 0.74f, 0.80f, 1f));
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, active ? 1.6f : 1.0f);
+        bool clicked = ImGui.Button(label, size);
+        ImGui.PopStyleVar();
+        ImGui.PopStyleColor(4);
+        return clicked;
+    }
+
+    private void DrawHardpointBankRow(
+        ImDrawListPtr dl, GameState s, float x, float y, float width,
+        string bankLabel, ModuleSlotType slotType, int maxSlots, List<FittedModuleState> fitted, float scale)
+    {
+        var accent = SlotAccentColor(slotType);
+        uint accentU32 = ImGui.ColorConvertFloat4ToU32(accent);
+
+        ImGui.SetCursorScreenPos(new Vector2(x, y));
+        UiTextColored(accent, $"{bankLabel}  [{fitted.Count}/{maxSlots}]");
+
+        float slotSize = MathF.Min(70f * scale, (width - 10f * scale * Math.Max(1, maxSlots - 1)) / Math.Max(1, maxSlots));
+        slotSize = MathF.Max(52f * scale, slotSize);
+        float gap = 10f * scale;
+        float totalW = maxSlots * slotSize + Math.Max(0, maxSlots - 1) * gap;
+        float startX = x + (width - totalW) * 0.5f;
+        float slotY = y + 20f * scale;
+
+        bool isDraggingCompatible = _layoutDragSource != LayoutDragSource.None && _layoutDragSlotType == slotType;
+        var mouse = ImGui.GetMousePos();
+
+        for (int i = 0; i < maxSlots; i++)
+        {
+            var sMin = new Vector2(startX + i * (slotSize + gap), slotY);
+            var sMax = new Vector2(sMin.X + slotSize, sMin.Y + slotSize);
+            var fm = i < fitted.Count ? fitted[i] : null;
+            ModuleDef? def = fm != null && GameCatalog.ModuleById.TryGetValue(fm.ModuleId, out var md) ? md : null;
+            bool hovered = mouse.X >= sMin.X && mouse.X <= sMax.X && mouse.Y >= sMin.Y && mouse.Y <= sMax.Y;
+
+            ImGui.SetCursorScreenPos(sMin);
+            ImGui.InvisibleButton($"##Hardpoint_{slotType}_{i}", new Vector2(slotSize, slotSize));
+
+            // Start drag from occupied slot
+            if (fm != null && def != null && ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left, 5f) && _layoutDragSource == LayoutDragSource.None)
+            {
+                _layoutDragSource = LayoutDragSource.FittedSlot;
+                _layoutDragModuleId = def.Id;
+                _layoutDragFromSlotIndex = fm.SlotIndex;
+                _layoutDragSlotType = def.Slot;
+                _layoutDragDropHandled = false;
+            }
+
+            // Right-click inspect
+            if (fm != null && def != null && ImGui.IsItemClicked(ImGuiMouseButton.Right))
+            {
+                _inspectedModuleId = def.Id;
+                _inspectedModuleSlotIndex = fm.SlotIndex;
+                _inspectedModulePos = ImGui.GetMousePos();
+            }
+
+            // Drop handling
+            if (isDraggingCompatible && hovered && !ImGui.IsMouseDown(ImGuiMouseButton.Left) && !_layoutDragDropHandled)
+            {
+                if (_layoutDragSource == LayoutDragSource.FittedSlot && fm != null && fm.SlotIndex != _layoutDragFromSlotIndex)
+                {
+                    _engine.ReorderModule(_layoutDragFromSlotIndex, fm.SlotIndex);
+                    _layoutDragDropHandled = true;
+                }
+                else if (_layoutDragSource == LayoutDragSource.Vault && _layoutDragModuleId != null)
+                {
+                    _engine.FitModuleFromVaultToSlot(_layoutDragModuleId, fm?.SlotIndex ?? -1);
+                    _layoutDragDropHandled = true;
+                }
+                else if (_layoutDragSource == LayoutDragSource.Store && _layoutDragModuleId != null)
+                {
+                    _engine.BuyAndFitModuleToSlot(_layoutDragModuleId, fm?.SlotIndex ?? -1);
+                    _layoutDragDropHandled = true;
+                }
+            }
+
+            // Visual socket rendering
+            uint bgCol;
+            uint borderCol;
+            if (isDraggingCompatible && hovered)
+            {
+                bgCol = ImGui.ColorConvertFloat4ToU32(new Vector4(0.12f, 0.42f, 0.24f, 0.92f));
+                borderCol = ImGui.ColorConvertFloat4ToU32(new Vector4(0.20f, 0.95f, 0.50f, 1f));
+            }
+            else if (isDraggingCompatible)
+            {
+                float glow = 0.55f + 0.45f * MathF.Sin(_hudTime * 6f);
+                bgCol = ImGui.ColorConvertFloat4ToU32(new Vector4(accent.X * 0.22f, accent.Y * 0.22f, accent.Z * 0.22f, 0.85f));
+                borderCol = ImGui.ColorConvertFloat4ToU32(new Vector4(accent.X, accent.Y, accent.Z, glow));
+            }
+            else if (def != null)
+            {
+                bgCol = ImGui.ColorConvertFloat4ToU32(hovered ? new Vector4(0.15f, 0.17f, 0.23f, 0.96f) : new Vector4(0.10f, 0.12f, 0.17f, 0.94f));
+                borderCol = hovered ? ImGui.ColorConvertFloat4ToU32(new Vector4(0.98f, 0.72f, 0.28f, 1f)) : accentU32;
+            }
+            else
+            {
+                bgCol = ImGui.ColorConvertFloat4ToU32(new Vector4(0.06f, 0.075f, 0.11f, 0.72f));
+                borderCol = ImGui.ColorConvertFloat4ToU32(new Vector4(0.24f, 0.28f, 0.36f, 0.65f));
+            }
+
+            dl.AddRectFilled(sMin, sMax, bgCol, 8f * scale);
+            dl.AddRect(sMin, sMax, borderCol, 8f * scale, ImDrawFlags.None, (def != null || isDraggingCompatible ? 1.8f : 1.0f) * scale);
+
+            if (def != null && fm != null)
+            {
+                var catCol = GetModuleAccentColor(def.Category);
+                DrawModuleIcon(dl, new Vector2((sMin.X + sMax.X) * 0.5f, sMin.Y + slotSize * 0.40f), slotSize * 0.24f, def.Category, catCol, scale);
+
+                var lblSz = ImGui.CalcTextSize(def.ShortName);
+                dl.AddText(new Vector2((sMin.X + sMax.X - lblSz.X) * 0.5f, sMax.Y - 18f * scale),
+                    ImGui.ColorConvertFloat4ToU32(new Vector4(0.95f, 0.96f, 0.99f, 1f)), def.ShortName);
+
+                // Quick unfit 'x' badge in top-right when hovered
+                if (hovered && _layoutDragSource == LayoutDragSource.None)
+                {
+                    var xPos = new Vector2(sMax.X - 16f * scale, sMin.Y + 2f * scale);
+                    ImGui.SetCursorScreenPos(xPos);
+                    ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.75f, 0.18f, 0.18f, 0.92f));
+                    ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.95f, 0.25f, 0.25f, 1f));
+                    if (ImGui.SmallButton($"x##unfit_x_{fm.SlotIndex}"))
+                        _engine.UnfitModule(fm.SlotIndex);
+                    ImGui.PopStyleColor(2);
+                }
+
+                if (hovered && _layoutDragSource == LayoutDragSource.None)
+                {
+                    ImGui.BeginTooltip();
+                    UiTextColored(accent, $"[{def.Slot}] {def.Name}");
+                    UiTextDisabled(def.Description);
+                    UiTextColored(new Vector4(0.20f, 0.90f, 0.50f, 1f), $"{FormatModuleShortStat(def)}  |  Drag to swap or drop on Vault to unfit");
+                    ImGui.EndTooltip();
+                }
+            }
+            else
+            {
+                string emptyLbl = isDraggingCompatible ? "DROP" : "EMPTY";
+                var lblSz = ImGui.CalcTextSize(emptyLbl);
+                dl.AddText(new Vector2((sMin.X + sMax.X - lblSz.X) * 0.5f, (sMin.Y + sMax.Y - lblSz.Y) * 0.5f),
+                    ImGui.ColorConvertFloat4ToU32(isDraggingCompatible ? new Vector4(0.20f, 0.95f, 0.50f, 1f) : new Vector4(0.42f, 0.46f, 0.55f, 0.85f)),
+                    emptyLbl);
+            }
+        }
+    }
+
+    private void DrawModuleDockCard(GameState s, ModuleDef mod, bool isVault, int vaultQty, bool isUpgrade, float scale)
+    {
+        var dl = ImGui.GetWindowDrawList();
+        var pMin = ImGui.GetCursorScreenPos();
+        float cardW = ImGui.GetContentRegionAvail().X;
+        float cardH = 56f * scale;
+        var pMax = new Vector2(pMin.X + cardW, pMin.Y + cardH);
+        var accent = SlotAccentColor(mod.Slot);
+        var catCol = GetModuleAccentColor(mod.Category);
+
+        // Drag handle covers the left portion of the card
+        ImGui.InvisibleButton($"##DockModDrag_{(isVault ? "v" : "s")}_{mod.Id}", new Vector2(cardW - 125f * scale, cardH));
+        bool hovered = ImGui.IsItemHovered();
+        if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left, 5f) && _layoutDragSource == LayoutDragSource.None)
+        {
+            _layoutDragSource = isVault ? LayoutDragSource.Vault : LayoutDragSource.Store;
+            _layoutDragModuleId = mod.Id;
+            _layoutDragFromSlotIndex = -1;
+            _layoutDragSlotType = mod.Slot;
+            _layoutDragDropHandled = false;
+        }
+        if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
+        {
+            _inspectedModuleId = mod.Id;
+            _inspectedModuleSlotIndex = -1;
+            _inspectedModulePos = ImGui.GetMousePos();
+        }
+        if (hovered && _layoutDragSource == LayoutDragSource.None)
+        {
+            ImGui.BeginTooltip();
+            UiTextColored(accent, $"[{mod.Slot}] {mod.Name}");
+            UiTextDisabled(mod.Description);
+            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "Drag onto a ship slot to attach!");
+            ImGui.EndTooltip();
         }
 
-        ImGui.End();
+        // Card background & left accent bar
+        dl.AddRectFilled(pMin, pMax, ImGui.ColorConvertFloat4ToU32(hovered ? new Vector4(0.14f, 0.16f, 0.21f, 0.96f) : new Vector4(0.09f, 0.105f, 0.14f, 0.94f)), 7f * scale);
+        dl.AddRect(pMin, pMax, ImGui.ColorConvertFloat4ToU32(hovered ? accent : new Vector4(0.22f, 0.25f, 0.32f, 0.85f)), 7f * scale);
+        dl.AddRectFilled(pMin, new Vector2(pMin.X + 4f * scale, pMax.Y), ImGui.ColorConvertFloat4ToU32(isUpgrade ? new Vector4(0.20f, 0.90f, 0.48f, 1f) : accent), 3f * scale);
+
+        // Icon box
+        var icMin = new Vector2(pMin.X + 10f * scale, pMin.Y + 8f * scale);
+        var icMax = new Vector2(icMin.X + 40f * scale, icMin.Y + 40f * scale);
+        dl.AddRectFilled(icMin, icMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.06f, 0.07f, 0.10f, 0.95f)), 6f * scale);
+        dl.AddRect(icMin, icMax, ImGui.ColorConvertFloat4ToU32(new Vector4(accent.X, accent.Y, accent.Z, 0.55f)), 6f * scale);
+        DrawModuleIcon(dl, (icMin + icMax) * 0.5f, 13f * scale, mod.Category, catCol, scale);
+
+        // Text info
+        float tx = icMax.X + 9f * scale;
+        string title = isVault ? $"{mod.Name} x{vaultQty}" : mod.Name;
+        dl.AddText(new Vector2(tx, pMin.Y + 9f * scale), ImGui.ColorConvertFloat4ToU32(new Vector4(0.96f, 0.97f, 1f, 1f)), title);
+        string sub = $"{mod.Slot.ToString().ToUpperInvariant()} • {FormatModuleShortStat(mod)}" + (isUpgrade ? " • UPGRADE" : "");
+        dl.AddText(new Vector2(tx, pMin.Y + 29f * scale), ImGui.ColorConvertFloat4ToU32(isUpgrade ? new Vector4(0.20f, 0.90f, 0.48f, 1f) : new Vector4(0.65f, 0.70f, 0.78f, 1f)), sub);
+
+        // Right-side action buttons
+        ImGui.SetCursorScreenPos(new Vector2(pMax.X - 118f * scale, pMin.Y + 7f * scale));
+        if (isVault)
+        {
+            long sellPrice = Math.Max(1_000L, (long)Math.Round(mod.Price * 0.70));
+            if (OrangeSmallButton($"FIT##vfit_{mod.Id}")) { _engine.FitModuleFromVault(mod.Id); }
+            ImGui.SetCursorScreenPos(new Vector2(pMax.X - 118f * scale, pMin.Y + 30f * scale));
+            if (DangerSmallButton($"SELL {GameEngine.FormatCr(sellPrice)}##vsell_{mod.Id}")) { _engine.SellVaultModule(mod.Id); }
+        }
+        else
+        {
+            if (OrangeSmallButton($"FIT {GameEngine.FormatCr(mod.Price)}##sfit_{mod.Id}")) { _engine.BuyAndFitModule(mod.Id); }
+            ImGui.SetCursorScreenPos(new Vector2(pMax.X - 118f * scale, pMin.Y + 30f * scale));
+            if (ImGui.SmallButton($"+ VAULT##sv_{mod.Id}")) { _engine.BuyModuleToVault(mod.Id); }
+        }
+
+        ImGui.SetCursorScreenPos(new Vector2(pMin.X, pMax.Y + 6f * scale));
+    }
+
+    private void DrawLayoutDragGhost(float scale)
+    {
+        if (_layoutDragModuleId == null || !GameCatalog.ModuleById.TryGetValue(_layoutDragModuleId, out var mod)) return;
+        var fg = ImGui.GetForegroundDrawList();
+        var m = ImGui.GetMousePos();
+        float sz = 62f * scale;
+        var gMin = new Vector2(m.X - sz * 0.5f, m.Y - sz * 0.5f);
+        var gMax = new Vector2(m.X + sz * 0.5f, m.Y + sz * 0.5f);
+        var accent = SlotAccentColor(mod.Slot);
+        var catCol = GetModuleAccentColor(mod.Category);
+
+        fg.AddRectFilled(gMin, gMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.08f, 0.10f, 0.16f, 0.92f)), 8f * scale);
+        fg.AddRect(gMin, gMax, ImGui.ColorConvertFloat4ToU32(accent), 8f * scale, ImDrawFlags.None, 2.2f * scale);
+        DrawModuleIcon(fg, new Vector2(m.X, gMin.Y + sz * 0.40f), sz * 0.25f, mod.Category, catCol, scale);
+        var lblSz = ImGui.CalcTextSize(mod.ShortName);
+        fg.AddText(new Vector2(m.X - lblSz.X * 0.5f, gMax.Y - 17f * scale), ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 1f)), mod.ShortName);
+    }
+
+    private static void DrawShipWireframe(ImDrawListPtr dl, Vector2 c, float r, ShipClass shipClass, uint col, float scale)
+    {
+        float th = MathF.Max(1.6f, 2.0f * scale);
+        switch (shipClass)
+        {
+            case ShipClass.MiningBarge:
+            case ShipClass.Exhumer:
+            case ShipClass.Hauler:
+                // Twin-boom industrial hull
+                dl.AddRect(new Vector2(c.X - r * 0.72f, c.Y - r * 0.85f), new Vector2(c.X - r * 0.28f, c.Y + r * 0.75f), col, 4f, ImDrawFlags.None, th);
+                dl.AddRect(new Vector2(c.X + r * 0.28f, c.Y - r * 0.85f), new Vector2(c.X + r * 0.72f, c.Y + r * 0.75f), col, 4f, ImDrawFlags.None, th);
+                dl.AddRect(new Vector2(c.X - r * 0.30f, c.Y - r * 0.25f), new Vector2(c.X + r * 0.30f, c.Y + r * 0.55f), col, 3f, ImDrawFlags.None, th);
+                break;
+            case ShipClass.Battleship:
+            case ShipClass.Dreadnought:
+                // Heavy capital wedge
+                dl.AddQuad(
+                    new Vector2(c.X, c.Y - r),
+                    new Vector2(c.X + r * 0.88f, c.Y + r * 0.35f),
+                    new Vector2(c.X + r * 0.52f, c.Y + r * 0.90f),
+                    new Vector2(c.X - r * 0.52f, c.Y + r * 0.90f), col, th);
+                dl.AddLine(new Vector2(c.X, c.Y - r), new Vector2(c.X - r * 0.88f, c.Y + r * 0.35f), col, th);
+                dl.AddLine(new Vector2(c.X - r * 0.88f, c.Y + r * 0.35f), new Vector2(c.X - r * 0.52f, c.Y + r * 0.90f), col, th);
+                dl.AddLine(new Vector2(c.X, c.Y - r * 0.7f), new Vector2(c.X, c.Y + r * 0.7f), col, th * 0.8f);
+                break;
+            default:
+                // Sleek swept-wing starfighter / cruiser
+                dl.AddTriangle(
+                    new Vector2(c.X, c.Y - r),
+                    new Vector2(c.X + r * 0.85f, c.Y + r * 0.75f),
+                    new Vector2(c.X - r * 0.85f, c.Y + r * 0.75f), col, th);
+                dl.AddTriangle(
+                    new Vector2(c.X, c.Y - r * 0.55f),
+                    new Vector2(c.X + r * 0.35f, c.Y + r * 0.50f),
+                    new Vector2(c.X - r * 0.35f, c.Y + r * 0.50f), col, th * 0.8f);
+                break;
+        }
+    }
+
+    private void DrawArcadeShipyardTab(GameState s, float scale)
+    {
+        ImGui.BeginChild("##ShipyardList");
+        var dl = ImGui.GetWindowDrawList();
+        foreach (var ship in GameCatalog.Ships)
+        {
+            bool owned = s.OwnedShipIds.Contains(ship.Id);
+            bool active = s.ActiveShipId == ship.Id;
+            var pMin = ImGui.GetCursorScreenPos();
+            float cardW = ImGui.GetContentRegionAvail().X;
+            var accent = active ? new Vector4(0.20f, 0.90f, 0.48f, 1f) : owned ? new Vector4(0.22f, 0.74f, 0.97f, 1f) : new Vector4(0.95f, 0.50f, 0.13f, 1f);
+
+            ImGui.BeginGroup();
+            ImGui.Dummy(new Vector2(cardW, 6f * scale));
+            ImGui.Indent(64f * scale);
+            UiTextColored(accent, $"{ship.Name.ToUpperInvariant()}  [{ship.ClassLabel}]  {(active ? "★ ACTIVE" : owned ? "OWNED" : "")}");
+            UiTextWrapped(ship.Description);
+            UiTextDisabled($"Shield {ship.MaxShield:N0} | Armor {ship.MaxArmor:N0} | Hold {ship.OreHoldM3:N0} m3 | Warp {ship.WarpSpeedAu:0.1} AU/s | Slots H:{ship.HighSlots} M:{ship.MidSlots} L:{ship.LowSlots} | Drones: {ship.DroneBandwidth}");
+            if (ship.MineralBuildCost.Count > 0)
+            {
+                long minVal = ship.MineralBuildValue();
+                bool canBuild = ship.MineralBuildCost.All(kv => s.HangarMinerals.GetValueOrDefault(kv.Key, 0) >= kv.Value);
+                UiTextColored(canBuild ? new Vector4(0.20f, 0.88f, 0.48f, 1f) : new Vector4(0.22f, 0.74f, 0.97f, 1f),
+                    $"Blueprint Minerals (Worth {GameEngine.FormatCr(minVal)} vs {GameEngine.FormatCr(ship.Price)} Buy){(canBuild ? " [READY TO BUILD]" : "")}:");
+                int mIdx = 0;
+                foreach (var kv in ship.MineralBuildCost)
+                {
+                    int have = s.HangarMinerals.GetValueOrDefault(kv.Key, 0);
+                    if (mIdx % 4 != 0) { ImGui.SameLine(); UiTextDisabled(" | "); ImGui.SameLine(); }
+                    UiTextColored(have >= kv.Value ? new Vector4(0.20f, 0.88f, 0.48f, 1f) : new Vector4(0.96f, 0.44f, 0.36f, 1f),
+                        $"{ResourceCatalog.Mineral(kv.Key).DisplayName}: {have:N0}/{kv.Value:N0}");
+                    mIdx++;
+                }
+            }
+            if (owned && !active)
+            {
+                if (OrangeSmallButton($"BOARD SHIP##{ship.Id}")) { _engine.SwitchShip(ship.Id); }
+            }
+            else if (!owned)
+            {
+                if (OrangeSmallButton($"BUY ({GameEngine.FormatCr(ship.Price)})##{ship.Id}")) { _engine.BuyShip(ship.Id); }
+                if (ship.MineralBuildCost.Count > 0)
+                {
+                    bool canBuild = ship.MineralBuildCost.All(kv => s.HangarMinerals.GetValueOrDefault(kv.Key, 0) >= kv.Value);
+                    ImGui.SameLine();
+                    if (canBuild)
+                    {
+                        if (OrangeSmallButton($"MANUFACTURE##{ship.Id}")) { _engine.ManufactureShip(ship.Id); }
+                    }
+                    else
+                    {
+                        if (ImGui.SmallButton($"MANUFACTURE##{ship.Id}")) { _engine.ManufactureShip(ship.Id); }
+                    }
+                }
+            }
+            ImGui.Unindent(64f * scale);
+            ImGui.Dummy(new Vector2(cardW, 6f * scale));
+            ImGui.EndGroup();
+
+            var pMax = new Vector2(pMin.X + cardW, ImGui.GetItemRectMax().Y);
+            dl.AddRect(pMin, pMax, ImGui.ColorConvertFloat4ToU32(new Vector4(accent.X, accent.Y, accent.Z, 0.40f)), 8f * scale);
+            dl.AddRectFilled(pMin, new Vector2(pMin.X + 4f * scale, pMax.Y), ImGui.ColorConvertFloat4ToU32(accent), 3f * scale);
+            DrawShipWireframe(dl, new Vector2(pMin.X + 34f * scale, (pMin.Y + pMax.Y) * 0.5f), 19f * scale, ship.ShipClass, ImGui.ColorConvertFloat4ToU32(accent), scale);
+            ImGui.Spacing();
+        }
+        ImGui.EndChild();
+    }
+
+    private void DrawArcadeIndustryTab(GameState s, float scale)
+    {
+        int activeJobs = s.ManufacturingJobs.Count(j => !j.Completed);
+        int doneJobs = s.ManufacturingJobs.Count(j => j.Completed);
+        UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"PRODUCTION LINES: {activeJobs}/{s.MaxManufacturingSlots()}   |   COMPLETED: {doneJobs}");
+        if (doneJobs > 0)
+        {
+            ImGui.SameLine();
+            if (OrangeSmallButton("COLLECT ALL COMPLETED")) { _engine.CollectAllCompletedManufacturingJobs(); }
+        }
+        ImGui.Separator();
+        ImGui.BeginChild("##IndustryList");
+        var dl = ImGui.GetWindowDrawList();
+        foreach (var rec in ResourceCatalog.Recipes)
+        {
+            long payout = (long)(rec.BaseSellPrice * s.ManufacturingValueMultiplier());
+            var pMin = ImGui.GetCursorScreenPos();
+            float cardW = ImGui.GetContentRegionAvail().X;
+
+            ImGui.BeginGroup();
+            ImGui.Dummy(new Vector2(cardW, 5f * scale));
+            ImGui.Indent(14f * scale);
+            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"[T{rec.Tier}] {rec.Name}   ->   Payout: {GameEngine.FormatCr(payout)}");
+            UiTextDisabled(rec.Description);
+            string mats = string.Join(", ", rec.MineralCosts.Select(kv => $"{ResourceCatalog.Mineral(kv.Key).DisplayName} x{kv.Value:N0}"));
+            UiTextDisabled($"Requires: {mats}");
+            if (OrangeSmallButton($"START JOB ({GameEngine.FormatDuration((long)(rec.BaseDurationSeconds * s.ManufacturingTimeMultiplier()))})##{rec.Id}"))
+                _engine.StartManufacturingJob(rec.Id);
+            ImGui.Unindent(14f * scale);
+            ImGui.Dummy(new Vector2(cardW, 5f * scale));
+            ImGui.EndGroup();
+
+            var pMax = new Vector2(pMin.X + cardW, ImGui.GetItemRectMax().Y);
+            dl.AddRect(pMin, pMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.22f, 0.74f, 0.97f, 0.35f)), 7f * scale);
+            dl.AddRectFilled(pMin, new Vector2(pMin.X + 4f * scale, pMax.Y), ImGui.ColorConvertFloat4ToU32(new Vector4(0.95f, 0.50f, 0.13f, 1f)), 3f * scale);
+            ImGui.Spacing();
+        }
+        ImGui.EndChild();
+    }
+
+    private void DrawArcadeContractsTab(GameState s, float scale)
+    {
+        UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f),
+            $"AGENT STANDING: {s.AgentStanding:0.00}   |   COMPLETED CONTRACTS: {s.CompletedContractsCount}");
+        ImGui.Separator();
+        ImGui.BeginChild("##ContractsList");
+        var dl = ImGui.GetWindowDrawList();
+        foreach (var c in s.Contracts.ToList())
+        {
+            var pMin = ImGui.GetCursorScreenPos();
+            float cardW = ImGui.GetContentRegionAvail().X;
+            var accent = c.Completed ? new Vector4(0.20f, 0.90f, 0.48f, 1f) : new Vector4(0.76f, 0.52f, 1.0f, 1f);
+
+            ImGui.BeginGroup();
+            ImGui.Dummy(new Vector2(cardW, 5f * scale));
+            ImGui.Indent(14f * scale);
+            UiTextColored(accent, $"[{c.Type}] {c.Title}   —   Reward: {GameEngine.FormatCr(c.RewardCr)} (+{c.StandingGain:0.00} Standing)");
+            UiTextWrapped(c.Description);
+            if (c.Accepted)
+            {
+                float pct = Math.Clamp(c.CurrentAmount / (float)Math.Max(1, c.TargetAmount), 0f, 1f);
+                ImGui.ProgressBar(pct, new Vector2(300f * scale, 15f * scale), $"{c.CurrentAmount:N0} / {c.TargetAmount:N0}");
+                if (c.Completed)
+                {
+                    ImGui.SameLine();
+                    if (OrangeSmallButton($"CLAIM REWARD##{c.Id}")) { _engine.ClaimContractReward(c.Id); }
+                }
+            }
+            else
+            {
+                if (OrangeSmallButton($"ACCEPT CONTRACT##{c.Id}")) { _engine.AcceptContract(c.Id); }
+            }
+            ImGui.Unindent(14f * scale);
+            ImGui.Dummy(new Vector2(cardW, 5f * scale));
+            ImGui.EndGroup();
+
+            var pMax = new Vector2(pMin.X + cardW, ImGui.GetItemRectMax().Y);
+            dl.AddRect(pMin, pMax, ImGui.ColorConvertFloat4ToU32(new Vector4(accent.X, accent.Y, accent.Z, 0.40f)), 7f * scale);
+            dl.AddRectFilled(pMin, new Vector2(pMin.X + 4f * scale, pMax.Y), ImGui.ColorConvertFloat4ToU32(accent), 3f * scale);
+            ImGui.Spacing();
+        }
+        ImGui.EndChild();
     }
 
     private void DrawHangarAndMarketTab(GameState s, float scale)

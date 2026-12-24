@@ -3248,16 +3248,79 @@ class GameEngine(private val saveManager: SaveStorage) {
         )
     }
 
-    fun buyAndFitModule(moduleId: String) {
+    fun buyAndFitModule(moduleId: String, targetSlotIndex: Int = -1) {
         updateAndPersist { s ->
             val mod = GameCatalog.moduleById[moduleId] ?: return@updateAndPersist s
             val ship = s.activeShip
             if (mod.requiresBarge && ship.shipClass != ShipClass.MINING_BARGE && ship.shipClass != ShipClass.EXHUMER) {
-                return@updateAndPersist s.copy(logs = appendLog(s.logs, "${mod.name} requires a Mining Barge or Exhumer!", 0xFFEF4444))
+                return@updateAndPersist s.copy(
+                    statusToast = "${mod.name} requires a Mining Barge or Exhumer!",
+                    logs = appendLog(s.logs, "${mod.name} requires a Mining Barge or Exhumer!", 0xFFEF4444)
+                )
             }
             if (s.credits < mod.price) {
-                return@updateAndPersist s.copy(logs = appendLog(s.logs, "Need ${formatCr(mod.price)} to buy ${mod.name}.", 0xFFEF4444))
+                return@updateAndPersist s.copy(
+                    statusToast = "Need ${formatCr(mod.price)} to buy ${mod.name}.",
+                    logs = appendLog(s.logs, "Need ${formatCr(mod.price)} to buy ${mod.name}.", 0xFFEF4444)
+                )
             }
+            val currentFit = (s.shipFittings[ship.id] ?: ship.defaultModules).toMutableList()
+            val ownedMods = s.ownedModuleIds.toMutableList()
+            val slotCount = when (mod.slot) {
+                ModuleSlotType.HIGH -> ship.highSlots
+                ModuleSlotType.MID -> ship.midSlots
+                ModuleSlotType.LOW -> ship.lowSlots
+            }
+            val existingSameSlotIndices = currentFit.mapIndexedNotNull { idx, id ->
+                if (GameCatalog.moduleById[id]?.slot == mod.slot) idx else null
+            }
+            if (targetSlotIndex in currentFit.indices && GameCatalog.moduleById[currentFit[targetSlotIndex]]?.slot == mod.slot) {
+                ownedMods.add(currentFit[targetSlotIndex])
+                currentFit[targetSlotIndex] = moduleId
+            } else if (existingSameSlotIndices.size < slotCount) {
+                currentFit.add(moduleId)
+            } else if (existingSameSlotIndices.isNotEmpty()) {
+                val replaceIdx = existingSameSlotIndices.last()
+                ownedMods.add(currentFit[replaceIdx])
+                currentFit[replaceIdx] = moduleId
+            }
+            s.copy(
+                credits = s.credits - mod.price,
+                ownedModuleIds = ownedMods,
+                shipFittings = s.shipFittings + (ship.id to currentFit),
+                modules = currentFit.mapIndexed { idx, id -> FittedModuleState(idx, id) },
+                statusToast = "Fitted ${mod.name}",
+                logs = appendLog(s.logs, "Fitted ${mod.name} to ${ship.name} (-${formatCr(mod.price)}).", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun buyModuleToVault(moduleId: String) {
+        updateAndPersist { s ->
+            val mod = GameCatalog.moduleById[moduleId] ?: return@updateAndPersist s
+            if (s.credits < mod.price) {
+                return@updateAndPersist s.copy(statusToast = "Need ${formatCr(mod.price)}.")
+            }
+            s.copy(
+                credits = s.credits - mod.price,
+                ownedModuleIds = s.ownedModuleIds + moduleId,
+                statusToast = "Stored ${mod.name} in Module Vault"
+            )
+        }
+    }
+
+    fun fitModuleFromVault(moduleId: String, targetSlotIndex: Int = -1) {
+        updateAndPersist { s ->
+            val mod = GameCatalog.moduleById[moduleId] ?: return@updateAndPersist s
+            val ship = s.activeShip
+            if (mod.requiresBarge && ship.shipClass != ShipClass.MINING_BARGE && ship.shipClass != ShipClass.EXHUMER) {
+                return@updateAndPersist s.copy(statusToast = "${mod.name} requires a Mining Barge or Exhumer!")
+            }
+            val ownedMods = s.ownedModuleIds.toMutableList()
+            val vaultIdx = ownedMods.indexOf(moduleId)
+            if (vaultIdx < 0) return@updateAndPersist s.copy(statusToast = "No ${mod.name} in Vault.")
+            ownedMods.removeAt(vaultIdx)
+
             val currentFit = (s.shipFittings[ship.id] ?: ship.defaultModules).toMutableList()
             val slotCount = when (mod.slot) {
                 ModuleSlotType.HIGH -> ship.highSlots
@@ -3267,19 +3330,54 @@ class GameEngine(private val saveManager: SaveStorage) {
             val existingSameSlotIndices = currentFit.mapIndexedNotNull { idx, id ->
                 if (GameCatalog.moduleById[id]?.slot == mod.slot) idx else null
             }
-            if (existingSameSlotIndices.size < slotCount) {
+            if (targetSlotIndex in currentFit.indices && GameCatalog.moduleById[currentFit[targetSlotIndex]]?.slot == mod.slot) {
+                ownedMods.add(currentFit[targetSlotIndex])
+                currentFit[targetSlotIndex] = moduleId
+            } else if (existingSameSlotIndices.size < slotCount) {
                 currentFit.add(moduleId)
             } else if (existingSameSlotIndices.isNotEmpty()) {
-                // Replace weakest module in that slot type
-                val replaceIdx = existingSameSlotIndices.minByOrNull { GameCatalog.moduleById[currentFit[it]]?.price ?: 0L }
-                    ?: existingSameSlotIndices.first()
+                val replaceIdx = existingSameSlotIndices.last()
+                ownedMods.add(currentFit[replaceIdx])
                 currentFit[replaceIdx] = moduleId
             }
             s.copy(
-                credits = s.credits - mod.price,
+                ownedModuleIds = ownedMods,
                 shipFittings = s.shipFittings + (ship.id to currentFit),
                 modules = currentFit.mapIndexed { idx, id -> FittedModuleState(idx, id) },
-                logs = appendLog(s.logs, "Fitted ${mod.name} to ${ship.name} (-${formatCr(mod.price)}).", 0xFF22C55E)
+                statusToast = "Fitted ${mod.name} from Vault"
+            )
+        }
+    }
+
+    fun unfitModule(slotIndex: Int) {
+        updateAndPersist { s ->
+            val ship = s.activeShip
+            val currentFit = (s.shipFittings[ship.id] ?: ship.defaultModules).toMutableList()
+            if (slotIndex !in currentFit.indices) return@updateAndPersist s
+            val removedId = currentFit.removeAt(slotIndex)
+            val name = GameCatalog.moduleById[removedId]?.name ?: removedId
+            s.copy(
+                ownedModuleIds = s.ownedModuleIds + removedId,
+                shipFittings = s.shipFittings + (ship.id to currentFit),
+                modules = currentFit.mapIndexed { idx, id -> FittedModuleState(idx, id) },
+                statusToast = "Moved $name to Module Vault"
+            )
+        }
+    }
+
+    fun sellVaultModule(moduleId: String) {
+        updateAndPersist { s ->
+            val mod = GameCatalog.moduleById[moduleId] ?: return@updateAndPersist s
+            val ownedMods = s.ownedModuleIds.toMutableList()
+            val idx = ownedMods.indexOf(moduleId)
+            if (idx < 0) return@updateAndPersist s
+            ownedMods.removeAt(idx)
+            val payout = maxOf(1_000L, (mod.price * 0.70).toLong())
+            s.copy(
+                credits = s.credits + payout,
+                ownedModuleIds = ownedMods,
+                statusToast = "Sold ${mod.name} for ${formatCr(payout)}",
+                logs = appendLog(s.logs, "Sold stored module ${mod.name} from Vault (+${formatCr(payout)}).", 0xFF22C55E)
             )
         }
     }
