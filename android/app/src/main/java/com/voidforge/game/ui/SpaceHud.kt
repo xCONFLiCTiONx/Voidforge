@@ -707,7 +707,7 @@ fun SpaceHud(
                                             Modifier.weight(1f)
                                         ) { engine.toggleLockEntity(sel.id) }
 
-                                        HudActionSmall("ORBIT ${state.settings.orbitRangeKm.toInt()}km", XColors.RaisedDark, XColors.TextPrimary, Modifier.weight(1.1f)) {
+                                        HudActionSmall("ORBIT", XColors.RaisedDark, XColors.TextPrimary, Modifier.weight(1.1f)) {
                                             engine.setFlightMode(FlightMode.ORBIT)
                                         }
                                         HudActionSmall("-", XColors.RaisedDark, XColors.TextMuted, Modifier.width(22.dp)) {
