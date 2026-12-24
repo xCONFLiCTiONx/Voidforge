@@ -610,10 +610,10 @@ public sealed class SpaceRenderer : IDisposable
             }
         }
 
-        // Conformal Hexagonal Power-Grid Shield Skin (wraps the ship cleanly at 45% opacity)
+        // Conformal Hexagonal Power-Grid Shield Skin (wraps the ship cleanly at 10% opacity)
         if (s.Shield > 1f)
         {
-            var shColor = new Vector4(0.30f, 0.76f, 1.0f, 0.45f);
+            var shColor = new Vector4(0.30f, 0.76f, 1.0f, 0.10f);
             var shModel = Matrix4.CreateScale(1.028f) * model;
             DrawFx(_shipMeshes[shape], shModel, shColor, 0f, additive: false);
         }

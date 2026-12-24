@@ -677,7 +677,7 @@ class SpaceGLRenderer(
                 scaleX = shipScale * 1.028f, scaleY = shipScale * 1.028f, scaleZ = shipScale * 1.028f,
                 rotY = renderShipYaw, rotZ = renderShipRoll,
                 r = 0.30f, g = 0.76f, b = 1.00f,
-                alpha = 0.45f,
+                alpha = 0.10f,
                 mode = 7,
                 timeSec = timeSec,
                 eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
