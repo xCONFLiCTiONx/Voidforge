@@ -3301,7 +3301,7 @@ public sealed class GameHud
 
         // 2. Centered Glassmorphic Login Card
         float cardW = Math.Clamp(520f * scale, 420f, width - 40f);
-        float cardH = Math.Clamp((_loginShowCloudSync ? 560f : 475f) * scale, 400f, height - 40f);
+        float cardH = Math.Clamp((_loginShowCloudSync ? 620f : 535f) * scale, 440f, height - 40f);
         var cardPos = new Vector2((width - cardW) * 0.5f, (height - cardH) * 0.5f);
 
         ImGui.SetNextWindowPos(cardPos, ImGuiCond.Always);
@@ -3482,8 +3482,8 @@ public sealed class GameHud
             UiTextDisabled($"Status: {s.SyncStatusText}  •  Profile: {s.Settings.SyncProfileId}");
         }
 
-        // Footer
-        ImGui.SetCursorPosY(cardH - 42f * scale);
+        // Footer (never overlap content above)
+        ImGui.SetCursorPosY(Math.Max(ImGui.GetCursorPosY() + 10f * scale, cardH - 44f * scale));
         UiTextDisabled($"Active Profile: {s.Settings.SyncProfileId}");
         ImGui.SameLine(cardW - 148f * scale);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 8f * scale);
