@@ -306,10 +306,7 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
             subtitle = "${state.currentSystem.name} (${formatSec(state.currentSystem.security)}) • Market $marketPct%",
             credits = state.credits,
             icon = Icons.Rounded.HomeWork,
-            onClose = {
-                if (state.flightMode == FlightMode.DOCKED) engine.undock()
-                else engine.setOverlay(ActiveOverlay.NONE)
-            }
+            onClose = { engine.setOverlay(ActiveOverlay.NONE) }
         )
         Box(
             modifier = Modifier

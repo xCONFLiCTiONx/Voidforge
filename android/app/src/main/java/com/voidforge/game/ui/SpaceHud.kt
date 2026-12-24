@@ -541,30 +541,47 @@ fun SpaceHud(
                     border = if (scanning) XColors.Cyan else XColors.Cyan.copy(alpha = 0.72f)
                 ) { engine.triggerSystemScan() }
 
-                val atCitadel = state.currentSiteId.startsWith("station_")
-                val disrupted = !state.isInCitadelTether && (state.warpScrambleStrength > state.playerWarpStability() || state.inWarpBubble)
-                val dockBg = when {
-                    disrupted -> XColors.RedTint
-                    atCitadel -> XColors.GreenTint
-                    else -> XColors.CyanTint
+                if (state.flightMode == FlightMode.DOCKED) {
+                    HudIconPillButton(
+                        icon = Icons.Rounded.HomeWork,
+                        text = "STATION",
+                        bg = XColors.OrangeTint.copy(alpha = 0.92f),
+                        fg = XColors.OrangeBright,
+                        border = XColors.Orange
+                    ) { engine.setOverlay(ActiveOverlay.STATION) }
+                    HudIconPillButton(
+                        icon = Icons.Rounded.RocketLaunch,
+                        text = "UNDOCK",
+                        bg = XColors.GreenTint.copy(alpha = 0.92f),
+                        fg = XColors.Green,
+                        border = XColors.Green
+                    ) { engine.undock() }
+                } else {
+                    val atCitadel = state.currentSiteId.startsWith("station_")
+                    val disrupted = !state.isInCitadelTether && (state.warpScrambleStrength > state.playerWarpStability() || state.inWarpBubble)
+                    val dockBg = when {
+                        disrupted -> XColors.RedTint
+                        atCitadel -> XColors.GreenTint
+                        else -> XColors.CyanTint
+                    }
+                    val dockFg = when {
+                        disrupted -> XColors.Red
+                        atCitadel -> XColors.Green
+                        else -> XColors.Cyan
+                    }
+                    val dockLabel = when {
+                        disrupted -> "SCRAMBLED"
+                        atCitadel -> "DOCK STARPORT"
+                        else -> "WARP & DOCK"
+                    }
+                    HudIconPillButton(
+                        icon = Icons.Rounded.HomeWork,
+                        text = dockLabel,
+                        bg = dockBg.copy(alpha = 0.92f),
+                        fg = dockFg,
+                        border = dockFg
+                    ) { engine.dockAtCurrentStation() }
                 }
-                val dockFg = when {
-                    disrupted -> XColors.Red
-                    atCitadel -> XColors.Green
-                    else -> XColors.Cyan
-                }
-                val dockLabel = when {
-                    disrupted -> "SCRAMBLED"
-                    atCitadel -> "DOCK STARPORT"
-                    else -> "WARP & DOCK"
-                }
-                HudIconPillButton(
-                    icon = Icons.Rounded.HomeWork,
-                    text = dockLabel,
-                    bg = dockBg.copy(alpha = 0.92f),
-                    fg = dockFg,
-                    border = dockFg
-                ) { engine.dockAtCurrentStation() }
             }
 
             // === RIGHT SIDE: TRANSLUCENT OVERVIEW & WARP PANEL ===

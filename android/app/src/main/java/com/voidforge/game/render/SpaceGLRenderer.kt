@@ -622,17 +622,17 @@ class SpaceGLRenderer(
         // 3. Player Ship (or Dockyard Hangar Interior when Docked!)
         val isDocked = state.flightMode == FlightMode.DOCKED
         if (isDocked) {
-            // Render 3D Station Dockyard Hangar interior around the docked ship
+            // Render 3D Station Dockyard Hangar interior with bright indoor hangar lighting (matType = 4)
             drawPbrMesh(
                 mesh = dockyardHangarMesh,
                 x = renderShipX, y = renderShipY, z = renderShipZ,
                 scaleX = 1.0f, scaleY = 1.0f, scaleZ = 1.0f,
                 rotY = 0f,
-                sunX = 0.28f, sunY = 0.88f, sunZ = 0.38f,
-                nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                sunX = 0.22f, sunY = 0.92f, sunZ = 0.32f,
+                nr = 0.35f, ng = 0.40f, nb = 0.48f,
                 eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-                tintR = 0.62f, tintG = 0.66f, tintB = 0.72f,
-                matType = 3,
+                tintR = 0.82f, tintG = 0.86f, tintB = 0.92f,
+                matType = 4,
                 timeSec = timeSec
             )
         }
@@ -1033,26 +1033,7 @@ class SpaceGLRenderer(
             )
         }
 
-        // 6b2. Conformal Hexagonal Energy Shield Shell around Player Ship Hull
-        val shieldBoosterOn = state.modules.any {
-            it.active && GameCatalog.moduleById[it.moduleId]?.category == ModuleCategory.SHIELD_BOOSTER
-        }
-        if (state.shield > 1f && !isWarping && !isJumping && (shieldBoosterOn || state.shield < state.maxShield * 0.99f)) {
-            val takingHits = state.shield < state.maxShield * 0.98f
-            val shieldAlpha = if (takingHits) (0.34f + 0.15f * sin(timeSec * 8f)) else (0.07f + 0.025f * sin(timeSec * 2.2f))
-            val shieldScale = shipScale * 1.035f
-            drawFxMesh(
-                mesh = shipMesh,
-                x = renderShipX, y = renderShipY, z = renderShipZ,
-                scaleX = shieldScale, scaleY = shieldScale, scaleZ = shieldScale,
-                rotY = renderShipYaw,
-                r = 0.22f, g = 0.86f, b = 1.00f,
-                alpha = shieldAlpha, mode = 5, timeSec = timeSec,
-                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
-            )
-        }
-
-        if (!isWarping && !isJumping) {
+        if (!isDocked && !isWarping && !isJumping) {
             for (e in state.entities) {
                 when (e.type) {
                     EntityType.STARGATE -> {
@@ -1966,11 +1947,11 @@ class SpaceGLRenderer(
                 float envSun = pow(max(dot(R, L), 0.0), mix(42.0, 10.0, rough));
                 envCol += vec3(0.95, 0.86, 0.74) * envSun * 0.42;
 
-                float shipBoost = (uMatType == 0) ? 1.0 : 0.45;
-                vec3 ambient = (vec3(0.045, 0.055, 0.075) + uNebula * 0.16) * shipBoost * (0.78 + 0.22 * N.y);
+                float shipBoost = (uMatType == 4) ? 2.6 : (uMatType == 0 ? 1.0 : 0.45);
+                vec3 ambient = (vec3(0.055, 0.065, 0.085) + uNebula * 0.18) * shipBoost * (0.78 + 0.22 * N.y);
                 vec3 lit = baseCol * kD * (ambient + ndl * vec3(1.05, 0.98, 0.90) + rimFill * mix(uNebula, vec3(0.28, 0.56, 0.92), 0.5));
                 lit += F * D * ndl * vec3(1.05, 0.98, 0.90) * 0.44;
-                lit += F * envCol * (1.0 - rough * 0.65) * (uMatType == 0 ? 0.52 : 0.28);
+                lit += F * envCol * (1.0 - rough * 0.65) * (uMatType == 4 ? 0.65 : (uMatType == 0 ? 0.52 : 0.28));
 
                 // Fine architectural micro-window strips along central Citadel decks (giant sense of scale)
                 float radialR = length(vLocalPos.xz);
