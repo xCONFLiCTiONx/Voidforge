@@ -4039,11 +4039,15 @@ class GameEngine(private val saveManager: SaveStorage) {
     }
 
     fun startNewGame() {
-        updateAndPersist {
-            GameState(
-                lastActiveAtMs = System.currentTimeMillis(),
-                saveUpdatedAtMs = System.currentTimeMillis()
+        updateAndPersist { old ->
+            val now = System.currentTimeMillis()
+            val fresh = GameState(
+                settings = old.settings,
+                gameplayMode = old.gameplayMode,
+                lastActiveAtMs = now,
+                saveUpdatedAtMs = now
             )
+            hydrateShipAndSystem(fresh, warpToBeltOnFreshStart = false)
         }
     }
 

@@ -1478,6 +1478,32 @@ private fun MoonFarmingOverlay(state: GameState, engine: GameEngine) {
             icon = Icons.Rounded.Brightness3,
             onClose = { engine.setOverlay(ActiveOverlay.NONE) }
         )
+        if (state.moonExtractors.isNotEmpty()) {
+            val totalStored = state.moonExtractors.values.sumOf { it.storedUnits }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Stored Across ${state.moonExtractors.size} Extractor(s): ${"%,d".format(totalStored)} units",
+                    color = XColors.TextMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Button(
+                    onClick = { engine.collectAllMoonExtractors() },
+                    enabled = totalStored > 0,
+                    colors = ButtonDefaults.buttonColors(containerColor = XColors.Green, contentColor = XColors.BgDark),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text("COLLECT ALL MOON ORE", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
