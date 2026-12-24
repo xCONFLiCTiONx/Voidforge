@@ -4763,6 +4763,47 @@ public sealed class GameEngine
                 break;
         }
 
+        // Guarantee a clean central landing zone at (0, 0) in asteroid fields so player never lands inside an ore rock
+        for (int i = 0; i < list.Count; i++)
+        {
+            var e = list[i];
+            if (e.Type != EntityType.Asteroid) continue;
+            float minClear = e.Radius + 9.5f;
+            float d = MathF.Sqrt(e.X * e.X + e.Z * e.Z);
+            if (d < minClear)
+            {
+                float nx = d > 0.01f ? e.X / d : MathF.Cos(i * 1.37f);
+                float nz = d > 0.01f ? e.Z / d : MathF.Sin(i * 1.37f);
+                e.X = nx * minClear;
+                e.Z = nz * minClear;
+            }
+        }
+
+        // Guarantee minimum separation between spawned NPC ships so large hulls never overlap
+        for (int pass = 0; pass < 4; pass++)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i].Type != EntityType.PirateRat) continue;
+                for (int j = i + 1; j < list.Count; j++)
+                {
+                    if (list[j].Type != EntityType.PirateRat) continue;
+                    var a = list[i]; var b = list[j];
+                    float minSep = (a.Radius + b.Radius) * 5.2f + 4.0f;
+                    float dx = b.X - a.X, dz = b.Z - a.Z;
+                    float d = MathF.Sqrt(dx * dx + dz * dz);
+                    if (d < minSep)
+                    {
+                        float nx = d > 0.01f ? dx / d : 1f;
+                        float nz = d > 0.01f ? dz / d : 0f;
+                        float push = (minSep - d) * 0.55f;
+                        a.X -= nx * push; a.Z -= nz * push;
+                        b.X += nx * push; b.Z += nz * push;
+                    }
+                }
+            }
+        }
+
         return list;
     }
 

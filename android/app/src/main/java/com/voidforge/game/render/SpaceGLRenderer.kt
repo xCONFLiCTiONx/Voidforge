@@ -685,15 +685,23 @@ class SpaceGLRenderer(
             GLES30.glDepthMask(true)
         }
 
-        // Orbiting combat drones
+        // Orbiting combat drones (orbit radius scales cleanly outside each ship's hull)
         if (!isDocked && state.dronesDeployed && state.activeShip.droneBandwidth > 0 && !isWarping && !isJumping) {
+            val droneOrbitR = when (state.activeShip.hullShapeId) {
+                8 -> 7.2f
+                5 -> 5.4f
+                2 -> 5.2f
+                7 -> 4.5f
+                else -> 3.2f
+            }
             for (d in 0 until state.activeShip.droneBandwidth) {
-                val a = timeSec * 1.9f + d * (2f * PI.toFloat() / state.activeShip.droneBandwidth)
+                val a = timeSec * 1.45f + d * (2f * PI.toFloat() / state.activeShip.droneBandwidth)
+                val r = droneOrbitR + (d % 2) * 0.8f
                 drawPbrMesh(
                     mesh = droneMesh,
-                    x = renderShipX + cos(a) * 2.5f,
-                    y = renderShipY + 0.55f + sin(a * 2f) * 0.22f,
-                    z = renderShipZ + sin(a) * 2.5f,
+                    x = renderShipX + cos(a) * r,
+                    y = renderShipY + 0.85f + sin(a * 2f) * 0.45f,
+                    z = renderShipZ + sin(a) * r,
                     scaleX = 0.44f, scaleY = 0.44f, scaleZ = 0.44f,
                     rotY = -a,
                     sunX = sx, sunY = sy, sunZ = sz,
@@ -746,10 +754,11 @@ class SpaceGLRenderer(
                         val accR = if (isDreadnought) 1.00f else when (livery) { 0 -> 1.00f; 1 -> 1.00f; else -> 0.86f }
                         val accG = if (isDreadnought) 0.28f else when (livery) { 0 -> 0.18f; 1 -> 0.48f; else -> 0.22f }
                         val accB = if (isDreadnought) 0.10f else when (livery) { 0 -> 0.20f; 1 -> 0.10f; else -> 0.92f }
+                        val pScale = if (isDreadnought) e.radius * 0.55f else e.radius * 0.72f
                         drawPbrMesh(
                             mesh = pMesh,
                             x = e.x, y = e.y, z = e.z,
-                            scaleX = e.radius, scaleY = e.radius, scaleZ = e.radius,
+                            scaleX = pScale, scaleY = pScale, scaleZ = pScale,
                             rotY = yaw,
                             sunX = sx, sunY = sy, sunZ = sz,
                             nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,

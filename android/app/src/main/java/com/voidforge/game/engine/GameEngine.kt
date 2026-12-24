@@ -3951,6 +3951,39 @@ class GameEngine(private val saveManager: SaveStorage) {
                 }
             }
         }
+        // Guarantee a clean central landing zone at (0, 0) in asteroid fields so player never lands inside an ore rock!
+        for (i in list.indices) {
+            val e = list[i]
+            if (e.type != EntityType.ASTEROID) continue
+            val minClear = e.radius + 9.5f
+            val d = hypot(e.x, e.z)
+            if (d < minClear) {
+                val nx = if (d > 0.01f) e.x / d else cos(i * 1.37f)
+                val nz = if (d > 0.01f) e.z / d else sin(i * 1.37f)
+                list[i] = e.copy(x = nx * minClear, z = nz * minClear)
+            }
+        }
+
+        // Guarantee minimum separation between spawned NPC ships so large hulls never overlap!
+        for (pass in 0 until 4) {
+            for (i in list.indices) {
+                if (list[i].type != EntityType.PIRATE_RAT) continue
+                for (j in i + 1 until list.size) {
+                    if (list[j].type != EntityType.PIRATE_RAT) continue
+                    val a = list[i]; val b = list[j]
+                    val minSep = (a.radius + b.radius) * 5.2f + 4.0f
+                    val dx = b.x - a.x; val dz = b.z - a.z
+                    val d = hypot(dx, dz)
+                    if (d < minSep) {
+                        val nx = if (d > 0.01f) dx / d else 1f
+                        val nz = if (d > 0.01f) dz / d else 0f
+                        val push = (minSep - d) * 0.55f
+                        list[i] = a.copy(x = a.x - nx * push, z = a.z - nz * push)
+                        list[j] = b.copy(x = b.x + nx * push, z = b.z + nz * push)
+                    }
+                }
+            }
+        }
         return list
     }
 

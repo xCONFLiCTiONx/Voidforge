@@ -595,14 +595,22 @@ public sealed class SpaceRenderer : IDisposable
                        * model;
         DrawFx(_thrusterMesh, plumeModel, new Vector4(1.0f, 0.58f, 0.16f, 0.75f), 3f, additive: true);
 
-        // Deployed Drones orbiting player ship (stowed during warp/jump)
+        // Deployed Drones orbiting player ship (orbit radius scales cleanly outside each ship's hull)
         if (s.DronesDeployed && s.ActiveShip.DroneBandwidth > 0 && s.FlightMode is not (FlightMode.Warping or FlightMode.Jumping))
         {
             int count = s.ActiveShip.DroneBandwidth;
+            float baseR = shape switch
+            {
+                8 => 7.2f,
+                5 => 5.4f,
+                2 => 5.2f,
+                7 => 4.5f,
+                _ => 3.4f
+            };
             for (int i = 0; i < count; i++)
             {
                 float a = _time * 1.35f + (i / (float)count) * MathF.PI * 2f;
-                float r = 3.6f + (i % 2) * 0.9f;
+                float r = baseR + (i % 2) * 0.9f;
                 var dPos = new Vector3(s.ShipX + MathF.Cos(a) * r, s.ShipY + MathF.Sin(a * 1.6f) * 0.9f, s.ShipZ + MathF.Sin(a) * r);
                 var dModel = Matrix4.CreateScale(0.55f) * Matrix4.CreateRotationY(-a) * Matrix4.CreateTranslation(dPos);
                 DrawPbr(_droneMesh, dModel, new Vector3(0.62f, 0.68f, 0.75f), new Vector3(0.24f, 0.85f, 1.0f),

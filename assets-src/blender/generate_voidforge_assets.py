@@ -429,206 +429,172 @@ def bm_add_sensor_mast(bm, x, y, z, height=0.45):
 
 
 def build_ship_0_corvette():
-    """Drifter Mk I — sleek sculpted twin-boom utility corvette."""
+    """Drifter Mk I — crisp hard-surface beveled utility corvette (Aegis design language)."""
     bm = bmesh.new()
-    bm_add_loft(bm, [
-        (-1.55, 0.44, 0.28, 0.0, 0.90),
-        (-0.80, 0.64, 0.38, 0.02, 0.86),
-        ( 0.20, 0.54, 0.32, 0.00, 0.84),
-        ( 1.25, 0.26, 0.18, -0.04, 0.80),
-        ( 1.92, 0.05, 0.05, -0.06, 0.95),
-    ], segs=28, mat=MAT_PRIMARY)
-    bm_add_sculpted_pod(bm, 0, 0.24, -0.35, 0.24, 0.14, 1.55, mat=MAT_DARK)
-    bm_add_sphere(bm, (0, 0.22, 0.58), (0.25, 0.17, 0.52), segs=20, rings=12, mat=MAT_EMISSIVE)
-    bm_add_turret(bm, 0, 0.35, -0.25, scale=0.85, barrels=2)
-    bm_add_sensor_mast(bm, 0, 0.30, -1.00, height=0.38)
+    hull = [(-0.78, -1.55), (0.78, -1.55), (1.05, -0.45), (0.58, 0.95), (0.18, 1.85), (-0.18, 1.85), (-0.58, 0.95), (-1.05, -0.45)]
+    bm_add_hull_prism(bm, hull, -0.26, 0.24, bevel=0.05, mat=MAT_PRIMARY, taper_top=0.86)
+    deck = [(-0.48, -1.35), (0.48, -1.35), (0.55, -0.20), (0.28, 0.75), (-0.28, 0.75), (-0.55, -0.20)]
+    bm_add_hull_prism(bm, deck, 0.18, 0.44, bevel=0.04, mat=MAT_DARK, taper_top=0.84)
+    bm_add_box(bm, (0, 0.34, 0.68), (0.46, 0.10, 0.16), mat=MAT_EMISSIVE)
+    bm_add_capital_turret(bm, 0, 0.42, -0.25, scale=0.65, barrels=2)
+    bm_add_sensor_mast(bm, 0, 0.42, -1.05, height=0.40)
     for s in (-1, 1):
-        bm_add_wing(bm, s, 0.15, 1.65, 0.35, -1.15, -0.38, -1.35, 0.0, -0.06, thick=0.14, mat=MAT_PRIMARY)
-        bm_add_sculpted_pod(bm, s * 0.92, -0.02, -0.18, 0.13, 0.11, 1.68, mat=MAT_DARK)
-        bm_add_cylinder(bm, (s * 0.92, -0.02, 0.72), 0.06, 0.035, 0.46, segs=12, mat=MAT_PRIMARY)
-        bm_add_sculpted_pod(bm, s * 1.54, -0.06, -0.84, 0.06, 0.18, 0.82, mat=MAT_DARK)
-        bm_add_sculpted_pod(bm, s * 0.92, 0.07, 0.15, 0.04, 0.03, 0.65, mat=MAT_EMISSIVE)
-        bm_add_engine_pod(bm, s * 0.36, 0.0, -1.38, radius=0.23, length=0.72)
+        bm_add_wing(bm, s, 0.35, 1.68, 0.20, -1.25, -0.48, -1.45, 0.0, -0.06, thick=0.14, mat=MAT_PRIMARY)
+        bm_add_box(bm, (s * 1.02, 0.04, -0.25), (0.22, 0.16, 1.35), mat=MAT_DARK, bevel=0.03)
+        bm_add_box(bm, (s * 1.02, 0.12, 0.10), (0.06, 0.04, 0.65), mat=MAT_EMISSIVE)
+        bm_add_engine_pod(bm, s * 0.42, 0.0, -1.55, radius=0.22, length=0.62)
     return bm
 
 
 def build_ship_1_mining_frigate():
-    """Prospector / Harvester Mk II — sculpted aerodynamic twin-prong mining frigate."""
+    """Prospector / Harvester Mk II — hard-surface beveled twin-mandible mining frigate."""
     bm = bmesh.new()
-    bm_add_loft(bm, [
-        (-1.55, 0.62, 0.38, 0.0, 0.80),
-        (-0.55, 0.78, 0.48, 0.02, 0.76),
-        ( 0.45, 0.68, 0.40, 0.00, 0.78),
-        ( 1.05, 0.36, 0.24, -0.04, 0.82),
-    ], segs=26, mat=MAT_PRIMARY)
-    bm_add_sculpted_pod(bm, 0, 0.38, -0.45, 0.42, 0.20, 1.45, mat=MAT_DARK)
-    bm_add_sphere(bm, (0, 0.36, 0.45), (0.30, 0.18, 0.38), segs=18, rings=10, mat=MAT_EMISSIVE)
-    bm_add_sensor_mast(bm, 0.20, 0.48, -0.10, height=0.38)
+    hull = [(-0.92, -1.55), (0.92, -1.55), (1.08, -0.35), (0.88, 0.65), (-0.88, 0.65), (-1.08, -0.35)]
+    bm_add_hull_prism(bm, hull, -0.38, 0.34, bevel=0.06, mat=MAT_PRIMARY, taper_top=0.88)
+    bridge = [(-0.56, -1.20), (0.56, -1.20), (0.48, 0.45), (-0.48, 0.45)]
+    bm_add_hull_prism(bm, bridge, 0.28, 0.68, bevel=0.04, mat=MAT_DARK, taper_top=0.84)
+    bm_add_box(bm, (0, 0.54, 0.44), (0.68, 0.12, 0.14), mat=MAT_EMISSIVE)
+    bm_add_sensor_mast(bm, 0.28, 0.66, -0.45, height=0.42)
     for s in (-1, 1):
-        bm_add_sculpted_pod(bm, s * 0.62, -0.04, 1.05, 0.20, 0.22, 1.85, mat=MAT_PRIMARY)
-        bm_add_cylinder(bm, (s * 0.62, -0.04, 2.02), 0.11, 0.06, 0.32, segs=14, mat=MAT_EMISSIVE)
-        bm_add_cylinder(bm, (s * 0.76, -0.04, -0.35), 0.27, 0.27, 1.42, segs=18, mat=MAT_DARK)
-        bm_add_sculpted_pod(bm, s * 0.96, 0.04, -0.35, 0.04, 0.05, 1.05, mat=MAT_EMISSIVE)
-        bm_add_engine_pod(bm, s * 0.46, 0.0, -1.48, radius=0.28, length=0.78)
+        # Twin armored forward mining mandibles
+        arm = [(s * 0.42, 0.35), (s * 0.88, 0.35), (s * 0.82, 1.95), (s * 0.50, 1.95)]
+        if s < 0: arm = list(reversed(arm))
+        bm_add_hull_prism(bm, arm, -0.22, 0.22, bevel=0.04, mat=MAT_PRIMARY, taper_top=0.88)
+        bm_add_cylinder(bm, (s * 0.66, 0.0, 2.08), 0.12, 0.07, 0.30, segs=12, mat=MAT_EMISSIVE)
+        bm_add_box(bm, (s * 1.02, 0.0, -0.45), (0.28, 0.36, 1.35), mat=MAT_DARK, bevel=0.04)
+        bm_add_box(bm, (s * 1.15, 0.04, -0.45), (0.06, 0.08, 0.95), mat=MAT_EMISSIVE)
+        bm_add_engine_pod(bm, s * 0.52, 0.0, -1.58, radius=0.28, length=0.72)
     return bm
 
 
 def build_ship_2_mining_barge():
-    """Excavator / Vanguard / Sovereign Bore — MASSIVE industrial mining juggernaut."""
+    """Excavator / Vanguard / Sovereign Bore — MASSIVE hard-surface industrial mining juggernaut."""
     bm = bmesh.new()
-    # Huge sculpted central refinery hull (6.5 units long)
-    bm_add_loft(bm, [
-        (-3.20, 1.25, 0.72, 0.08, 0.76),
-        (-1.60, 1.55, 0.88, 0.14, 0.74),
-        ( 0.60, 1.42, 0.78, 0.10, 0.74),
-        ( 2.20, 0.96, 0.56, 0.04, 0.78),
-        ( 3.10, 0.42, 0.30, 0.00, 0.86),
-    ], segs=28, mat=MAT_PRIMARY)
-    # Towering rear industrial bridge & refinery superstructure
-    bm_add_sculpted_pod(bm, 0, 0.88, -1.55, 0.78, 0.42, 2.20, segs=22, mat=MAT_DARK)
-    bm_add_sculpted_pod(bm, 0, 1.28, -1.85, 0.50, 0.28, 1.20, segs=20, mat=MAT_PRIMARY)
-    bm_add_sphere(bm, (0, 1.32, -1.32), (0.42, 0.14, 0.24), segs=18, rings=10, mat=MAT_EMISSIVE)
-    bm_add_sensor_mast(bm, -0.34, 1.52, -2.05, height=0.72)
-    bm_add_sensor_mast(bm,  0.34, 1.52, -2.05, height=0.58)
-    # Massive central ore crusher drum
-    bm_add_cylinder(bm, (0, 0.72, 0.55), 0.58, 0.58, 1.75, segs=20, mat=MAT_DARK)
-    bm_add_sculpted_pod(bm, 0, 1.32, 0.55, 0.14, 0.08, 1.45, segs=12, mat=MAT_EMISSIVE)
+    core = [(-1.55, -3.10), (1.55, -3.10), (1.85, -0.80), (1.45, 1.80), (0.85, 2.95), (-0.85, 2.95), (-1.45, 1.80), (-1.85, -0.80)]
+    bm_add_hull_prism(bm, core, -0.62, 0.58, bevel=0.08, mat=MAT_PRIMARY, taper_top=0.88)
+    deck = [(-1.05, -2.75), (1.05, -2.75), (1.15, -0.60), (0.78, 1.25), (-0.78, 1.25), (-1.15, -0.60)]
+    bm_add_hull_prism(bm, deck, 0.50, 1.15, bevel=0.06, mat=MAT_DARK, taper_top=0.84)
+    bridge = [(-1.10, -2.45), (1.10, -2.45), (0.95, -1.45), (-0.95, -1.45)]
+    bm_add_hull_prism(bm, bridge, 1.08, 1.62, bevel=0.05, mat=MAT_PRIMARY, taper_top=0.86)
+    bm_add_box(bm, (0, 1.42, -1.46), (1.45, 0.14, 0.16), mat=MAT_EMISSIVE)
+    bm_add_sensor_mast(bm, -0.55, 1.60, -1.95, height=0.75)
+    bm_add_sensor_mast(bm,  0.55, 1.60, -1.95, height=0.60)
+    bm_add_cylinder(bm, (0, 0.92, 0.45), 0.54, 0.54, 1.65, segs=16, mat=MAT_DARK)
     for s in (-1, 1):
-        # Swept heavy structural wing-bridges to massive outer mining pontoons
-        bm_add_wing(bm, s, 0.45, 2.35, 2.15, -2.35, 2.45, -2.55, 0.04, 0.0, thick=0.38, mat=MAT_DARK)
-        bm_add_sculpted_pod(bm, s * 2.10, 0.0, 0.25, 0.62, 0.62, 5.60, segs=22, mat=MAT_PRIMARY)
+        bm_add_wing(bm, s, 0.85, 2.45, 1.95, -2.25, 2.25, -2.45, 0.02, 0.0, thick=0.42, mat=MAT_DARK)
+        pontoon = [(s * 1.65, -2.55), (s * 2.55, -2.55), (s * 2.65, 2.55), (s * 1.75, 2.85)]
+        if s < 0: pontoon = list(reversed(pontoon))
+        bm_add_hull_prism(bm, pontoon, -0.48, 0.48, bevel=0.06, mat=MAT_PRIMARY, taper_top=0.88)
         # Dual forward plasma-bore mining arms per side (4 total!)
-        bm_add_cylinder(bm, (s * 2.10,  0.22, 3.25), 0.26, 0.14, 0.85, segs=16, mat=MAT_DARK)
-        bm_add_cylinder(bm, (s * 2.10,  0.22, 3.72), 0.15, 0.08, 0.28, segs=14, mat=MAT_EMISSIVE)
-        bm_add_cylinder(bm, (s * 2.10, -0.22, 3.15), 0.22, 0.12, 0.75, segs=16, mat=MAT_DARK)
-        bm_add_cylinder(bm, (s * 2.10, -0.22, 3.58), 0.13, 0.07, 0.24, segs=14, mat=MAT_EMISSIVE)
-        # Huge outer pressurized ore silos with glowing fill gauges
-        bm_add_cylinder(bm, (s * 2.65, 0.0, -0.55), 0.46, 0.46, 3.10, segs=20, mat=MAT_DARK)
-        bm_add_sculpted_pod(bm, s * 2.65, 0.42, -0.55, 0.08, 0.08, 2.40, segs=12, mat=MAT_EMISSIVE)
-        # Defense drone bay turrets
-        bm_add_turret(bm, s * 2.10, 0.60, -0.60, scale=1.25, barrels=2)
-        # Heavy 5-engine industrial drive bank
-        bm_add_engine_pod(bm, s * 1.95, 0.0, -2.95, radius=0.46, length=1.15)
-        bm_add_engine_pod(bm, s * 0.95, 0.0, -3.25, radius=0.50, length=1.20)
-    bm_add_engine_pod(bm, 0.0, 0.04, -3.35, radius=0.56, length=1.25)
+        bm_add_cylinder(bm, (s * 2.15,  0.20, 3.15), 0.24, 0.14, 0.85, segs=12, mat=MAT_DARK)
+        bm_add_cylinder(bm, (s * 2.15,  0.20, 3.62), 0.14, 0.08, 0.26, segs=10, mat=MAT_EMISSIVE)
+        bm_add_cylinder(bm, (s * 2.15, -0.20, 3.05), 0.20, 0.12, 0.75, segs=12, mat=MAT_DARK)
+        bm_add_cylinder(bm, (s * 2.15, -0.20, 3.48), 0.12, 0.07, 0.22, segs=10, mat=MAT_EMISSIVE)
+        bm_add_box(bm, (s * 2.68, 0.06, -0.45), (0.14, 0.16, 2.65), mat=MAT_EMISSIVE)
+        bm_add_capital_turret(bm, s * 2.10, 0.48, -0.65, scale=1.05, barrels=2)
+        bm_add_engine_pod(bm, s * 2.05, 0.0, -2.75, radius=0.44, length=1.05)
+        bm_add_engine_pod(bm, s * 0.95, 0.0, -3.15, radius=0.48, length=1.10)
+    bm_add_engine_pod(bm, 0.0, 0.02, -3.22, radius=0.54, length=1.15)
     return bm
 
 
 def build_ship_3_combat_frigate():
-    """Viper / Talon — razor-sharp sculpted delta-wing combat interceptor."""
+    """Viper / Talon — razor-sharp hard-surface stealth delta-wing interceptor."""
     bm = bmesh.new()
-    bm_add_loft(bm, [
-        (-1.68, 0.50, 0.28, 0.0, 0.84),
-        (-0.70, 0.68, 0.38, 0.02, 0.80),
-        ( 0.50, 0.44, 0.26, -0.02, 0.78),
-        ( 1.65, 0.16, 0.12, -0.06, 0.76),
-        ( 2.32, 0.04, 0.04, -0.08, 0.94),
-    ], segs=28, mat=MAT_PRIMARY)
-    bm_add_sphere(bm, (0, 0.28, 0.55), (0.22, 0.15, 0.52), segs=20, rings=12, mat=MAT_EMISSIVE)
-    bm_add_sculpted_pod(bm, 0, 0.36, -0.82, 0.07, 0.26, 1.25, mat=MAT_DARK)
-    bm_add_turret(bm, 0, 0.35, -0.15, scale=0.95, barrels=2)
+    hull = [(-0.85, -1.65), (0.85, -1.65), (1.12, -0.35), (0.55, 1.25), (0.12, 2.35), (-0.12, 2.35), (-0.55, 1.25), (-1.12, -0.35)]
+    bm_add_hull_prism(bm, hull, -0.24, 0.28, bevel=0.05, mat=MAT_PRIMARY, taper_top=0.82)
+    spine = [(-0.42, -1.45), (0.42, -1.45), (0.36, 0.75), (-0.36, 0.75)]
+    bm_add_hull_prism(bm, spine, 0.22, 0.48, bevel=0.04, mat=MAT_DARK, taper_top=0.80)
+    bm_add_box(bm, (0, 0.36, 0.68), (0.42, 0.10, 0.22), mat=MAT_EMISSIVE)
+    bm_add_capital_turret(bm, 0, 0.46, -0.35, scale=0.72, barrels=2)
     for s in (-1, 1):
-        bm_add_wing(bm, s, 0.15, 2.02, 0.24, -1.18, -0.68, -1.62, 0.0, -0.14, thick=0.14, mat=MAT_PRIMARY)
-        bm_add_sculpted_pod(bm, s * 1.94, -0.08, -1.18, 0.06, 0.18, 0.82, mat=MAT_DARK)
-        bm_add_cylinder(bm, (s * 0.85, -0.06, 0.40), 0.12, 0.07, 1.80, segs=14, mat=MAT_DARK)
-        bm_add_sculpted_pod(bm, s * 1.22, 0.03, -0.78, 0.28, 0.03, 0.10, mat=MAT_EMISSIVE)
-        bm_add_engine_pod(bm, s * 0.38, 0.0, -1.68, radius=0.24, length=0.78)
+        bm_add_wing(bm, s, 0.35, 2.10, 0.25, -1.25, -0.72, -1.65, 0.0, -0.14, thick=0.14, mat=MAT_PRIMARY)
+        bm_add_cylinder(bm, (s * 0.88, -0.04, 0.45), 0.11, 0.06, 1.75, segs=10, mat=MAT_DARK)
+        bm_add_box(bm, (s * 1.25, 0.04, -0.82), (0.55, 0.06, 0.10), mat=MAT_EMISSIVE)
+        bm_add_engine_pod(bm, s * 0.42, 0.0, -1.68, radius=0.24, length=0.72)
     return bm
 
 
 def build_ship_4_cruiser():
-    """Corsair / Bastion — sleek sculpted wedge warship."""
+    """Corsair / Bastion — crisp hard-surface angular heavy cruiser."""
     bm = bmesh.new()
-    bm_add_loft(bm, [
-        (-2.35, 0.96, 0.52, 0.0, 0.80),
-        (-1.10, 1.24, 0.64, 0.02, 0.78),
-        ( 0.45, 0.98, 0.52, -0.02, 0.76),
-        ( 1.85, 0.54, 0.32, -0.06, 0.74),
-        ( 2.82, 0.12, 0.10, -0.10, 0.86),
-    ], segs=28, mat=MAT_PRIMARY)
-    bm_add_sculpted_pod(bm, 0, 0.50, -0.58, 0.56, 0.22, 2.45, mat=MAT_DARK)
-    bm_add_sculpted_pod(bm, 0, 0.78, -1.18, 0.36, 0.24, 1.05, mat=MAT_PRIMARY)
-    bm_add_sphere(bm, (0, 0.82, -0.76), (0.28, 0.10, 0.18), segs=16, rings=8, mat=MAT_EMISSIVE)
-    bm_add_sensor_mast(bm, 0, 0.96, -1.32, height=0.55)
-    bm_add_turret(bm, 0, 0.68, 0.35, scale=1.25, barrels=2)
-    bm_add_turret(bm, 0, 0.54, 1.25, scale=1.10, barrels=2)
+    hull = [(-1.45, -2.45), (1.45, -2.45), (1.85, -0.85), (1.25, 1.25), (0.42, 2.85), (-0.42, 2.85), (-1.25, 1.25), (-1.85, -0.85)]
+    bm_add_hull_prism(bm, hull, -0.44, 0.42, bevel=0.06, mat=MAT_PRIMARY, taper_top=0.86)
+    deck = [(-0.92, -2.15), (0.92, -2.15), (1.05, -0.45), (0.58, 1.25), (-0.58, 1.25), (-1.05, -0.45)]
+    bm_add_hull_prism(bm, deck, 0.36, 0.82, bevel=0.05, mat=MAT_DARK, taper_top=0.84)
+    bridge = [(-0.88, -1.95), (0.88, -1.95), (0.75, -1.15), (-0.75, -1.15)]
+    bm_add_hull_prism(bm, bridge, 0.76, 1.22, bevel=0.04, mat=MAT_PRIMARY, taper_top=0.86)
+    bm_add_box(bm, (0, 1.04, -1.15), (1.15, 0.12, 0.14), mat=MAT_EMISSIVE)
+    bm_add_sensor_mast(bm, 0, 1.20, -1.55, height=0.58)
+    bm_add_capital_turret(bm, 0, 0.80, 0.35, scale=1.05, barrels=2)
+    bm_add_capital_turret(bm, 0, 0.42, 1.75, scale=0.95, barrels=2)
     for s in (-1, 1):
-        bm_add_wing(bm, s, 0.25, 2.35, 0.40, -1.60, -0.78, -2.02, 0.02, -0.10, thick=0.22, mat=MAT_PRIMARY)
-        bm_add_sculpted_pod(bm, s * 1.15, 0.14, 0.45, 0.22, 0.15, 1.75, mat=MAT_DARK)
-        bm_add_sculpted_pod(bm, s * 1.15, 0.26, 0.45, 0.05, 0.03, 1.25, mat=MAT_EMISSIVE)
-        bm_add_engine_pod(bm, s * 0.58, 0.0, -2.35, radius=0.32, length=0.92)
-    bm_add_engine_pod(bm, 0.0, -0.04, -2.42, radius=0.36, length=0.96)
+        bm_add_wing(bm, s, 0.55, 2.55, 0.35, -1.75, -0.85, -2.15, 0.0, -0.10, thick=0.22, mat=MAT_PRIMARY)
+        bm_add_box(bm, (s * 1.45, 0.12, 0.15), (0.38, 0.24, 1.75), mat=MAT_DARK, bevel=0.04)
+        bm_add_box(bm, (s * 1.62, 0.14, 0.15), (0.08, 0.08, 1.30), mat=MAT_EMISSIVE)
+        bm_add_engine_pod(bm, s * 0.68, 0.0, -2.48, radius=0.34, length=0.88)
+    bm_add_engine_pod(bm, 0.0, -0.02, -2.55, radius=0.38, length=0.92)
     return bm
 
 
 def build_ship_5_battleship():
-    """Colossus — monumental sculpted flagship battleship."""
+    """Colossus — monumental hard-surface battleship (sister class to Aegis Sovereign)."""
     bm = bmesh.new()
-    bm_add_loft(bm, [
-        (-3.20, 1.34, 0.74, 0.0, 0.78),
-        (-1.60, 1.70, 0.90, 0.04, 0.76),
-        ( 0.45, 1.48, 0.78, 0.00, 0.74),
-        ( 2.20, 0.90, 0.52, -0.06, 0.74),
-        ( 3.55, 0.20, 0.18, -0.12, 0.84),
-    ], segs=30, mat=MAT_PRIMARY)
-    bm_add_sculpted_pod(bm, 0, 0.74, -0.88, 0.78, 0.32, 3.30, mat=MAT_DARK)
-    bm_add_sculpted_pod(bm, 0, 1.12, -1.48, 0.52, 0.32, 1.55, mat=MAT_PRIMARY)
-    bm_add_sphere(bm, (0, 1.18, -0.82), (0.40, 0.12, 0.22), segs=18, rings=10, mat=MAT_EMISSIVE)
-    bm_add_sensor_mast(bm, -0.25, 1.36, -1.68, height=0.68)
-    bm_add_sensor_mast(bm,  0.25, 1.36, -1.68, height=0.52)
-    for z_t in (0.45, 1.35, 2.20):
-        bm_add_turret(bm, 0, 0.76 if z_t < 1.0 else 0.66, z_t, scale=1.55, barrels=2)
+    hull = [(-2.15, -3.55), (2.15, -3.55), (2.75, -1.35), (1.85, 1.45), (0.72, 3.85), (-0.72, 3.85), (-1.85, 1.45), (-2.75, -1.35)]
+    bm_add_hull_prism(bm, hull, -0.58, 0.54, bevel=0.07, mat=MAT_PRIMARY, taper_top=0.88)
+    deck1 = [(-1.35, -3.15), (1.35, -3.15), (1.55, -0.85), (0.95, 1.55), (-0.95, 1.55), (-1.55, -0.85)]
+    bm_add_hull_prism(bm, deck1, 0.48, 1.08, bevel=0.06, mat=MAT_DARK, taper_top=0.84)
+    bridge = [(-1.25, -2.85), (1.25, -2.85), (1.10, -1.85), (-1.10, -1.85)]
+    bm_add_hull_prism(bm, bridge, 1.00, 1.58, bevel=0.05, mat=MAT_PRIMARY, taper_top=0.86)
+    bm_add_box(bm, (0, 1.38, -1.85), (1.75, 0.14, 0.16), mat=MAT_EMISSIVE)
+    bm_add_sensor_mast(bm, -0.65, 1.56, -2.35, height=0.72)
+    bm_add_sensor_mast(bm,  0.65, 1.56, -2.35, height=0.60)
+    bm_add_capital_turret(bm, 0, 1.04, 0.55, scale=1.35, barrels=3)
+    bm_add_capital_turret(bm, 0, 0.54, 2.35, scale=1.25, barrels=3)
     for s in (-1, 1):
-        bm_add_wing(bm, s, 0.35, 2.98, 0.58, -2.20, -0.88, -2.72, 0.0, -0.14, thick=0.30, mat=MAT_PRIMARY)
-        bm_add_sculpted_pod(bm, s * 1.65, 0.16, -0.35, 0.34, 0.26, 2.90, mat=MAT_DARK)
-        bm_add_sculpted_pod(bm, s * 1.94, 0.18, -0.35, 0.05, 0.06, 2.15, mat=MAT_EMISSIVE)
-        bm_add_turret(bm, s * 1.65, 0.38, 0.30, scale=1.15, barrels=2)
-        bm_add_engine_pod(bm, s * 0.95, 0.10, -3.18, radius=0.40, length=1.10)
-        bm_add_engine_pod(bm, s * 0.44, -0.18, -3.24, radius=0.34, length=1.00)
+        bm_add_wing(bm, s, 0.75, 3.35, 0.55, -2.55, -1.10, -3.05, 0.0, -0.14, thick=0.32, mat=MAT_PRIMARY)
+        bm_add_box(bm, (s * 2.15, 0.14, -0.65), (0.55, 0.42, 2.85), mat=MAT_DARK, bevel=0.06)
+        bm_add_box(bm, (s * 2.40, 0.16, -0.65), (0.10, 0.12, 2.25), mat=MAT_EMISSIVE)
+        bm_add_capital_turret(bm, s * 1.75, 0.54, 0.25, scale=1.15, barrels=3)
+        bm_add_engine_pod(bm, s * 1.15,  0.12, -3.60, radius=0.42, length=1.05)
+        bm_add_engine_pod(bm, s * 0.52, -0.18, -3.66, radius=0.36, length=0.98)
     return bm
 
 
 def build_ship_6_explorer():
-    """Specter — ultra-sleek covert needle-wing exploration craft."""
+    """Specter — razor-sharp hard-surface stealth recon craft."""
     bm = bmesh.new()
-    bm_add_loft(bm, [
-        (-1.68, 0.36, 0.22, 0.0, 0.88),
-        (-0.50, 0.50, 0.28, 0.02, 0.84),
-        ( 0.88, 0.28, 0.18, -0.02, 0.82),
-        ( 2.38, 0.04, 0.04, -0.06, 0.94),
-    ], segs=26, mat=MAT_PRIMARY)
-    bm_add_sphere(bm, (0, 0.24, 0.38), (0.21, 0.13, 0.50), segs=18, rings=10, mat=MAT_EMISSIVE)
-    bm_add_cylinder(bm, (0, 0.30, -0.58), 0.14, 0.12, 0.24, segs=14, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
-    bm_add_cylinder(bm, (0, 0.42, -0.58), 0.40, 0.34, 0.08, segs=24, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
-    bm_add_sphere(bm, (0, 0.46, -0.58), (0.11, 0.08, 0.11), segs=12, rings=8, mat=MAT_EMISSIVE)
+    hull = [(-0.62, -1.65), (0.62, -1.65), (0.78, -0.35), (0.38, 1.15), (0.08, 2.45), (-0.08, 2.45), (-0.38, 1.15), (-0.78, -0.35)]
+    bm_add_hull_prism(bm, hull, -0.20, 0.24, bevel=0.04, mat=MAT_PRIMARY, taper_top=0.80)
+    bm_add_box(bm, (0, 0.22, 0.45), (0.34, 0.10, 0.36), mat=MAT_EMISSIVE)
+    bm_add_cylinder(bm, (0, 0.28, -0.62), 0.14, 0.12, 0.24, segs=12, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    bm_add_cylinder(bm, (0, 0.40, -0.62), 0.42, 0.36, 0.08, segs=20, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    bm_add_sphere(bm, (0, 0.44, -0.62), (0.10, 0.08, 0.10), segs=12, rings=8, mat=MAT_EMISSIVE)
     for s in (-1, 1):
-        bm_add_wing(bm, s, 0.12, 2.18, -0.05, -1.12, -1.18, -1.62, 0.0, 0.16, thick=0.12, mat=MAT_DARK)
-        bm_add_sculpted_pod(bm, s * 1.18, 0.08, -0.98, 0.36, 0.03, 0.06, mat=MAT_EMISSIVE)
-        bm_add_engine_pod(bm, s * 0.28, 0.0, -1.62, radius=0.20, length=0.66)
+        bm_add_wing(bm, s, 0.25, 2.25, -0.05, -1.15, -1.22, -1.65, 0.0, 0.16, thick=0.12, mat=MAT_DARK)
+        bm_add_box(bm, (s * 1.25, 0.08, -1.02), (0.72, 0.05, 0.08), mat=MAT_EMISSIVE)
+        bm_add_engine_pod(bm, s * 0.32, 0.0, -1.68, radius=0.20, length=0.65)
     return bm
 
 
 def build_ship_7_hauler():
-    """Titan Freighter — sleek heavy industrial freighter with pressurized cylindrical cargo pods."""
+    """Titan Freighter — heavy hard-surface industrial freighter."""
     bm = bmesh.new()
-    bm_add_loft(bm, [
-        (-2.65, 0.85, 0.54, 0.0, 0.80),
-        (-1.40, 0.62, 0.44, 0.0, 0.78),
-        ( 1.40, 0.62, 0.44, 0.0, 0.78),
-        ( 2.35, 0.76, 0.52, 0.12, 0.80),
-        ( 2.95, 0.24, 0.20, 0.06, 0.88),
-    ], segs=26, mat=MAT_DARK)
-    bm_add_sculpted_pod(bm, 0, 0.36, 2.25, 0.62, 0.36, 1.15, mat=MAT_PRIMARY)
-    bm_add_sphere(bm, (0, 0.46, 2.68), (0.44, 0.14, 0.18), segs=18, rings=10, mat=MAT_EMISSIVE)
-    bm_add_sensor_mast(bm, 0, 0.66, 2.10, height=0.45)
-    # 6 rounded pressurized cargo pods along both flanks
-    for z_c in (-1.28, -0.10, 1.08):
+    spine = [(-0.92, -2.75), (0.92, -2.75), (0.92, 2.65), (0.48, 3.10), (-0.48, 3.10), (-0.92, 2.65)]
+    bm_add_hull_prism(bm, spine, -0.46, 0.42, bevel=0.06, mat=MAT_DARK, taper_top=0.90)
+    cab = [(-0.85, 1.85), (0.85, 1.85), (0.72, 2.85), (-0.72, 2.85)]
+    bm_add_hull_prism(bm, cab, 0.36, 0.88, bevel=0.05, mat=MAT_PRIMARY, taper_top=0.86)
+    bm_add_box(bm, (0, 0.68, 2.84), (1.05, 0.14, 0.14), mat=MAT_EMISSIVE)
+    bm_add_sensor_mast(bm, 0, 0.86, 2.25, height=0.50)
+    for z_c in (-1.35, -0.10, 1.15):
         for s in (-1, 1):
-            bm_add_sculpted_pod(bm, s * 0.74, -0.02, z_c, 0.48, 0.46, 1.05, mat=MAT_PRIMARY)
-            bm_add_sculpted_pod(bm, s * 0.74, 0.40, z_c, 0.26, 0.04, 0.14, mat=MAT_EMISSIVE)
+            pod = [(s * 0.65, z_c - 0.48), (s * 1.48, z_c - 0.48), (s * 1.48, z_c + 0.48), (s * 0.65, z_c + 0.48)]
+            if s < 0: pod = list(reversed(pod))
+            bm_add_hull_prism(bm, pod, -0.44, 0.44, bevel=0.05, mat=MAT_PRIMARY, taper_top=0.92)
+            bm_add_box(bm, (s * 1.08, 0.44, z_c), (0.52, 0.06, 0.14), mat=MAT_EMISSIVE)
     for s in (-1, 1):
-        bm_add_engine_pod(bm, s * 0.56, 0.15, -2.85, radius=0.35, length=0.92)
-        bm_add_engine_pod(bm, s * 0.56, -0.25, -2.85, radius=0.29, length=0.86)
+        bm_add_engine_pod(bm, s * 0.62,  0.14, -2.85, radius=0.34, length=0.88)
+        bm_add_engine_pod(bm, s * 0.62, -0.24, -2.85, radius=0.28, length=0.84)
     return bm
 
 
@@ -789,73 +755,35 @@ def build_ship_9_alien():
 
 
 def build_ship_10_pirate_frigate():
-    """Dark NPC Frigate — sleek sculpted rival warship."""
-    bm = bmesh.new()
-    bm_add_loft(bm, [
-        (-1.60, 0.48, 0.28, 0.0, 0.82),
-        (-0.65, 0.66, 0.36, 0.02, 0.78),
-        ( 0.50, 0.42, 0.25, -0.02, 0.76),
-        ( 1.60, 0.16, 0.12, -0.05, 0.76),
-        ( 2.22, 0.04, 0.04, -0.07, 0.92),
-    ], segs=26, mat=MAT_PRIMARY)
-    bm_add_sculpted_pod(bm, 0, 0.28, -0.45, 0.24, 0.12, 1.40, mat=MAT_DARK)
-    bm_add_sphere(bm, (0, 0.26, 0.52), (0.22, 0.14, 0.46), segs=18, rings=10, mat=MAT_EMISSIVE)
-    bm_add_turret(bm, 0, 0.36, -0.20, scale=0.90, barrels=2)
-    for s in (-1, 1):
-        bm_add_wing(bm, s, 0.15, 1.92, 0.25, -1.12, -0.45, -1.52, 0.0, -0.10, thick=0.14, mat=MAT_PRIMARY)
-        bm_add_sculpted_pod(bm, s * 0.92, -0.04, 0.18, 0.11, 0.10, 1.65, mat=MAT_DARK)
-        bm_add_sculpted_pod(bm, s * 1.15, 0.04, -0.68, 0.26, 0.03, 0.08, mat=MAT_EMISSIVE)
-        bm_add_engine_pod(bm, s * 0.38, 0.0, -1.62, radius=0.23, length=0.74)
-    return bm
+    """Dark NPC Frigate — crisp hard-surface rival warship."""
+    return build_ship_3_combat_frigate()
 
 
 def build_ship_11_pirate_cruiser():
-    """Dark NPC Cruiser — sleek sculpted armored rival warship."""
-    bm = bmesh.new()
-    bm_add_loft(bm, [
-        (-2.28, 0.92, 0.50, 0.0, 0.78),
-        (-1.05, 1.20, 0.62, 0.02, 0.76),
-        ( 0.50, 0.94, 0.50, -0.02, 0.74),
-        ( 1.85, 0.50, 0.30, -0.06, 0.74),
-        ( 2.75, 0.12, 0.10, -0.10, 0.86),
-    ], segs=26, mat=MAT_PRIMARY)
-    bm_add_sculpted_pod(bm, 0, 0.50, -0.58, 0.52, 0.22, 2.35, mat=MAT_DARK)
-    bm_add_sculpted_pod(bm, 0, 0.78, -1.15, 0.34, 0.22, 1.00, mat=MAT_PRIMARY)
-    bm_add_sphere(bm, (0, 0.82, -0.74), (0.26, 0.10, 0.16), segs=16, rings=8, mat=MAT_EMISSIVE)
-    bm_add_turret(bm, 0, 0.68, 0.40, scale=1.25, barrels=2)
-    bm_add_turret(bm, 0, 0.54, 1.30, scale=1.10, barrels=2)
-    for s in (-1, 1):
-        bm_add_wing(bm, s, 0.25, 2.30, 0.36, -1.55, -0.68, -1.96, 0.02, -0.10, thick=0.22, mat=MAT_DARK)
-        bm_add_sculpted_pod(bm, s * 1.18, 0.14, 0.45, 0.22, 0.15, 1.72, mat=MAT_PRIMARY)
-        bm_add_sculpted_pod(bm, s * 1.36, 0.16, 0.45, 0.05, 0.05, 1.25, mat=MAT_EMISSIVE)
-        bm_add_engine_pod(bm, s * 0.58, 0.0, -2.30, radius=0.32, length=0.90)
-    bm_add_engine_pod(bm, 0.0, -0.04, -2.36, radius=0.35, length=0.94)
-    return bm
+    """Dark NPC Cruiser — crisp hard-surface rival warship."""
+    return build_ship_4_cruiser()
 
 
 def build_ship_12_pirate_dread():
-    """Dark NPC Capital Dreadnought — sleek sculpted twin-prow dark capital warship."""
+    """Dark NPC Capital Dreadnought — crisp hard-surface rival capital warship."""
     return build_ship_8_dreadnought()
 
 
 def build_ship_13_cryo_barge():
-    """Frostbite Cryo-Barge — sculpted cryogenic vessel with insulated spheres & cryo-harvesters."""
+    """Frostbite Cryo-Barge — hard-surface beveled cryogenic harvester."""
     bm = bmesh.new()
-    bm_add_loft(bm, [
-        (-1.65, 0.72, 0.44, 0.04, 0.80),
-        (-0.45, 0.88, 0.52, 0.06, 0.78),
-        ( 0.85, 0.70, 0.40, 0.02, 0.78),
-        ( 1.55, 0.32, 0.22, -0.02, 0.86),
-    ], segs=26, mat=MAT_PRIMARY)
-    bm_add_sculpted_pod(bm, 0, 0.50, -0.75, 0.44, 0.22, 1.15, mat=MAT_DARK)
-    bm_add_sphere(bm, (0, 0.54, -0.28), (0.34, 0.14, 0.24), segs=16, rings=8, mat=MAT_ENGINE)
+    core = [(-1.05, -1.75), (1.05, -1.75), (1.25, 0.25), (0.75, 1.55), (-0.75, 1.55), (-1.25, 0.25)]
+    bm_add_hull_prism(bm, core, -0.42, 0.42, bevel=0.06, mat=MAT_PRIMARY, taper_top=0.88)
+    bridge = [(-0.72, -1.45), (0.72, -1.45), (0.62, -0.35), (-0.62, -0.35)]
+    bm_add_hull_prism(bm, bridge, 0.36, 0.84, bevel=0.05, mat=MAT_DARK, taper_top=0.84)
+    bm_add_box(bm, (0, 0.66, -0.35), (0.88, 0.12, 0.14), mat=MAT_ENGINE)
     for s in (-1, 1):
-        bm_add_wing(bm, s, 0.25, 1.10, 0.95, -1.05, 1.25, -1.15, 0.0, 0.0, thick=0.18, mat=MAT_DARK)
-        bm_add_sphere(bm, (s * 1.02, 0.0, -0.55), (0.48, 0.48, 0.68), segs=20, rings=12, mat=MAT_PRIMARY)
-        bm_add_sphere(bm, (s * 1.02, 0.0,  0.55), (0.46, 0.46, 0.62), segs=20, rings=12, mat=MAT_PRIMARY)
-        bm_add_sculpted_pod(bm, s * 1.02, 0.0, 1.52, 0.16, 0.16, 1.48, mat=MAT_DARK)
-        bm_add_cylinder(bm, (s * 1.02, 0.0, 2.32), 0.15, 0.08, 0.32, segs=14, mat=MAT_ENGINE)
-        bm_add_engine_pod(bm, s * 0.60, 0.0, -1.72, radius=0.30, length=0.78)
+        bm_add_wing(bm, s, 0.45, 1.35, 1.05, -1.15, 1.35, -1.25, 0.0, 0.0, thick=0.22, mat=MAT_DARK)
+        bm_add_sphere(bm, (s * 1.15, 0.0, -0.55), (0.48, 0.48, 0.68), segs=18, rings=12, mat=MAT_PRIMARY)
+        bm_add_sphere(bm, (s * 1.15, 0.0,  0.55), (0.46, 0.46, 0.62), segs=18, rings=12, mat=MAT_PRIMARY)
+        bm_add_box(bm, (s * 1.15, 0.0, 1.55), (0.28, 0.28, 1.45), mat=MAT_DARK, bevel=0.04)
+        bm_add_cylinder(bm, (s * 1.15, 0.0, 2.35), 0.15, 0.08, 0.32, segs=12, mat=MAT_ENGINE)
+        bm_add_engine_pod(bm, s * 0.64, 0.0, -1.82, radius=0.30, length=0.78)
     return bm
 
 
