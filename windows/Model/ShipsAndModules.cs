@@ -37,6 +37,7 @@ public enum ModuleCategory
     MiningUpgrade,
     WeaponUpgrade,
     WarpStabilizer,
+    BastionCore,
     SectorClaimLink,
     AutoLoot,
     RiftDrive,
@@ -213,6 +214,9 @@ public static class GameCatalog
         new("jump_portal_mk1", "Singularity Jump Portal", "PORTAL", ModuleSlotType.Mid, ModuleCategory.JumpPortalDrive,
             2_500_000L, 0f, 0f, 0f, 1f, false,
             "Freighter-only singularity drive. Activate outside a Starport to open a black hole directly to any system's Starport tether."),
+        new("bastion_mk1", "Bastion Overdrive Core", "BAST", ModuleSlotType.Mid, ModuleCategory.BastionCore,
+            2_800_000L, 10f, 25f, 0f, 0.65f, false,
+            "Cruiser+ Siege Core: Completely stops ship (0 m/s, warp locked) and diverts engine power to +65% Weapon DPS, +85% Shield Boost & +2.5%/s shield regen."),
     };
 
     public static readonly IReadOnlyDictionary<string, ModuleDef> ModuleById =

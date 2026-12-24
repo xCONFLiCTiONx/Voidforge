@@ -16,7 +16,8 @@ public enum EntityType
     Stargate,
     SentryTurret,
     WarpBubble,
-    RiftExit
+    RiftExit,
+    Landmark
 }
 
 public enum GameplayMode
@@ -472,6 +473,8 @@ public sealed class GameState
     public int LoginStreakDays { get; set; }
     public int MiningTripsUntilAmbush { get; set; } = 28;
     public bool InAlienSpace { get; set; }
+    public int AnomalyWaveNumber { get; set; } = 1;
+    public int AnomalyMaxWaves { get; set; } = 3;
     public int AlienWaveNumber { get; set; }
     public string? ReturnSystemId { get; set; }
     public string? ReturnSiteId { get; set; }

@@ -11,7 +11,8 @@ enum class EntityType {
     STARGATE,
     SENTRY_TURRET,
     WARP_BUBBLE,
-    RIFT_EXIT
+    RIFT_EXIT,
+    LANDMARK
 }
 
 enum class GameplayMode {
@@ -352,6 +353,8 @@ data class GameState(
     val insuredShipIds: Set<String> = emptySet(),
     val autoInsureShips: Boolean = true,
     val inAlienSpace: Boolean = false,
+    val anomalyWaveNumber: Int = 1,
+    val anomalyMaxWaves: Int = 3,
     val alienWaveNumber: Int = 0,
     val returnSystemId: String? = null,
     val returnSiteId: String? = null,

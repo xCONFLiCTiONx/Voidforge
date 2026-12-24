@@ -1774,6 +1774,7 @@ private fun OverviewEntityRow(
         EntityType.SENTRY_TURRET -> XColors.Cyan to Icons.Rounded.Security
         EntityType.WARP_BUBBLE -> XColors.BubblePink to Icons.Rounded.BlurCircular
         EntityType.RIFT_EXIT -> XColors.Purple to Icons.Rounded.Cyclone
+        EntityType.LANDMARK -> XColors.Cyan to Icons.Rounded.TripOrigin
     }
     Row(
         modifier = Modifier

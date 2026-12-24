@@ -33,6 +33,7 @@ enum class ModuleCategory {
     MINING_UPGRADE,
     WEAPON_UPGRADE,
     WARP_STABILIZER,
+    BASTION_CORE,
     SECTOR_CLAIM_LINK,
     RIFT_DRIVE,
     JUMP_PORTAL_DRIVE
@@ -225,6 +226,11 @@ object GameCatalog {
             "wcs_mk2", "Covert Drive Stabilizer II", "STB2", ModuleSlotType.LOW, ModuleCategory.WARP_STABILIZER,
             price = 1_850_000L, cycleSeconds = 0f, capCost = 0f, rangeKm = 0f, powerValue = 3f,
             description = "Passive: +3 Warp Drive Stability against heavy Void-Sec tacklers."
+        ),
+        ModuleDef(
+            "bastion_mk1", "Bastion Overdrive Core", "BAST", ModuleSlotType.MID, ModuleCategory.BASTION_CORE,
+            price = 2_800_000L, cycleSeconds = 10f, capCost = 25f, rangeKm = 0f, powerValue = 0.65f,
+            description = "Cruiser+ Siege Core: Completely stops ship (0 m/s, warp locked) and diverts engine power to +65% Weapon DPS, +85% Shield Boost & +2.5%/s shield regen."
         )
     )
 

@@ -754,6 +754,14 @@ public sealed class SpaceRenderer : IDisposable
                 break;
             }
 
+            case EntityType.Landmark:
+            {
+                var model = Matrix4.CreateScale(e.Radius * 0.65f) * Matrix4.CreateRotationY(_time * 0.18f) * Matrix4.CreateTranslation(pos);
+                DrawPbr(_sovMesh, model, new Vector3(0.32f, 0.36f, 0.44f), new Vector3(0.22f, 0.85f, 1.0f),
+                    0.85f, 0.22f, false, 0f, 1f, nebulaCol, sunDir);
+                break;
+            }
+
             case EntityType.SovBeacon:
             {
                 var model = Matrix4.CreateScale(e.Radius * 0.45f) * Matrix4.CreateRotationY(_time * 0.3f) * Matrix4.CreateTranslation(pos);

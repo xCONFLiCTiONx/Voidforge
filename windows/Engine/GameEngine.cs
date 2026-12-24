@@ -1188,6 +1188,14 @@ public sealed class GameEngine
             return;
         }
 
+        bool bastionActive = s.Modules.Any(m => m.Active && m.ModuleId == "bastion_mk1");
+        if (bastionActive)
+        {
+            s.ShipSpeedMs = 0f;
+            s.ShipRoll = Lerp(s.ShipRoll, 0f, dt * 5f);
+            return;
+        }
+
         var target = s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId);
         float prevYaw = s.ShipYaw;
 
@@ -1322,18 +1330,21 @@ public sealed class GameEngine
 
     private void TickModules(GameState s, float dt)
     {
+        bool bastionActive = s.Modules.Any(m => m.Active && m.ModuleId == "bastion_mk1");
         float miningSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Mining, 1) - 1) * 0.10f;
         float stripSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.StripMining, 1) - 1) * 0.12f;
         float gunnerySkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Gunnery, 1) - 1) * 0.08f;
-        float shieldSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.ShieldOps, 1) - 1) * 0.08f;
+        float shieldSkill = (1f + (s.SkillLevels.GetValueOrDefault(SkillType.ShieldOps, 1) - 1) * 0.08f) * (bastionActive ? 1.85f : 1f);
         float armorSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.ArmorOps, 1) - 1) * 0.08f;
+        if (bastionActive && s.Shield < s.MaxShield)
+            s.Shield = Math.Min(s.MaxShield, s.Shield + s.MaxShield * 0.025f * dt);
 
         float mluBonus = 1f + s.Modules.Sum(m =>
             GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.MiningUpgrade
                 ? d.PowerValue : 0f);
-        float dmgBonus = 1f + s.Modules.Sum(m =>
+        float dmgBonus = (1f + s.Modules.Sum(m =>
             GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.WeaponUpgrade
-                ? d.PowerValue : 0f);
+                ? d.PowerValue : 0f)) * (bastionActive ? 1.65f : 1f);
 
         foreach (var m in s.Modules)
         {
@@ -1718,71 +1729,24 @@ public sealed class GameEngine
             float dirZ = dz * invDist;
 
             float optRange = Math.Max(7f, rat.AttackRangeKm * 0.62f);
-            float baseSpd = rat.SpeedMs * 0.019f;
+            float baseSpd = rat.SpeedMs * 0.0068f; // Slow, deliberate combat movement (no frantic darting)
 
-            // Detect sudden damage to trigger evasive jukes
+            // Detect sudden damage (kept for telemetry, no frantic juking)
             float maxTotalHp = Math.Max(1f, rat.MaxShield + rat.MaxArmor + rat.MaxHull);
             float curHpRatio = (rat.Shield + rat.Armor + rat.Hull) / maxTotalHp;
-            float hpDrop = rat.AiLastHpRatio - curHpRatio;
             rat.AiLastHpRatio = curHpRatio;
 
             rat.AiTimer -= dt;
-            if (!rat.IsDreadnought && hpDrop > 0.09f && rat.AiState != 3 && _rng.NextDouble() < 0.65)
+            if (rat.AiTimer <= 0f)
             {
-                rat.AiState = 3; // Evade juke
-                rat.AiTimer = 1.8f + (float)_rng.NextDouble() * 1.4f;
-                rat.AiStrafeDir = _rng.NextDouble() < 0.5 ? -1f : 1f;
-                rat.AiVertOffset = ((float)_rng.NextDouble() - 0.5f) * 8f;
-            }
-            else if (rat.AiTimer <= 0f)
-            {
-                // Pick next tactical maneuver based on distance and randomness
-                if (dist > rat.AttackRangeKm * 1.05f)
-                {
-                    rat.AiState = 0; // Intercept
-                    rat.AiTimer = 2.0f + (float)_rng.NextDouble() * 1.8f;
-                }
-                else if (dist < optRange * 0.58f && !rat.IsDreadnought)
-                {
-                    rat.AiState = 4; // Kite / break off after close pass
-                    rat.AiTimer = 2.2f + (float)_rng.NextDouble() * 1.8f;
-                    rat.AiStrafeDir = _rng.NextDouble() < 0.5 ? -1f : 1f;
-                }
-                else
-                {
-                    double roll = _rng.NextDouble();
-                    if (roll < 0.34 && !rat.IsDreadnought)
-                    {
-                        rat.AiState = 2; // Aggressive AttackRun dive
-                        rat.AiTimer = 2.4f + (float)_rng.NextDouble() * 1.6f;
-                        rat.AiBurstRemaining = 2 + _rng.Next(2); // 2-3 shot burst
-                    }
-                    else if (roll < 0.72)
-                    {
-                        rat.AiState = 1; // Dynamic Flank / Strafe
-                        rat.AiTimer = 3.0f + (float)_rng.NextDouble() * 2.5f;
-                        if (_rng.NextDouble() < 0.55) rat.AiStrafeDir = -rat.AiStrafeDir;
-                        rat.AiVertOffset = ((float)_rng.NextDouble() - 0.5f) * 7f;
-                    }
-                    else if (roll < 0.88 && !rat.IsDreadnought)
-                    {
-                        rat.AiState = 3; // Proactive Evade / weave
-                        rat.AiTimer = 1.6f + (float)_rng.NextDouble() * 1.4f;
-                        rat.AiStrafeDir = _rng.NextDouble() < 0.5 ? -1f : 1f;
-                        rat.AiVertOffset = ((float)_rng.NextDouble() - 0.5f) * 9f;
-                    }
-                    else
-                    {
-                        rat.AiState = 4; // Kite / reposition to optimal range
-                        rat.AiTimer = 2.4f + (float)_rng.NextDouble() * 1.8f;
-                    }
-                }
+                rat.AiState = dist > rat.AttackRangeKm * 0.95f ? 0 : 1; // 0 = slow approach to range, 1 = slow steady orbit
+                rat.AiTimer = 4.5f + (float)_rng.NextDouble() * 3.5f;
+                rat.AiVertOffset = ((float)_rng.NextDouble() - 0.5f) * 3.2f;
             }
 
             // Pack flanking spread: tangent vector perpendicular to player direction
             float tanX = -dirZ * rat.AiStrafeDir;
             float tanZ = dirX * rat.AiStrafeDir;
-            float packSpread = ((ratIndex % 2 == 0) ? 1f : -1f) * 0.22f;
 
             float vx = 0f, vy = 0f, vz = 0f;
             float targetBank = 0f;
@@ -1797,59 +1761,23 @@ public sealed class GameEngine
                 if (rat.Shield > 0f && rat.Shield < rat.MaxShield)
                     rat.Shield = Math.Min(rat.MaxShield, rat.Shield + rat.MaxShield * 0.012f * dt);
             }
-            else
-            switch (rat.AiState)
+            else if (rat.AiState == 0)
             {
-                case 0: // Intercept with subtle weave
-                {
-                    float weave = MathF.Sin(rat.Seed + rat.AiTimer * 2.1f) * 0.35f;
-                    vx = (dirX + tanX * (weave + packSpread)) * baseSpd * 1.15f;
-                    vy = (dirY * 0.6f) * baseSpd;
-                    vz = (dirZ + tanZ * (weave + packSpread)) * baseSpd * 1.15f;
-                    targetBank = weave * 0.45f;
-                    break;
-                }
-                case 2: // AttackRun: dive aggressively toward player
-                {
-                    vx = (dirX * 0.92f + tanX * 0.28f) * baseSpd * 1.32f;
-                    vy = ((s.ShipY - rat.Y) * 0.25f) * baseSpd;
-                    vz = (dirZ * 0.92f + tanZ * 0.28f) * baseSpd * 1.32f;
-                    targetBank = rat.AiStrafeDir * 0.22f;
-                    if (dist < optRange * 0.52f)
-                    {
-                        rat.AiState = 4; // Break off into kite after dive
-                        rat.AiTimer = 2.4f;
-                    }
-                    break;
-                }
-                case 3: // Evade: sharp lateral + vertical juke
-                {
-                    float vertTarget = (s.ShipY + rat.AiVertOffset) - rat.Y;
-                    vx = (tanX * 1.05f - dirX * 0.25f) * baseSpd * 1.28f;
-                    vy = Math.Clamp(vertTarget * 0.35f, -1f, 1f) * baseSpd * 0.85f;
-                    vz = (tanZ * 1.05f - dirZ * 0.25f) * baseSpd * 1.28f;
-                    targetBank = rat.AiStrafeDir * 0.68f;
-                    break;
-                }
-                case 4: // Kite: pull back to optimal range while strafing
-                {
-                    float radial = dist < optRange ? -0.78f : 0.25f;
-                    vx = (dirX * radial + tanX * 0.65f) * baseSpd * 1.08f;
-                    vy = ((s.ShipY + rat.AiVertOffset * 0.5f - rat.Y) * 0.2f) * baseSpd;
-                    vz = (dirZ * radial + tanZ * 0.65f) * baseSpd * 1.08f;
-                    targetBank = rat.AiStrafeDir * 0.35f;
-                    break;
-                }
-                default: // 1: Flank / dynamic strafe with vertical weave
-                {
-                    float radial = dist > optRange + 2.5f ? 0.45f : (dist < optRange - 2.5f ? -0.35f : 0.05f);
-                    float vertTarget = (s.ShipY + rat.AiVertOffset) - rat.Y;
-                    vx = (tanX * 0.88f + dirX * radial) * baseSpd * 0.95f;
-                    vy = Math.Clamp(vertTarget * 0.22f, -0.7f, 0.7f) * baseSpd * 0.55f;
-                    vz = (tanZ * 0.88f + dirZ * radial) * baseSpd * 0.95f;
-                    targetBank = rat.AiStrafeDir * 0.42f;
-                    break;
-                }
+                // Slow, steady approach into weapon range without charging straight into the player
+                vx = (dirX * 0.72f + tanX * 0.45f) * baseSpd;
+                vy = (dirY * 0.25f) * baseSpd;
+                vz = (dirZ * 0.72f + tanZ * 0.45f) * baseSpd;
+                targetBank = rat.AiStrafeDir * 0.14f;
+            }
+            else
+            {
+                // Slow, deliberate firing orbit at optimal range (never rushes straight at player)
+                float radial = dist > optRange + 3.0f ? 0.30f : (dist < optRange - 2.5f ? -0.45f : 0.0f);
+                float vertTarget = (s.ShipY + rat.AiVertOffset) - rat.Y;
+                vx = (tanX * 0.82f + dirX * radial) * baseSpd;
+                vy = Math.Clamp(vertTarget * 0.14f, -0.35f, 0.35f) * baseSpd;
+                vz = (tanZ * 0.82f + dirZ * radial) * baseSpd;
+                targetBank = rat.AiStrafeDir * 0.18f;
             }
 
             rat.X += vx * dt;
@@ -1889,8 +1817,26 @@ public sealed class GameEngine
 
                 rat.AiFireCooldown = interval;
                 float dmg = rat.Dps * interval;
-                UpsertBeam(s, $"rat_{rat.Id}", rat.X, rat.Y, rat.Z, s.ShipX, s.ShipY, s.ShipZ,
-                    1.0f, rat.AiState == 2 ? 0.36f : 0.22f, 0.20f, rat.AiState == 2 ? 0.20f : 0.16f, false, 0.32f);
+                bool fireMissile = (rat.Radius >= 1.25f || rat.IsDreadnought) && _rng.NextDouble() < 0.42;
+                if (fireMissile)
+                {
+                    float midX = (rat.X + s.ShipX) * 0.5f + ((float)_rng.NextDouble() - 0.5f) * 6f;
+                    float midY = (rat.Y + s.ShipY) * 0.5f + 2.0f + (float)_rng.NextDouble() * 2.5f;
+                    float midZ = (rat.Z + s.ShipZ) * 0.5f + ((float)_rng.NextDouble() - 0.5f) * 6f;
+                    s.Missiles.Add(new MissileVfx
+                    {
+                        StartX = rat.X, StartY = rat.Y, StartZ = rat.Z,
+                        CtrlX = midX, CtrlY = midY, CtrlZ = midZ,
+                        EndX = s.ShipX, EndY = s.ShipY, EndZ = s.ShipZ,
+                        R = 1.0f, G = 0.42f, B = 0.18f,
+                        FlightDuration = 0.65f
+                    });
+                }
+                else
+                {
+                    UpsertBeam(s, $"rat_{rat.Id}", rat.X, rat.Y, rat.Z, s.ShipX, s.ShipY, s.ShipZ,
+                        1.0f, 0.24f, 0.20f, rat.IsDreadnought ? 0.34f : 0.16f, false, 0.32f);
+                }
                 ApplyDamageToPlayer(s, dmg);
                 if (s.FlightMode == FlightMode.Docked) return;
             }
@@ -2126,6 +2072,44 @@ public sealed class GameEngine
                     LootItems = loot,
                     LootCredits = wreckCredits
                 });
+
+                // Multi-wave PvE Anomaly reinforcements: as enemies are cleared, next wave warps in!
+                if (s.CurrentSiteId.StartsWith("anom_"))
+                {
+                    int remainingRats = s.Entities.Count(e => e.Type == EntityType.PirateRat);
+                    if (remainingRats <= 1 && s.AnomalyWaveNumber < s.AnomalyMaxWaves)
+                    {
+                        s.AnomalyWaveNumber++;
+                        var site = s.WarpSites.FirstOrDefault(w => w.Id == s.CurrentSiteId);
+                        int siteTier = site?.DifficultyTier ?? 2;
+                        int waveCount = s.AnomalyWaveNumber == s.AnomalyMaxWaves ? 3 + Math.Min(2, siteTier / 2) : 3;
+                        for (int wi = 0; wi < waveCount; wi++)
+                        {
+                            float a = (wi / (float)waveCount) * MathF.PI * 2f + (float)_rng.NextDouble() * 0.4f;
+                            bool waveBoss = s.AnomalyWaveNumber == s.AnomalyMaxWaves && wi == 0;
+                            int wTier = Math.Min(5, siteTier + (s.AnomalyWaveNumber - 2));
+                            s.Entities.Add(CreatePirateRat(s.CurrentSystem,
+                                MathF.Cos(a) * 22f, ((float)_rng.NextDouble() - 0.5f) * 3f, MathF.Sin(a) * 22f - 12f,
+                                Math.Max(1, wTier), waveBoss));
+                        }
+                        string msg = s.AnomalyWaveNumber == s.AnomalyMaxWaves
+                            ? $"FINAL WAVE ({s.AnomalyWaveNumber}/{s.AnomalyMaxWaves}) — SITE COMMANDER ON GRID!"
+                            : $"WAVE {s.AnomalyWaveNumber}/{s.AnomalyMaxWaves} WARPING IN! Reinforcements detected!";
+                        AppendLog(msg, 0xFFFAAD3F);
+                        ShowToast(msg);
+                    }
+                    else if (remainingRats == 0 && s.AnomalyWaveNumber >= s.AnomalyMaxWaves)
+                    {
+                        var site = s.WarpSites.FirstOrDefault(w => w.Id == s.CurrentSiteId);
+                        int siteTier = site?.DifficultyTier ?? 2;
+                        long clearBonus = (long)(55_000L * siteTier * siteTier * s.IncomeMultiplier);
+                        s.Credits += clearBonus;
+                        s.Wealth.LifetimeRattingCr += clearBonus;
+                        s.Wealth.SessionEarnedCr += clearBonus;
+                        AppendLog($"ANOMALY CLEARED! All {s.AnomalyMaxWaves} waves defeated (+{FormatCr(clearBonus)} bonus)!", 0xFF22C55E);
+                        ShowToast($"ANOMALY CLEARED! +{FormatCr(clearBonus)}");
+                    }
+                }
 
                 // Collapse any remaining gatecamp warp bubbles if all hostile pirates were eliminated
                 if (!s.Entities.Any(e => e.Type == EntityType.PirateRat))
@@ -2773,6 +2757,11 @@ public sealed class GameEngine
                 ShowToast("Titan Freighter cannot warp! Activate Singularity Jump Portal outside the Starport.");
                 return;
             }
+            if (s.Modules.Any(m => m.Active && m.ModuleId == "bastion_mk1"))
+            {
+                ShowToast("Disengage Bastion Overdrive Core before warping!");
+                return;
+            }
             var site = s.WarpSites.FirstOrDefault(w => w.Id == siteId);
             if (site == null) return;
             WarpToSiteInternal(s, site, landingRangeKm);
@@ -2970,34 +2959,11 @@ public sealed class GameEngine
                 AppendLog($"Arrived at {dest.Name}{rangeStr}.", 0xFFF4F4F5);
             }
 
-            if (dest.Type == WarpSiteType.AsteroidBelt)
+            // Mining belt trips no longer spawn random ambush Dreadnoughts (Dreadnoughts are final boss only)
+            if (dest.Type == WarpSiteType.CombatAnomaly)
             {
-                s.MiningTripsUntilAmbush--;
-                if (s.MiningTripsUntilAmbush <= 0)
-                {
-                    s.MiningTripsUntilAmbush = 20 + _rng.Next(31);
-                    var dread = new SpaceEntity
-                    {
-                        Id = $"ambush_dread_{Guid.NewGuid():N}"[..16],
-                        Name = "Apex Ambush Dreadnought",
-                        Type = EntityType.PirateRat,
-                        IsDreadnought = true,
-                        ShipShapeId = 8,
-                        X = 16f, Y = 2.5f, Z = -26f,
-                        Radius = 5.4f,
-                        Shield = 72_000f, MaxShield = 72_000f,
-                        Armor = 68_000f, MaxArmor = 68_000f,
-                        Hull = 60_000f, MaxHull = 60_000f,
-                        Dps = 2_400f,
-                        AttackRangeKm = 9999f,
-                        BountyCr = 12_500_000L,
-                        SpeedMs = 0f,
-                        ScramStrength = 3
-                    };
-                    s.Entities.Add(dread);
-                    AppendLog("DANGER: APEX AMBUSH DREADNOUGHT DROPPED ON BELT! Insure ships or warp out immediately!", 0xFFEF4444);
-                    ShowToast("AMBUSH! Apex Dreadnought dropped!");
-                }
+                s.AnomalyWaveNumber = 1;
+                s.AnomalyMaxWaves = 3;
             }
         }
         _dirty = true;
@@ -4932,12 +4898,22 @@ public sealed class GameEngine
 
             case WarpSiteType.CombatAnomaly:
             {
-                int count = 3 + site.DifficultyTier;
-                for (int i = 0; i < count; i++)
+                // Orbitable tactical landmark centerpiece for PvE anomalies
+                list.Add(new SpaceEntity
                 {
-                    float a = (i / (float)count) * MathF.PI * 2f;
-                    bool isBoss = (i == 0 && (sys.Id == "apex_throne" || (site.DifficultyTier >= 2 && sys.Security <= -0.65)));
-                    list.Add(CreatePirateRat(sys, MathF.Cos(a) * 18f, ((float)r.NextDouble() - 0.5f) * 5f, MathF.Sin(a) * 18f - 10f, site.DifficultyTier, isBoss));
+                    Id = $"anom_landmark_{site.Id}",
+                    Name = sys.Security <= 0.0 ? "Void Relay Obelisk" : "Pirate Relay Spire",
+                    Type = EntityType.Landmark,
+                    X = 0f, Y = 0f, Z = -12f,
+                    Radius = 3.2f
+                });
+                // Wave 1 of 3: Initial escort wing (reinforcements warp in as you clear them)
+                int wave1Count = 3 + Math.Min(2, site.DifficultyTier / 2);
+                for (int i = 0; i < wave1Count; i++)
+                {
+                    float a = (i / (float)wave1Count) * MathF.PI * 2f;
+                    int tier = Math.Max(1, site.DifficultyTier - 1);
+                    list.Add(CreatePirateRat(sys, MathF.Cos(a) * 18f, ((float)r.NextDouble() - 0.5f) * 3f, MathF.Sin(a) * 18f - 12f, tier, false));
                 }
                 break;
             }
@@ -5126,8 +5102,8 @@ public sealed class GameEngine
 
     private SpaceEntity CreatePirateRat(StarSystemDef sys, float x, float y, float z, int tier, bool isBoss)
     {
-        // Strict Dreadnought zone law: ONLY spawn in -0.7 to -1.0!
-        bool isDread = isBoss && sys.Security <= -0.65;
+        // Strict Dreadnought law: ONLY the final boss in Apex Throne is a Dreadnought!
+        bool isDread = isBoss && sys.Id == "apex_throne";
         if (isDread)
         {
             float capScale = 1f + Math.Max(0f, (float)(-0.65 - sys.Security)) * 2.2f;

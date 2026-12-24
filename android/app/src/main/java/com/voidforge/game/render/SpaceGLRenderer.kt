@@ -909,6 +909,21 @@ class SpaceGLRenderer(
                             timeSec = timeSec
                         )
                     }
+                    EntityType.LANDMARK -> {
+                        drawPbrMesh(
+                            mesh = sovHubMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = 2.2f, scaleY = 2.6f, scaleZ = 2.2f,
+                            rotY = timeSec * 0.22f,
+                            sunX = sx, sunY = sy, sunZ = sz,
+                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            tintR = 0.35f, tintG = 0.42f, tintB = 0.52f,
+                            accentR = 0.22f, accentG = 0.85f, accentB = 1.0f,
+                            matType = 3,
+                            timeSec = timeSec
+                        )
+                    }
                     EntityType.SOV_BEACON -> {
                         drawPbrMesh(
                             mesh = sovHubMesh,

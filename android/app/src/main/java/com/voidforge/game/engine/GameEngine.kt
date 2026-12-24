@@ -969,15 +969,18 @@ class GameEngine(private val saveManager: SaveStorage) {
             var nextHull = s.hull
 
             // Ship movement (approach / orbit / keep at range)
+            val bastionActive = s.modules.any { it.active && it.moduleId == "bastion_mk1" }
             var shipX = s.shipX
             var shipY = s.shipY
             var shipZ = s.shipZ
             var shipYaw = s.shipYaw
-            var shipSpeed = s.shipSpeedMs
+            var shipSpeed = if (bastionActive) 0f else s.shipSpeedMs
             val target = s.entities.firstOrNull { it.id == s.selectedEntityId }
                 ?: s.entities.firstOrNull { it.id in s.lockedEntityIds }
 
-            when (s.flightMode) {
+            if (bastionActive) {
+                shipSpeed = 0f
+            } else when (s.flightMode) {
                 FlightMode.APPROACH -> {
                     if (target != null) {
                         val dx = target.x - shipX
@@ -1310,17 +1313,32 @@ class GameEngine(private val saveManager: SaveStorage) {
                                     } else {
                                         var earned = (killRes.bountyCr * s.incomeMultiplier).toLong()
                                         logs = appendLog(logs, "Destroyed ${killRes.name}! Bounty: +${formatCr(earned)}", 0xFF22C55E)
-                                        // Site Clear Escalation Bonus when clearing the final rat of a Combat Anomaly!
-                                        if (s.currentSiteId.startsWith("anom_") && entities.none { it.type == EntityType.PIRATE_RAT }) {
+                                        // Multi-wave PvE Anomaly reinforcements & Site Clear Bonus
+                                        if (s.currentSiteId.startsWith("anom_")) {
+                                            val remainingRats = entities.count { it.type == EntityType.PIRATE_RAT }
                                             val siteTier = s.warpSites.firstOrNull { it.id == s.currentSiteId }?.difficultyTier ?: 2
-                                            val clearBonus = 45_000L * siteTier * siteTier
-                                            earned += clearBonus
-                                            if (siteTier >= 3) {
-                                                val drop = if (siteTier >= 4 && Random.nextFloat() < 0.45f) LootItemType.FACTION_DATACORE else LootItemType.ANCIENT_CORE
-                                                lootHold[drop] = (lootHold[drop] ?: 0) + 1
-                                                logs = appendLog(logs, "ANOMALY CLEARED! Bonus: +${formatCr(clearBonus)} + 1x ${drop.displayName}!", 0xFFFAAD3F)
-                                            } else {
-                                                logs = appendLog(logs, "ANOMALY CLEARED! Completion Bonus: +${formatCr(clearBonus)}!", 0xFFFAAD3F)
+                                            if (remainingRats <= 1 && s.anomalyWaveNumber < s.anomalyMaxWaves) {
+                                                val nextWave = s.anomalyWaveNumber + 1
+                                                val waveCount = if (nextWave == s.anomalyMaxWaves) 3 + (siteTier / 2).coerceAtMost(2) else 3
+                                                val rng = Random
+                                                for (wi in 0 until waveCount) {
+                                                    val angle = (wi.toFloat() / waveCount) * (PI * 2f).toFloat() + rng.nextFloat() * 0.4f
+                                                    val wTier = (siteTier + (nextWave - 2)).coerceIn(1, 5)
+                                                    val isApex = nextWave == s.anomalyMaxWaves && wi == 0 && s.currentSystemId == "apex_throne"
+                                                    entities.add(createPirateRat("rat_${s.currentSiteId}_w${nextWave}_$wi", wTier, cos(angle) * 20f, sin(angle) * 20f - 12f, rng, isApexBoss = isApex))
+                                                }
+                                                val waveMsg = if (nextWave == s.anomalyMaxWaves) "FINAL WAVE ($nextWave/${s.anomalyMaxWaves}) — SITE COMMANDER ON GRID!" else "WAVE $nextWave/${s.anomalyMaxWaves} WARPING IN!"
+                                                logs = appendLog(logs, waveMsg, 0xFFFAAD3F)
+                                            } else if (remainingRats == 0) {
+                                                val clearBonus = 55_000L * siteTier * siteTier
+                                                earned += clearBonus
+                                                if (siteTier >= 3) {
+                                                    val drop = if (siteTier >= 4 && Random.nextFloat() < 0.45f) LootItemType.FACTION_DATACORE else LootItemType.ANCIENT_CORE
+                                                    lootHold[drop] = (lootHold[drop] ?: 0) + 1
+                                                    logs = appendLog(logs, "ANOMALY CLEARED! Bonus: +${formatCr(clearBonus)} + 1x ${drop.displayName}!", 0xFFFAAD3F)
+                                                } else {
+                                                    logs = appendLog(logs, "ANOMALY CLEARED! Completion Bonus: +${formatCr(clearBonus)}!", 0xFFFAAD3F)
+                                                }
                                             }
                                         }
                                         credits += earned
@@ -1605,11 +1623,10 @@ class GameEngine(private val saveManager: SaveStorage) {
                 val dirZ = dz / dist
 
                 val optRange = (if (e.scramStrength > 0) 5.5f else (e.attackRangeKm * 0.42f).coerceAtLeast(6.5f))
-                val baseSpd = e.speedMs / 115f
+                val baseSpd = e.speedMs * 0.0042f // Slow, deliberate combat movement
 
                 val maxTotalHp = (e.maxShield + e.maxArmor + e.maxHull).coerceAtLeast(1f)
                 val curHpRatio = (e.shield + e.armor + e.hull) / maxTotalHp
-                val hpDrop = e.aiLastHpRatio - curHpRatio
 
                 var aiState = e.aiState
                 var aiTimer = e.aiTimer - dt
@@ -1617,46 +1634,15 @@ class GameEngine(private val saveManager: SaveStorage) {
                 var aiBurst = e.aiBurstRemaining
                 var aiVert = e.aiVertOffset
 
-                if (!e.isDreadnought && hpDrop > 0.09f && aiState != 3 && Random.nextFloat() < 0.65f) {
-                    aiState = 3 // Evade juke
-                    aiTimer = 1.8f + Random.nextFloat() * 1.4f
-                    aiStrafeDir = if (Random.nextFloat() < 0.5f) -1f else 1f
-                    aiVert = (Random.nextFloat() - 0.5f) * 5f
-                } else if (aiTimer <= 0f) {
+                if (aiTimer <= 0f) {
                     val distKm = dist * 1.6f
-                    if (distKm > e.attackRangeKm * 1.05f) {
-                        aiState = 0 // Intercept
-                        aiTimer = 2.0f + Random.nextFloat() * 1.8f
-                    } else if (dist < optRange * 0.58f && !e.isDreadnought) {
-                        aiState = 4 // Kite / break off
-                        aiTimer = 2.2f + Random.nextFloat() * 1.8f
-                        aiStrafeDir = if (Random.nextFloat() < 0.5f) -1f else 1f
-                    } else {
-                        val roll = Random.nextFloat()
-                        if (roll < 0.34f && !e.isDreadnought) {
-                            aiState = 2 // Aggressive AttackRun dive
-                            aiTimer = 2.4f + Random.nextFloat() * 1.6f
-                            aiBurst = 2 + Random.nextInt(2)
-                        } else if (roll < 0.72f) {
-                            aiState = 1 // Dynamic Flank / Strafe
-                            aiTimer = 3.0f + Random.nextFloat() * 2.5f
-                            if (Random.nextFloat() < 0.55f) aiStrafeDir = -aiStrafeDir
-                            aiVert = (Random.nextFloat() - 0.5f) * 4.5f
-                        } else if (roll < 0.88f && !e.isDreadnought) {
-                            aiState = 3 // Proactive Evade / weave
-                            aiTimer = 1.6f + Random.nextFloat() * 1.4f
-                            aiStrafeDir = if (Random.nextFloat() < 0.5f) -1f else 1f
-                            aiVert = (Random.nextFloat() - 0.5f) * 5.5f
-                        } else {
-                            aiState = 4 // Kite / reposition
-                            aiTimer = 2.4f + Random.nextFloat() * 1.8f
-                        }
-                    }
+                    aiState = if (distKm > e.attackRangeKm * 0.95f) 0 else 1
+                    aiTimer = 4.5f + Random.nextFloat() * 3.5f
+                    aiVert = (Random.nextFloat() - 0.5f) * 3.0f
                 }
 
                 val tanX = -dirZ * aiStrafeDir
                 val tanZ = dirX * aiStrafeDir
-                val packSpread = (if (ratIndex % 2 == 0) 1f else -1f) * 0.22f
 
                 var vx: Float
                 var vy: Float
@@ -1670,46 +1656,18 @@ class GameEngine(private val saveManager: SaveStorage) {
                     if (nextShield > 0f && nextShield < e.maxShield) {
                         nextShield = min(e.maxShield, nextShield + e.maxShield * 0.012f * dt)
                     }
-                } else when (aiState) {
-                    0 -> { // Intercept with subtle weave
-                        val weave = sin(e.seed + aiTimer * 2.1f) * 0.35f
-                        vx = (dirX + tanX * (weave + packSpread)) * baseSpd * 1.15f
-                        vy = (dirY * 0.6f) * baseSpd
-                        vz = (dirZ + tanZ * (weave + packSpread)) * baseSpd * 1.15f
-                        targetBank = weave * 0.45f
-                    }
-                    2 -> { // AttackRun: dive aggressively toward player
-                        vx = (dirX * 0.92f + tanX * 0.28f) * baseSpd * 1.32f
-                        vy = ((shipY - e.y) * 0.25f) * baseSpd
-                        vz = (dirZ * 0.92f + tanZ * 0.28f) * baseSpd * 1.32f
-                        targetBank = aiStrafeDir * 0.22f
-                        if (dist < optRange * 0.52f) {
-                            aiState = 4
-                            aiTimer = 2.4f
-                        }
-                    }
-                    3 -> { // Evade: sharp lateral + vertical juke
-                        val vertTarget = (shipY + aiVert) - e.y
-                        vx = (tanX * 1.05f - dirX * 0.25f) * baseSpd * 1.28f
-                        vy = (vertTarget * 0.35f).coerceIn(-1f, 1f) * baseSpd * 0.85f
-                        vz = (tanZ * 1.05f - dirZ * 0.25f) * baseSpd * 1.28f
-                        targetBank = aiStrafeDir * 0.68f
-                    }
-                    4 -> { // Kite: pull back to optimal range while strafing
-                        val radial = if (dist < optRange) -0.78f else 0.25f
-                        vx = (dirX * radial + tanX * 0.65f) * baseSpd * 1.08f
-                        vy = ((shipY + aiVert * 0.5f - e.y) * 0.2f) * baseSpd
-                        vz = (dirZ * radial + tanZ * 0.65f) * baseSpd * 1.08f
-                        targetBank = aiStrafeDir * 0.35f
-                    }
-                    else -> { // 1: Flank / dynamic strafe with vertical weave
-                        val radial = if (dist > optRange + 1.8f) 0.45f else if (dist < optRange - 1.8f) -0.35f else 0.05f
-                        val vertTarget = (shipY + aiVert) - e.y
-                        vx = (tanX * 0.88f + dirX * radial) * baseSpd * 0.95f
-                        vy = (vertTarget * 0.22f).coerceIn(-0.7f, 0.7f) * baseSpd * 0.55f
-                        vz = (tanZ * 0.88f + dirZ * radial) * baseSpd * 0.95f
-                        targetBank = aiStrafeDir * 0.42f
-                    }
+                } else if (aiState == 0) {
+                    vx = (dirX * 0.72f + tanX * 0.45f) * baseSpd
+                    vy = (dirY * 0.25f) * baseSpd
+                    vz = (dirZ * 0.72f + tanZ * 0.45f) * baseSpd
+                    targetBank = aiStrafeDir * 0.14f
+                } else {
+                    val radial = if (dist > optRange + 2.5f) 0.30f else if (dist < optRange - 2.2f) -0.45f else 0.0f
+                    val vertTarget = (shipY + aiVert) - e.y
+                    vx = (tanX * 0.82f + dirX * radial) * baseSpd
+                    vy = (vertTarget * 0.14f).coerceIn(-0.35f, 0.35f) * baseSpd
+                    vz = (tanZ * 0.82f + dirZ * radial) * baseSpd
+                    targetBank = aiStrafeDir * 0.18f
                 }
 
                 val nx = e.x + vx * dt
@@ -1751,15 +1709,31 @@ class GameEngine(private val saveManager: SaveStorage) {
                         }
                         nextCooldown = interval
                         val incoming = e.dps * interval
-                        beams.add(
-                            ActiveBeamVfx(
-                                id = "rat_${e.id}_${tickCounter}",
-                                fromX = nx, fromY = ny, fromZ = nz,
-                                toX = shipX, toY = shipY, toZ = shipZ,
-                                r = 0.98f, g = if (aiState == 2) 0.36f else 0.22f, b = 0.20f,
-                                width = if (aiState == 2) 1.5f else 1.2f, isMining = false, ttl = 0.28f
+                        val fireMissile = (e.radius >= 1.25f || e.isDreadnought) && Random.nextFloat() < 0.42f
+                        if (fireMissile) {
+                            val midX = (nx + shipX) * 0.5f + (Random.nextFloat() - 0.5f) * 6f
+                            val midY = (ny + shipY) * 0.5f + 2.0f + Random.nextFloat() * 2.5f
+                            val midZ = (nz + shipZ) * 0.5f + (Random.nextFloat() - 0.5f) * 6f
+                            missiles.add(
+                                MissileVfx(
+                                    startX = nx, startY = ny, startZ = nz,
+                                    ctrlX = midX, ctrlY = midY, ctrlZ = midZ,
+                                    endX = shipX, endY = shipY, endZ = shipZ,
+                                    r = 1.0f, g = 0.42f, b = 0.18f,
+                                    flightDuration = 0.65f
+                                )
                             )
-                        )
+                        } else {
+                            beams.add(
+                                ActiveBeamVfx(
+                                    id = "rat_${e.id}_${tickCounter}",
+                                    fromX = nx, fromY = ny, fromZ = nz,
+                                    toX = shipX, toY = shipY, toZ = shipZ,
+                                    r = 0.98f, g = 0.24f, b = 0.20f,
+                                    width = if (e.isDreadnought) 3.0f else 1.2f, isMining = false, ttl = 0.28f
+                                )
+                            )
+                        }
                         var rem = incoming
                         if (nextShield > 0f) {
                             val absorbed = min(nextShield, rem)
@@ -2654,6 +2628,9 @@ class GameEngine(private val saveManager: SaveStorage) {
             if (s.currentSiteId == citadelSite.id) {
                 return@updateAction dockAtStation(s)
             }
+            if (s.modules.any { it.active && it.moduleId == "bastion_mk1" }) {
+                return@updateAction s.copy(statusToast = "Disengage Bastion Overdrive Core before warping!")
+            }
             if (s.flightMode == FlightMode.WARPING || s.flightMode == FlightMode.JUMPING) {
                 return@updateAction s
             }
@@ -3192,6 +3169,9 @@ class GameEngine(private val saveManager: SaveStorage) {
             }
             if (!hasRiftDriveFitted(s)) {
                 return@updateAndPersist s.copy(statusToast = "Fit a Xenorift Dimensional Drive in a Mid slot first.")
+            }
+            if (s.modules.any { it.active && it.moduleId == "bastion_mk1" }) {
+                return@updateAndPersist s.copy(statusToast = "Disengage Bastion Overdrive Core before warping!")
             }
             if (s.flightMode == FlightMode.WARPING || s.flightMode == FlightMode.JUMPING) {
                 return@updateAndPersist s.copy(statusToast = "Finish warp/jump transit first.")
@@ -4316,12 +4296,20 @@ class GameEngine(private val saveManager: SaveStorage) {
                 }
             }
             WarpSiteType.COMBAT_ANOMALY -> {
-                val count = (3 + site.difficultyTier).coerceAtMost(8)
+                list.add(
+                    SpaceEntity(
+                        id = "anom_landmark_${site.id}",
+                        name = if (sys.security <= 0.0) "Void Relay Obelisk" else "Pirate Relay Spire",
+                        type = EntityType.LANDMARK,
+                        x = 0f, y = 0f, z = -12f, radius = 3.2f
+                    )
+                )
+                val count = (3 + (site.difficultyTier / 2).coerceAtMost(2))
                 for (i in 0 until count) {
                     val angle = (i.toFloat() / count) * (PI * 2f).toFloat()
-                    val dist = 10f + rng.nextFloat() * 6f
-                    val ratTier = (site.difficultyTier - (if (i > 1) 1 else 0)).coerceAtLeast(1)
-                    list.add(createPirateRat("rat_${site.id}_$i", ratTier, cos(angle) * dist, sin(angle) * dist - 5f, rng))
+                    val dist = 14f + rng.nextFloat() * 5f
+                    val ratTier = (site.difficultyTier - 1).coerceAtLeast(1).coerceAtMost(5)
+                    list.add(createPirateRat("rat_${site.id}_w1_$i", ratTier, cos(angle) * dist, sin(angle) * dist - 12f, rng))
                 }
             }
             WarpSiteType.MOON -> {
@@ -4544,13 +4532,21 @@ class GameEngine(private val saveManager: SaveStorage) {
                 shipShapeId = 11, seed = seedVal, scramStrength = scram,
                 aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
             )
-            else -> {
-                val capScale = if (isApexBoss) 1.77f else 1.25f
+            else -> if (isApexBoss) {
+                val capScale = 1.77f
                 SpaceEntity(
-                    id, if (isApexBoss) "Voidforge Sovereign Dreadnought$labelSuffix" else "Abyssal Dreadnought$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 5.4f,
+                    id, "Voidforge Sovereign Dreadnought$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 5.4f,
                     shield = 72_000f * capScale, maxShield = 72_000f * capScale, armor = 68_000f * capScale, maxArmor = 68_000f * capScale, hull = 60_000f * capScale, maxHull = 60_000f * capScale,
                     dps = 2_450f * capScale, attackRangeKm = 9999f, bountyCr = (12_500_000L * capScale).toLong(), speedMs = 0f,
                     shipShapeId = 12, seed = seedVal, scramStrength = scram, isDreadnought = true,
+                    aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
+                )
+            } else {
+                SpaceEntity(
+                    id, "Void Overlord Battleship$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 1.95f,
+                    shield = 8_500f, maxShield = 8_500f, armor = 6_800f, maxArmor = 6_800f, hull = 5_400f, maxHull = 5_400f,
+                    dps = 280f, attackRangeKm = 38f, bountyCr = 850_000L + rng.nextLong(220_000L), speedMs = 115f,
+                    shipShapeId = 5, seed = seedVal, scramStrength = scram, isDreadnought = false,
                     aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
                 )
             }
