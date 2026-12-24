@@ -323,7 +323,64 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
 
         when (tab) {
             0 -> {
+                var hangarSubTab by remember { mutableIntStateOf(0) } // 0 = Local Hangar, 1 = Places
                 Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TacticalSegmentedTabBar(
+                        tabs = listOf("LOCAL HANGAR", "PLACES"),
+                        selectedIndex = hangarSubTab,
+                        onSelect = { hangarSubTab = it }
+                    )
+                    if (hangarSubTab == 1) {
+                        val allEntries = GalaxyMap.systems.mapNotNull { sys ->
+                            val h = if (sys.id == state.currentSystemId) {
+                                StationHangarStorage(state.hangarOres, state.hangarMinerals, state.hangarMoonOres, state.hangarLoot)
+                            } else state.stationHangars[sys.id]
+                            if (h != null && !h.isEmpty()) sys to h else null
+                        }
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (allEntries.isEmpty()) {
+                                item {
+                                    Text("No items stored in any Starport yet.", color = XColors.TextMuted, fontSize = 11.sp, modifier = Modifier.padding(10.dp))
+                                }
+                            }
+                            items(allEntries) { (sys, h) ->
+                                val isCur = sys.id == state.currentSystemId
+                                val estVal = h.estimateValue()
+                                val fee = maxOf(1_000L, kotlin.math.ceil(estVal * 0.10).toLong())
+                                TacticalGlassSurface(cornerRadius = 9.dp, accentColor = if (isCur) XColors.Green else XColors.Cyan) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                "${sys.name.uppercase()} — ${sys.stationName ?: sys.name}" + if (isCur) " [HERE]" else "",
+                                                color = if (isCur) XColors.Green else XColors.TextPrimary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                            Text(
+                                                "Value: ${formatCr(estVal)} • Ores ${h.ores.values.sum()} • Mins ${h.minerals.values.sum()} • Loot ${h.loot.values.sum()}",
+                                                color = XColors.TextMuted,
+                                                fontSize = 9.sp,
+                                                style = TnumStyle
+                                            )
+                                        }
+                                        if (!isCur) {
+                                            Button(
+                                                onClick = { engine.transferStationAssets(sys.id, state.currentSystemId) },
+                                                colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = XColors.BgDark),
+                                                shape = RoundedCornerShape(7.dp)
+                                            ) {
+                                                Text("MOVE HERE (${formatCr(fee)})", fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, style = TnumStyle)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val eff = 52 + ((state.skillLevels[SkillType.REPROCESSING] ?: 1) - 1) * 4 + sovRefineBonus
                         Button(
@@ -532,6 +589,7 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                                 )
                             }
                         }
+                    }
                     }
                 }
             }

@@ -5172,6 +5172,46 @@ public sealed class GameEngine
         }
     }
 
+    public void TransferStationAssets(string fromSystemId, string toSystemId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (fromSystemId == toSystemId) return;
+            SaveCurrentStationHangar(s);
+            if (!s.StationHangars.TryGetValue(fromSystemId, out var src) || src.IsEmpty())
+            {
+                ShowToast("No assets stored at that Starport.");
+                return;
+            }
+            long val = src.EstimateValue();
+            long fee = Math.Max(1_000L, (long)Math.Ceiling(val * 0.10));
+            if (s.Credits < fee)
+            {
+                ShowToast($"Courier fee is {FormatCr(fee)} (10% of {FormatCr(val)}).");
+                return;
+            }
+            if (!s.StationHangars.TryGetValue(toSystemId, out var dst))
+            {
+                dst = new StationHangarStorage();
+                s.StationHangars[toSystemId] = dst;
+            }
+            s.Credits -= fee;
+            foreach (var o in src.Ores) dst.Ores[o.Key] = dst.Ores.GetValueOrDefault(o.Key, 0) + o.Value;
+            foreach (var m in src.Minerals) dst.Minerals[m.Key] = dst.Minerals.GetValueOrDefault(m.Key, 0) + m.Value;
+            foreach (var mo in src.MoonOres) dst.MoonOres[mo.Key] = dst.MoonOres.GetValueOrDefault(mo.Key, 0) + mo.Value;
+            foreach (var l in src.Loot) dst.Loot[l.Key] = dst.Loot.GetValueOrDefault(l.Key, 0) + l.Value;
+            s.StationHangars[fromSystemId] = new StationHangarStorage();
+            LoadActiveStationHangar(s, s.CurrentSystemId);
+
+            string fromName = GalaxyMap.SystemById.TryGetValue(fromSystemId, out var fs) ? (fs.StationName ?? fs.Name) : fromSystemId;
+            string toName = GalaxyMap.SystemById.TryGetValue(toSystemId, out var ts) ? (ts.StationName ?? ts.Name) : toSystemId;
+            ShowToast($"Moved assets: {fromName} -> {toName} (-{FormatCr(fee)})");
+            AppendLog($"Courier transferred assets from {fromName} to {toName} for {FormatCr(fee)} (10% fee).", 0xFF22C55E);
+            _dirty = true;
+        }
+    }
+
     public void TransferAllAssetsToCurrentStation()
     {
         lock (_lock)

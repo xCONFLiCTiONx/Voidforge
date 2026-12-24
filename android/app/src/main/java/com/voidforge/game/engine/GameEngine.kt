@@ -3421,6 +3421,42 @@ class GameEngine(private val saveManager: SaveStorage) {
             .sumOf { it.value.estimateValue() }
     }
 
+    fun transferStationAssets(fromSystemId: String, toSystemId: String) {
+        updateAndPersist { s ->
+            if (fromSystemId == toSystemId) return@updateAndPersist s
+            val hangars = s.stationHangars.toMutableMap()
+            hangars[s.currentSystemId] = StationHangarStorage(s.hangarOres, s.hangarMinerals, s.hangarMoonOres, s.hangarLoot)
+            val src = hangars[fromSystemId] ?: return@updateAndPersist s.copy(statusToast = "No assets at that Starport.")
+            if (src.isEmpty()) return@updateAndPersist s.copy(statusToast = "No assets at that Starport.")
+
+            val value = src.estimateValue()
+            val fee = maxOf(1_000L, kotlin.math.ceil(value * 0.10).toLong())
+            if (s.credits < fee) return@updateAndPersist s.copy(statusToast = "Courier fee is ${formatCr(fee)} (10% of ${formatCr(value)}).")
+
+            val dst = hangars[toSystemId] ?: StationHangarStorage()
+            val dOres = dst.ores.toMutableMap().apply { src.ores.forEach { (k, v) -> this[k] = (this[k] ?: 0) + v } }
+            val dMins = dst.minerals.toMutableMap().apply { src.minerals.forEach { (k, v) -> this[k] = (this[k] ?: 0) + v } }
+            val dMoons = dst.moonOres.toMutableMap().apply { src.moonOres.forEach { (k, v) -> this[k] = (this[k] ?: 0) + v } }
+            val dLoot = dst.loot.toMutableMap().apply { src.loot.forEach { (k, v) -> this[k] = (this[k] ?: 0) + v } }
+            hangars[toSystemId] = StationHangarStorage(dOres, dMins, dMoons, dLoot)
+            hangars[fromSystemId] = StationHangarStorage()
+
+            val activeHangar = hangars[s.currentSystemId] ?: StationHangarStorage()
+            val fromName = GalaxyMap.systemById[fromSystemId]?.stationName ?: fromSystemId
+            val toName = GalaxyMap.systemById[toSystemId]?.stationName ?: toSystemId
+            s.copy(
+                credits = s.credits - fee,
+                hangarOres = activeHangar.ores,
+                hangarMinerals = activeHangar.minerals,
+                hangarMoonOres = activeHangar.moonOres,
+                hangarLoot = activeHangar.loot,
+                stationHangars = hangars,
+                statusToast = "Moved assets: $fromName -> $toName (-${formatCr(fee)})",
+                logs = appendLog(s.logs, "Courier moved assets from $fromName to $toName (-${formatCr(fee)}).", 0xFF22C55E)
+            )
+        }
+    }
+
     fun transferAllAssetsToCurrentStation() {
         updateAndPersist { s ->
             if (s.flightMode != FlightMode.DOCKED) return@updateAndPersist s.copy(statusToast = "Dock at a Starport to receive courier transfer.")

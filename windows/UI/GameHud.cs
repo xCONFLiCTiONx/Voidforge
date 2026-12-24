@@ -17,6 +17,8 @@ public sealed class GameHud
     private int _stationTab;  // 0 = Ship Layout, 1 = Hangar/Market, 2 = Shipyard, 3 = Industry, 4 = Agent Contracts
     private int _fittingRightTab; // 0 = Module Store, 1 = Module Vault
     private int _fittingSlotFilter; // 0 = All, 1 = High, 2 = Mid, 3 = Low
+    private int _hangarSubTab; // 0 = Local Hangar, 1 = Places (All Station Assets)
+    private string? _placesTransferDestSystemId;
 
     private enum LayoutDragSource { None, FittedSlot, Vault, Store }
     private LayoutDragSource _layoutDragSource = LayoutDragSource.None;
@@ -2250,8 +2252,127 @@ public sealed class GameHud
         ImGui.EndChild();
     }
 
+    private void DrawHangarPlacesSubTab(GameState s, float scale)
+    {
+        if (string.IsNullOrWhiteSpace(_placesTransferDestSystemId) || !GalaxyMap.SystemById.ContainsKey(_placesTransferDestSystemId))
+            _placesTransferDestSystemId = s.CurrentSystemId;
+
+        long remoteVal = _engine.GetOtherStationsAssetValue();
+        var destSys = GalaxyMap.SystemById[_placesTransferDestSystemId];
+        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "GALAXY ASSET LOCATIONS (PLACES)");
+        ImGui.SameLine();
+        if (remoteVal > 0)
+        {
+            long allFee = Math.Max(1_000L, (long)Math.Ceiling(remoteVal * 0.10));
+            if (OrangeSmallButton($"CONSOLIDATE ALL TO THIS STATION (10%: {GameEngine.FormatCr(allFee)})##allhere"))
+                _engine.TransferAllAssetsToCurrentStation();
+        }
+        UiTextDisabled("Move assets between any Starports for a 10% courier fee — or board the Titan Freighter to move everything for FREE via Singularity Jump Portal.");
+
+        ImGui.SetNextItemWidth(280f * scale);
+        if (ImGui.BeginCombo("Target Destination Starport##placesDest", $"{destSys.Name} — {destSys.StationName ?? destSys.Name}"))
+        {
+            foreach (var sys in GalaxyMap.Systems)
+            {
+                bool sel = sys.Id == _placesTransferDestSystemId;
+                if (ImGui.Selectable($"{sys.Name} [{GameEngine.FormatSec(sys.Security)}] — {sys.StationName ?? sys.Name}##dst_{sys.Id}", sel))
+                    _placesTransferDestSystemId = sys.Id;
+                if (sel) ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+        ImGui.Separator();
+
+        ImGui.BeginChild("##PlacesListScroll");
+        var dl = ImGui.GetWindowDrawList();
+        int shown = 0;
+        foreach (var sys in GalaxyMap.Systems)
+        {
+            StationHangarStorage? h;
+            if (sys.Id == s.CurrentSystemId)
+            {
+                h = new StationHangarStorage
+                {
+                    Ores = s.HangarOres,
+                    Minerals = s.HangarMinerals,
+                    MoonOres = s.HangarMoonOres,
+                    Loot = s.HangarLoot
+                };
+            }
+            else
+            {
+                s.StationHangars.TryGetValue(sys.Id, out h);
+            }
+            if (h == null || h.IsEmpty()) continue;
+            shown++;
+
+            bool isCurrent = sys.Id == s.CurrentSystemId;
+            bool isHome = sys.Id == s.HomeCitadelSystemId;
+            long val = h.EstimateValue();
+            long fee = Math.Max(1_000L, (long)Math.Ceiling(val * 0.10));
+            int oreU = h.Ores.Values.Sum();
+            int minU = h.Minerals.Values.Sum();
+            int moonU = h.MoonOres.Values.Sum();
+            int lootU = h.Loot.Values.Sum();
+
+            var pMin = ImGui.GetCursorScreenPos();
+            float cardW = ImGui.GetContentRegionAvail().X;
+            var accent = isCurrent ? new Vector4(0.20f, 0.90f, 0.48f, 1f) : new Vector4(0.22f, 0.74f, 0.97f, 1f);
+
+            ImGui.BeginGroup();
+            ImGui.Dummy(new Vector2(cardW, 5f * scale));
+            ImGui.Indent(14f * scale);
+            UiTextColored(accent, $"{sys.Name.ToUpperInvariant()} — {sys.StationName ?? sys.Name}  {(isCurrent ? "[CURRENT]" : "")} {(isHome ? "★ HOME" : "")}");
+            UiTextDisabled($"Est. Value: {GameEngine.FormatCr(val)}   |   Ores: {oreU:N0}   •   Minerals: {minU:N0}   •   Moon: {moonU:N0}   •   Loot: {lootU:N0}");
+
+            if (!isCurrent)
+            {
+                if (OrangeSmallButton($"MOVE TO THIS STATION ({GameEngine.FormatCr(fee)})##mvhere_{sys.Id}"))
+                    _engine.TransferStationAssets(sys.Id, s.CurrentSystemId);
+                ImGui.SameLine();
+            }
+            if (_placesTransferDestSystemId != sys.Id)
+            {
+                if (ImGui.SmallButton($"MOVE TO {destSys.Name.ToUpperInvariant()} ({GameEngine.FormatCr(fee)})##mvdst_{sys.Id}"))
+                    _engine.TransferStationAssets(sys.Id, _placesTransferDestSystemId);
+            }
+            ImGui.Unindent(14f * scale);
+            ImGui.Dummy(new Vector2(cardW, 5f * scale));
+            ImGui.EndGroup();
+
+            var pMax = new Vector2(pMin.X + cardW, ImGui.GetItemRectMax().Y);
+            dl.AddRect(pMin, pMax, ImGui.ColorConvertFloat4ToU32(new Vector4(accent.X, accent.Y, accent.Z, 0.40f)), 7f * scale);
+            dl.AddRectFilled(pMin, new Vector2(pMin.X + 4f * scale, pMax.Y), ImGui.ColorConvertFloat4ToU32(accent), 3f * scale);
+            ImGui.Spacing();
+        }
+        if (shown == 0)
+            UiTextDisabled("No items stored in any Starport yet. Mine ore or loot wrecks and dock to store assets!");
+        ImGui.EndChild();
+    }
+
     private void DrawHangarAndMarketTab(GameState s, float scale)
     {
+        int placesWithAssets = s.StationHangars.Count(kv => !kv.Value.IsEmpty());
+        bool currentHasItems = s.HangarOres.Values.Any(v => v > 0) || s.HangarMinerals.Values.Any(v => v > 0) || s.HangarMoonOres.Values.Any(v => v > 0) || s.HangarLoot.Values.Any(v => v > 0);
+        if (currentHasItems && (!s.StationHangars.TryGetValue(s.CurrentSystemId, out var ch) || ch.IsEmpty()))
+            placesWithAssets++;
+
+        float subW = 190f * scale;
+        if (ArcadeToggleButton("LOCAL HANGAR", _hangarSubTab == 0, new Vector4(0.95f, 0.50f, 0.13f, 1f), new Vector2(subW, 28f * scale)))
+            _hangarSubTab = 0;
+        ImGui.SameLine(0f, 8f * scale);
+        if (ArcadeToggleButton($"PLACES ({placesWithAssets} STATIONS)", _hangarSubTab == 1, new Vector4(0.22f, 0.74f, 0.97f, 1f), new Vector2(subW, 28f * scale)))
+            _hangarSubTab = 1;
+        ImGui.SameLine(0f, 12f * scale);
+        UiTextDisabled("Ship building & manufacturing use minerals stored in THIS Starport's hangar.");
+        ImGui.Separator();
+
+        if (_hangarSubTab == 1)
+        {
+            DrawHangarPlacesSubTab(s, scale);
+            return;
+        }
+
         double mult = s.CurrentSystem.MarketPriceMultiplier;
         long totalOreCr = s.HangarOres.Where(kv => kv.Value > 0)
             .Sum(kv => GameEngine.CalculateSellPayout(ResourceCatalog.Ore(kv.Key).BasePrice, kv.Value, mult));
