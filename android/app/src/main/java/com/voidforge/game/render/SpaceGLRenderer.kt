@@ -667,6 +667,29 @@ class SpaceGLRenderer(
             timeSec = timeSec
         )
 
+        // Glowing, vibrating blue conformal energy shield mesh around player ship
+        if (!isDocked && state.shield > 1f) {
+            val shieldPulse = 1.032f + 0.008f * sin(timeSec * 14f)
+            val shieldAlpha = (0.28f + 0.07f * sin(timeSec * 9f) + if (state.isInCitadelTether) 0.14f else 0f).coerceAtMost(0.75f)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            GLES30.glDepthMask(false)
+            drawFxMesh(
+                mesh = shipMesh,
+                x = renderShipX, y = renderShipY + hoverY, z = renderShipZ,
+                scaleX = shipScale * shieldPulse, scaleY = shipScale * shieldPulse, scaleZ = shipScale * shieldPulse,
+                rotY = renderShipYaw, rotZ = renderShipRoll,
+                r = if (state.isInCitadelTether) 0.18f else 0.16f,
+                g = if (state.isInCitadelTether) 0.88f else 0.68f,
+                b = 1.00f,
+                a = shieldAlpha,
+                mode = 0,
+                timeSec = timeSec,
+                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+            )
+            GLES30.glDepthMask(true)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        }
+
         // Orbiting combat drones
         if (!isDocked && state.dronesDeployed && state.activeShip.droneBandwidth > 0 && !isWarping && !isJumping) {
             for (d in 0 until state.activeShip.droneBandwidth) {
@@ -1930,10 +1953,11 @@ class SpaceGLRenderer(
                 float envSun = pow(max(dot(R, L), 0.0), mix(42.0, 10.0, rough));
                 envCol += vec3(0.95, 0.86, 0.74) * envSun * 0.42;
 
-                vec3 ambient = (vec3(0.012, 0.016, 0.024) + uNebula * 0.09) * (0.75 + 0.25 * N.y);
-                vec3 lit = baseCol * kD * (ambient + ndl * vec3(0.94, 0.88, 0.80) + rimFill * mix(uNebula, vec3(0.20, 0.42, 0.72), 0.5));
-                lit += F * D * ndl * vec3(0.96, 0.90, 0.82) * 0.34;
-                lit += F * envCol * (1.0 - rough * 0.65) * 0.28;
+                float shipBoost = (uMatType == 0) ? 1.0 : 0.45;
+                vec3 ambient = (vec3(0.045, 0.055, 0.075) + uNebula * 0.16) * shipBoost * (0.78 + 0.22 * N.y);
+                vec3 lit = baseCol * kD * (ambient + ndl * vec3(1.05, 0.98, 0.90) + rimFill * mix(uNebula, vec3(0.28, 0.56, 0.92), 0.5));
+                lit += F * D * ndl * vec3(1.05, 0.98, 0.90) * 0.44;
+                lit += F * envCol * (1.0 - rough * 0.65) * (uMatType == 0 ? 0.52 : 0.28);
 
                 // Fine architectural micro-window strips along central Citadel decks (giant sense of scale)
                 float radialR = length(vLocalPos.xz);

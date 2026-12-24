@@ -474,29 +474,43 @@ def build_ship_1_mining_frigate():
 
 
 def build_ship_2_mining_barge():
-    """Excavator / Vanguard / Sovereign Bore — sculpted catamaran heavy mining barge."""
+    """Excavator / Vanguard / Sovereign Bore — MASSIVE industrial mining juggernaut."""
     bm = bmesh.new()
+    # Huge sculpted central refinery hull (6.5 units long)
     bm_add_loft(bm, [
-        (-1.85, 0.78, 0.48, 0.08, 0.78),
-        (-0.65, 0.96, 0.58, 0.12, 0.74),
-        ( 0.65, 0.84, 0.48, 0.06, 0.76),
-        ( 1.55, 0.42, 0.28, 0.00, 0.82),
-    ], segs=26, mat=MAT_PRIMARY)
-    bm_add_sculpted_pod(bm, 0, 0.58, -0.75, 0.48, 0.26, 1.35, mat=MAT_DARK)
-    bm_add_sphere(bm, (0, 0.62, -0.25), (0.38, 0.16, 0.28), segs=18, rings=10, mat=MAT_EMISSIVE)
-    bm_add_sensor_mast(bm, -0.26, 0.76, -1.05, height=0.52)
-    bm_add_sensor_mast(bm,  0.26, 0.76, -1.05, height=0.40)
-    bm_add_cylinder(bm, (0, 0.46, 0.35), 0.38, 0.38, 1.15, segs=18, mat=MAT_DARK)
+        (-3.20, 1.25, 0.72, 0.08, 0.76),
+        (-1.60, 1.55, 0.88, 0.14, 0.74),
+        ( 0.60, 1.42, 0.78, 0.10, 0.74),
+        ( 2.20, 0.96, 0.56, 0.04, 0.78),
+        ( 3.10, 0.42, 0.30, 0.00, 0.86),
+    ], segs=28, mat=MAT_PRIMARY)
+    # Towering rear industrial bridge & refinery superstructure
+    bm_add_sculpted_pod(bm, 0, 0.88, -1.55, 0.78, 0.42, 2.20, segs=22, mat=MAT_DARK)
+    bm_add_sculpted_pod(bm, 0, 1.28, -1.85, 0.50, 0.28, 1.20, segs=20, mat=MAT_PRIMARY)
+    bm_add_sphere(bm, (0, 1.32, -1.32), (0.42, 0.14, 0.24), segs=18, rings=10, mat=MAT_EMISSIVE)
+    bm_add_sensor_mast(bm, -0.34, 1.52, -2.05, height=0.72)
+    bm_add_sensor_mast(bm,  0.34, 1.52, -2.05, height=0.58)
+    # Massive central ore crusher drum
+    bm_add_cylinder(bm, (0, 0.72, 0.55), 0.58, 0.58, 1.75, segs=20, mat=MAT_DARK)
+    bm_add_sculpted_pod(bm, 0, 1.32, 0.55, 0.14, 0.08, 1.45, segs=12, mat=MAT_EMISSIVE)
     for s in (-1, 1):
-        # Swept connecting wing-bridge + sculpted outer pontoons
-        bm_add_wing(bm, s, 0.30, 1.25, 1.15, -1.15, 1.45, -1.35, 0.02, 0.0, thick=0.24, mat=MAT_DARK)
-        bm_add_sculpted_pod(bm, s * 1.18, 0.0, 0.15, 0.38, 0.40, 3.85, mat=MAT_PRIMARY)
-        bm_add_cylinder(bm, (s * 1.18, 0.0, 2.15), 0.22, 0.12, 0.55, segs=16, mat=MAT_DARK)
-        bm_add_cylinder(bm, (s * 1.18, 0.0, 2.45), 0.12, 0.07, 0.22, segs=14, mat=MAT_EMISSIVE)
-        bm_add_cylinder(bm, (s * 1.50, 0.0, -0.45), 0.30, 0.30, 1.95, segs=18, mat=MAT_DARK)
-        bm_add_sculpted_pod(bm, s * 1.50, 0.26, -0.45, 0.05, 0.05, 1.45, mat=MAT_EMISSIVE)
-        bm_add_engine_pod(bm, s * 0.90, 0.0, -1.90, radius=0.36, length=0.90)
-    bm_add_engine_pod(bm, 0.0, 0.04, -1.92, radius=0.40, length=0.95)
+        # Swept heavy structural wing-bridges to massive outer mining pontoons
+        bm_add_wing(bm, s, 0.45, 2.35, 2.15, -2.35, 2.45, -2.55, 0.04, 0.0, thick=0.38, mat=MAT_DARK)
+        bm_add_sculpted_pod(bm, s * 2.10, 0.0, 0.25, 0.62, 0.62, 5.60, segs=22, mat=MAT_PRIMARY)
+        # Dual forward plasma-bore mining arms per side (4 total!)
+        bm_add_cylinder(bm, (s * 2.10,  0.22, 3.25), 0.26, 0.14, 0.85, segs=16, mat=MAT_DARK)
+        bm_add_cylinder(bm, (s * 2.10,  0.22, 3.72), 0.15, 0.08, 0.28, segs=14, mat=MAT_EMISSIVE)
+        bm_add_cylinder(bm, (s * 2.10, -0.22, 3.15), 0.22, 0.12, 0.75, segs=16, mat=MAT_DARK)
+        bm_add_cylinder(bm, (s * 2.10, -0.22, 3.58), 0.13, 0.07, 0.24, segs=14, mat=MAT_EMISSIVE)
+        # Huge outer pressurized ore silos with glowing fill gauges
+        bm_add_cylinder(bm, (s * 2.65, 0.0, -0.55), 0.46, 0.46, 3.10, segs=20, mat=MAT_DARK)
+        bm_add_sculpted_pod(bm, s * 2.65, 0.42, -0.55, 0.08, 0.08, 2.40, segs=12, mat=MAT_EMISSIVE)
+        # Defense drone bay turrets
+        bm_add_turret(bm, s * 2.10, 0.60, -0.60, scale=1.25, barrels=2)
+        # Heavy 5-engine industrial drive bank
+        bm_add_engine_pod(bm, s * 1.95, 0.0, -2.95, radius=0.46, length=1.15)
+        bm_add_engine_pod(bm, s * 0.95, 0.0, -3.25, radius=0.50, length=1.20)
+    bm_add_engine_pod(bm, 0.0, 0.04, -3.35, radius=0.56, length=1.25)
     return bm
 
 
@@ -619,39 +633,50 @@ def build_ship_7_hauler():
 
 
 def build_ship_8_dreadnought():
-    """Aegis Sovereign — monumental SLEEK sculpted twin-prow capital dreadnought (zero blockiness!)."""
+    """Aegis Sovereign — COLOSSAL badass arrowhead capital killer dreadnought (~10.5 units long!)."""
     bm = bmesh.new()
-    # Central sculpted spinal armored core
+    # Massive razor-sharp sculpted arrowhead main hull
     bm_add_loft(bm, [
-        (-3.65, 1.45, 0.72, -0.04, 0.78),
-        (-1.80, 1.75, 0.82,  0.00, 0.76),
-        ( 0.60, 1.45, 0.68, -0.04, 0.76),
-        ( 2.80, 0.72, 0.40, -0.08, 0.78),
-        ( 3.95, 0.16, 0.14, -0.12, 0.88),
-    ], segs=30, mat=MAT_DARK)
-    # Twin sculpted forward armored prow hulls flanking the Siege Lance trench
+        (-4.60, 2.65, 0.95,  0.00, 0.72),
+        (-2.40, 3.10, 1.12,  0.04, 0.70),
+        ( 0.20, 2.45, 0.92,  0.00, 0.70),
+        ( 2.80, 1.38, 0.58, -0.06, 0.72),
+        ( 4.80, 0.48, 0.26, -0.12, 0.78),
+        ( 5.85, 0.12, 0.10, -0.16, 0.90),
+    ], segs=32, mat=MAT_PRIMARY)
+
+    # Stepped armored dorsal battle-deck & ventral keel fin
+    bm_add_sculpted_pod(bm, 0, 0.92, -1.45, 1.55, 0.46, 5.40, segs=24, mat=MAT_DARK, chine=0.72)
+    bm_add_sculpted_pod(bm, 0, -0.78, -0.60, 0.48, 0.56, 6.20, segs=20, mat=MAT_DARK, chine=0.80)
+
+    # Glowing spinal Siege Lance railgun trench running down the prow
+    bm_add_cylinder(bm, (0, 0.42, 2.85), 0.28, 0.18, 5.40, segs=18, mat=MAT_DARK)
+    bm_add_sculpted_pod(bm, 0, 0.68, 2.85, 0.12, 0.08, 4.90, segs=14, mat=MAT_ENGINE)
+
+    # Towering Capital Command Bridge Citadel with glowing panoramic visor
+    bm_add_sculpted_pod(bm, 0, 1.48, -2.55, 1.05, 0.58, 2.65, segs=24, mat=MAT_PRIMARY, chine=0.74)
+    bm_add_sculpted_pod(bm, 0, 2.02, -2.85, 0.68, 0.34, 1.45, segs=20, mat=MAT_DARK, chine=0.76)
+    bm_add_sphere(bm, (0, 2.08, -2.20), (0.54, 0.14, 0.24), segs=18, rings=10, mat=MAT_EMISSIVE)
+    bm_add_sensor_mast(bm, -0.40, 2.28, -3.05, height=1.05)
+    bm_add_sensor_mast(bm,  0.40, 2.28, -3.05, height=0.82)
+
+    # Heavy centerline dorsal siege turrets
+    bm_add_turret(bm, 0, 1.32,  0.55, scale=2.10, barrels=2)
+    bm_add_turret(bm, 0, 1.02,  2.15, scale=1.85, barrels=2)
+
     for s in (-1, 1):
-        bm_add_sculpted_pod(bm, s * 1.15, 0.04, 0.85, 0.76, 0.64, 6.40, segs=24, mat=MAT_PRIMARY, chine=0.76)
-        bm_add_sculpted_pod(bm, s * 1.32, 0.54, 0.35, 0.50, 0.20, 4.80, segs=20, mat=MAT_DARK, chine=0.78)
-        # Swept heavy capital armor wings + side sponsons
-        bm_add_wing(bm, s, 0.45, 3.25, 0.65, -2.55, -1.15, -3.20, 0.0, -0.18, thick=0.36, mat=MAT_PRIMARY)
-        bm_add_sculpted_pod(bm, s * 2.08, -0.06, -0.45, 0.44, 0.42, 4.25, segs=20, mat=MAT_DARK, chine=0.80)
-        bm_add_sculpted_pod(bm, s * 2.48, 0.08, -0.45, 0.06, 0.08, 3.20, segs=12, mat=MAT_EMISSIVE)
-        # Capital broadside turrets
-        bm_add_turret(bm, s * 1.32, 0.70, 1.65, scale=1.65, barrels=2)
-        bm_add_turret(bm, s * 1.32, 0.70, -0.25, scale=1.65, barrels=2)
-        bm_add_engine_pod(bm, s * 1.44,  0.26, -3.55, radius=0.48, length=1.30)
-        bm_add_engine_pod(bm, s * 1.44, -0.36, -3.55, radius=0.44, length=1.25)
-        bm_add_engine_pod(bm, s * 0.62,  0.00, -3.62, radius=0.52, length=1.35)
-    # Spinal Siege Lance accelerator barrel & glowing rail
-    bm_add_cylinder(bm, (0, 0.05, 1.95), 0.28, 0.20, 4.60, segs=18, mat=MAT_DARK)
-    bm_add_sculpted_pod(bm, 0, 0.28, 1.95, 0.09, 0.06, 4.20, segs=12, mat=MAT_ENGINE)
-    # Sleek sculpted Capital Command Citadel
-    bm_add_sculpted_pod(bm, 0, 0.78, -2.08, 0.96, 0.54, 2.55, segs=22, mat=MAT_PRIMARY)
-    bm_add_sculpted_pod(bm, 0, 1.32, -2.38, 0.58, 0.32, 1.35, segs=20, mat=MAT_DARK)
-    bm_add_sphere(bm, (0, 1.38, -1.82), (0.44, 0.12, 0.20), segs=18, rings=10, mat=MAT_EMISSIVE)
-    bm_add_sensor_mast(bm, -0.35, 1.56, -2.55, height=0.80)
-    bm_add_sensor_mast(bm,  0.35, 1.56, -2.55, height=0.62)
+        # Swept razor-edged capital battle-wings + armored flank sponsons
+        bm_add_wing(bm, s, 0.60, 4.45, 0.95, -3.45, -1.95, -4.45, 0.0, -0.22, thick=0.44, mat=MAT_PRIMARY)
+        bm_add_sculpted_pod(bm, s * 2.55, 0.08, -1.35, 0.62, 0.52, 4.90, segs=22, mat=MAT_DARK, chine=0.76)
+        bm_add_sculpted_pod(bm, s * 3.12, 0.18, -1.35, 0.08, 0.12, 3.80, segs=12, mat=MAT_EMISSIVE)
+        # Flank twin-barrel capital broadside turrets (4 flank + 2 center = 6 massive turrets!)
+        bm_add_turret(bm, s * 1.85, 0.84,  0.35, scale=1.75, barrels=2)
+        bm_add_turret(bm, s * 2.35, 0.62, -1.55, scale=1.75, barrels=2)
+        # Colossal 7-engine capital thruster array (3 per side + 1 huge center)
+        bm_add_engine_pod(bm, s * 2.15,  0.22, -4.55, radius=0.58, length=1.55)
+        bm_add_engine_pod(bm, s * 1.45, -0.28, -4.65, radius=0.52, length=1.45)
+        bm_add_engine_pod(bm, s * 0.85,  0.24, -4.70, radius=0.56, length=1.50)
+    bm_add_engine_pod(bm, 0.0, 0.0, -4.82, radius=0.72, length=1.65)
     return bm
 
 
