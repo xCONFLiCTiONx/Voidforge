@@ -561,11 +561,11 @@ void main() {
     float fresnel = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 2.4);
 
     if (uMode < 0.5) {
-        // Conformal Ship Power-Grid Hex Shield: lighter blue inner cells, darker blue mesh lines, fluid electrical pulses @ 45% opacity
+        // Conformal Ship Power-Grid Micro-Hex Electrical Shield: fine detailed electrical mesh with surging current arcs
         vec3 an = abs(N);
-        vec2 uv = (an.y >= an.x && an.y >= an.z) ? vLocalPos.xz * 2.6
-                : (an.x >= an.y && an.x >= an.z) ? vLocalPos.zy * 2.6
-                : vLocalPos.xy * 2.6;
+        vec2 uv = (an.y >= an.x && an.y >= an.z) ? vLocalPos.xz * 9.5
+                : (an.x >= an.y && an.x >= an.z) ? vLocalPos.zy * 9.5
+                : vLocalPos.xy * 9.5;
         vec2 r = vec2(1.0, 1.73205);
         vec2 h = r * 0.5;
         vec2 a = mod(uv, r) - h;
@@ -573,17 +573,17 @@ void main() {
         vec2 gv = dot(a, a) < dot(b, b) ? a : b;
         vec2 ag = abs(gv);
         float d = max(dot(ag, normalize(vec2(1.0, 1.73205))), ag.x);
-        float meshLine = smoothstep(0.41, 0.48, d);
-        float nodeDot = smoothstep(0.465, 0.495, d);
-        float flowWave = pow(0.5 + 0.5 * sin(vLocalPos.z * 2.1 - uTime * 2.3), 5.0);
-        float sparkWave = pow(0.5 + 0.5 * sin(vLocalPos.z * 3.4 - uTime * 2.9 + vLocalPos.x * 2.2), 9.0);
-        vec3 innerBlue = vec3(0.32, 0.78, 1.00);
-        vec3 meshDarkBlue = vec3(0.05, 0.22, 0.72);
-        vec3 pulseCyan = vec3(0.75, 0.96, 1.00);
-        vec3 col = mix(innerBlue, meshDarkBlue, meshLine);
-        col = mix(col, pulseCyan, meshLine * flowWave * 0.65 + nodeDot * sparkWave * 0.90);
-        col += vec3(0.10, 0.35, 0.65) * fresnel * 0.45;
-        FragColor = vec4(col, uFxColor.a);
+        float meshLine = smoothstep(0.43, 0.485, d);
+        float nodeDot = smoothstep(0.47, 0.496, d);
+        float flowWave = pow(0.5 + 0.5 * sin(vLocalPos.z * 6.5 - uTime * 4.2 + vLocalPos.x * 3.1), 5.0);
+        float sparkWave = pow(0.5 + 0.5 * sin(vLocalPos.z * 11.0 - uTime * 6.8 + vLocalPos.x * 7.4 + vLocalPos.y * 5.2), 10.0);
+        vec3 innerBlue = vec3(0.24, 0.72, 1.00);
+        vec3 meshDarkBlue = vec3(0.06, 0.28, 0.82);
+        vec3 pulseCyan = vec3(0.82, 0.98, 1.00);
+        vec3 col = mix(innerBlue * 0.72, meshDarkBlue, meshLine);
+        col = mix(col, pulseCyan, meshLine * flowWave * 0.78 + nodeDot * sparkWave * 0.98);
+        col += vec3(0.14, 0.45, 0.85) * fresnel * 0.55;
+        FragColor = vec4(col, uFxColor.a * (0.55 + meshLine * 0.45 + fresnel * 0.25));
     } else if (uMode < 1.5) {
         vec2 c = vUv - 0.5;
         float d = length(c) * 2.0;

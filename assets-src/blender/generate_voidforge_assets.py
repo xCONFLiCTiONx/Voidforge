@@ -571,19 +571,68 @@ def build_ship_2_mining_barge():
 
 
 def build_ship_3_combat_frigate():
-    """Viper / Talon — razor-sharp hard-surface stealth delta-wing interceptor."""
+    """Viper — high-detail razor-sharp delta-wing combat frigate matching Viper.png (tandem canopy, triple dorsal cannons, central tail fin, twin heavy nacelles)."""
     bm = bmesh.new()
-    hull = [(-0.85, -1.65), (0.85, -1.65), (1.12, -0.35), (0.55, 1.25), (0.12, 2.35), (-0.12, 2.35), (-0.55, 1.25), (-1.12, -0.35)]
-    bm_add_hull_prism(bm, hull, -0.24, 0.28, bevel=0.05, mat=MAT_PRIMARY, taper_top=0.82)
-    spine = [(-0.42, -1.45), (0.42, -1.45), (0.36, 0.75), (-0.36, 0.75)]
-    bm_add_hull_prism(bm, spine, 0.22, 0.48, bevel=0.04, mat=MAT_DARK, taper_top=0.80)
-    bm_add_box(bm, (0, 0.36, 0.68), (0.42, 0.10, 0.22), mat=MAT_EMISSIVE)
-    bm_add_capital_turret(bm, 0, 0.46, -0.35, scale=0.72, barrels=2)
+
+    # 1. Razor-sharp delta-spear central fuselage (long pointed nose, wide rear body)
+    hull = [
+        (-0.92, -1.78), ( 0.92, -1.78),
+        ( 1.24, -0.45), ( 0.72,  0.95),
+        ( 0.28,  2.15), ( 0.08,  2.65),
+        (-0.08,  2.65), (-0.28,  2.15),
+        (-0.72,  0.95), (-1.24, -0.45),
+    ]
+    bm_add_hull_prism(bm, hull, -0.26, 0.24, bevel=0.045, mat=MAT_PRIMARY, taper_top=0.84)
+
+    # Dark armored nose-tip cap & ventral chin keel
+    nose_tip = [(-0.18, 1.95), (0.18, 1.95), (0.08, 2.66), (-0.08, 2.66)]
+    bm_add_hull_prism(bm, nose_tip, -0.18, 0.20, bevel=0.025, mat=MAT_DARK, taper_top=0.80)
+    keel = [(-0.55, -1.55), (0.55, -1.55), (0.36, 1.35), (-0.36, 1.35)]
+    bm_add_hull_prism(bm, keel, -0.38, -0.20, bevel=0.03, mat=MAT_DARK, taper_top=0.90)
+
+    # 2. Stepped upper fuselage spine & flush tandem dark armored cockpit canopy
+    spine = [(-0.52, -1.65), (0.52, -1.65), (0.48, 0.45), (0.22, 1.85), (-0.22, 1.85), (-0.48, 0.45)]
+    bm_add_hull_prism(bm, spine, 0.18, 0.44, bevel=0.04, mat=MAT_PRIMARY, taper_top=0.78)
+    # Recessed dark tandem cockpit glass + frame rib
+    canopy = [(-0.24, 0.55), (0.24, 0.55), (0.16, 1.68), (-0.16, 1.68)]
+    bm_add_hull_prism(bm, canopy, 0.36, 0.54, bevel=0.03, mat=MAT_DARK, taper_top=0.68)
+    bm_add_box(bm, (0.0, 0.48, 1.12), (0.36, 0.06, 0.08), mat=MAT_PRIMARY, bevel=0.01)
+
+    # 3. Center dorsal recessed twin-barrel weapon module (behind cockpit)
+    bm_add_box(bm, (0.0, 0.48, 0.02), (0.38, 0.20, 0.68), mat=MAT_DARK, bevel=0.025)
+    for bx in (-0.09, 0.09):
+        bm_add_cylinder(bm, (bx, 0.50, 0.48), 0.045, 0.035, 0.42, segs=10, mat=MAT_DARK)
+    bm_add_box(bm, (0.0, 0.52, -0.30), (0.22, 0.08, 0.10), mat=MAT_EMISSIVE)
+
+    # 4. Central swept-back dorsal vertical tail fin (between the two engines)
+    fin_base = [(-0.07, -1.65), (0.07, -1.65), (0.06, -0.52), (-0.06, -0.52)]
+    bm_add_hull_prism(bm, fin_base, 0.36, 0.72, bevel=0.02, mat=MAT_PRIMARY, taper_top=0.80)
+    fin_top = [(-0.05, -1.78), (0.05, -1.78), (0.04, -1.05), (-0.04, -1.05)]
+    bm_add_hull_prism(bm, fin_top, 0.66, 1.12, bevel=0.02, mat=MAT_DARK, taper_top=0.72)
+
+    # 5. Swept-back angular delta wings, flanking dorsal twin-barrel cannons & massive twin rear engine nacelles
     for s in (-1, 1):
-        bm_add_wing(bm, s, 0.35, 2.10, 0.25, -1.25, -0.72, -1.65, 0.0, -0.14, thick=0.14, mat=MAT_PRIMARY)
-        bm_add_cylinder(bm, (s * 0.88, -0.04, 0.45), 0.11, 0.06, 1.75, segs=10, mat=MAT_DARK)
-        bm_add_box(bm, (s * 1.25, 0.04, -0.82), (0.55, 0.06, 0.10), mat=MAT_EMISSIVE)
-        bm_add_engine_pod(bm, s * 0.42, 0.0, -1.68, radius=0.24, length=0.72)
+        # Wide swept delta wing (sharp leading edge, angular tip)
+        bm_add_wing(bm, s, 0.42, 2.35, 0.45, -1.10, -0.78, -1.55, 0.0, -0.10, thick=0.14, mat=MAT_PRIMARY)
+        # Wing root dark armored intake cheek + glowing side nav slit
+        bm_add_box(bm, (s * 0.96, -0.04, 0.25), (0.34, 0.26, 1.12), mat=MAT_DARK, bevel=0.03)
+        bm_add_box(bm, (s * 1.14, -0.04, 0.32), (0.06, 0.07, 0.26), mat=MAT_EMISSIVE)
+        # Wingtip dark trim & nav light
+        bm_add_box(bm, (s * 2.28, -0.09, -1.32), (0.14, 0.08, 0.38), mat=MAT_DARK, bevel=0.015)
+        bm_add_box(bm, (s * 2.34, -0.09, -1.32), (0.04, 0.05, 0.16), mat=MAT_EMISSIVE)
+
+        # Flanking dorsal twin-barrel autocannon pod (forward of each engine nacelle)
+        bm_add_box(bm, (s * 0.62, 0.38, 0.18), (0.32, 0.20, 0.66), mat=MAT_DARK, bevel=0.025)
+        for bx in (-0.06, 0.06):
+            bm_add_cylinder(bm, (s * 0.62 + bx, 0.40, 0.68), 0.04, 0.03, 0.52, segs=10, mat=MAT_DARK)
+        bm_add_box(bm, (s * 0.62, 0.40, -0.14), (0.18, 0.08, 0.10), mat=MAT_EMISSIVE)
+
+        # Massive heavy cylindrical rear engine nacelle with armored housing & ribbed collar
+        bm_add_box(bm, (s * 0.62, 0.16, -0.92), (0.56, 0.44, 1.15), mat=MAT_PRIMARY, bevel=0.05)
+        bm_add_cylinder(bm, (s * 0.62, 0.14, -1.48), 0.34, 0.32, 0.62, segs=18, mat=MAT_DARK)
+        bm_add_cylinder(bm, (s * 0.62, 0.14, -1.38), 0.36, 0.36, 0.14, segs=18, mat=MAT_PRIMARY)
+        bm_add_engine_pod(bm, s * 0.62, 0.14, -1.86, radius=0.31, length=0.72)
+
     return bm
 
 
