@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -20,6 +23,7 @@ import com.voidforge.game.engine.SaveManager
 import com.voidforge.game.model.ActiveOverlay
 import com.voidforge.game.model.FlightMode
 import com.voidforge.game.render.SpaceSurfaceView
+import com.voidforge.game.ui.LoginScreen
 import com.voidforge.game.ui.OverlayHost
 import com.voidforge.game.ui.SpaceHud
 import com.voidforge.game.ui.VoidforgeTheme
@@ -44,6 +48,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             VoidforgeTheme {
                 val state by engine.state.collectAsState()
+                var showLoginScreen by remember { mutableStateOf(true) }
                 Box(modifier = Modifier.fillMaxSize()) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
@@ -57,16 +62,24 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     )
-                    SpaceHud(
-                        state = state,
-                        engine = engine,
-                        rendererProvider = { glView?.spaceRenderer },
-                        onResetCamera = { glView?.spaceRenderer?.resetCamera() }
-                    )
-                    OverlayHost(
-                        state = state,
-                        engine = engine
-                    )
+                    if (showLoginScreen) {
+                        LoginScreen(
+                            state = state,
+                            engine = engine,
+                            onEnterGame = { showLoginScreen = false }
+                        )
+                    } else {
+                        SpaceHud(
+                            state = state,
+                            engine = engine,
+                            rendererProvider = { glView?.spaceRenderer },
+                            onResetCamera = { glView?.spaceRenderer?.resetCamera() }
+                        )
+                        OverlayHost(
+                            state = state,
+                            engine = engine
+                        )
+                    }
                 }
             }
         }

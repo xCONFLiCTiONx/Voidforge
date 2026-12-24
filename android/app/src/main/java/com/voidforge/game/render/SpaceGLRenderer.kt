@@ -517,6 +517,15 @@ class SpaceGLRenderer(
             updateProjection(currentFov + (desiredFov - currentFov) * (frameDt * 6f).coerceAtMost(1f))
         }
 
+        if (isWarping || isJumping) {
+            // Smoothly glide camera behind & slightly above the ship for cinematic warp effects
+            val chaseYaw = renderShipYaw + PI.toFloat()
+            val chasePitch = 0.20f // Natural ~11.5 deg chase angle behind the ship (not flat behind)
+            val glide = (frameDt * 3.8f).coerceAtMost(1f)
+            targetYaw = lerpAngle(targetYaw, chaseYaw, glide)
+            targetPitch += (chasePitch - targetPitch) * glide
+        }
+
         val damp = (frameDt * 10f).coerceAtMost(1f)
         val isDockedShowcase = state.flightMode == FlightMode.DOCKED
         if (isDockedShowcase) {
