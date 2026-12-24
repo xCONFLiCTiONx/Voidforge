@@ -447,23 +447,36 @@ def build_ship_0_corvette():
 
 
 def build_ship_1_mining_frigate():
-    """Prospector / Harvester Mk II — hard-surface beveled twin-mandible mining frigate."""
+    """Sifter / Harvester Mk II — compact armored central-bore industrial mining frigate (distinct hex-drum hull)."""
     bm = bmesh.new()
-    hull = [(-0.92, -1.55), (0.92, -1.55), (1.08, -0.35), (0.88, 0.65), (-0.88, 0.65), (-1.08, -0.35)]
-    bm_add_hull_prism(bm, hull, -0.38, 0.34, bevel=0.06, mat=MAT_PRIMARY, taper_top=0.88)
-    bridge = [(-0.56, -1.20), (0.56, -1.20), (0.48, 0.45), (-0.48, 0.45)]
-    bm_add_hull_prism(bm, bridge, 0.28, 0.68, bevel=0.04, mat=MAT_DARK, taper_top=0.84)
-    bm_add_box(bm, (0, 0.54, 0.44), (0.68, 0.12, 0.14), mat=MAT_EMISSIVE)
-    bm_add_sensor_mast(bm, 0.28, 0.66, -0.45, height=0.42)
+    # Compact armored hexagonal core hull (no twin-prong fork)
+    hull = [(-0.82, -1.65), (0.82, -1.65), (1.28, -0.55), (1.10, 0.72), (0.52, 1.55), (-0.52, 1.55), (-1.10, 0.72), (-1.28, -0.55)]
+    bm_add_hull_prism(bm, hull, -0.40, 0.36, bevel=0.06, mat=MAT_PRIMARY, taper_top=0.86)
+
+    # Central forward industrial plasma-bore nose cowling & glowing core emitter
+    bm_add_cylinder(bm, (0.0, 0.0, 1.62), 0.38, 0.26, 0.68, segs=12, mat=MAT_DARK)
+    bm_add_cylinder(bm, (0.0, 0.0, 2.02), 0.22, 0.12, 0.28, segs=12, mat=MAT_EMISSIVE)
+
+    # Elevated rear command bridge & wraparound visor
+    bridge = [(-0.62, -1.42), (0.62, -1.42), (0.52, -0.30), (-0.52, -0.30)]
+    bm_add_hull_prism(bm, bridge, 0.30, 0.84, bevel=0.05, mat=MAT_DARK, taper_top=0.82)
+    bm_add_box(bm, (0.0, 0.66, -0.32), (0.82, 0.14, 0.16), mat=MAT_EMISSIVE)
+    bm_add_sensor_mast(bm, -0.30, 0.82, -0.95, height=0.48)
+    bm_add_sensor_mast(bm,  0.30, 0.82, -0.95, height=0.34)
+
+    # Twin dorsal cylindrical ore-hopper drums & swept-back side stabilizer pods
     for s in (-1, 1):
-        # Twin armored forward mining mandibles
-        arm = [(s * 0.42, 0.35), (s * 0.88, 0.35), (s * 0.82, 1.95), (s * 0.50, 1.95)]
-        if s < 0: arm = list(reversed(arm))
-        bm_add_hull_prism(bm, arm, -0.22, 0.22, bevel=0.04, mat=MAT_PRIMARY, taper_top=0.88)
-        bm_add_cylinder(bm, (s * 0.66, 0.0, 2.08), 0.12, 0.07, 0.30, segs=12, mat=MAT_EMISSIVE)
-        bm_add_box(bm, (s * 1.02, 0.0, -0.45), (0.28, 0.36, 1.35), mat=MAT_DARK, bevel=0.04)
-        bm_add_box(bm, (s * 1.15, 0.04, -0.45), (0.06, 0.08, 0.95), mat=MAT_EMISSIVE)
-        bm_add_engine_pod(bm, s * 0.52, 0.0, -1.58, radius=0.28, length=0.72)
+        bm_add_cylinder(bm, (s * 0.44, 0.46, 0.42), 0.26, 0.26, 1.15, segs=14, mat=MAT_DARK)
+        bm_add_box(bm, (s * 0.44, 0.68, 0.42), (0.14, 0.08, 0.72), mat=MAT_EMISSIVE)
+        # Swept-back armored side stabilizer pods
+        fin = [(s * 0.95, 0.35), (s * 1.62, -0.55), (s * 1.48, -1.35), (s * 0.78, -1.25)]
+        if s < 0: fin = list(reversed(fin))
+        bm_add_hull_prism(bm, fin, -0.20, 0.20, bevel=0.04, mat=MAT_PRIMARY, taper_top=0.85)
+        bm_add_box(bm, (s * 1.46, 0.0, -0.88), (0.10, 0.12, 0.68), mat=MAT_EMISSIVE)
+        bm_add_engine_pod(bm, s * 0.62, -0.04, -1.68, radius=0.26, length=0.68)
+
+    # Central heavy main thruster
+    bm_add_engine_pod(bm, 0.0, 0.06, -1.74, radius=0.34, length=0.76)
     return bm
 
 
