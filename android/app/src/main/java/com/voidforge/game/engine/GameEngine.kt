@@ -1966,6 +1966,23 @@ class GameEngine(private val saveManager: SaveStorage) {
         }
     }
 
+    fun reorderModule(fromSlotIndex: Int, toSlotIndex: Int) {
+        if (fromSlotIndex == toSlotIndex) return
+        updateAndPersist { s ->
+            val fromIdx = s.modules.indexOfFirst { it.slotIndex == fromSlotIndex }
+            val toIdx = s.modules.indexOfFirst { it.slotIndex == toSlotIndex }
+            if (fromIdx < 0 || toIdx < 0 || fromIdx == toIdx) return@updateAndPersist s
+            val mutable = s.modules.toMutableList()
+            val moved = mutable.removeAt(fromIdx)
+            mutable.add(toIdx, moved)
+            val reindexed = mutable.mapIndexed { idx, m -> m.copy(slotIndex = idx) }
+            s.copy(
+                modules = reindexed,
+                saveUpdatedAtMs = System.currentTimeMillis()
+            )
+        }
+    }
+
     fun toggleModule(slotIndex: Int) {
         updateAction { s ->
             if (s.flightMode == FlightMode.DOCKED || s.flightMode == FlightMode.WARPING || s.flightMode == FlightMode.JUMPING) return@updateAction s

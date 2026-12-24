@@ -2230,6 +2230,27 @@ public sealed class GameEngine
         }
     }
 
+    public void ReorderModule(int fromSlotIndex, int toSlotIndex)
+    {
+        if (fromSlotIndex == toSlotIndex) return;
+        lock (_lock)
+        {
+            var s = State;
+            int fromIdx = s.Modules.FindIndex(m => m.SlotIndex == fromSlotIndex);
+            int toIdx = s.Modules.FindIndex(m => m.SlotIndex == toSlotIndex);
+            if (fromIdx < 0 || toIdx < 0 || fromIdx == toIdx) return;
+
+            var moved = s.Modules[fromIdx];
+            s.Modules.RemoveAt(fromIdx);
+            s.Modules.Insert(toIdx, moved);
+            for (int i = 0; i < s.Modules.Count; i++)
+                s.Modules[i].SlotIndex = i;
+
+            s.SaveUpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            _saveManager.Save(s);
+        }
+    }
+
     public void ToggleModule(int slotIndex)
     {
         lock (_lock)

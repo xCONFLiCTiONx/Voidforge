@@ -34,6 +34,13 @@ public sealed class GameHud
     private Vector2 _inspectedModulePos;
     private bool _showAllModulesFilter;
 
+    // Long-press drag-to-reorder state for module rack
+    private int _modPressSlotIndex = -1;
+    private ModuleSlotType _modPressSlotType;
+    private float _modPressStartTime;
+    private bool _modDragging;
+    private const float ModLongPressSec = 0.38f;
+
     private enum HangarSellCategory { Ore, MoonOre, Loot, Mineral }
     private HangarSellCategory _customSellCategory;
     private int _customSellEnumId;
@@ -965,6 +972,25 @@ public sealed class GameHud
 
         float sockSize = 48f * scale;
         var dl = ImGui.GetWindowDrawList();
+        bool mouseLeftDown = ImGui.IsMouseDown(ImGuiMouseButton.Left);
+        var mousePos = ImGui.GetMousePos();
+        bool suppressClickThisFrame = false;
+
+        if (_modPressSlotIndex >= 0)
+        {
+            if (!mouseLeftDown)
+            {
+                if (_modDragging) suppressClickThisFrame = true;
+                _modPressSlotIndex = -1;
+                _modDragging = false;
+            }
+            else if (!_modDragging && (_hudTime - _modPressStartTime) >= ModLongPressSec)
+            {
+                _modDragging = true;
+            }
+        }
+
+        ModuleDef? draggedDef = null;
 
         foreach (var (slotType, tag) in slotsByType)
         {
@@ -989,7 +1015,30 @@ public sealed class GameHud
                 bool isPassive = def.CycleSeconds <= 0f;
                 bool isActive = m.Active && !isPassive;
 
-                if (ImGui.InvisibleButton($"###mod{m.SlotIndex}", new Vector2(sockSize, sockSize)))
+                bool clicked = ImGui.InvisibleButton($"###mod{m.SlotIndex}", new Vector2(sockSize, sockSize));
+                bool hovered = ImGui.IsItemHovered();
+
+                if (hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+                {
+                    _modPressSlotIndex = m.SlotIndex;
+                    _modPressSlotType = slotType;
+                    _modPressStartTime = _hudTime;
+                    _modDragging = false;
+                }
+
+                if (_modDragging && _modPressSlotType == slotType && m.SlotIndex != _modPressSlotIndex)
+                {
+                    bool mouseInSlot = mousePos.X >= p0.X && mousePos.X <= p0.X + sockSize &&
+                                       mousePos.Y >= p0.Y - 8f * scale && mousePos.Y <= p0.Y + sockSize + 8f * scale;
+                    if (mouseInSlot)
+                    {
+                        int targetSlot = m.SlotIndex;
+                        _engine.ReorderModule(_modPressSlotIndex, targetSlot);
+                        _modPressSlotIndex = targetSlot;
+                    }
+                }
+
+                if (clicked && !suppressClickThisFrame && !_modDragging)
                 {
                     if (def.Category == ModuleCategory.RiftDrive && !s.InAlienSpace)
                     {
@@ -1000,13 +1049,15 @@ public sealed class GameHud
                         _engine.ToggleModule(m.SlotIndex);
                     }
                 }
-                bool hovered = ImGui.IsItemHovered();
                 if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
                 {
                     _inspectedModuleId = def.Id;
                     _inspectedModuleSlotIndex = m.SlotIndex;
                     _inspectedModulePos = ImGui.GetMousePos();
                 }
+
+                bool isBeingDragged = _modDragging && _modPressSlotIndex == m.SlotIndex;
+                if (isBeingDragged) draggedDef = def;
 
                 var center = new Vector2(p0.X + sockSize * 0.5f, p0.Y + sockSize * 0.5f);
                 float rOuter = sockSize * 0.46f;
@@ -1018,17 +1069,17 @@ public sealed class GameHud
                 uint fillCol = isActive
                     ? ImGui.ColorConvertFloat4ToU32(new Vector4(accentVec.X * 0.24f + 0.05f, accentVec.Y * 0.24f + 0.05f, accentVec.Z * 0.24f + 0.06f, 0.96f))
                     : hovered && !isPassive ? 0xF01C1C22 : 0xE60D0D11;
-                uint bezelCol = isActive ? accentCol : (hovered && !isPassive ? 0xFF71717A : 0xFF2E2E36);
+                uint bezelCol = isBeingDragged ? 0xFF2080F3 : (isActive ? accentCol : (hovered && !isPassive ? 0xFF71717A : 0xFF2E2E36));
 
                 if (isPassive)
                 {
                     dl.AddNgonFilled(center, rOuter, 0xCC0C0C10, 8);
-                    dl.AddNgon(center, rOuter, 0xFF2B2B33, 8, 1.5f * scale);
+                    dl.AddNgon(center, rOuter, isBeingDragged ? 0xFF2080F3 : 0xFF2B2B33, 8, (isBeingDragged ? 2.4f : 1.5f) * scale);
                 }
                 else
                 {
                     dl.AddCircleFilled(center, rOuter, fillCol, 32);
-                    dl.AddCircle(center, rOuter, bezelCol, 32, (isActive ? 1.8f : 1.5f) * scale);
+                    dl.AddCircle(center, rOuter, bezelCol, 32, (isBeingDragged ? 2.4f : (isActive ? 1.8f : 1.5f)) * scale);
                     dl.AddCircle(center, rOuter - 3.2f * scale, isActive ? accentSoft : 0x5522222A, 28, 1.0f * scale);
                 }
 
@@ -1063,6 +1114,16 @@ public sealed class GameHud
                     dl.AddText(ImGui.GetFont(), ImGui.GetFontSize() * 0.68f, bPos, isActive ? 0xFFF5F4F4 : 0xAA888896, fk);
                 }
             }
+        }
+
+        if (_modDragging && draggedDef != null)
+        {
+            var fg = ImGui.GetForegroundDrawList();
+            float rGhost = sockSize * 0.44f;
+            var accentVec = GetModuleAccentColor(draggedDef.Category);
+            fg.AddCircleFilled(mousePos, rGhost, 0xD8141418, 32);
+            fg.AddCircle(mousePos, rGhost, 0xFF2080F3, 32, 2.2f * scale);
+            DrawModuleIcon(fg, mousePos, rGhost * 0.56f, draggedDef.Category, accentVec, scale);
         }
 
         ImGui.End();

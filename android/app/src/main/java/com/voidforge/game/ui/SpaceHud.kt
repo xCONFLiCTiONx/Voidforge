@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -31,9 +32,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.zIndex
@@ -888,12 +893,23 @@ fun SpaceHud(
                 )
 
                 // Right: Luminous Holographic Module Rack starting immediately beside Ship Console
+                val activeModules = state.modules.filter {
+                    val d = GameCatalog.moduleById[it.moduleId]
+                    (d?.cycleSeconds ?: 0f) > 0f || d?.category == ModuleCategory.RIFT_DRIVE
+                }
+                val latestActiveModules by rememberUpdatedState(activeModules)
+                val haptics = LocalHapticFeedback.current
+                val modStridePx = with(LocalDensity.current) { 48.dp.toPx() }
+                var draggingSlotIndex by remember { mutableStateOf<Int?>(null) }
+                var dragOffsetX by remember { mutableFloatStateOf(0f) }
+
                 LazyRow(
                     modifier = Modifier
                         .weight(1f)
                         .padding(bottom = 1.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.Start),
-                    verticalAlignment = Alignment.Bottom
+                    verticalAlignment = Alignment.Bottom,
+                    userScrollEnabled = draggingSlotIndex == null
                 ) {
                     if (state.activeShip.droneBandwidth > 0) {
                         item(key = "drn") {
@@ -919,10 +935,7 @@ fun SpaceHud(
                             )
                         }
                     }
-                    items(state.modules.filter {
-                        val d = GameCatalog.moduleById[it.moduleId]
-                        (d?.cycleSeconds ?: 0f) > 0f || d?.category == ModuleCategory.RIFT_DRIVE
-                    }, key = { it.slotIndex }) { mod ->
+                    items(activeModules, key = { it.slotIndex }) { mod ->
                         val def = GameCatalog.moduleById[mod.moduleId] ?: return@items
                         val (accent, icon) = when (def.category) {
                             ModuleCategory.MINING_LASER, ModuleCategory.STRIP_MINER -> XColors.Orange to Icons.Rounded.Bolt
@@ -938,12 +951,60 @@ fun SpaceHud(
                             ModuleCategory.RIFT_DRIVE -> XColors.Purple to Icons.Rounded.Cyclone
                             else -> XColors.Purple to Icons.Rounded.Adjust
                         }
+                        val isDragging = draggingSlotIndex == mod.slotIndex
+                        val dragMod = Modifier
+                            .zIndex(if (isDragging) 10f else 0f)
+                            .graphicsLayer {
+                                if (isDragging) {
+                                    translationX = dragOffsetX
+                                    scaleX = 1.12f
+                                    scaleY = 1.12f
+                                }
+                            }
+                            .pointerInput(mod.slotIndex) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        draggingSlotIndex = mod.slotIndex
+                                        dragOffsetX = 0f
+                                    },
+                                    onDragEnd = {
+                                        draggingSlotIndex = null
+                                        dragOffsetX = 0f
+                                    },
+                                    onDragCancel = {
+                                        draggingSlotIndex = null
+                                        dragOffsetX = 0f
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val curSlot = draggingSlotIndex ?: return@detectDragGesturesAfterLongPress
+                                        dragOffsetX += dragAmount.x
+                                        val threshold = modStridePx * 0.55f
+                                        if (abs(dragOffsetX) >= threshold) {
+                                            val list = latestActiveModules
+                                            val visIdx = list.indexOfFirst { it.slotIndex == curSlot }
+                                            if (visIdx >= 0) {
+                                                val dir = if (dragOffsetX > 0f) 1 else -1
+                                                val targetVisIdx = visIdx + dir
+                                                if (targetVisIdx in list.indices) {
+                                                    val targetSlot = list[targetVisIdx].slotIndex
+                                                    engine.reorderModule(curSlot, targetSlot)
+                                                    draggingSlotIndex = targetSlot
+                                                    dragOffsetX -= dir * modStridePx
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                            }
                         ModuleButton(
                             icon = icon,
                             label = def.shortName,
                             active = mod.active,
                             progress = mod.cycleProgress,
-                            accent = accent,
+                            accent = if (isDragging) XColors.Orange else accent,
+                            modifier = dragMod,
                             onClick = {
                                 if (def.category == ModuleCategory.RIFT_DRIVE && !state.inAlienSpace) {
                                     engine.requestEnterAlienSpace()
@@ -1523,10 +1584,11 @@ private fun ModuleButton(
     active: Boolean,
     progress: Float,
     accent: Color,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(44.dp)
             .clip(CircleShape)
             .background(
