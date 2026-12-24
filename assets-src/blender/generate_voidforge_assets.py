@@ -549,24 +549,24 @@ def build_ship_2_mining_barge():
     bridge = [(-1.10, -2.45), (1.10, -2.45), (0.95, -1.45), (-0.95, -1.45)]
     bm_add_hull_prism(bm, bridge, 1.08, 1.62, bevel=0.05, mat=MAT_PRIMARY, taper_top=0.86)
     bm_add_box(bm, (0, 1.42, -1.46), (1.45, 0.14, 0.16), mat=MAT_EMISSIVE)
-    bm_add_sensor_mast(bm, -0.55, 1.60, -1.95, height=0.75)
-    bm_add_sensor_mast(bm,  0.55, 1.60, -1.95, height=0.60)
+    bm_add_sensor_mast(bm, -0.55, 1.50, -1.95, height=0.82)
+    bm_add_sensor_mast(bm,  0.55, 1.50, -1.95, height=0.68)
     bm_add_cylinder(bm, (0, 0.92, 0.45), 0.54, 0.54, 1.65, segs=16, mat=MAT_DARK)
     for s in (-1, 1):
         bm_add_wing(bm, s, 0.85, 2.45, 1.95, -2.25, 2.25, -2.45, 0.02, 0.0, thick=0.42, mat=MAT_DARK)
         pontoon = [(s * 1.65, -2.55), (s * 2.55, -2.55), (s * 2.65, 2.55), (s * 1.75, 2.85)]
         if s < 0: pontoon = list(reversed(pontoon))
         bm_add_hull_prism(bm, pontoon, -0.48, 0.48, bevel=0.06, mat=MAT_PRIMARY, taper_top=0.88)
-        # Dual forward plasma-bore mining arms per side (4 total!)
-        bm_add_cylinder(bm, (s * 2.15,  0.20, 3.15), 0.24, 0.14, 0.85, segs=12, mat=MAT_DARK)
-        bm_add_cylinder(bm, (s * 2.15,  0.20, 3.62), 0.14, 0.08, 0.26, segs=10, mat=MAT_EMISSIVE)
-        bm_add_cylinder(bm, (s * 2.15, -0.20, 3.05), 0.20, 0.12, 0.75, segs=12, mat=MAT_DARK)
-        bm_add_cylinder(bm, (s * 2.15, -0.20, 3.48), 0.12, 0.07, 0.22, segs=10, mat=MAT_EMISSIVE)
-        bm_add_box(bm, (s * 2.68, 0.06, -0.45), (0.14, 0.16, 2.65), mat=MAT_EMISSIVE)
-        bm_add_capital_turret(bm, s * 2.10, 0.48, -0.65, scale=1.05, barrels=2)
-        bm_add_engine_pod(bm, s * 2.05, 0.0, -2.75, radius=0.44, length=1.05)
-        bm_add_engine_pod(bm, s * 0.95, 0.0, -3.15, radius=0.48, length=1.10)
-    bm_add_engine_pod(bm, 0.0, 0.02, -3.22, radius=0.54, length=1.15)
+        # Dual forward plasma-bore mining arms per side (4 total!) — seated deeply inside pontoon front
+        bm_add_cylinder(bm, (s * 2.12,  0.18, 2.82), 0.24, 0.14, 1.15, segs=12, mat=MAT_DARK)
+        bm_add_cylinder(bm, (s * 2.12,  0.18, 3.42), 0.14, 0.08, 0.28, segs=10, mat=MAT_EMISSIVE)
+        bm_add_cylinder(bm, (s * 2.12, -0.18, 2.74), 0.20, 0.12, 1.05, segs=12, mat=MAT_DARK)
+        bm_add_cylinder(bm, (s * 2.12, -0.18, 3.30), 0.12, 0.07, 0.24, segs=10, mat=MAT_EMISSIVE)
+        bm_add_box(bm, (s * 2.52, 0.06, -0.45), (0.14, 0.16, 2.65), mat=MAT_EMISSIVE)
+        bm_add_capital_turret(bm, s * 2.10, 0.44, -0.65, scale=1.05, barrels=2)
+        bm_add_engine_pod(bm, s * 2.05, 0.0, -2.58, radius=0.44, length=1.15)
+        bm_add_engine_pod(bm, s * 0.95, 0.0, -2.98, radius=0.48, length=1.20)
+    bm_add_engine_pod(bm, 0.0, 0.02, -3.04, radius=0.54, length=1.25)
     return bm
 
 
@@ -622,10 +622,10 @@ def build_ship_3_combat_frigate():
         bm_add_box(bm, (s * 2.34, -0.09, -1.32), (0.04, 0.05, 0.16), mat=MAT_EMISSIVE)
 
         # Flanking dorsal twin-barrel autocannon pod (forward of each engine nacelle)
-        bm_add_box(bm, (s * 0.62, 0.38, 0.18), (0.32, 0.20, 0.66), mat=MAT_DARK, bevel=0.025)
+        bm_add_box(bm, (s * 0.62, 0.24, 0.18), (0.32, 0.24, 0.66), mat=MAT_DARK, bevel=0.025)
         for bx in (-0.06, 0.06):
-            bm_add_cylinder(bm, (s * 0.62 + bx, 0.40, 0.68), 0.04, 0.03, 0.52, segs=10, mat=MAT_DARK)
-        bm_add_box(bm, (s * 0.62, 0.40, -0.14), (0.18, 0.08, 0.10), mat=MAT_EMISSIVE)
+            bm_add_cylinder(bm, (s * 0.62 + bx, 0.26, 0.68), 0.04, 0.03, 0.52, segs=10, mat=MAT_DARK)
+        bm_add_box(bm, (s * 0.62, 0.26, -0.14), (0.18, 0.08, 0.10), mat=MAT_EMISSIVE)
 
         # Massive heavy cylindrical rear engine nacelle with armored housing & ribbed collar
         bm_add_box(bm, (s * 0.62, 0.16, -0.92), (0.56, 0.44, 1.15), mat=MAT_PRIMARY, bevel=0.05)

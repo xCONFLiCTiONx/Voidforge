@@ -136,6 +136,17 @@ public sealed class SpaceEntity
     public float HitFlash { get; set; }
     public bool IsDreadnought { get; set; }
     public bool IsAlien { get; set; }
+
+    // Tactical NPC AI runtime state (not persisted)
+    public int AiState { get; set; } // 0=Intercept, 1=Flank, 2=AttackRun, 3=Evade, 4=Kite
+    public float AiTimer { get; set; }
+    public float AiStrafeDir { get; set; } = 1f;
+    public float AiFireCooldown { get; set; } = 1.2f;
+    public int AiBurstRemaining { get; set; }
+    public float AiVertOffset { get; set; }
+    public float HeadingYaw { get; set; }
+    public float BankRoll { get; set; }
+    public float AiLastHpRatio { get; set; } = 1f;
 }
 
 public sealed class FittedModuleState

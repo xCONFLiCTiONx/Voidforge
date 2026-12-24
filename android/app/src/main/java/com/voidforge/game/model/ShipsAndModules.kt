@@ -234,11 +234,11 @@ object GameCatalog {
         ShipDef(
             id = "corvette_drifter", name = "Drifter Mk I", shipClass = ShipClass.Scout,
             price = 0L, maxShield = 220f, maxArmor = 180f, maxHull = 160f,
-            maxCap = 140f, capRechargeSec = 28f, maxSpeedMs = 310f, warpSpeedAu = 4.5f,
+            maxCap = 220f, capRechargeSec = 18f, maxSpeedMs = 310f, warpSpeedAu = 4.5f,
             oreHoldM3 = 180.0, maxTargets = 2, highSlots = 2, midSlots = 1, lowSlots = 1,
             droneBandwidth = 2, miningBonusPct = 0f, combatBonusPct = 0f, hullShapeId = 0,
             defaultModules = listOf("miner_mk1", "laser_mk1", "shield_mk1", "armor_mk1"),
-            description = "Starter utility Scout with active shield defense and twin combat/mining drones.",
+            description = "Starter utility Scout with active shield & armor defense. Keep both defense modules active against hostiles.",
             alignTimeSec = 2.2f, baseWarpStability = 0, requiredPilotingSkill = SkillType.FRIGATE_PILOTING
         ),
         ShipDef(

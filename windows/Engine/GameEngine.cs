@@ -20,7 +20,6 @@ public sealed class GameEngine
 
     private float _autoSaveTimer;
     private float _droneFireTimer;
-    private float _ratFireTimer;
     private float _sentryFireTimer;
     private float _beltRatRespawnTimer = 140f;
     private float _passiveTickTimer;
@@ -1006,7 +1005,7 @@ public sealed class GameEngine
             float capSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Capacitor, 1) - 1) * 0.08f;
             float capPerSec = (s.MaxCapacitor / Math.Max(10f, s.ActiveShip.CapRechargeSec)) * capSkill;
             s.Capacitor = Math.Min(s.MaxCapacitor, s.Capacitor + capPerSec * dt);
-            s.Shield = Math.Min(s.MaxShield, s.Shield + s.MaxShield * 0.006f * dt);
+            s.Shield = Math.Min(s.MaxShield, s.Shield + s.MaxShield * 0.012f * dt);
 
             if (s.IsInCitadelTether)
             {
@@ -1672,53 +1671,190 @@ public sealed class GameEngine
     {
         if (s.FlightMode is FlightMode.Warping or FlightMode.Jumping) return;
 
-        // Move pirate rats smoothly around player
+        bool canFireAtPlayer = s.GateCloakRemainingSec <= 0f && !s.IsInCitadelTether &&
+                               s.FlightMode != FlightMode.Warping && s.FlightMode != FlightMode.Jumping;
+
+        // Tactical NPC AI: Intercept (0), Flank (1), AttackRun (2), Evade (3), Kite (4)
+        int ratIndex = 0;
         foreach (var rat in s.Entities)
         {
             if (rat.Type != EntityType.PirateRat) continue;
+            ratIndex++;
+
             float dx = s.ShipX - rat.X;
             float dy = s.ShipY - rat.Y;
             float dz = s.ShipZ - rat.Z;
             float dist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
-            float orbitDist = Math.Max(6f, rat.AttackRangeKm * 0.65f);
-            float spd = rat.SpeedMs * 0.018f;
+            float invDist = 1f / Math.Max(0.01f, dist);
+            float dirX = dx * invDist;
+            float dirY = dy * invDist;
+            float dirZ = dz * invDist;
 
-            if (dist > orbitDist + 2f)
-            {
-                rat.X += (dx / Math.Max(0.01f, dist)) * spd * dt;
-                rat.Y += (dy / Math.Max(0.01f, dist)) * spd * dt * 0.5f;
-                rat.Z += (dz / Math.Max(0.01f, dist)) * spd * dt;
-            }
-            else
-            {
-                float tx = -dz / Math.Max(0.01f, dist);
-                float tz = dx / Math.Max(0.01f, dist);
-                rat.X += tx * spd * 0.75f * dt;
-                rat.Z += tz * spd * 0.75f * dt;
-            }
-        }
+            float optRange = Math.Max(7f, rat.AttackRangeKm * 0.62f);
+            float baseSpd = rat.SpeedMs * 0.019f;
 
-        // Pirate fire every 1.6s (unless player is cloaked or inside Citadel Safe Tether)
-        _ratFireTimer += dt;
-        if (_ratFireTimer >= 1.6f)
-        {
-            _ratFireTimer = 0f;
-            if (s.GateCloakRemainingSec <= 0f && !s.IsInCitadelTether &&
-                s.FlightMode != FlightMode.Warping && s.FlightMode != FlightMode.Jumping)
+            // Detect sudden damage to trigger evasive jukes
+            float maxTotalHp = Math.Max(1f, rat.MaxShield + rat.MaxArmor + rat.MaxHull);
+            float curHpRatio = (rat.Shield + rat.Armor + rat.Hull) / maxTotalHp;
+            float hpDrop = rat.AiLastHpRatio - curHpRatio;
+            rat.AiLastHpRatio = curHpRatio;
+
+            rat.AiTimer -= dt;
+            if (!rat.IsDreadnought && hpDrop > 0.09f && rat.AiState != 3 && _rng.NextDouble() < 0.65)
             {
-                foreach (var rat in s.Entities)
+                rat.AiState = 3; // Evade juke
+                rat.AiTimer = 1.8f + (float)_rng.NextDouble() * 1.4f;
+                rat.AiStrafeDir = _rng.NextDouble() < 0.5 ? -1f : 1f;
+                rat.AiVertOffset = ((float)_rng.NextDouble() - 0.5f) * 8f;
+            }
+            else if (rat.AiTimer <= 0f)
+            {
+                // Pick next tactical maneuver based on distance and randomness
+                if (dist > rat.AttackRangeKm * 1.05f)
                 {
-                    if (rat.Type != EntityType.PirateRat) continue;
-                    float dist = Dist(s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z);
-                    if (dist <= rat.AttackRangeKm + 6f)
+                    rat.AiState = 0; // Intercept
+                    rat.AiTimer = 2.0f + (float)_rng.NextDouble() * 1.8f;
+                }
+                else if (dist < optRange * 0.58f && !rat.IsDreadnought)
+                {
+                    rat.AiState = 4; // Kite / break off after close pass
+                    rat.AiTimer = 2.2f + (float)_rng.NextDouble() * 1.8f;
+                    rat.AiStrafeDir = _rng.NextDouble() < 0.5 ? -1f : 1f;
+                }
+                else
+                {
+                    double roll = _rng.NextDouble();
+                    if (roll < 0.34 && !rat.IsDreadnought)
                     {
-                        float dmg = rat.Dps * 1.6f;
-                        UpsertBeam(s, $"rat_{rat.Id}", rat.X, rat.Y, rat.Z, s.ShipX, s.ShipY, s.ShipZ,
-                            1.0f, 0.22f, 0.22f, 0.16f, false, 0.35f);
-                        ApplyDamageToPlayer(s, dmg);
-                        if (s.FlightMode == FlightMode.Docked) return;
+                        rat.AiState = 2; // Aggressive AttackRun dive
+                        rat.AiTimer = 2.4f + (float)_rng.NextDouble() * 1.6f;
+                        rat.AiBurstRemaining = 2 + _rng.Next(2); // 2-3 shot burst
+                    }
+                    else if (roll < 0.72)
+                    {
+                        rat.AiState = 1; // Dynamic Flank / Strafe
+                        rat.AiTimer = 3.0f + (float)_rng.NextDouble() * 2.5f;
+                        if (_rng.NextDouble() < 0.55) rat.AiStrafeDir = -rat.AiStrafeDir;
+                        rat.AiVertOffset = ((float)_rng.NextDouble() - 0.5f) * 7f;
+                    }
+                    else if (roll < 0.88 && !rat.IsDreadnought)
+                    {
+                        rat.AiState = 3; // Proactive Evade / weave
+                        rat.AiTimer = 1.6f + (float)_rng.NextDouble() * 1.4f;
+                        rat.AiStrafeDir = _rng.NextDouble() < 0.5 ? -1f : 1f;
+                        rat.AiVertOffset = ((float)_rng.NextDouble() - 0.5f) * 9f;
+                    }
+                    else
+                    {
+                        rat.AiState = 4; // Kite / reposition to optimal range
+                        rat.AiTimer = 2.4f + (float)_rng.NextDouble() * 1.8f;
                     }
                 }
+            }
+
+            // Pack flanking spread: tangent vector perpendicular to player direction
+            float tanX = -dirZ * rat.AiStrafeDir;
+            float tanZ = dirX * rat.AiStrafeDir;
+            float packSpread = ((ratIndex % 2 == 0) ? 1f : -1f) * 0.22f;
+
+            float vx = 0f, vy = 0f, vz = 0f;
+            float targetBank = 0f;
+
+            switch (rat.AiState)
+            {
+                case 0: // Intercept with subtle weave
+                {
+                    float weave = MathF.Sin(rat.Seed + rat.AiTimer * 2.1f) * 0.35f;
+                    vx = (dirX + tanX * (weave + packSpread)) * baseSpd * 1.15f;
+                    vy = (dirY * 0.6f) * baseSpd;
+                    vz = (dirZ + tanZ * (weave + packSpread)) * baseSpd * 1.15f;
+                    targetBank = weave * 0.45f;
+                    break;
+                }
+                case 2: // AttackRun: dive aggressively toward player
+                {
+                    vx = (dirX * 0.92f + tanX * 0.28f) * baseSpd * 1.32f;
+                    vy = ((s.ShipY - rat.Y) * 0.25f) * baseSpd;
+                    vz = (dirZ * 0.92f + tanZ * 0.28f) * baseSpd * 1.32f;
+                    targetBank = rat.AiStrafeDir * 0.22f;
+                    if (dist < optRange * 0.52f)
+                    {
+                        rat.AiState = 4; // Break off into kite after dive
+                        rat.AiTimer = 2.4f;
+                    }
+                    break;
+                }
+                case 3: // Evade: sharp lateral + vertical juke
+                {
+                    float vertTarget = (s.ShipY + rat.AiVertOffset) - rat.Y;
+                    vx = (tanX * 1.05f - dirX * 0.25f) * baseSpd * 1.28f;
+                    vy = Math.Clamp(vertTarget * 0.35f, -1f, 1f) * baseSpd * 0.85f;
+                    vz = (tanZ * 1.05f - dirZ * 0.25f) * baseSpd * 1.28f;
+                    targetBank = rat.AiStrafeDir * 0.68f;
+                    break;
+                }
+                case 4: // Kite: pull back to optimal range while strafing
+                {
+                    float radial = dist < optRange ? -0.78f : 0.25f;
+                    vx = (dirX * radial + tanX * 0.65f) * baseSpd * 1.08f;
+                    vy = ((s.ShipY + rat.AiVertOffset * 0.5f - rat.Y) * 0.2f) * baseSpd;
+                    vz = (dirZ * radial + tanZ * 0.65f) * baseSpd * 1.08f;
+                    targetBank = rat.AiStrafeDir * 0.35f;
+                    break;
+                }
+                default: // 1: Flank / dynamic strafe with vertical weave
+                {
+                    float radial = dist > optRange + 2.5f ? 0.45f : (dist < optRange - 2.5f ? -0.35f : 0.05f);
+                    float vertTarget = (s.ShipY + rat.AiVertOffset) - rat.Y;
+                    vx = (tanX * 0.88f + dirX * radial) * baseSpd * 0.95f;
+                    vy = Math.Clamp(vertTarget * 0.22f, -0.7f, 0.7f) * baseSpd * 0.55f;
+                    vz = (tanZ * 0.88f + dirZ * radial) * baseSpd * 0.95f;
+                    targetBank = rat.AiStrafeDir * 0.42f;
+                    break;
+                }
+            }
+
+            rat.X += vx * dt;
+            rat.Y += vy * dt;
+            rat.Z += vz * dt;
+
+            // Smooth heading & banking for 3D visuals
+            float horizSpdSq = vx * vx + vz * vz;
+            if (horizSpdSq > 0.0001f)
+            {
+                float desiredYaw = MathF.Atan2(vx, vz);
+                float diff = desiredYaw - rat.HeadingYaw;
+                while (diff > MathF.PI) diff -= MathF.PI * 2f;
+                while (diff < -MathF.PI) diff += MathF.PI * 2f;
+                rat.HeadingYaw += diff * Math.Min(1f, dt * 4.5f);
+            }
+            rat.BankRoll += (targetBank - rat.BankRoll) * Math.Min(1f, dt * 4.0f);
+
+            // Independent per-rat weapon cadence (calibrated to rat.Dps)
+            rat.AiFireCooldown -= dt;
+            if (canFireAtPlayer && rat.AiFireCooldown <= 0f && dist <= rat.AttackRangeKm + 6f)
+            {
+                float interval;
+                if (rat.AiState == 2 && rat.AiBurstRemaining > 0)
+                {
+                    rat.AiBurstRemaining--;
+                    interval = 0.75f; // Rapid attack-run burst
+                }
+                else if (rat.AiState == 3)
+                {
+                    interval = 2.0f + (float)_rng.NextDouble() * 0.4f; // Slower while evading
+                }
+                else
+                {
+                    interval = 1.35f + (float)_rng.NextDouble() * 0.5f;
+                }
+
+                rat.AiFireCooldown = interval;
+                float dmg = rat.Dps * interval;
+                UpsertBeam(s, $"rat_{rat.Id}", rat.X, rat.Y, rat.Z, s.ShipX, s.ShipY, s.ShipZ,
+                    1.0f, rat.AiState == 2 ? 0.36f : 0.22f, 0.20f, rat.AiState == 2 ? 0.20f : 0.16f, false, 0.32f);
+                ApplyDamageToPlayer(s, dmg);
+                if (s.FlightMode == FlightMode.Docked) return;
             }
         }
 
@@ -1760,15 +1896,15 @@ public sealed class GameEngine
             {
                 _beltRatRespawnTimer = 150f + (float)_rng.NextDouble() * 120f;
                 int existing = s.Entities.Count(e => e.Type == EntityType.PirateRat);
-                if (existing < 2)
+                if (existing < (s.CurrentSystem.Security >= 0.5 ? 1 : 2))
                 {
-                    int spawnCount = _rng.NextDouble() < 0.40 ? 2 : 1;
-                    for (int k = 0; k < spawnCount && (existing + k) < 2; k++)
+                    int maxRats = s.CurrentSystem.Security >= 0.5 ? 1 : 2;
+                    int spawnCount = (maxRats > 1 && _rng.NextDouble() < 0.45) ? 2 : 1;
+                    for (int k = 0; k < spawnCount && (existing + k) < maxRats; k++)
                     {
                         float angle = (float)(_rng.NextDouble() * Math.PI * 2.0);
                         float dist = 24f + (float)_rng.NextDouble() * 10f;
                         var rat = CreatePirateRat(s.CurrentSystem, MathF.Cos(angle) * dist, ((float)_rng.NextDouble() - 0.5f) * 4f, MathF.Sin(angle) * dist, 1, false);
-                        rat.Dps = s.CurrentSystem.Security <= 0.4 ? Math.Clamp(rat.Dps, 11f, 15f) : MathF.Min(7f, rat.Dps); // Border-Sec: shields dip noticeably 1v1, sketchy if 2nd rat warps in
                         s.Entities.Add(rat);
                         AppendLog($"Hostile signature detected: {rat.Name} warped into belt!", 0xFFEF4444);
                     }
@@ -4672,11 +4808,12 @@ public sealed class GameEngine
                         Seed = (float)(r.NextDouble() * 100.0)
                     });
                 }
-                if (sys.Security <= 0.4)
+                int beltRats = sys.Security <= 0.0 ? 2 : 1;
+                for (int i = 0; i < beltRats; i++)
                 {
-                    int rats = sys.Security <= 0.0 ? 2 : 1;
-                    for (int i = 0; i < rats; i++)
-                        list.Add(CreatePirateRat(sys, (i == 0 ? -16f : 16f), 2f, -20f, 1, false));
+                    float spawnX = beltRats == 1 ? 24f : (i == 0 ? -18f : 18f);
+                    float spawnZ = sys.Security >= 0.5 ? -24f : -20f;
+                    list.Add(CreatePirateRat(sys, spawnX, 2f, spawnZ, 1, false));
                 }
                 break;
             }
@@ -4952,6 +5089,17 @@ public sealed class GameEngine
             ? "Syndicate Commander"
             : (sys.Security >= 0.5 ? "Onyx Raider" : sys.Security >= 0.1 ? "Cinder Raider" : "Obsidian Enforcer");
 
+        // Calibrated DPS progression:
+        // - Core-Sec (0.5..1.0): 21.5..24 DPS -> Drifter Mk I MUST run both shield + armor rep; Sifter/Viper survive with 1 shield.
+        // - Border-Sec (0.1..0.4): 28..38 DPS -> Requires dual shields, shield + armor rep, shield_mk2, or stronger ship.
+        // - Void-Sec (<= 0.0): 46..85+ DPS -> Requires heavy active tanking and upgraded hulls.
+        float dpsBase = sys.Security >= 0.5
+            ? 21.5f + (float)(1.0 - sys.Security) * 5.0f
+            : sys.Security >= 0.1
+                ? 28.0f + (float)(0.4 - sys.Security) * 30.0f
+                : 46.0f + (float)(-sys.Security) * 42.0f;
+        float ratDps = dpsBase * (1f + (tier - 1) * 0.32f) * (isBoss ? 1.85f : 1f);
+
         return new SpaceEntity
         {
             Id = $"rat_{Guid.NewGuid():N}"[..12],
@@ -4963,11 +5111,15 @@ public sealed class GameEngine
             Shield = 240f * mult, MaxShield = 240f * mult,
             Armor = 210f * mult, MaxArmor = 210f * mult,
             Hull = 190f * mult, MaxHull = 190f * mult,
-            Dps = 18f * mult,
+            Dps = ratDps,
             AttackRangeKm = isBoss ? 28f : 20f,
             BountyCr = (long)(12_000L * mult * sys.MarketPriceMultiplier),
             SpeedMs = isBoss ? 155f : 235f,
-            ShipShapeId = isBoss ? 5 : 3
+            ShipShapeId = isBoss ? 5 : 3,
+            Seed = (float)(_rng.NextDouble() * 100.0),
+            AiStrafeDir = _rng.NextDouble() < 0.5 ? -1f : 1f,
+            AiFireCooldown = 0.8f + (float)_rng.NextDouble() * 1.0f,
+            AiVertOffset = ((float)_rng.NextDouble() - 0.5f) * 6f
         };
     }
 

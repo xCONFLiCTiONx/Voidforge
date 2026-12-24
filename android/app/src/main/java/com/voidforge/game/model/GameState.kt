@@ -87,7 +87,17 @@ data class SpaceEntity(
     val scramStrength: Int = 0,
     val bubbleRadius: Float = 0f,
     val isDreadnought: Boolean = false,
-    val isAlien: Boolean = false
+    val isAlien: Boolean = false,
+    // Tactical NPC AI runtime state
+    val aiState: Int = 0, // 0=Intercept, 1=Flank, 2=AttackRun, 3=Evade, 4=Kite
+    val aiTimer: Float = 0f,
+    val aiStrafeDir: Float = 1f,
+    val aiFireCooldown: Float = 1.2f,
+    val aiBurstRemaining: Int = 0,
+    val aiVertOffset: Float = 0f,
+    val headingYaw: Float = 0f,
+    val bankRoll: Float = 0f,
+    val aiLastHpRatio: Float = 1f
 )
 
 data class FittedModuleState(

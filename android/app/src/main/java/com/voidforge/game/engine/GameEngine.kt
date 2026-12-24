@@ -963,7 +963,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             var nextCap = (s.capacitor + capRechargeRate * dt).coerceAtMost(s.maxCapacitor)
 
             // Passive shield regeneration
-            val shieldRegen = s.maxShield * 0.008f * dt
+            val shieldRegen = s.maxShield * 0.012f * dt
             var nextShield = (s.shield + shieldRegen).coerceAtMost(s.maxShield)
             var nextArmor = s.armor
             var nextHull = s.hull
@@ -1527,18 +1527,17 @@ class GameEngine(private val saveManager: SaveStorage) {
                 if (beltRatRespawnTimer >= respawnInterval) {
                     beltRatRespawnTimer = 0f
                     val activeRats = entities.count { it.type == EntityType.PIRATE_RAT }
-                    if (activeRats < 2) {
-                        val spawnCount = if (Random.nextFloat() < 0.40f) 2 else 1
+                    val maxRats = if (s.currentSystem.security >= 0.5) 1 else 2
+                    if (activeRats < maxRats) {
+                        val spawnCount = if (maxRats > 1 && Random.nextFloat() < 0.45f) 2 else 1
+                        val tier = if (s.currentSystem.security <= 0.0) 3 else if (s.currentSystem.security <= 0.4) 2 else 1
                         for (k in 0 until spawnCount) {
-                            if (activeRats + k >= 2) break
+                            if (activeRats + k >= maxRats) break
                             val ang = Random.nextFloat() * (PI * 2f).toFloat()
                             val dist = 14f + Random.nextFloat() * 6f
-                            val newRat = createPirateRat("belt_wave_${now}_$k", 1, shipX + cos(ang) * dist, shipZ + sin(ang) * dist, Random(now + k))
-                            val tunedRat = newRat.copy(
-                                dps = if (s.currentSystem.security <= 0.4) newRat.dps.coerceIn(11f, 15f) else minOf(7f, newRat.dps)
-                            )
-                            entities.add(tunedRat)
-                            logs = appendLog(logs, "Belt Pirate warped in: ${tunedRat.name}! Drones engaging.", 0xFFFAAD3F)
+                            val newRat = createPirateRat("belt_wave_${now}_$k", tier, shipX + cos(ang) * dist, shipZ + sin(ang) * dist, Random(now + k))
+                            entities.add(newRat)
+                            logs = appendLog(logs, "Belt Pirate warped in: ${newRat.name}! Drones engaging.", 0xFFFAAD3F)
                         }
                     }
                 }
@@ -1565,72 +1564,193 @@ class GameEngine(private val saveManager: SaveStorage) {
                 }
             }
 
-            // Pirate Rats AI (orbit player, scramble, & fire back — held back by Gate Cloak or Citadel Tether!)
+            // Tactical Pirate Rats AI: Intercept (0), Flank (1), AttackRun (2), Evade (3), Kite (4)
             var shipDestroyed = false
             var scramTotal = 0
-            ratBeamTimer += dt
-            val fireRatSlot = if (ratBeamTimer >= 0.15f) {
-                ratBeamTimer -= 0.15f
-                ratBeamSlot = (ratBeamSlot + 1) % 10
-                ratBeamSlot
-            } else {
-                -1
-            }
+            var ratIndex = 0
             for (i in entities.indices) {
                 val e = entities[i]
                 if (e.type != EntityType.PIRATE_RAT) continue
+                ratIndex++
+
                 val dx = shipX - e.x
+                val dy = shipY - e.y
                 val dz = shipZ - e.z
-                val dist = hypot(dx, dz).coerceAtLeast(0.1f)
-                val orbitDist = if (e.scramStrength > 0) 5.5f else 6.8f
-                val tx = -dz / dist
-                val tz = dx / dist
-                val rx = dx / dist
-                val rz = dz / dist
-                val pull = ((dist - orbitDist) * 0.3f).coerceIn(-1f, 1f)
-                val move = (e.speedMs / 120f) * dt
-                val nx = e.x + (tx + rx * pull) * move
-                val nz = e.z + (tz + rz * pull) * move
-                entities[i] = e.copy(x = nx, z = nz)
+                val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.1f)
+                val dirX = dx / dist
+                val dirY = dy / dist
+                val dirZ = dz / dist
 
-                if (isCloaked || inTether) continue
+                val optRange = (if (e.scramStrength > 0) 5.5f else (e.attackRangeKm * 0.42f).coerceAtLeast(6.5f))
+                val baseSpd = e.speedMs / 115f
 
-                if (e.scramStrength > 0 && dist <= 10.5f) {
-                    scramTotal += e.scramStrength
-                }
+                val maxTotalHp = (e.maxShield + e.maxArmor + e.maxHull).coerceAtLeast(1f)
+                val curHpRatio = (e.shield + e.armor + e.hull) / maxTotalHp
+                val hpDrop = e.aiLastHpRatio - curHpRatio
 
-                // Pirate attacks player
-                val distKm = dist * 1.6f
-                if (distKm <= e.attackRangeKm + 6f) {
-                    val incoming = e.dps * dt
-                    if (fireRatSlot >= 0 && (i % 10) == fireRatSlot) {
-                        beams.add(
-                            ActiveBeamVfx(
-                                id = "rat_${e.id}_${tickCounter}",
-                                fromX = nx, fromY = e.y, fromZ = nz,
-                                toX = shipX, toY = shipY, toZ = shipZ,
-                                r = 0.95f, g = 0.22f, b = 0.22f, width = 1.2f, isMining = false, ttl = 0.22f
-                            )
-                        )
-                    }
-                    var rem = incoming
-                    if (nextShield > 0f) {
-                        val absorbed = min(nextShield, rem)
-                        nextShield -= absorbed
-                        rem -= absorbed
-                    }
-                    if (rem > 0f && nextArmor > 0f) {
-                        val absorbed = min(nextArmor, rem)
-                        nextArmor -= absorbed
-                        rem -= absorbed
-                    }
-                    if (rem > 0f) {
-                        nextHull -= rem
-                        if (nextHull <= 0f) {
-                            shipDestroyed = true
+                var aiState = e.aiState
+                var aiTimer = e.aiTimer - dt
+                var aiStrafeDir = if (e.aiStrafeDir == 0f) 1f else e.aiStrafeDir
+                var aiBurst = e.aiBurstRemaining
+                var aiVert = e.aiVertOffset
+
+                if (!e.isDreadnought && hpDrop > 0.09f && aiState != 3 && Random.nextFloat() < 0.65f) {
+                    aiState = 3 // Evade juke
+                    aiTimer = 1.8f + Random.nextFloat() * 1.4f
+                    aiStrafeDir = if (Random.nextFloat() < 0.5f) -1f else 1f
+                    aiVert = (Random.nextFloat() - 0.5f) * 5f
+                } else if (aiTimer <= 0f) {
+                    val distKm = dist * 1.6f
+                    if (distKm > e.attackRangeKm * 1.05f) {
+                        aiState = 0 // Intercept
+                        aiTimer = 2.0f + Random.nextFloat() * 1.8f
+                    } else if (dist < optRange * 0.58f && !e.isDreadnought) {
+                        aiState = 4 // Kite / break off
+                        aiTimer = 2.2f + Random.nextFloat() * 1.8f
+                        aiStrafeDir = if (Random.nextFloat() < 0.5f) -1f else 1f
+                    } else {
+                        val roll = Random.nextFloat()
+                        if (roll < 0.34f && !e.isDreadnought) {
+                            aiState = 2 // Aggressive AttackRun dive
+                            aiTimer = 2.4f + Random.nextFloat() * 1.6f
+                            aiBurst = 2 + Random.nextInt(2)
+                        } else if (roll < 0.72f) {
+                            aiState = 1 // Dynamic Flank / Strafe
+                            aiTimer = 3.0f + Random.nextFloat() * 2.5f
+                            if (Random.nextFloat() < 0.55f) aiStrafeDir = -aiStrafeDir
+                            aiVert = (Random.nextFloat() - 0.5f) * 4.5f
+                        } else if (roll < 0.88f && !e.isDreadnought) {
+                            aiState = 3 // Proactive Evade / weave
+                            aiTimer = 1.6f + Random.nextFloat() * 1.4f
+                            aiStrafeDir = if (Random.nextFloat() < 0.5f) -1f else 1f
+                            aiVert = (Random.nextFloat() - 0.5f) * 5.5f
+                        } else {
+                            aiState = 4 // Kite / reposition
+                            aiTimer = 2.4f + Random.nextFloat() * 1.8f
                         }
                     }
                 }
+
+                val tanX = -dirZ * aiStrafeDir
+                val tanZ = dirX * aiStrafeDir
+                val packSpread = (if (ratIndex % 2 == 0) 1f else -1f) * 0.22f
+
+                var vx: Float
+                var vy: Float
+                var vz: Float
+                var targetBank: Float
+
+                when (aiState) {
+                    0 -> { // Intercept with subtle weave
+                        val weave = sin(e.seed + aiTimer * 2.1f) * 0.35f
+                        vx = (dirX + tanX * (weave + packSpread)) * baseSpd * 1.15f
+                        vy = (dirY * 0.6f) * baseSpd
+                        vz = (dirZ + tanZ * (weave + packSpread)) * baseSpd * 1.15f
+                        targetBank = weave * 0.45f
+                    }
+                    2 -> { // AttackRun: dive aggressively toward player
+                        vx = (dirX * 0.92f + tanX * 0.28f) * baseSpd * 1.32f
+                        vy = ((shipY - e.y) * 0.25f) * baseSpd
+                        vz = (dirZ * 0.92f + tanZ * 0.28f) * baseSpd * 1.32f
+                        targetBank = aiStrafeDir * 0.22f
+                        if (dist < optRange * 0.52f) {
+                            aiState = 4
+                            aiTimer = 2.4f
+                        }
+                    }
+                    3 -> { // Evade: sharp lateral + vertical juke
+                        val vertTarget = (shipY + aiVert) - e.y
+                        vx = (tanX * 1.05f - dirX * 0.25f) * baseSpd * 1.28f
+                        vy = (vertTarget * 0.35f).coerceIn(-1f, 1f) * baseSpd * 0.85f
+                        vz = (tanZ * 1.05f - dirZ * 0.25f) * baseSpd * 1.28f
+                        targetBank = aiStrafeDir * 0.68f
+                    }
+                    4 -> { // Kite: pull back to optimal range while strafing
+                        val radial = if (dist < optRange) -0.78f else 0.25f
+                        vx = (dirX * radial + tanX * 0.65f) * baseSpd * 1.08f
+                        vy = ((shipY + aiVert * 0.5f - e.y) * 0.2f) * baseSpd
+                        vz = (dirZ * radial + tanZ * 0.65f) * baseSpd * 1.08f
+                        targetBank = aiStrafeDir * 0.35f
+                    }
+                    else -> { // 1: Flank / dynamic strafe with vertical weave
+                        val radial = if (dist > optRange + 1.8f) 0.45f else if (dist < optRange - 1.8f) -0.35f else 0.05f
+                        val vertTarget = (shipY + aiVert) - e.y
+                        vx = (tanX * 0.88f + dirX * radial) * baseSpd * 0.95f
+                        vy = (vertTarget * 0.22f).coerceIn(-0.7f, 0.7f) * baseSpd * 0.55f
+                        vz = (tanZ * 0.88f + dirZ * radial) * baseSpd * 0.95f
+                        targetBank = aiStrafeDir * 0.42f
+                    }
+                }
+
+                val nx = e.x + vx * dt
+                val ny = e.y + vy * dt
+                val nz = e.z + vz * dt
+
+                var nextYaw = e.headingYaw
+                if (vx * vx + vz * vz > 0.0001f) {
+                    val desiredYaw = atan2(vx, vz)
+                    var diff = desiredYaw - nextYaw
+                    while (diff > PI.toFloat()) diff -= (PI * 2.0).toFloat()
+                    while (diff < -PI.toFloat()) diff += (PI * 2.0).toFloat()
+                    nextYaw += diff * min(1f, dt * 4.5f)
+                }
+                val nextBank = e.bankRoll + (targetBank - e.bankRoll) * min(1f, dt * 4.0f)
+
+                var nextCooldown = e.aiFireCooldown - dt
+                val distKm = dist * 1.6f
+
+                if (!isCloaked && !inTether) {
+                    if (e.scramStrength > 0 && dist <= 10.5f) {
+                        scramTotal += e.scramStrength
+                    }
+
+                    if (nextCooldown <= 0f && distKm <= e.attackRangeKm + 6f) {
+                        val interval = if (aiState == 2 && aiBurst > 0) {
+                            aiBurst--
+                            0.75f
+                        } else if (aiState == 3) {
+                            2.0f + Random.nextFloat() * 0.4f
+                        } else {
+                            1.35f + Random.nextFloat() * 0.5f
+                        }
+                        nextCooldown = interval
+                        val incoming = e.dps * interval
+                        beams.add(
+                            ActiveBeamVfx(
+                                id = "rat_${e.id}_${tickCounter}",
+                                fromX = nx, fromY = ny, fromZ = nz,
+                                toX = shipX, toY = shipY, toZ = shipZ,
+                                r = 0.98f, g = if (aiState == 2) 0.36f else 0.22f, b = 0.20f,
+                                width = if (aiState == 2) 1.5f else 1.2f, isMining = false, ttl = 0.28f
+                            )
+                        )
+                        var rem = incoming
+                        if (nextShield > 0f) {
+                            val absorbed = min(nextShield, rem)
+                            nextShield -= absorbed
+                            rem -= absorbed
+                        }
+                        if (rem > 0f && nextArmor > 0f) {
+                            val absorbed = min(nextArmor, rem)
+                            nextArmor -= absorbed
+                            rem -= absorbed
+                        }
+                        if (rem > 0f) {
+                            nextHull -= rem
+                            if (nextHull <= 0f) {
+                                shipDestroyed = true
+                            }
+                        }
+                    }
+                }
+
+                entities[i] = e.copy(
+                    x = nx, y = ny, z = nz,
+                    aiState = aiState, aiTimer = aiTimer, aiStrafeDir = aiStrafeDir,
+                    aiFireCooldown = nextCooldown, aiBurstRemaining = aiBurst,
+                    aiVertOffset = aiVert, headingYaw = nextYaw, bankRoll = nextBank,
+                    aiLastHpRatio = curHpRatio
+                )
             }
 
             // Collapse Interdiction Warp Bubbles once all hostiles on grid are cleared
@@ -4076,13 +4196,13 @@ class GameEngine(private val saveManager: SaveStorage) {
                         )
                     )
                 }
-                // Occasional belt pirate in Low-Sec / Null-Sec!
-                if (sys.security <= 0.4) {
-                    val beltRats = if (sys.security <= 0.0) 2 else 1
-                    val tier = if (sys.security <= -0.5) 4 else if (sys.security <= 0.0) 3 else 2
-                    for (r in 0 until beltRats) {
-                        list.add(createPirateRat("belt_rat_${site.id}_$r", tier, -9f + r * 6f, -12f, rng))
-                    }
+                // Belt pirates across all security bands (Core-Sec: 1 raider, Border-Sec: 1, Void-Sec: 2)
+                val beltRats = if (sys.security <= 0.0) 2 else 1
+                val tier = if (sys.security <= -0.5) 4 else if (sys.security <= 0.0) 3 else if (sys.security <= 0.4) 2 else 1
+                for (r in 0 until beltRats) {
+                    val sx = if (beltRats == 1) 14f else -9f + r * 12f
+                    val sz = if (sys.security >= 0.5) -15f else -12f
+                    list.add(createPirateRat("belt_rat_${site.id}_$r", tier, sx, sz, rng))
                 }
             }
             WarpSiteType.ICE_FIELD -> {
@@ -4300,42 +4420,52 @@ class GameEngine(private val saveManager: SaveStorage) {
         isApexBoss: Boolean = false
     ): SpaceEntity {
         val labelSuffix = if (isTackler) " [Tackler]" else ""
+        val seedVal = rng.nextFloat() * 100f
+        val strafeDir = if (rng.nextFloat() < 0.5f) -1f else 1f
+        val fireCd = 0.8f + rng.nextFloat() * 1.0f
+        val vertOff = (rng.nextFloat() - 0.5f) * 4.5f
         return when (tier.coerceIn(1, 6)) {
             1 -> SpaceEntity(
                 id, "Corsair Scout$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 0.7f,
                 shield = 110f, maxShield = 110f, armor = 80f, maxArmor = 80f, hull = 70f, maxHull = 70f,
-                dps = 8f, attackRangeKm = 14f, bountyCr = 2_500L + rng.nextLong(700L), speedMs = if (isTackler) 340f else 240f,
-                shipShapeId = 3, scramStrength = scram
+                dps = 22f, attackRangeKm = 18f, bountyCr = 2_500L + rng.nextLong(700L), speedMs = if (isTackler) 340f else 240f,
+                shipShapeId = 3, seed = seedVal, scramStrength = scram,
+                aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
             )
             2 -> SpaceEntity(
                 id, "Raider Frigate$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 0.85f,
                 shield = 280f, maxShield = 280f, armor = 220f, maxArmor = 220f, hull = 180f, maxHull = 180f,
-                dps = 18f, attackRangeKm = 18f, bountyCr = 18_000L + rng.nextLong(6_000L), speedMs = if (isTackler) 350f else 230f,
-                shipShapeId = 3, scramStrength = scram
+                dps = 30f, attackRangeKm = 20f, bountyCr = 18_000L + rng.nextLong(6_000L), speedMs = if (isTackler) 350f else 230f,
+                shipShapeId = 3, seed = seedVal, scramStrength = scram,
+                aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
             )
             3 -> SpaceEntity(
                 id, "Syndicate Destroyer$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 1.05f,
                 shield = 720f, maxShield = 720f, armor = 580f, maxArmor = 580f, hull = 460f, maxHull = 460f,
-                dps = 42f, attackRangeKm = 22f, bountyCr = 68_000L + rng.nextLong(20_000L), speedMs = if (isTackler) 290f else 195f,
-                shipShapeId = 3, scramStrength = scram
+                dps = 48f, attackRangeKm = 22f, bountyCr = 68_000L + rng.nextLong(20_000L), speedMs = if (isTackler) 290f else 195f,
+                shipShapeId = 3, seed = seedVal, scramStrength = scram,
+                aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
             )
             4 -> SpaceEntity(
                 id, "Cartel Cruiser$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 1.3f,
                 shield = 1_950f, maxShield = 1_950f, armor = 1_550f, maxArmor = 1_550f, hull = 1_200f, maxHull = 1_200f,
                 dps = 95f, attackRangeKm = 28f, bountyCr = 210_000L + rng.nextLong(60_000L), speedMs = if (isTackler) 240f else 165f,
-                shipShapeId = 4, scramStrength = scram
+                shipShapeId = 4, seed = seedVal, scramStrength = scram,
+                aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
             )
             5 -> SpaceEntity(
                 id, "Null Warlord Battlecruiser$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 1.65f,
                 shield = 4_800f, maxShield = 4_800f, armor = 3_900f, maxArmor = 3_900f, hull = 3_100f, maxHull = 3_100f,
                 dps = 195f, attackRangeKm = 34f, bountyCr = 520_000L + rng.nextLong(130_000L), speedMs = 140f,
-                shipShapeId = 4, scramStrength = scram
+                shipShapeId = 4, seed = seedVal, scramStrength = scram,
+                aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
             )
             else -> SpaceEntity(
                 id, if (isApexBoss) "Voidforge Sovereign Dreadnought$labelSuffix" else "Abyssal Dreadnought$labelSuffix", EntityType.PIRATE_RAT, x, (rng.nextFloat() - 0.5f) * 2f, z, 2.2f,
                 shield = 12_500f, maxShield = 12_500f, armor = 10_200f, maxArmor = 10_200f, hull = 8_400f, maxHull = 8_400f,
                 dps = 380f, attackRangeKm = 42f, bountyCr = 1_450_000L + rng.nextLong(350_000L), speedMs = 105f,
-                shipShapeId = 5, scramStrength = scram
+                shipShapeId = 5, seed = seedVal, scramStrength = scram, isDreadnought = true,
+                aiStrafeDir = strafeDir, aiFireCooldown = fireCd, aiVertOffset = vertOff
             )
         }
     }

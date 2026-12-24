@@ -657,9 +657,14 @@ public sealed class SpaceRenderer : IDisposable
             {
                 // Rival dark-fleet NPC warships (non-alien human/industrial silhouettes in dark liveries)
                 int shape = e.IsDreadnought ? 12 : (e.ShipShapeId >= 4 ? 11 : 10);
-                float yaw = MathF.Atan2(-e.X, -e.Z) + MathF.Sin(_time * 0.7f + e.Radius) * 0.2f;
+                float yaw = e.HeadingYaw != 0f
+                    ? e.HeadingYaw
+                    : MathF.Atan2(-e.X, -e.Z) + MathF.Sin(_time * 0.7f + e.Radius) * 0.2f;
                 float scale = e.IsDreadnought ? e.Radius * 0.68f : e.Radius * 0.65f;
-                var model = Matrix4.CreateScale(scale) * Matrix4.CreateRotationY(yaw) * Matrix4.CreateTranslation(pos);
+                var model = Matrix4.CreateScale(scale)
+                          * Matrix4.CreateRotationZ(e.BankRoll)
+                          * Matrix4.CreateRotationY(yaw)
+                          * Matrix4.CreateTranslation(pos);
                 int liveryVariant = Math.Abs((int)(e.Seed * 7f)) % 3;
                 var baseCol = e.IsDreadnought
                     ? new Vector3(0.14f, 0.13f, 0.16f) // Matte Obsidian Dreadnought

@@ -755,7 +755,7 @@ class SpaceGLRenderer(
                         )
                     }
                     EntityType.PIRATE_RAT -> {
-                        val yaw = atan2(renderShipX - e.x, renderShipZ - e.z)
+                        val yaw = if (e.headingYaw != 0f) e.headingYaw else atan2(renderShipX - e.x, renderShipZ - e.z)
                         val isDreadnought = e.shipShapeId == 12 || e.name.contains("Dreadnought", ignoreCase = true) || e.name.contains("Abyssal", ignoreCase = true)
                         val pMesh = when {
                             isDreadnought -> pirateDreadMesh
