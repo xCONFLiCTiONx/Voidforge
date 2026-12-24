@@ -18,7 +18,6 @@ public sealed class ImGuiController : IDisposable
     private float _hudScale = 1.0f;
     private float _dpiScale = 1.0f;
     private bool _fontRebuildPending;
-    private bool _prevLeft, _prevRight, _prevMiddle;
 
     private const string VertSrc = @"#version 450 core
 layout(location = 0) in vec2 aPos;
@@ -232,6 +231,18 @@ void main() {
             io.AddKeyEvent(mapped, down);
     }
 
+    public void OnMouseDown(MouseButton btn)
+    {
+        int idx = btn switch { MouseButton.Left => 0, MouseButton.Right => 1, MouseButton.Middle => 2, _ => -1 };
+        if (idx >= 0) ImGui.GetIO().AddMouseButtonEvent(idx, true);
+    }
+
+    public void OnMouseUp(MouseButton btn)
+    {
+        int idx = btn switch { MouseButton.Left => 0, MouseButton.Right => 1, MouseButton.Middle => 2, _ => -1 };
+        if (idx >= 0) ImGui.GetIO().AddMouseButtonEvent(idx, false);
+    }
+
     public void Update(GameWindow wnd, float dt)
     {
         if (wnd.FramebufferSize.X > 0 && wnd.FramebufferSize.Y > 0 &&
@@ -253,13 +264,9 @@ void main() {
         io.DeltaTime = Math.Clamp(dt, 0.0001f, 0.1f);
 
         var mouse = wnd.MouseState;
-        io.AddMousePosEvent(mouse.X, mouse.Y);
-        bool left = mouse.IsButtonDown(MouseButton.Left);
-        bool right = mouse.IsButtonDown(MouseButton.Right);
-        bool mid = mouse.IsButtonDown(MouseButton.Middle);
-        if (left != _prevLeft) { io.AddMouseButtonEvent(0, left); _prevLeft = left; }
-        if (right != _prevRight) { io.AddMouseButtonEvent(1, right); _prevRight = right; }
-        if (mid != _prevMiddle) { io.AddMouseButtonEvent(2, mid); _prevMiddle = mid; }
+        float sx = wnd.ClientSize.X > 0 ? _width / (float)wnd.ClientSize.X : 1f;
+        float sy = wnd.ClientSize.Y > 0 ? _height / (float)wnd.ClientSize.Y : 1f;
+        io.AddMousePosEvent(mouse.X * sx, mouse.Y * sy);
         if (mouse.ScrollDelta.Y != 0f || mouse.ScrollDelta.X != 0f)
             io.AddMouseWheelEvent(mouse.ScrollDelta.X, mouse.ScrollDelta.Y);
 

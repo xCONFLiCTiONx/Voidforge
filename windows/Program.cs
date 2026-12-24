@@ -414,6 +414,18 @@ public sealed class VoidforgeWindow : GameWindow
         }
     }
 
+    protected override void OnMouseDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseDown(e);
+        _imgui?.OnMouseDown(e.Button);
+    }
+
+    protected override void OnMouseUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseUp(e);
+        _imgui?.OnMouseUp(e.Button);
+    }
+
     protected override void OnTextInput(TextInputEventArgs e)
     {
         base.OnTextInput(e);

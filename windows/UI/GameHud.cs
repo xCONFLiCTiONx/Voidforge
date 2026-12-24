@@ -3701,31 +3701,37 @@ public sealed class GameHud
 
     private static bool GreenSmallButton(string label)
     {
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(8f, 3f));
         ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.133f, 0.773f, 0.369f, 1f));
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.200f, 0.880f, 0.480f, 1f));
         ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
-        bool clicked = ImGui.SmallButton(label);
+        bool clicked = ImGui.Button(label);
         ImGui.PopStyleColor(3);
+        ImGui.PopStyleVar();
         return clicked;
     }
 
     private static bool OrangeSmallButton(string label)
     {
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(8f, 3f));
         ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
         ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
-        bool clicked = ImGui.SmallButton(label);
+        bool clicked = ImGui.Button(label);
         ImGui.PopStyleColor(3);
+        ImGui.PopStyleVar();
         return clicked;
     }
 
     private static bool DangerSmallButton(string label)
     {
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(8f, 3f));
         ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.200f, 0.078f, 0.090f, 1f));        // #331417
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.937f, 0.267f, 0.267f, 1f)); // #EF4444
         ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.957f, 0.957f, 0.961f, 1f));          // #F4F4F5
-        bool clicked = ImGui.SmallButton(label);
+        bool clicked = ImGui.Button(label);
         ImGui.PopStyleColor(3);
+        ImGui.PopStyleVar();
         return clicked;
     }
 
