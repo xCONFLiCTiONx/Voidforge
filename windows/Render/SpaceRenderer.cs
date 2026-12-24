@@ -682,7 +682,7 @@ public sealed class SpaceRenderer : IDisposable
 
             case EntityType.Station:
             {
-                float scale = e.Radius / 6.8f;
+                float scale = e.Radius / 2.8f;
                 var coreModel = Matrix4.CreateScale(scale) * Matrix4.CreateRotationY(_time * 0.05f) * Matrix4.CreateTranslation(pos);
                 var ringModel = Matrix4.CreateScale(scale) * Matrix4.CreateRotationY(-_time * 0.14f) * Matrix4.CreateTranslation(pos);
                 DrawPbr(_citadelMesh, coreModel, new Vector3(0.38f, 0.41f, 0.47f), new Vector3(0.96f, 0.56f, 0.16f),
@@ -807,7 +807,7 @@ public sealed class SpaceRenderer : IDisposable
                 {
                     float pulse = 0.22f + 0.10f * MathF.Sin(_time * 2.4f);
                     DrawTacticalRing(new Vector3(citadel.X, citadel.Y - 1.5f, citadel.Z) + entityOffset,
-                        citadel.Radius + 32f, new Vector4(0.16f, 0.92f, 0.58f, pulse), 1.8f);
+                        citadel.Radius + 46f, new Vector4(0.16f, 0.92f, 0.58f, pulse), 1.8f);
                 }
             }
         }

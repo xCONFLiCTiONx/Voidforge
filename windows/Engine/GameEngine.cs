@@ -147,7 +147,7 @@ public sealed class GameEngine
         s.ShipY = (!warpToBeltOnFreshStart && !isStation) ? Math.Clamp(s.ShipY, -6f, 6f) : 0f;
         s.ShipZ = (!warpToBeltOnFreshStart && !isStation)
             ? Math.Clamp(s.ShipZ, -24f, 24f)
-            : (stationEntity != null ? stationEntity.Z + stationEntity.Radius + 10f : (isStation ? 4f : 4.5f));
+            : (stationEntity != null ? stationEntity.Z + 45f : (isStation ? 27f : 4.5f));
         if (isStation)
         {
             s.ShipYaw = 0f;
@@ -965,7 +965,7 @@ public sealed class GameEngine
                 ? null
                 : s.Entities.FirstOrDefault(e => e.Type == EntityType.Station);
             s.IsInCitadelTether = citadel != null &&
-                                  Dist(s.ShipX, s.ShipY, s.ShipZ, citadel.X, citadel.Y, citadel.Z) <= citadel.Radius + 32f;
+                                  Dist(s.ShipX, s.ShipY, s.ShipZ, citadel.X, citadel.Y, citadel.Z) <= citadel.Radius + 46f;
 
             // Check Warp Bubbles & Scramblers (ignored once already in warp/jump)
             if (s.FlightMode is FlightMode.Warping or FlightMode.Jumping)
@@ -1264,7 +1264,7 @@ public sealed class GameEngine
                     InitiateGateJump(s, target.TargetSystemId);
                     return;
                 }
-                if (target.Type == EntityType.Station && newDist <= target.Radius + 32f)
+                if (target.Type == EntityType.Station && newDist <= target.Radius + 46f)
                 {
                     s.PendingInteractEntityId = null;
                     DockAtStationInternal(s);
@@ -2359,7 +2359,7 @@ public sealed class GameEngine
             switch (e.Type)
             {
                 case EntityType.Station:
-                    if (dist <= e.Radius + 32f)
+                    if (dist <= e.Radius + 46f)
                         DockAtStationInternal(s);
                     else
                     {
@@ -2630,7 +2630,7 @@ public sealed class GameEngine
         };
         float baseDist = dest.Type switch
         {
-            WarpSiteType.Station  => (s.Entities.FirstOrDefault(e => e.Type == EntityType.Station)?.Radius ?? 10f) + 11f,
+            WarpSiteType.Station  => 45f,
             WarpSiteType.Stargate => 18f,
             WarpSiteType.Moon     => 20f,
             _ => 18f
@@ -2938,7 +2938,7 @@ public sealed class GameEngine
         }
 
         var citadel = s.Entities.FirstOrDefault(e => e.Type == EntityType.Station);
-        float spawnZ = citadel != null ? citadel.Z + citadel.Radius + 10f : 4f;
+        float spawnZ = citadel != null ? citadel.Z + 45f : 27f;
 
         s.FlightMode = FlightMode.Idle;
         s.ActiveOverlay = ActiveOverlay.None;
@@ -4528,7 +4528,7 @@ public sealed class GameEngine
                         Id = $"sentry_{i}",
                         Name = $"Starport Defense Sentry {i + 1}",
                         Type = EntityType.SentryTurret,
-                        X = MathF.Cos(a) * 18f, Y = (i % 2 == 0 ? 3.5f : -3.5f), Z = -18f + MathF.Sin(a) * 18f,
+                        X = MathF.Cos(a) * 30f, Y = (i % 2 == 0 ? 5.5f : -5.5f), Z = -18f + MathF.Sin(a) * 30f,
                         Radius = 1.4f
                     });
                 }
