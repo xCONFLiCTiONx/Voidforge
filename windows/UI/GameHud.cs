@@ -2357,23 +2357,19 @@ public sealed class GameHud
         var currentMode = s.GameplayMode;
         if (ImGui.RadioButton("Easy — AFK-Friendly (1.5x Income, Zero Ship Loss, Emergency Citadel Retreat)", currentMode == GameplayMode.Easy))
         {
-            s.GameplayMode = GameplayMode.Easy;
-            _engine.SaveNow();
+            _engine.SetGameplayMode(GameplayMode.Easy);
         }
         if (ImGui.RadioButton("Normal — Standard Risk (1.0x Baseline Economy, Standard Hazards)", currentMode == GameplayMode.Normal))
         {
-            s.GameplayMode = GameplayMode.Normal;
-            _engine.SaveNow();
+            _engine.SetGameplayMode(GameplayMode.Normal);
         }
         if (ImGui.RadioButton("Hard — Constrained Economy (0.6x Income, 1.5x Replacement Cost)", currentMode == GameplayMode.Hard))
         {
-            s.GameplayMode = GameplayMode.Hard;
-            _engine.SaveNow();
+            _engine.SetGameplayMode(GameplayMode.Hard);
         }
         if (ImGui.RadioButton("Survivor — Severe Economic Simulation (0.35x Income, 2.0x Replacement Cost)", currentMode == GameplayMode.Survivor))
         {
-            s.GameplayMode = GameplayMode.Survivor;
-            _engine.SaveNow();
+            _engine.SetGameplayMode(GameplayMode.Survivor);
         }
         float orbitKm = s.Settings.OrbitRangeKm;
         if (ImGui.SliderFloat("Default Orbit Range (km)", ref orbitKm, 5f, 60f)) { _engine.SetOrbitRange(orbitKm); }

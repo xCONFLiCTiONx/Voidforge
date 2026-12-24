@@ -3573,7 +3573,9 @@ public sealed class GameEngine
         lock (_lock)
         {
             State.GameplayMode = mode;
-            _dirty = true;
+            State.SaveUpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            _dirty = false;
+            _syncDirty = true;
             _saveManager.Save(State);
         }
     }

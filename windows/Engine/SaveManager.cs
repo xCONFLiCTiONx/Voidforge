@@ -823,6 +823,7 @@ public sealed class SaveManager
 
         var merged = new GameState
         {
+            GameplayMode = primary.GameplayMode,
             Credits = Math.Max(a.Credits, b.Credits),
             CurrentSystemId = primary.CurrentSystemId,
             HomeCitadelSystemId = primary.HomeCitadelSystemId,
