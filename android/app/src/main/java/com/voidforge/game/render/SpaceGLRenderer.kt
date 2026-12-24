@@ -676,8 +676,12 @@ class SpaceGLRenderer(
             timeSec = timeSec
         )
 
-        // Conformal Hexagonal Power-Grid Shield Skin (wraps the ship cleanly at 45% opacity)
+        // Conformal Hexagonal Power-Grid Shield Skin (glows brighter when Shield Booster module is active)
         if (!isDocked && state.shield > 1f) {
+            val shieldBoostActive = state.modules.any { m ->
+                m.active && GameCatalog.moduleById[m.moduleId]?.category == ModuleCategory.SHIELD_BOOSTER
+            }
+            val shAlpha = if (shieldBoostActive) (0.22f + 0.04f * sin(timeSec * 5.0f)) else 0.10f
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
             GLES30.glDepthMask(false)
             drawFxMesh(
@@ -685,8 +689,10 @@ class SpaceGLRenderer(
                 x = renderShipX, y = renderShipY + hoverY, z = renderShipZ,
                 scaleX = shipScale * 1.028f, scaleY = shipScale * 1.028f, scaleZ = shipScale * 1.028f,
                 rotY = renderShipYaw, rotZ = renderShipRoll,
-                r = 0.30f, g = 0.76f, b = 1.00f,
-                alpha = 0.10f,
+                r = if (shieldBoostActive) 0.45f else 0.30f,
+                g = if (shieldBoostActive) 0.88f else 0.76f,
+                b = 1.00f,
+                alpha = shAlpha,
                 mode = 7,
                 timeSec = timeSec,
                 eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ

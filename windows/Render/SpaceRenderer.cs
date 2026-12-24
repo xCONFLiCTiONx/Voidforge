@@ -618,10 +618,12 @@ public sealed class SpaceRenderer : IDisposable
             }
         }
 
-        // Conformal Hexagonal Power-Grid Shield Skin (wraps the ship cleanly at 10% opacity)
+        // Conformal Hexagonal Power-Grid Shield Skin (glows brighter when Shield Booster module is active)
         if (s.Shield > 1f)
         {
-            var shColor = new Vector4(0.30f, 0.76f, 1.0f, 0.10f);
+            bool shieldBoostActive = s.Modules.Any(m => m.Active && GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var md) && md.Category == ModuleCategory.ShieldBooster);
+            float shAlpha = shieldBoostActive ? (0.22f + 0.04f * MathF.Sin(_time * 5.0f)) : 0.10f;
+            var shColor = shieldBoostActive ? new Vector4(0.45f, 0.88f, 1.0f, shAlpha) : new Vector4(0.30f, 0.76f, 1.0f, shAlpha);
             var shModel = Matrix4.CreateScale(1.028f) * model;
             DrawFx(_shipMeshes[shape], shModel, shColor, 0f, additive: false);
         }
