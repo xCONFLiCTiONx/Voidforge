@@ -1493,9 +1493,9 @@ class GameEngine(private val saveManager: SaveStorage) {
                 }
             }
 
-            // Check Safe Citadel Tether Sanctuary (< 20 world units of Citadel)
+            // Check Safe Citadel Tether Sanctuary (scales with Citadel outer ring so undock is always tethered)
             val nearbyCitadel = entities.firstOrNull {
-                it.type == EntityType.STATION && hypot(it.x - shipX, it.z - shipZ) <= 20f
+                it.type == EntityType.STATION && hypot(it.x - shipX, it.z - shipZ) <= maxOf(20f, it.radius * 7.5f + 16f)
             }
             val inTether = nearbyCitadel != null
             if (inTether && nearbyCitadel != null) {
@@ -2502,7 +2502,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             val citadelSite = s.warpSites.firstOrNull { it.type == WarpSiteType.STATION } ?: s.warpSites.first()
             val entities = generateEntitiesForSite(s.currentSystem, citadelSite, s.conqueredSystems[s.currentSystemId])
             val citadelEntity = entities.firstOrNull { it.type == EntityType.STATION }
-            val spawnZ = if (citadelEntity != null) citadelEntity.z + citadelEntity.radius + 10f else 12f
+            val spawnZ = if (citadelEntity != null) citadelEntity.z + citadelEntity.radius * 7.5f + 6f else 28f
             val nextMods = s.modules.map { m ->
                 val cat = GameCatalog.moduleById[m.moduleId]?.category
                 if (cat == ModuleCategory.SHIELD_BOOSTER || cat == ModuleCategory.AUTO_LOOT) m.copy(active = true, cycleProgress = 0f) else m
