@@ -1411,16 +1411,16 @@ class GameEngine(private val saveManager: SaveStorage) {
                 modState.copy(cycleProgress = nextProg, targetEntityId = modTarget?.id)
             }
 
-            // Drones assist (attack locked/nearby rats OR mine locked asteroid every 2.2s)
+            // Drones assist (attack locked/nearby rats OR mine selected/locked/nearest asteroid every 2.0s)
             if (s.dronesDeployed && s.activeShip.droneBandwidth > 0) {
                 droneAttackTimer += dt
-                if (droneAttackTimer >= 2.2f) {
+                if (droneAttackTimer >= 2.0f) {
                     droneAttackTimer = 0f
                     val droneMult = 1f + ((s.skillLevels[SkillType.DRONE_OPS] ?: 1) - 1) * 0.10f
                     val targetRat = entities.firstOrNull { it.id in lockedIds && (it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE) }
                         ?: if (!s.isInCitadelTether && !isCloaked) entities.firstOrNull { it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE } else null
                     if (targetRat != null) {
-                        val dmg = 26f * s.activeShip.droneBandwidth * droneMult
+                        val dmg = 28f * s.activeShip.droneBandwidth * droneMult
                         beams.add(
                             ActiveBeamVfx(
                                 id = "drone_${tickCounter}",
@@ -1458,12 +1458,15 @@ class GameEngine(private val saveManager: SaveStorage) {
                         }
                     } else {
                         val lockedRock = entities.firstOrNull { it.id in lockedIds && it.type == EntityType.ASTEROID }
+                            ?: entities.firstOrNull { it.id == s.selectedEntityId && it.type == EntityType.ASTEROID }
+                            ?: entities.filter { it.type == EntityType.ASTEROID && hypot(it.x - shipX, it.z - shipZ) <= 34f }
+                                .minByOrNull { hypot(it.x - shipX, it.z - shipZ) }
                         if (lockedRock != null && lockedRock.oreType != null) {
                             val usedM3 = oreHold.entries.sumOf { (o, q) -> o.volumeM3 * q } +
                                 s.moonHold.entries.sumOf { (m, q) -> m.volumeM3 * q } +
                                 lootHold.values.sum() * 2.0
                             val freeM3 = (s.oreHoldCapacityM3() - usedM3).coerceAtLeast(0.0)
-                            val yieldM3 = 6.5 * s.activeShip.droneBandwidth * droneMult
+                            val yieldM3 = 5.0 * s.activeShip.droneBandwidth * droneMult
                             val minedUnits = (yieldM3 / lockedRock.oreType.volumeM3).toInt()
                                 .coerceAtLeast(if (freeM3 >= lockedRock.oreType.volumeM3) 1 else 0)
                                 .coerceAtMost(lockedRock.remainingUnits)
@@ -1530,7 +1533,9 @@ class GameEngine(private val saveManager: SaveStorage) {
                             val ang = Random.nextFloat() * (PI * 2f).toFloat()
                             val dist = 14f + Random.nextFloat() * 6f
                             val newRat = createPirateRat("belt_wave_${now}_$k", 1, shipX + cos(ang) * dist, shipZ + sin(ang) * dist, Random(now + k))
-                            val tunedRat = newRat.copy(dps = minOf(7f, newRat.dps))
+                            val tunedRat = newRat.copy(
+                                dps = if (s.currentSystem.security <= 0.4) newRat.dps.coerceIn(11f, 15f) else minOf(7f, newRat.dps)
+                            )
                             entities.add(tunedRat)
                             logs = appendLog(logs, "Belt Pirate warped in: ${tunedRat.name}! Drones engaging.", 0xFFFAAD3F)
                         }

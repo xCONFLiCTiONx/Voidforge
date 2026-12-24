@@ -1430,6 +1430,7 @@ public sealed class GameHud
         if (ImGui.Button("HIDE UI", new Vector2(hideW, 38f * scale))) { _engine.SetOverlay(ActiveOverlay.None); }
 
         ImGui.SetCursorScreenPos(new Vector2(hdrMin.X, hdrMax.Y + 8f * scale));
+        ImGui.Dummy(Vector2.Zero);
 
         // ── STYLIZED ARCADE ICON NAVIGATION BAR ──
         DrawArcadeStationTabs(s, availW, scale, doneJobs, readyContracts);
@@ -1550,6 +1551,7 @@ public sealed class GameHud
         }
 
         ImGui.SetCursorScreenPos(new Vector2(startPos.X, startPos.Y + tabH + 6f * scale));
+        ImGui.Dummy(Vector2.Zero);
     }
 
     private static void DrawStationTabIcon(ImDrawListPtr dl, Vector2 c, float r, int tabId, uint col, float scale)
@@ -2036,6 +2038,7 @@ public sealed class GameHud
         }
 
         ImGui.SetCursorScreenPos(new Vector2(pMin.X, pMax.Y + 6f * scale));
+        ImGui.Dummy(Vector2.Zero);
     }
 
     private void DrawLayoutDragGhost(float scale)

@@ -819,7 +819,7 @@ public sealed class GameEngine
     {
         if (s.ActiveShip.DroneBandwidth <= 0) return 0.0;
         float droneSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.DroneOps, 1) - 1) * 0.10f;
-        return (26.0 * s.ActiveShip.DroneBandwidth * droneSkill) / 2.1;
+        return (28.0 * s.ActiveShip.DroneBandwidth * droneSkill) / 2.0;
     }
 
     public float GetSiteDistanceAu(GameState s, WarpSite site)
@@ -1587,42 +1587,46 @@ public sealed class GameEngine
         if (!s.DronesDeployed || s.ActiveShip.DroneBandwidth <= 0) return;
         if (s.FlightMode is FlightMode.Warping or FlightMode.Jumping) return;
         _droneFireTimer += dt;
-        if (_droneFireTimer < 2.1f) return;
+        if (_droneFireTimer < 2.0f) return;
         _droneFireTimer = 0f;
 
         float droneSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.DroneOps, 1) - 1) * 0.10f;
         int count = s.ActiveShip.DroneBandwidth;
 
-        // Priority 1: Defend against selected hostile or Warp Bubble (or nearest locked/active target)
+        // Priority 1: Defend against selected hostile or Warp Bubble (or nearest hostile within 55 km)
         var selRat = s.SelectedEntityId != null
             ? s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId && IsHostileTarget(e))
             : null;
-        var rat = (selRat != null && Math.Max(0f, Dist(s.ShipX, s.ShipY, s.ShipZ, selRat.X, selRat.Y, selRat.Z) - selRat.Radius) <= 38f)
+        var rat = (selRat != null && Math.Max(0f, Dist(s.ShipX, s.ShipY, s.ShipZ, selRat.X, selRat.Y, selRat.Z) - selRat.Radius) <= 55f)
             ? selRat
             : s.Entities
                 .Where(e => IsHostileTarget(e))
                 .OrderBy(e => Math.Max(0f, Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z) - e.Radius))
                 .FirstOrDefault();
 
-        if (rat != null && Math.Max(0f, Dist(s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z) - rat.Radius) <= 38f)
+        if (rat != null && Math.Max(0f, Dist(s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z) - rat.Radius) <= 55f)
         {
-            float dmg = 26f * count * droneSkill;
+            float dmg = 28f * count * droneSkill;
             UpsertBeam(s, "drone_atk", s.ShipX + 1.4f, s.ShipY + 0.8f, s.ShipZ, rat.X, rat.Y, rat.Z,
                 0.35f, 0.85f, 1.0f, 0.14f, false, 0.40f);
             ApplyDamageToRat(s, rat, dmg);
             return;
         }
 
-        // Priority 2: Assist mining selected asteroid (or locked asteroid)
+        // Priority 2: Assist mining selected asteroid, locked asteroid, or nearest asteroid in range
         var rock = (s.SelectedEntityId != null
             ? s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId && e.Type == EntityType.Asteroid)
             : null)
-            ?? s.Entities.FirstOrDefault(e => e.Type == EntityType.Asteroid && s.LockedEntityIds.Contains(e.Id));
-        if (rock != null && rock.OreType != null && Dist(s.ShipX, s.ShipY, s.ShipZ, rock.X, rock.Y, rock.Z) <= 28f)
+            ?? s.Entities.FirstOrDefault(e => e.Type == EntityType.Asteroid && s.LockedEntityIds.Contains(e.Id))
+            ?? s.Entities
+                .Where(e => e.Type == EntityType.Asteroid && Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z) <= 34f)
+                .OrderBy(e => Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z))
+                .FirstOrDefault();
+        if (rock != null && rock.OreType != null && Dist(s.ShipX, s.ShipY, s.ShipZ, rock.X, rock.Y, rock.Z) <= 34f)
         {
             var oreInfo = ResourceCatalog.Ore(rock.OreType.Value);
             double freeM3 = Math.Max(0.0, s.OreHoldCapacityM3() - s.OreHoldUsedM3());
-            double yieldM3 = 3.2 * count * droneSkill;
+            double yieldM3 = 5.0 * count * droneSkill;
             if (freeM3 >= oreInfo.VolumeM3)
             {
                 int units = (int)Math.Min(rock.RemainingUnits, Math.Max(1, Math.Min(yieldM3, freeM3) / oreInfo.VolumeM3));
@@ -1750,7 +1754,7 @@ public sealed class GameEngine
                         float angle = (float)(_rng.NextDouble() * Math.PI * 2.0);
                         float dist = 24f + (float)_rng.NextDouble() * 10f;
                         var rat = CreatePirateRat(s.CurrentSystem, MathF.Cos(angle) * dist, ((float)_rng.NextDouble() - 0.5f) * 4f, MathF.Sin(angle) * dist, 1, false);
-                        rat.Dps = MathF.Min(7f, rat.Dps); // Tuned non-lethal DPS so drones clear them safely while AFK mining
+                        rat.Dps = s.CurrentSystem.Security <= 0.4 ? Math.Clamp(rat.Dps, 11f, 15f) : MathF.Min(7f, rat.Dps); // Border-Sec: shields dip noticeably 1v1, sketchy if 2nd rat warps in
                         s.Entities.Add(rat);
                         AppendLog($"Hostile signature detected: {rat.Name} warped into belt!", 0xFFEF4444);
                     }
@@ -2995,6 +2999,7 @@ public sealed class GameEngine
         s.ShipSpeedMs = 24f;
         s.IsInCitadelTether = citadel != null;
         s.SelectedEntityId = citadel?.Id;
+        s.DronesDeployed = s.ActiveShip.DroneBandwidth > 0;
 
         foreach (var m in s.Modules)
         {
@@ -3892,6 +3897,7 @@ public sealed class GameEngine
         s.Armor = s.MaxArmor;
         s.Hull = s.MaxHull;
         s.Capacitor = s.MaxCapacitor;
+        s.DronesDeployed = ship.DroneBandwidth > 0;
         ShowToast($"Boarded {ship.Name}");
         _dirty = true;
     }
