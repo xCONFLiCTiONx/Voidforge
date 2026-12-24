@@ -29,6 +29,7 @@ public sealed class GameHud
     private float _hudTime;
     private string _newProfileName = "";
     private bool _loginSyncBuffersInit;
+    private bool _loginShowCloudSync;
     private string? _inspectedModuleId;
     private int _inspectedModuleSlotIndex = -1;
     private Vector2 _inspectedModulePos;
@@ -2547,23 +2548,141 @@ public sealed class GameHud
             _loginSyncBuffersInit = true;
         }
 
-        BeginCenteredModal("VOIDFORGE — PILOT LOGIN & SAVE MANAGER", width, height, 0.60f, 0.68f);
-        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), "VOIDFORGE: DEEP SPACE SANDBOX");
-        UiTextDisabled("Select a pilot save profile, start a new save, or sync via xServer before undocking.");
-        ImGui.Separator();
+        // 1. Full-screen atmospheric scrim over the live 3D space scene
+        var bgDl = ImGui.GetBackgroundDrawList();
+        bgDl.AddRectFilled(Vector2.Zero, new Vector2(width, height), 0x9E06080D);
 
-        UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), "LOCAL PILOT SAVES");
-        ImGui.BeginChild("##LoginProfilesBox", new Vector2(0f, 170f * scale), ImGuiChildFlags.Borders);
+        // Subtle animated radial ambient glow behind the login card
+        var screenCenter = new Vector2(width * 0.5f, height * 0.5f);
+        float glowPulse = 0.85f + 0.15f * MathF.Sin(_hudTime * 1.4f);
+        bgDl.AddCircleFilled(screenCenter, MathF.Min(width, height) * 0.42f,
+            ImGui.ColorConvertFloat4ToU32(new Vector4(0.953f, 0.502f, 0.125f, 0.045f * glowPulse)), 48);
+
+        // 2. Centered Glassmorphic Login Card
+        float cardW = Math.Clamp(520f * scale, 420f, width - 40f);
+        float cardH = Math.Clamp((_loginShowCloudSync ? 560f : 475f) * scale, 400f, height - 40f);
+        var cardPos = new Vector2((width - cardW) * 0.5f, (height - cardH) * 0.5f);
+
+        ImGui.SetNextWindowPos(cardPos, ImGuiCond.Always);
+        ImGui.SetNextWindowSize(new Vector2(cardW, cardH), ImGuiCond.Always);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 14f * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(24f * scale, 20f * scale));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 1.4f);
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.082f, 0.082f, 0.098f, 0.93f));
+        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.953f, 0.502f, 0.125f, 0.72f));
+
+        ImGui.Begin("##VoidforgeLoginCard",
+            ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove |
+            ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoScrollbar);
+
+        var dl = ImGui.GetWindowDrawList();
+        var winMin = ImGui.GetWindowPos();
+        var winMax = winMin + ImGui.GetWindowSize();
+
+        // Top luminous orange accent bar & corner HUD brackets
+        dl.AddRectFilledMultiColor(
+            new Vector2(winMin.X + 24f * scale, winMin.Y + 1f),
+            new Vector2(winMin.X + cardW * 0.5f, winMin.Y + 3.2f * scale),
+            0x002080F3, 0xFF2080F3, 0xFF2080F3, 0x002080F3);
+        dl.AddRectFilledMultiColor(
+            new Vector2(winMin.X + cardW * 0.5f, winMin.Y + 1f),
+            new Vector2(winMax.X - 24f * scale, winMin.Y + 3.2f * scale),
+            0xFF2080F3, 0x002080F3, 0x002080F3, 0xFF2080F3);
+
+        // Hero Title (centered, large custom-drawn)
+        float innerW = ImGui.GetContentRegionAvail().X;
+        string title = "V O I D F O R G E";
+        float titleFontSz = ImGui.GetFontSize() * 1.85f;
+        var titleSz = ImGui.GetFont().CalcTextSizeA(titleFontSz, float.MaxValue, 0f, title);
+        var titlePos = new Vector2(winMin.X + (cardW - titleSz.X) * 0.5f, ImGui.GetCursorScreenPos().Y + 2f * scale);
+        // Subtle glow shadow behind title
+        dl.AddText(ImGui.GetFont(), titleFontSz, titlePos + new Vector2(0f, 1.5f * scale), 0x442080F3, title);
+        dl.AddText(ImGui.GetFont(), titleFontSz, titlePos, 0xFF2080F3, title);
+        ImGui.Dummy(new Vector2(innerW, titleSz.Y + 4f * scale));
+
+        // Subtitle
+        string sub = "DEEP SPACE SANDBOX";
+        var subSz = ImGui.CalcTextSize(sub);
+        ImGui.SetCursorPosX((cardW - subSz.X) * 0.5f);
+        UiTextColored(new Vector4(0.63f, 0.65f, 0.72f, 0.90f), sub);
+
+        ImGui.Spacing();
+
+        // Active Pilot Telemetry Strip (Bento pill)
+        string activeSummary = $"{s.ActiveShip.Name}  •  {GameEngine.FormatCr(s.Credits)}  •  {s.CurrentSystem.Name}";
+        var sumSz = ImGui.CalcTextSize(activeSummary);
+        var pillMin = ImGui.GetCursorScreenPos();
+        float pillH = 28f * scale;
+        dl.AddRectFilled(pillMin, new Vector2(pillMin.X + innerW, pillMin.Y + pillH), 0xCC1A1A20, 8f * scale);
+        dl.AddRect(pillMin, new Vector2(pillMin.X + innerW, pillMin.Y + pillH), 0xFF2C2C36, 8f * scale, ImDrawFlags.None, 1f);
+        dl.AddText(new Vector2(pillMin.X + (innerW - sumSz.X) * 0.5f, pillMin.Y + (pillH - sumSz.Y) * 0.5f), 0xFFF4F4F5, activeSummary);
+        ImGui.Dummy(new Vector2(innerW, pillH + 6f * scale));
+
+        // Gameplay Mode Selector (4 sleek segmented buttons)
+        var modes = new (GameplayMode Mode, string Label, string Tip)[]
+        {
+            (GameplayMode.Easy,     "EASY",     "AFK-safe protection, relaxed combat, free ship recovery."),
+            (GameplayMode.Normal,   "NORMAL",   "Balanced Voidforge experience with standard insurance."),
+            (GameplayMode.Hard,     "HARD",     "Tougher hostiles, higher stakes, richer bounties."),
+            (GameplayMode.Survivor, "SURVIVOR", "Hardcore deep-space survival. Uninsured hull loss is permanent.")
+        };
+        float gap = 6f * scale;
+        float modeBtnW = (innerW - gap * 3f) / 4f;
+        float modeBtnH = 30f * scale;
+        for (int i = 0; i < modes.Length; i++)
+        {
+            if (i > 0) ImGui.SameLine(0f, gap);
+            var (mode, label, tip) = modes[i];
+            bool active = s.GameplayMode == mode;
+            ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 8f * scale);
+            ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f);
+            ImGui.PushStyleColor(ImGuiCol.Button, active ? new Vector4(0.169f, 0.106f, 0.055f, 1f) : new Vector4(0.102f, 0.102f, 0.118f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, active ? new Vector4(0.22f, 0.14f, 0.07f, 1f) : new Vector4(0.145f, 0.145f, 0.165f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Border, active ? new Vector4(0.953f, 0.502f, 0.125f, 1f) : new Vector4(0.173f, 0.173f, 0.200f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Text, active ? new Vector4(0.98f, 0.68f, 0.25f, 1f) : new Vector4(0.63f, 0.63f, 0.67f, 1f));
+            if (ImGui.Button($"{label}##lmode_{i}", new Vector2(modeBtnW, modeBtnH)))
+            {
+                _engine.SetGameplayMode(mode);
+            }
+            if (ImGui.IsItemHovered()) UiTooltip(tip);
+            ImGui.PopStyleColor(4);
+            ImGui.PopStyleVar(2);
+        }
+
+        ImGui.Dummy(new Vector2(0f, 6f * scale));
+
+        // Primary Hero CTA — Full-width Orange CONTINUE PILOT button
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 9f * scale);
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.84f, 0.42f, 0.09f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
+        if (ImGui.Button("CONTINUE PILOT##lcontinue", new Vector2(innerW, 42f * scale)))
+        {
+            _engine.LaunchFromLoginScreen();
+        }
+        ImGui.PopStyleColor(4);
+        ImGui.PopStyleVar();
+
+        ImGui.Dummy(new Vector2(0f, 8f * scale));
+
+        // Local Pilot Saves Bento Card
+        UiTextColored(new Vector4(0.63f, 0.65f, 0.72f, 0.90f), "PILOT PROFILES");
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(0.102f, 0.102f, 0.118f, 0.95f));
+        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 10f * scale);
+        ImGui.BeginChild("##LoginProfilesBox", new Vector2(innerW, 118f * scale), ImGuiChildFlags.Borders);
         var profiles = _engine.GetLocalProfiles();
         foreach (var prof in profiles)
         {
             bool isActive = string.Equals(prof.ProfileId, s.Settings.SyncProfileId, StringComparison.OrdinalIgnoreCase);
             string shipName = GameCatalog.ShipById.TryGetValue(prof.ActiveShipId, out var sd) ? sd.Name : prof.ActiveShipId;
             string sysName = GalaxyMap.SystemById.TryGetValue(prof.CurrentSystemId, out var sys) ? sys.Name : prof.CurrentSystemId;
-            UiTextColored(isActive ? new Vector4(0.20f, 0.90f, 0.48f, 1f) : new Vector4(0.96f, 0.96f, 0.96f, 1f),
-                $"{(isActive ? "★ " : "")}{prof.ProfileId}  |  {shipName}  |  {sysName}  |  {GameEngine.FormatCr(prof.Credits)}  ({prof.ShipCount} ships)");
+            UiTextColored(isActive ? new Vector4(0.20f, 0.90f, 0.48f, 1f) : new Vector4(0.95f, 0.95f, 0.96f, 1f),
+                $"{(isActive ? "★ " : "• ")}{prof.ProfileId}");
             ImGui.SameLine();
-            if (OrangeSmallButton(isActive ? $"CONTINUE##lp_{prof.ProfileId}" : $"LOAD & LAUNCH##lp_{prof.ProfileId}"))
+            UiTextDisabled($"{shipName} • {sysName} • {GameEngine.FormatCr(prof.Credits)}");
+            ImGui.SameLine(ImGui.GetContentRegionAvail().X + ImGui.GetCursorPosX() - (prof.ProfileId != "default" ? 102f : 56f) * scale);
+            if (OrangeSmallButton(isActive ? $"PLAY##lp_{prof.ProfileId}" : $"LOAD##lp_{prof.ProfileId}"))
             {
                 if (isActive) _engine.LaunchFromLoginScreen();
                 else _engine.SelectAndLoadProfile(prof.ProfileId);
@@ -2579,12 +2698,16 @@ public sealed class GameHud
             ImGui.Separator();
         }
         ImGui.EndChild();
+        ImGui.PopStyleVar();
+        ImGui.PopStyleColor();
 
-        ImGui.Spacing();
-        ImGui.SetNextItemWidth(220f * scale);
-        ImGui.InputTextWithHint("##newprof", "new pilot profile name", ref _newProfileName, 32);
-        ImGui.SameLine();
-        if (ImGui.Button("CREATE NEW PILOT SAVE"))
+        // Inline Create New Pilot Save
+        float newBtnW = 132f * scale;
+        ImGui.SetNextItemWidth(innerW - newBtnW - 8f * scale);
+        ImGui.InputTextWithHint("##newprof", "New pilot callsign...", ref _newProfileName, 32);
+        ImGui.SameLine(0f, 8f * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 8f * scale);
+        if (ImGui.Button("+ NEW PILOT##lnew", new Vector2(newBtnW, 0f)))
         {
             if (!string.IsNullOrWhiteSpace(_newProfileName))
             {
@@ -2592,31 +2715,47 @@ public sealed class GameHud
                 _newProfileName = "";
             }
         }
+        ImGui.PopStyleVar();
 
-        ImGui.Separator();
-        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "XSERVER ACCOUNT CLOUD SYNC");
-        ImGui.SetNextItemWidth(280f * scale);
-        ImGui.InputTextWithHint("Sync Server##lsurl", "https://voidforge.local:8799", ref _syncUrlInput, 256);
-        ImGui.SameLine();
-        if (ImGui.SmallButton("TEST SYNC##ltest"))
-        {
-            _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, s.Settings.AutoSyncEnabled);
-            _engine.TestSyncServer();
-        }
-        UiTextDisabled($"Sync Status: {s.SyncStatusText}  |  Profile: {s.Settings.SyncProfileId}");
+        ImGui.Dummy(new Vector2(0f, 6f * scale));
 
-        ImGui.Spacing();
-        if (OrangeButton("LAUNCH ACTIVE PILOT"))
+        // Collapsible xServer Cloud Sync bar
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 8f * scale);
+        if (ImGui.Button(_loginShowCloudSync ? "▾ XSERVER CLOUD SYNC" : "▸ XSERVER CLOUD SYNC", new Vector2(innerW, 26f * scale)))
         {
-            _engine.LaunchFromLoginScreen();
+            _loginShowCloudSync = !_loginShowCloudSync;
         }
-        ImGui.SameLine();
-        if (ImGui.Button("EXIT TO DESKTOP##lexit"))
+        ImGui.PopStyleVar();
+
+        if (_loginShowCloudSync)
+        {
+            ImGui.Spacing();
+            ImGui.SetNextItemWidth(innerW - 92f * scale);
+            ImGui.InputTextWithHint("##lsurl", "https://voidforge.local:8799", ref _syncUrlInput, 256);
+            ImGui.SameLine(0f, 8f * scale);
+            if (OrangeSmallButton("TEST SYNC##ltest"))
+            {
+                _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, s.Settings.AutoSyncEnabled);
+                _engine.TestSyncServer();
+            }
+            UiTextDisabled($"Status: {s.SyncStatusText}  •  Profile: {s.Settings.SyncProfileId}");
+        }
+
+        // Footer
+        ImGui.SetCursorPosY(cardH - 42f * scale);
+        UiTextDisabled($"Active Profile: {s.Settings.SyncProfileId}");
+        ImGui.SameLine(cardW - 148f * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 8f * scale);
+        if (ImGui.Button("EXIT TO DESKTOP##lexit", new Vector2(124f * scale, 26f * scale)))
         {
             _engine.SaveNow();
             ExitRequested?.Invoke();
         }
+        ImGui.PopStyleVar();
+
         ImGui.End();
+        ImGui.PopStyleColor(2);
+        ImGui.PopStyleVar(3);
     }
 
     private void DrawLoginBonusModal(LoginBonusOffer offer, int width, int height, float scale)

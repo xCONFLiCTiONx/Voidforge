@@ -2643,17 +2643,21 @@ public sealed class GameEngine
 
         float centerZ = dest.Type switch
         {
-            WarpSiteType.Station  => -18f,
-            WarpSiteType.Stargate => -16f,
-            WarpSiteType.Moon     => -26f,
-            WarpSiteType.SovConquest => -16f,
+            WarpSiteType.Station      => -18f,
+            WarpSiteType.Stargate     => -16f,
+            WarpSiteType.Moon         => -26f,
+            WarpSiteType.SovConquest  => -16f,
+            WarpSiteType.AsteroidBelt => -8f,
+            WarpSiteType.IceField     => -6f,
             _ => -12f
         };
         float baseDist = dest.Type switch
         {
-            WarpSiteType.Station  => 45f,
-            WarpSiteType.Stargate => 18f,
-            WarpSiteType.Moon     => 20f,
+            WarpSiteType.Station      => 45f,
+            WarpSiteType.Stargate     => 18f,
+            WarpSiteType.Moon         => 20f,
+            WarpSiteType.AsteroidBelt => 0f,
+            WarpSiteType.IceField     => 0f,
             _ => 18f
         };
         float arrivalDist = baseDist + s.WarpLandingRangeKm;
@@ -2672,6 +2676,24 @@ public sealed class GameEngine
             s.ShipX = -fwdX * arrivalDist;
             s.ShipY = 0f;
             s.ShipZ = centerZ - fwdZ * arrivalDist;
+        }
+
+        // Safety clearance: never land inside any asteroid / ice rock even when warping at custom ranges
+        foreach (var rock in s.Entities)
+        {
+            if (rock.Type != EntityType.Asteroid) continue;
+            float dx = s.ShipX - rock.X;
+            float dy = s.ShipY - rock.Y;
+            float dz = s.ShipZ - rock.Z;
+            float d = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+            float minClear = rock.Radius + 4.5f;
+            if (d < minClear)
+            {
+                if (d < 0.01f) { dx = 0f; dy = 0f; dz = 1f; d = 1f; }
+                s.ShipX = rock.X + (dx / d) * minClear;
+                s.ShipY = rock.Y + (dy / d) * minClear;
+                s.ShipZ = rock.Z + (dz / d) * minClear;
+            }
         }
         s.ShipYaw = yaw;
         s.ShipPitch = 0f;
