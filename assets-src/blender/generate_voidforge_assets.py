@@ -248,13 +248,26 @@ def bm_add_wing(bm, side, root_x, tip_x, root_zf, root_zb, tip_zf, tip_zb, root_
 
 
 def bm_add_engine_pod(bm, x, y, z, radius=0.22, length=0.85, mat_shell=MAT_DARK):
-    """Detailed engine nacelle with armored shroud and glowing thruster core."""
-    # Outer shroud along Z (rotate X by 90 deg because Blender cone is Z-aligned -> wait: cone is already Z-aligned!)
-    bm_add_cylinder(bm, (x, y, z), radius * 0.92, radius * 1.05, length, segs=16, rot=(0, 0, 0), mat=mat_shell)
-    # Recessed inner nozzle ring
-    bm_add_cylinder(bm, (x, y, z - length * 0.48), radius * 0.78, radius * 0.88, length * 0.18, segs=16, rot=(0, 0, 0), mat=MAT_PRIMARY)
-    # Glowing engine core at rear (-Z)
-    bm_add_cylinder(bm, (x, y, z - length * 0.52), radius * 0.66, radius * 0.66, 0.08, segs=16, rot=(0, 0, 0), mat=MAT_ENGINE)
+    """Studio-grade engine nacelle: armored shroud, intake collar, radial cooling fins, stepped bell & glowing plasma core."""
+    # Main armored outer cowling
+    bm_add_cylinder(bm, (x, y, z), radius * 0.94, radius * 1.06, length, segs=18, rot=(0, 0, 0), mat=mat_shell)
+    # Forward armored intake collar ring
+    bm_add_cylinder(bm, (x, y, z + length * 0.36), radius * 1.12, radius * 1.04, length * 0.16, segs=18, rot=(0, 0, 0), mat=MAT_PRIMARY)
+    # Mid-body structural reinforcement band
+    bm_add_cylinder(bm, (x, y, z - length * 0.08), radius * 1.08, radius * 1.08, length * 0.12, segs=18, rot=(0, 0, 0), mat=MAT_PRIMARY)
+    # 4 radial cooling louver fins / gimbal actuator struts around nacelle
+    for k in range(4):
+        ang = k * (math.pi * 0.5) + math.pi * 0.25
+        fx = x + math.cos(ang) * radius * 0.96
+        fy = y + math.sin(ang) * radius * 0.96
+        bm_add_box(bm, (fx, fy, z - length * 0.05), (radius * 0.22, radius * 0.16, length * 0.68), rot=(0, 0, ang), mat=MAT_DARK, bevel=radius * 0.03)
+    # Stepped inner thruster exhaust bell
+    bm_add_cylinder(bm, (x, y, z - length * 0.46), radius * 0.80, radius * 0.92, length * 0.22, segs=18, rot=(0, 0, 0), mat=MAT_PRIMARY)
+    # Recessed dark nozzle lip
+    bm_add_cylinder(bm, (x, y, z - length * 0.54), radius * 0.74, radius * 0.80, length * 0.08, segs=18, rot=(0, 0, 0), mat=MAT_DARK)
+    # Glowing plasma thruster core + bright inner injector cone
+    bm_add_cylinder(bm, (x, y, z - length * 0.53), radius * 0.66, radius * 0.66, 0.08, segs=18, rot=(0, 0, 0), mat=MAT_ENGINE)
+    bm_add_cylinder(bm, (x, y, z - length * 0.50), radius * 0.24, radius * 0.08, 0.14, segs=12, rot=(0, 0, 0), mat=MAT_DARK)
 
 
 def check_all_parts_connected(name, part_boxes):
@@ -423,26 +436,151 @@ def bm_add_turret(bm, x, y, z, scale=1.0, barrels=2):
 
 
 def bm_add_sensor_mast(bm, x, y, z, height=0.45):
-    """Add a swept dorsal comms/sensor fin solidly anchored into the hull at y."""
-    bm_add_cylinder(bm, (x, y + height * 0.40, z), 0.035, 0.014, height + 0.16, segs=10, rot=(math.radians(90) - 0.18, 0, 0), mat=MAT_DARK)
-    bm_add_sphere(bm, (x, y + height * 0.88, z - height * 0.08), (0.042, 0.042, 0.042), segs=10, rings=6, mat=MAT_EMISSIVE)
+    """Multi-tiered comms/radar sensor mast with armored base, yardarms, transceiver fins & beacon tip."""
+    # Armored base housing solidly seated into hull
+    bm_add_box(bm, (x, y + height * 0.04, z), (0.14, 0.14, 0.16), mat=MAT_DARK, bevel=0.015)
+    # Main swept mast spire
+    bm_add_cylinder(bm, (x, y + height * 0.44, z - height * 0.04), 0.042, 0.015, height + 0.14, segs=10, rot=(math.radians(90) - 0.14, 0, 0), mat=MAT_DARK)
+    # Lower horizontal radar yardarm + winglet tips
+    bm_add_box(bm, (x, y + height * 0.56, z - height * 0.06), (height * 0.52, 0.032, 0.036), mat=MAT_PRIMARY, bevel=0.006)
+    bm_add_box(bm, (x, y + height * 0.56, z - height * 0.04), (height * 0.18, 0.06, 0.08), mat=MAT_DARK, bevel=0.01)
+    # Upper secondary crossbar
+    bm_add_box(bm, (x, y + height * 0.76, z - height * 0.08), (height * 0.30, 0.026, 0.028), mat=MAT_PRIMARY, bevel=0.005)
+    # Glowing navigation/comms beacon tip
+    bm_add_sphere(bm, (x, y + height * 0.94, z - height * 0.10), (0.040, 0.040, 0.040), segs=10, rings=6, mat=MAT_EMISSIVE)
+
+
+def bm_add_ciws_turret(bm, x, y, z, scale=1.0, flip_y=False):
+    """Compact point-defense CIWS / flak turret (can mount dorsally or ventrally)."""
+    dy = -1.0 if flip_y else 1.0
+    bm_add_cylinder(bm, (x, y - dy * 0.03 * scale, z), 0.11 * scale, 0.09 * scale, 0.12 * scale, segs=10, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    bm_add_box(bm, (x, y + dy * 0.05 * scale, z), (0.14 * scale, 0.10 * scale, 0.16 * scale), mat=MAT_PRIMARY, bevel=0.015 * scale)
+    for bx in (-0.032 * scale, 0.032 * scale):
+        bm_add_cylinder(bm, (x + bx, y + dy * 0.06 * scale, z + 0.14 * scale), 0.014 * scale, 0.010 * scale, 0.22 * scale, segs=8, mat=MAT_DARK)
+
+
+def bm_add_vls_bank(bm, x, y, z, cols=2, rows=4, cell_size=0.14, mat_frame=MAT_DARK):
+    """Recessed vertical-launch missile silo grid (VLS cells) embedded into a warship deck."""
+    step = cell_size * 1.18
+    w = cols * step + cell_size * 0.35
+    l = rows * step + cell_size * 0.35
+    bm_add_box(bm, (x, y, z), (w, 0.09, l), mat=mat_frame, bevel=0.015)
+    for r in range(rows):
+        for c in range(cols):
+            cx = x + (c - (cols - 1) * 0.5) * step
+            cz = z + (r - (rows - 1) * 0.5) * step
+            bm_add_box(bm, (cx, y + 0.032, cz), (cell_size * 0.82, 0.045, cell_size * 0.82), mat=MAT_PRIMARY, bevel=0.008)
+    # Subtle emissive status strip along side of VLS bank
+    bm_add_box(bm, (x, y + 0.035, z + l * 0.42), (w * 0.72, 0.04, 0.035), mat=MAT_EMISSIVE)
+
+
+def bm_add_radiator_bank(bm, x, y, z, width, height, length, fins=5, axis='Z', mat_frame=MAT_DARK, mat_fin=MAT_PRIMARY):
+    """Recessed cooling louver / radiator fin array."""
+    bm_add_box(bm, (x, y, z), (width, height, length), mat=mat_frame, bevel=0.015)
+    for i in range(fins):
+        t = (i / max(1, fins - 1)) - 0.5 if fins > 1 else 0.0
+        if axis == 'Z':
+            fz = z + t * (length * 0.78)
+            bm_add_box(bm, (x, y + height * 0.28, fz), (width * 0.86, height * 0.62, length / (fins * 2.1)), mat=mat_fin, bevel=0.006)
+        else:
+            fx = x + t * (width * 0.78)
+            bm_add_box(bm, (fx, y + height * 0.28, z), (width / (fins * 2.1), height * 0.62, length * 0.86), mat=mat_fin, bevel=0.006)
+
+
+def bm_add_rcs_pod(bm, x, y, z, scale=1.0):
+    """Maneuvering thruster cluster (RCS block) with twin micro-nozzles."""
+    bm_add_box(bm, (x, y, z), (0.16 * scale, 0.12 * scale, 0.18 * scale), mat=MAT_DARK, bevel=0.015 * scale)
+    bm_add_cylinder(bm, (x, y + 0.04 * scale, z), 0.036 * scale, 0.024 * scale, 0.08 * scale, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_PRIMARY)
+    bm_add_cylinder(bm, (x, y - 0.04 * scale, z), 0.036 * scale, 0.024 * scale, 0.08 * scale, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_PRIMARY)
+
+
+def bm_add_bridge_visor(bm, x, y, z, width, height, depth=0.14, mullions=3, mat_glow=MAT_EMISSIVE):
+    """Recessed panoramic command bridge visor with armored frame mullions."""
+    # Armored eyebrow brow & sill solidly fused into visor frame
+    bm_add_box(bm, (x, y + height * 0.46, z), (width + 0.08, height * 0.42, depth + 0.04), mat=MAT_DARK, bevel=0.015)
+    bm_add_box(bm, (x, y - height * 0.46, z), (width + 0.08, height * 0.42, depth + 0.04), mat=MAT_DARK, bevel=0.015)
+    # Glowing panoramic glass band
+    bm_add_box(bm, (x, y, z), (width, height, depth), mat=mat_glow)
+    # Vertical armored window mullions
+    for i in range(mullions):
+        mx = x + ((i + 1) / (mullions + 1) - 0.5) * width
+        bm_add_box(bm, (mx, y, z + depth * 0.10), (0.045, height * 1.15, depth * 0.92), mat=MAT_DARK, bevel=0.006)
+
+
+def bm_add_ventral_keel_ribs(bm, x, y_bot, z_start, z_end, width, height, count=5):
+    """Armored ventral keel spine with transverse structural ribs."""
+    length = abs(z_end - z_start)
+    zc = (z_start + z_end) * 0.5
+    bm_add_box(bm, (x, y_bot, zc), (width * 0.65, height, length), mat=MAT_DARK, bevel=0.025)
+    for i in range(count):
+        t = i / max(1, count - 1)
+        rz = z_start + t * (z_end - z_start)
+        bm_add_box(bm, (x, y_bot - height * 0.15, rz), (width, height * 0.72, max(0.14, length / (count * 3.2))), mat=MAT_PRIMARY, bevel=0.015)
+
+
+def bm_add_cargo_pod(bm, x, y, z, w, h, l, mat_body=MAT_PRIMARY, mat_glow=MAT_EMISSIVE):
+    """Heavily detailed ribbed industrial cargo container with corner bumpers & status light."""
+    bm_add_box(bm, (x, y, z), (w, h, l), mat=mat_body, bevel=0.04)
+    # Heavy dark end-frame bumper collars
+    for sz in (-l * 0.40, 0.0, l * 0.40):
+        bm_add_box(bm, (x, y, z + sz), (w + 0.06, h + 0.06, l * 0.12), mat=MAT_DARK, bevel=0.018)
+    # Dorsal & lateral status bars
+    bm_add_box(bm, (x, y + h * 0.50, z), (w * 0.55, 0.05, l * 0.18), mat=mat_glow)
+    bm_add_box(bm, (x + (w * 0.50 if x >= 0 else -w * 0.50), y, z), (0.05, h * 0.24, l * 0.52), mat=mat_glow)
+
+
+def bm_add_mining_arm(bm, x, y, z, length=1.15, radius=0.20, mat_glow=MAT_EMISSIVE):
+    """Articulated industrial plasma-bore mining boom with hydraulic housing, focusing collars & glowing emitter."""
+    # Heavy armored rear housing
+    bm_add_box(bm, (x, y, z - length * 0.28), (radius * 1.9, radius * 1.7, length * 0.42), mat=MAT_DARK, bevel=0.025)
+    # Main cylindrical bore barrel
+    bm_add_cylinder(bm, (x, y, z + length * 0.06), radius * 0.92, radius * 0.68, length * 0.85, segs=14, mat=MAT_PRIMARY)
+    # Focusing collar rings
+    for fz in (0.12, 0.34):
+        bm_add_cylinder(bm, (x, y, z + length * fz), radius * 1.05, radius * 1.05, length * 0.09, segs=14, mat=MAT_DARK)
+    # Glowing emitter lens tip
+    bm_add_cylinder(bm, (x, y, z + length * 0.50), radius * 0.62, radius * 0.40, length * 0.18, segs=12, mat=mat_glow)
 
 
 def build_ship_0_corvette():
-    """Drifter Mk I — crisp hard-surface beveled utility corvette (Aegis design language)."""
+    """Drifter Mk I — studio-grade hard-surface beveled utility corvette (layered armor, mullioned bridge, ventral keel, RCS, wing hardpoints)."""
     bm = bmesh.new()
+    # 1. Primary hull chassis + ventral armored keel & ribs
     hull = [(-0.78, -1.55), (0.78, -1.55), (1.05, -0.45), (0.58, 0.95), (0.18, 1.85), (-0.18, 1.85), (-0.58, 0.95), (-1.05, -0.45)]
     bm_add_hull_prism(bm, hull, -0.26, 0.24, bevel=0.05, mat=MAT_PRIMARY, taper_top=0.86)
+    bm_add_ventral_keel_ribs(bm, 0.0, -0.28, -1.25, 1.15, 0.62, 0.14, count=5)
+    # Forward armored prow nose-cap & chin sensor dome
+    nose = [(-0.24, 1.15), (0.24, 1.15), (0.16, 1.86), (-0.16, 1.86)]
+    bm_add_hull_prism(bm, nose, -0.18, 0.26, bevel=0.03, mat=MAT_DARK, taper_top=0.82)
+    bm_add_box(bm, (0.0, 0.26, 1.38), (0.26, 0.05, 0.42), mat=MAT_PRIMARY, bevel=0.012)
+    bm_add_cylinder(bm, (0.0, -0.22, 1.25), 0.12, 0.08, 0.14, segs=12, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    bm_add_sphere(bm, (0.0, -0.28, 1.25), (0.07, 0.05, 0.07), segs=10, rings=6, mat=MAT_EMISSIVE)
+
+    # 2. Stepped dorsal superstructure, radiator bank, mullioned bridge & dorsal turret
     deck = [(-0.48, -1.35), (0.48, -1.35), (0.55, -0.20), (0.28, 0.75), (-0.28, 0.75), (-0.55, -0.20)]
     bm_add_hull_prism(bm, deck, 0.18, 0.44, bevel=0.04, mat=MAT_DARK, taper_top=0.84)
-    bm_add_box(bm, (0, 0.34, 0.68), (0.46, 0.10, 0.16), mat=MAT_EMISSIVE)
-    bm_add_capital_turret(bm, 0, 0.42, -0.25, scale=0.65, barrels=2)
-    bm_add_sensor_mast(bm, 0, 0.42, -1.05, height=0.40)
+    # Raised dorsal armor spine plates
+    bm_add_box(bm, (0.0, 0.44, 0.35), (0.46, 0.08, 0.68), mat=MAT_PRIMARY, bevel=0.02)
+    bm_add_bridge_visor(bm, 0.0, 0.36, 0.68, 0.46, 0.09, depth=0.14, mullions=3)
+    bm_add_radiator_bank(bm, 0.0, 0.44, -0.82, 0.44, 0.06, 0.48, fins=4)
+    bm_add_capital_turret(bm, 0, 0.42, -0.18, scale=0.68, barrels=2)
+    bm_add_sensor_mast(bm, 0, 0.42, -1.12, height=0.44)
+
+    # 3. Wings, intake cheek cowlings, underwing hardpoints, RCS pods & twin detailed engines
     for s in (-1, 1):
-        bm_add_wing(bm, s, 0.35, 1.68, 0.20, -1.25, -0.48, -1.45, 0.0, -0.06, thick=0.14, mat=MAT_PRIMARY)
-        bm_add_box(bm, (s * 1.02, 0.04, -0.25), (0.22, 0.16, 1.35), mat=MAT_DARK, bevel=0.03)
-        bm_add_box(bm, (s * 1.02, 0.12, 0.10), (0.06, 0.04, 0.65), mat=MAT_EMISSIVE)
-        bm_add_engine_pod(bm, s * 0.42, 0.0, -1.55, radius=0.22, length=0.62)
+        bm_add_wing(bm, s, 0.35, 1.72, 0.20, -1.25, -0.48, -1.45, 0.0, -0.06, thick=0.14, mat=MAT_PRIMARY)
+        # Wing-root armored intake cowling & glowing strip
+        bm_add_box(bm, (s * 1.02, 0.04, -0.25), (0.24, 0.18, 1.38), mat=MAT_DARK, bevel=0.03)
+        bm_add_box(bm, (s * 1.02, 0.13, 0.10), (0.07, 0.04, 0.68), mat=MAT_EMISSIVE)
+        # Wing surface armor plate & underwing weapon pylon
+        bm_add_box(bm, (s * 1.28, 0.05, -0.78), (0.42, 0.06, 0.56), mat=MAT_DARK, bevel=0.015)
+        bm_add_box(bm, (s * 1.28, -0.12, -0.68), (0.14, 0.12, 0.44), mat=MAT_DARK, bevel=0.015)
+        bm_add_cylinder(bm, (s * 1.28, -0.16, -0.58), 0.045, 0.032, 0.52, segs=10, mat=MAT_PRIMARY)
+        # Wingtip nav housing & RCS maneuvering pod
+        bm_add_box(bm, (s * 1.66, -0.05, -1.12), (0.12, 0.08, 0.44), mat=MAT_DARK, bevel=0.015)
+        bm_add_box(bm, (s * 1.72, -0.05, -1.12), (0.04, 0.04, 0.18), mat=MAT_EMISSIVE)
+        bm_add_rcs_pod(bm, s * 0.54, 0.02, 0.85, scale=0.75)
+        bm_add_engine_pod(bm, s * 0.44, 0.0, -1.55, radius=0.23, length=0.66)
     return bm
 
 
@@ -486,9 +624,14 @@ def build_ship_1_mining_frigate():
     bm_add_hull_prism(bm, bridge_base, 0.56, 0.78, bevel=0.035, mat=MAT_DARK, taper_top=0.88)
     bridge_top = [(-0.32, -1.28), (0.32, -1.28), (0.28, -0.52), (-0.28, -0.52)]
     bm_add_hull_prism(bm, bridge_top, 0.76, 0.96, bevel=0.03, mat=MAT_PRIMARY, taper_top=0.84)
-    # Recessed panoramic bridge visor + roof vents
-    bm_add_box(bm, (0.0, 0.84, -0.48), (0.50, 0.09, 0.12), mat=MAT_EMISSIVE, bevel=0.015)
-    bm_add_box(bm, (0.0, 0.97, -0.92), (0.36, 0.05, 0.38), mat=MAT_DARK, bevel=0.015)
+    # Recessed panoramic bridge visor with mullions + roof radiator vents
+    bm_add_bridge_visor(bm, 0.0, 0.85, -0.48, 0.50, 0.09, depth=0.12, mullions=3)
+    bm_add_radiator_bank(bm, 0.0, 0.96, -0.92, 0.38, 0.06, 0.42, fins=4)
+    # Ventral ore-hopper chute & dorsal industrial piping conduits
+    bm_add_box(bm, (0.0, -0.58, 0.20), (0.68, 0.14, 1.25), mat=MAT_PRIMARY, bevel=0.03)
+    for s in (-1, 1):
+        bm_add_cylinder(bm, (s * 0.42, 0.60, 0.42), 0.045, 0.045, 1.45, segs=10, mat=MAT_DARK)
+        bm_add_rcs_pod(bm, s * 0.86, 0.22, 1.25, scale=0.75)
 
     # 4. Center forward armored prow + recessed cockpit/sensor block + chin bumper
     bm_add_box(bm, (0.0, 0.06, 1.96), (0.56, 0.54, 0.56), mat=MAT_DARK, bevel=0.04)
@@ -540,30 +683,52 @@ def build_ship_1_mining_frigate():
 
 
 def build_ship_2_mining_barge():
-    """Excavator / Vanguard / Sovereign Bore — MASSIVE hard-surface industrial mining juggernaut."""
+    """Excavator / Vanguard / Sovereign Bore — MASSIVE studio-grade industrial mining juggernaut."""
     bm = bmesh.new()
+    # 1. Main hull core + heavy ventral keel & ore-bay ribs
     core = [(-1.55, -3.10), (1.55, -3.10), (1.85, -0.80), (1.45, 1.80), (0.85, 2.95), (-0.85, 2.95), (-1.45, 1.80), (-1.85, -0.80)]
     bm_add_hull_prism(bm, core, -0.62, 0.58, bevel=0.08, mat=MAT_PRIMARY, taper_top=0.88)
+    bm_add_ventral_keel_ribs(bm, 0.0, -0.66, -2.55, 2.35, 1.85, 0.24, count=7)
+
+    # 2. Stepped industrial refinery deck, twin ore-processing silos, overhead pipe gantry & radiators
     deck = [(-1.05, -2.75), (1.05, -2.75), (1.15, -0.60), (0.78, 1.25), (-0.78, 1.25), (-1.15, -0.60)]
     bm_add_hull_prism(bm, deck, 0.50, 1.15, bevel=0.06, mat=MAT_DARK, taper_top=0.84)
+    # Forward central refinery hopper + radiator banks
+    bm_add_cylinder(bm, (0, 0.92, 0.55), 0.52, 0.48, 1.65, segs=18, mat=MAT_PRIMARY)
+    for rz in (-0.05, 0.55, 1.15):
+        bm_add_cylinder(bm, (0, 0.92, rz), 0.57, 0.57, 0.14, segs=18, mat=MAT_DARK)
+    bm_add_radiator_bank(bm, 0.0, 0.62, 2.05, 1.15, 0.12, 0.95, fins=5)
+    # Overhead refinery gantry arch + conduits
+    for gz in (0.15, 1.05):
+        bm_add_box(bm, (0.0, 1.48, gz), (1.45, 0.12, 0.16), mat=MAT_DARK, bevel=0.02)
+        for s in (-1, 1):
+            bm_add_box(bm, (s * 0.66, 1.18, gz), (0.14, 0.55, 0.16), mat=MAT_DARK, bevel=0.02)
+
+    # 3. Commanding multi-tier industrial bridge with mullioned visor & dual sensor masts
     bridge = [(-1.10, -2.45), (1.10, -2.45), (0.95, -1.45), (-0.95, -1.45)]
     bm_add_hull_prism(bm, bridge, 1.08, 1.62, bevel=0.05, mat=MAT_PRIMARY, taper_top=0.86)
-    bm_add_box(bm, (0, 1.42, -1.46), (1.45, 0.14, 0.16), mat=MAT_EMISSIVE)
-    bm_add_sensor_mast(bm, -0.55, 1.50, -1.95, height=0.82)
-    bm_add_sensor_mast(bm,  0.55, 1.50, -1.95, height=0.68)
-    bm_add_cylinder(bm, (0, 0.92, 0.45), 0.54, 0.54, 1.65, segs=16, mat=MAT_DARK)
+    bm_add_bridge_visor(bm, 0.0, 1.42, -1.46, 1.45, 0.14, depth=0.16, mullions=5)
+    bm_add_radiator_bank(bm, 0.0, 1.62, -1.98, 1.10, 0.08, 0.52, fins=4)
+    bm_add_sensor_mast(bm, -0.62, 1.56, -1.95, height=0.86)
+    bm_add_sensor_mast(bm,  0.62, 1.56, -1.95, height=0.72)
+
+    # 4. Heavy outrigger pontoons, ribbed armor collars, 4 articulated plasma-bore mining arms, turrets & 5 engines
     for s in (-1, 1):
         bm_add_wing(bm, s, 0.85, 2.45, 1.95, -2.25, 2.25, -2.45, 0.02, 0.0, thick=0.42, mat=MAT_DARK)
         pontoon = [(s * 1.65, -2.55), (s * 2.55, -2.55), (s * 2.65, 2.55), (s * 1.75, 2.85)]
         if s < 0: pontoon = list(reversed(pontoon))
         bm_add_hull_prism(bm, pontoon, -0.48, 0.48, bevel=0.06, mat=MAT_PRIMARY, taper_top=0.88)
-        # Dual forward plasma-bore mining arms per side (4 total!) — seated deeply inside pontoon front
-        bm_add_cylinder(bm, (s * 2.12,  0.18, 2.82), 0.24, 0.14, 1.15, segs=12, mat=MAT_DARK)
-        bm_add_cylinder(bm, (s * 2.12,  0.18, 3.42), 0.14, 0.08, 0.28, segs=10, mat=MAT_EMISSIVE)
-        bm_add_cylinder(bm, (s * 2.12, -0.18, 2.74), 0.20, 0.12, 1.05, segs=12, mat=MAT_DARK)
-        bm_add_cylinder(bm, (s * 2.12, -0.18, 3.30), 0.12, 0.07, 0.24, segs=10, mat=MAT_EMISSIVE)
-        bm_add_box(bm, (s * 2.52, 0.06, -0.45), (0.14, 0.16, 2.65), mat=MAT_EMISSIVE)
-        bm_add_capital_turret(bm, s * 2.10, 0.44, -0.65, scale=1.05, barrels=2)
+        # Heavy transverse armor ribs wrapping each pontoon
+        for pz in (-1.85, -0.85, 0.15, 1.15, 2.05):
+            bm_add_box(bm, (s * 2.15, 0.0, pz), (0.98, 1.02, 0.22), mat=MAT_DARK, bevel=0.03)
+        # Dual articulated forward plasma-bore mining arms per side (4 total!)
+        bm_add_mining_arm(bm, s * 2.12,  0.20, 2.92, length=1.22, radius=0.22, mat_glow=MAT_EMISSIVE)
+        bm_add_mining_arm(bm, s * 2.12, -0.20, 2.84, length=1.12, radius=0.19, mat_glow=MAT_EMISSIVE)
+        # Illuminated industrial side trim & RCS thrusters
+        bm_add_box(bm, (s * 2.58, 0.06, -0.45), (0.14, 0.16, 2.65), mat=MAT_EMISSIVE)
+        bm_add_rcs_pod(bm, s * 2.56, 0.25, 2.35, scale=1.1)
+        bm_add_capital_turret(bm, s * 2.10, 0.46, -0.65, scale=1.05, barrels=2)
+        bm_add_ciws_turret(bm, s * 2.10, 0.46, 1.35, scale=1.1)
         bm_add_engine_pod(bm, s * 2.05, 0.0, -2.58, radius=0.44, length=1.15)
         bm_add_engine_pod(bm, s * 0.95, 0.0, -2.98, radius=0.48, length=1.20)
     bm_add_engine_pod(bm, 0.0, 0.02, -3.04, radius=0.54, length=1.25)
@@ -617,14 +782,19 @@ def build_ship_3_combat_frigate():
         # Wing root dark armored intake cheek + glowing side nav slit
         bm_add_box(bm, (s * 0.96, -0.04, 0.25), (0.34, 0.26, 1.12), mat=MAT_DARK, bevel=0.03)
         bm_add_box(bm, (s * 1.14, -0.04, 0.32), (0.06, 0.07, 0.26), mat=MAT_EMISSIVE)
+        # Wing surface armor strake + underwing missile rail pylon
+        bm_add_box(bm, (s * 1.52, 0.02, -0.78), (0.62, 0.05, 0.54), mat=MAT_DARK, bevel=0.012)
+        bm_add_box(bm, (s * 1.48, -0.14, -0.72), (0.14, 0.12, 0.52), mat=MAT_DARK, bevel=0.015)
+        bm_add_cylinder(bm, (s * 1.48, -0.19, -0.62), 0.045, 0.028, 0.64, segs=10, mat=MAT_PRIMARY)
         # Wingtip dark trim & nav light
         bm_add_box(bm, (s * 2.28, -0.09, -1.32), (0.14, 0.08, 0.38), mat=MAT_DARK, bevel=0.015)
         bm_add_box(bm, (s * 2.34, -0.09, -1.32), (0.04, 0.05, 0.16), mat=MAT_EMISSIVE)
 
-        # Flanking dorsal twin-barrel autocannon pod (forward of each engine nacelle)
+        # Flanking dorsal twin-barrel autocannon pod with cooling jackets & muzzle brakes
         bm_add_box(bm, (s * 0.62, 0.24, 0.18), (0.32, 0.24, 0.66), mat=MAT_DARK, bevel=0.025)
         for bx in (-0.06, 0.06):
             bm_add_cylinder(bm, (s * 0.62 + bx, 0.26, 0.68), 0.04, 0.03, 0.52, segs=10, mat=MAT_DARK)
+            bm_add_cylinder(bm, (s * 0.62 + bx, 0.26, 0.92), 0.048, 0.042, 0.08, segs=10, mat=MAT_PRIMARY)
         bm_add_box(bm, (s * 0.62, 0.26, -0.14), (0.18, 0.08, 0.10), mat=MAT_EMISSIVE)
 
         # Massive heavy cylindrical rear engine nacelle with armored housing & ribbed collar
@@ -637,83 +807,133 @@ def build_ship_3_combat_frigate():
 
 
 def build_ship_4_cruiser():
-    """Corsair / Bastion — crisp hard-surface angular heavy cruiser."""
+    """Corsair / Bastion — studio-grade angular heavy cruiser (VLS silos, glacis armor, CIWS, wing-bridges, ventral keel)."""
     bm = bmesh.new()
     hull = [(-1.45, -2.45), (1.45, -2.45), (1.85, -0.85), (1.25, 1.25), (0.42, 2.85), (-0.42, 2.85), (-1.25, 1.25), (-1.85, -0.85)]
     bm_add_hull_prism(bm, hull, -0.44, 0.42, bevel=0.06, mat=MAT_PRIMARY, taper_top=0.86)
+    bm_add_ventral_keel_ribs(bm, 0.0, -0.48, -2.15, 2.15, 1.15, 0.20, count=6)
+
+    # Forward VLS missile silo deck & armored prow cap
+    bm_add_vls_bank(bm, 0.0, 0.42, 1.08, cols=4, rows=2, cell_size=0.14)
+    prow = [(-0.46, 2.15), (0.46, 2.15), (0.36, 2.86), (-0.36, 2.86)]
+    bm_add_hull_prism(bm, prow, -0.32, 0.44, bevel=0.04, mat=MAT_DARK, taper_top=0.82)
+
     deck = [(-0.92, -2.15), (0.92, -2.15), (1.05, -0.45), (0.58, 1.25), (-0.58, 1.25), (-1.05, -0.45)]
     bm_add_hull_prism(bm, deck, 0.36, 0.82, bevel=0.05, mat=MAT_DARK, taper_top=0.84)
+    bm_add_radiator_bank(bm, 0.0, 0.82, -0.55, 0.86, 0.08, 0.72, fins=5)
+
+    # Commanding bridge with wing-bridges, mullioned visor & sensor mast
     bridge = [(-0.88, -1.95), (0.88, -1.95), (0.75, -1.15), (-0.75, -1.15)]
     bm_add_hull_prism(bm, bridge, 0.76, 1.22, bevel=0.04, mat=MAT_PRIMARY, taper_top=0.86)
-    bm_add_box(bm, (0, 1.04, -1.15), (1.15, 0.12, 0.14), mat=MAT_EMISSIVE)
-    bm_add_sensor_mast(bm, 0, 1.20, -1.55, height=0.58)
+    bm_add_bridge_visor(bm, 0.0, 1.04, -1.15, 1.15, 0.12, depth=0.14, mullions=5)
+    bm_add_sensor_mast(bm, 0, 1.20, -1.55, height=0.64)
     bm_add_capital_turret(bm, 0, 0.80, 0.35, scale=1.05, barrels=2)
-    bm_add_capital_turret(bm, 0, 0.42, 1.75, scale=0.95, barrels=2)
+    bm_add_capital_turret(bm, 0, 0.42, 1.82, scale=0.95, barrels=2)
+
     for s in (-1, 1):
         bm_add_wing(bm, s, 0.55, 2.55, 0.35, -1.75, -0.85, -2.15, 0.0, -0.10, thick=0.22, mat=MAT_PRIMARY)
-        bm_add_box(bm, (s * 1.45, 0.12, 0.15), (0.38, 0.24, 1.75), mat=MAT_DARK, bevel=0.04)
-        bm_add_box(bm, (s * 1.62, 0.14, 0.15), (0.08, 0.08, 1.30), mat=MAT_EMISSIVE)
+        # Wing armor strake & broadside weapon sponson
+        bm_add_box(bm, (s * 1.45, 0.12, 0.15), (0.38, 0.26, 1.78), mat=MAT_DARK, bevel=0.04)
+        bm_add_box(bm, (s * 1.62, 0.14, 0.15), (0.08, 0.08, 1.32), mat=MAT_EMISSIVE)
+        bm_add_ciws_turret(bm, s * 1.45, 0.26, 0.65, scale=0.95)
+        bm_add_rcs_pod(bm, s * 1.05, 0.06, 1.45, scale=0.9)
         bm_add_engine_pod(bm, s * 0.68, 0.0, -2.48, radius=0.34, length=0.88)
     bm_add_engine_pod(bm, 0.0, -0.02, -2.55, radius=0.38, length=0.92)
     return bm
 
 
 def build_ship_5_battleship():
-    """Colossus — monumental hard-surface battleship (sister class to Aegis Sovereign)."""
+    """Colossus — monumental studio-grade battleship (4 triple turrets, 4 CIWS, VLS banks, broadside hangars, ventral keel)."""
     bm = bmesh.new()
     hull = [(-2.15, -3.55), (2.15, -3.55), (2.75, -1.35), (1.85, 1.45), (0.72, 3.85), (-0.72, 3.85), (-1.85, 1.45), (-2.75, -1.35)]
     bm_add_hull_prism(bm, hull, -0.58, 0.54, bevel=0.07, mat=MAT_PRIMARY, taper_top=0.88)
+    bm_add_ventral_keel_ribs(bm, 0.0, -0.64, -3.15, 3.05, 1.85, 0.28, count=8)
+
+    # Forward VLS missile silo grid + armored ram-prow cap
+    bm_add_vls_bank(bm, 0.0, 0.54, 1.42, cols=4, rows=3, cell_size=0.16)
+    prow = [(-0.76, 3.05), (0.76, 3.05), (0.62, 3.88), (-0.62, 3.88)]
+    bm_add_hull_prism(bm, prow, -0.44, 0.56, bevel=0.05, mat=MAT_DARK, taper_top=0.84)
+
     deck1 = [(-1.35, -3.15), (1.35, -3.15), (1.55, -0.85), (0.95, 1.55), (-0.95, 1.55), (-1.55, -0.85)]
     bm_add_hull_prism(bm, deck1, 0.48, 1.08, bevel=0.06, mat=MAT_DARK, taper_top=0.84)
+    bm_add_radiator_bank(bm, 0.0, 1.08, -0.75, 1.25, 0.10, 0.95, fins=6)
+
     bridge = [(-1.25, -2.85), (1.25, -2.85), (1.10, -1.85), (-1.10, -1.85)]
     bm_add_hull_prism(bm, bridge, 1.00, 1.58, bevel=0.05, mat=MAT_PRIMARY, taper_top=0.86)
-    bm_add_box(bm, (0, 1.38, -1.85), (1.75, 0.14, 0.16), mat=MAT_EMISSIVE)
-    bm_add_sensor_mast(bm, -0.65, 1.56, -2.35, height=0.72)
-    bm_add_sensor_mast(bm,  0.65, 1.56, -2.35, height=0.60)
+    bm_add_bridge_visor(bm, 0.0, 1.38, -1.85, 1.75, 0.14, depth=0.16, mullions=6)
+    bm_add_sensor_mast(bm, -0.68, 1.56, -2.35, height=0.76)
+    bm_add_sensor_mast(bm,  0.68, 1.56, -2.35, height=0.64)
     bm_add_capital_turret(bm, 0, 1.04, 0.55, scale=1.35, barrels=3)
     bm_add_capital_turret(bm, 0, 0.54, 2.35, scale=1.25, barrels=3)
+
     for s in (-1, 1):
         bm_add_wing(bm, s, 0.75, 3.35, 0.55, -2.55, -1.10, -3.05, 0.0, -0.14, thick=0.32, mat=MAT_PRIMARY)
-        bm_add_box(bm, (s * 2.15, 0.14, -0.65), (0.55, 0.42, 2.85), mat=MAT_DARK, bevel=0.06)
+        bm_add_box(bm, (s * 2.15, 0.14, -0.65), (0.55, 0.44, 2.88), mat=MAT_DARK, bevel=0.06)
         bm_add_box(bm, (s * 2.40, 0.16, -0.65), (0.10, 0.12, 2.25), mat=MAT_EMISSIVE)
+        # Recessed broadside hangar slit
+        bm_add_box(bm, (s * 2.38, -0.18, -0.35), (0.16, 0.22, 1.15), mat=MAT_ENGINE)
         bm_add_capital_turret(bm, s * 1.75, 0.54, 0.25, scale=1.15, barrels=3)
+        bm_add_ciws_turret(bm, s * 1.25, 1.08, -0.95, scale=1.05)
+        bm_add_ciws_turret(bm, s * 1.15, 0.54, 1.65, scale=1.0)
+        bm_add_rcs_pod(bm, s * 1.45, 0.10, 2.05, scale=1.1)
         bm_add_engine_pod(bm, s * 1.15,  0.12, -3.60, radius=0.42, length=1.05)
         bm_add_engine_pod(bm, s * 0.52, -0.18, -3.66, radius=0.36, length=0.98)
     return bm
 
 
 def build_ship_6_explorer():
-    """Specter — razor-sharp hard-surface stealth recon craft."""
+    """Specter — studio-grade faceted stealth recon craft (AWACS radome, chin LIDAR pod, stealth vents, RCS)."""
     bm = bmesh.new()
     hull = [(-0.62, -1.65), (0.62, -1.65), (0.78, -0.35), (0.38, 1.15), (0.08, 2.45), (-0.08, 2.45), (-0.38, 1.15), (-0.78, -0.35)]
     bm_add_hull_prism(bm, hull, -0.20, 0.24, bevel=0.04, mat=MAT_PRIMARY, taper_top=0.80)
-    bm_add_box(bm, (0, 0.22, 0.45), (0.34, 0.10, 0.36), mat=MAT_EMISSIVE)
-    bm_add_cylinder(bm, (0, 0.28, -0.62), 0.14, 0.12, 0.24, segs=12, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
-    bm_add_cylinder(bm, (0, 0.40, -0.62), 0.42, 0.36, 0.08, segs=20, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
-    bm_add_sphere(bm, (0, 0.44, -0.62), (0.10, 0.08, 0.10), segs=12, rings=8, mat=MAT_EMISSIVE)
+    # Faceted stealth dorsal spine & recessed mullioned cockpit
+    spine = [(-0.34, -1.45), (0.34, -1.45), (0.28, 0.75), (0.10, 1.85), (-0.10, 1.85), (-0.28, 0.75)]
+    bm_add_hull_prism(bm, spine, 0.20, 0.34, bevel=0.03, mat=MAT_DARK, taper_top=0.72)
+    bm_add_bridge_visor(bm, 0.0, 0.26, 0.52, 0.34, 0.08, depth=0.32, mullions=2)
+    # Chin optical/LIDAR recon sensor turret
+    bm_add_cylinder(bm, (0.0, -0.22, 1.15), 0.14, 0.10, 0.16, segs=12, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    bm_add_sphere(bm, (0.0, -0.28, 1.15), (0.09, 0.06, 0.09), segs=12, rings=8, mat=MAT_ENGINE)
+    # Detailed AWACS dorsal radome with support pylon, receiver vanes & glowing core
+    bm_add_cylinder(bm, (0, 0.34, -0.62), 0.15, 0.12, 0.28, segs=12, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    bm_add_cylinder(bm, (0, 0.46, -0.62), 0.46, 0.38, 0.09, segs=22, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    bm_add_torus(bm, (0, 0.46, -0.62), 0.44, 0.03, major_segs=24, minor_segs=6, axis='Y', mat=MAT_PRIMARY)
+    bm_add_sphere(bm, (0, 0.51, -0.62), (0.11, 0.08, 0.11), segs=12, rings=8, mat=MAT_EMISSIVE)
     for s in (-1, 1):
-        bm_add_wing(bm, s, 0.25, 2.25, -0.05, -1.15, -1.22, -1.65, 0.0, 0.16, thick=0.12, mat=MAT_DARK)
+        bm_add_wing(bm, s, 0.25, 2.28, -0.05, -1.15, -1.22, -1.65, 0.0, 0.16, thick=0.12, mat=MAT_DARK)
         bm_add_box(bm, (s * 1.25, 0.08, -1.02), (0.72, 0.05, 0.08), mat=MAT_EMISSIVE)
-        bm_add_engine_pod(bm, s * 0.32, 0.0, -1.68, radius=0.20, length=0.65)
+        bm_add_box(bm, (s * 2.22, 0.15, -1.42), (0.12, 0.08, 0.32), mat=MAT_PRIMARY, bevel=0.015)
+        bm_add_rcs_pod(bm, s * 0.48, 0.02, 0.65, scale=0.65)
+        bm_add_engine_pod(bm, s * 0.34, 0.0, -1.68, radius=0.20, length=0.68)
     return bm
 
 
 def build_ship_7_hauler():
-    """Titan Freighter — heavy hard-surface industrial freighter."""
+    """Titan Freighter — heavy studio-grade industrial freighter (ribbed cargo pods, spine conduits, mullioned cab, CIWS, ventral docking frame)."""
     bm = bmesh.new()
     spine = [(-0.92, -2.75), (0.92, -2.75), (0.92, 2.65), (0.48, 3.10), (-0.48, 3.10), (-0.92, 2.65)]
     bm_add_hull_prism(bm, spine, -0.46, 0.42, bevel=0.06, mat=MAT_DARK, taper_top=0.90)
+    bm_add_ventral_keel_ribs(bm, 0.0, -0.50, -2.25, 2.35, 1.35, 0.18, count=7)
+    # Dorsal fuel pipes & radiator bank along freighter spine
+    for s in (-1, 1):
+        bm_add_cylinder(bm, (s * 0.36, 0.46, -0.45), 0.07, 0.07, 3.85, segs=10, mat=MAT_PRIMARY)
+    bm_add_radiator_bank(bm, 0.0, 0.44, -1.75, 0.92, 0.10, 1.05, fins=5)
+    bm_add_ciws_turret(bm, 0.0, 0.42, 0.55, scale=0.95)
+
+    # Forward armored command cab with mullioned panoramic visor, roof vents & comms mast
     cab = [(-0.85, 1.85), (0.85, 1.85), (0.72, 2.85), (-0.72, 2.85)]
     bm_add_hull_prism(bm, cab, 0.36, 0.88, bevel=0.05, mat=MAT_PRIMARY, taper_top=0.86)
-    bm_add_box(bm, (0, 0.68, 2.84), (1.05, 0.14, 0.14), mat=MAT_EMISSIVE)
-    bm_add_sensor_mast(bm, 0, 0.86, 2.25, height=0.50)
+    bm_add_bridge_visor(bm, 0.0, 0.68, 2.84, 1.05, 0.14, depth=0.14, mullions=4)
+    bm_add_radiator_bank(bm, 0.0, 0.88, 2.25, 0.82, 0.06, 0.42, fins=3)
+    bm_add_sensor_mast(bm, 0, 0.86, 2.05, height=0.55)
+
+    # 6 heavily ribbed industrial cargo pods with corner bumper frames & status bars
     for z_c in (-1.35, -0.10, 1.15):
         for s in (-1, 1):
-            pod = [(s * 0.65, z_c - 0.48), (s * 1.48, z_c - 0.48), (s * 1.48, z_c + 0.48), (s * 0.65, z_c + 0.48)]
-            if s < 0: pod = list(reversed(pod))
-            bm_add_hull_prism(bm, pod, -0.44, 0.44, bevel=0.05, mat=MAT_PRIMARY, taper_top=0.92)
-            bm_add_box(bm, (s * 1.08, 0.44, z_c), (0.52, 0.06, 0.14), mat=MAT_EMISSIVE)
+            bm_add_cargo_pod(bm, s * 1.12, 0.0, z_c, 0.86, 0.86, 0.96, mat_body=MAT_PRIMARY, mat_glow=MAT_EMISSIVE)
+            # Structural clamp arm locking pod to spine
+            bm_add_box(bm, (s * 0.72, 0.0, z_c), (0.34, 0.24, 0.28), mat=MAT_DARK, bevel=0.02)
     for s in (-1, 1):
+        bm_add_rcs_pod(bm, s * 0.82, 0.12, 2.65, scale=0.95)
         bm_add_engine_pod(bm, s * 0.62,  0.14, -2.85, radius=0.34, length=0.88)
         bm_add_engine_pod(bm, s * 0.62, -0.24, -2.85, radius=0.28, length=0.84)
     return bm
@@ -754,21 +974,33 @@ def bm_add_hull_prism(bm, profile_xz, y_bot, y_top, bevel=0.06, mat=MAT_PRIMARY,
 
 
 def bm_add_capital_turret(bm, x, y, z, scale=1.0, barrels=3):
-    """Hard-surface angular capital warship turret with recessed mantlet and tapered barrels."""
-    # Armored barbette base deeply embedded
-    bm_add_cylinder(bm, (x, y - 0.06 * scale, z), 0.24 * scale, 0.20 * scale, 0.22 * scale, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
-    # Sloped angular turret housing
+    """Studio-grade hard-surface capital warship turret: octagonal barbette, sloped casemate, bustle, optics, cooling jackets & muzzle brakes."""
+    # Armored octagonal barbette base + bolted collar ring deeply embedded
+    bm_add_cylinder(bm, (x, y - 0.06 * scale, z), 0.26 * scale, 0.22 * scale, 0.22 * scale, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    bm_add_cylinder(bm, (x, y + 0.01 * scale, z), 0.24 * scale, 0.23 * scale, 0.05 * scale, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_PRIMARY)
+    # Sloped angular turret casemate housing
     prof = [
-        (x - 0.20 * scale, z - 0.24 * scale),
-        (x + 0.20 * scale, z - 0.24 * scale),
-        (x + 0.16 * scale, z + 0.20 * scale),
-        (x - 0.16 * scale, z + 0.20 * scale),
+        (x - 0.22 * scale, z - 0.26 * scale),
+        (x + 0.22 * scale, z - 0.26 * scale),
+        (x + 0.18 * scale, z + 0.20 * scale),
+        (x - 0.18 * scale, z + 0.20 * scale),
     ]
-    bm_add_hull_prism(bm, prof, y, y + 0.18 * scale, bevel=0.025 * scale, mat=MAT_PRIMARY, taper_top=0.82)
-    # Multi-barrel railgun battery
-    offsets = [-0.075 * scale, 0.0, 0.075 * scale] if barrels == 3 else [-0.055 * scale, 0.055 * scale]
+    bm_add_hull_prism(bm, prof, y, y + 0.19 * scale, bevel=0.025 * scale, mat=MAT_PRIMARY, taper_top=0.80)
+    # Rear armored ammo bustle & roof targeting rangefinder pod
+    bm_add_box(bm, (x, y + 0.11 * scale, z - 0.27 * scale), (0.30 * scale, 0.13 * scale, 0.12 * scale), mat=MAT_DARK, bevel=0.015 * scale)
+    bm_add_box(bm, (x, y + 0.20 * scale, z - 0.04 * scale), (0.22 * scale, 0.07 * scale, 0.14 * scale), mat=MAT_DARK, bevel=0.01 * scale)
+    bm_add_box(bm, (x, y + 0.20 * scale, z + 0.02 * scale), (0.12 * scale, 0.045 * scale, 0.06 * scale), mat=MAT_EMISSIVE)
+    # Recessed gun mantlet shield
+    bm_add_box(bm, (x, y + 0.09 * scale, z + 0.20 * scale), (0.28 * scale, 0.12 * scale, 0.08 * scale), mat=MAT_DARK, bevel=0.012 * scale)
+    # Multi-barrel railgun battery with cooling jackets & muzzle brakes
+    offsets = [-0.082 * scale, 0.0, 0.082 * scale] if barrels == 3 else [-0.058 * scale, 0.058 * scale]
     for ox in offsets:
-        bm_add_cylinder(bm, (x + ox, y + 0.09 * scale, z + 0.34 * scale), 0.026 * scale, 0.016 * scale, 0.56 * scale, segs=8, mat=MAT_DARK)
+        # Cooling jacket sleeve
+        bm_add_cylinder(bm, (x + ox, y + 0.09 * scale, z + 0.29 * scale), 0.034 * scale, 0.030 * scale, 0.24 * scale, segs=8, mat=MAT_PRIMARY)
+        # Main tapered barrel
+        bm_add_cylinder(bm, (x + ox, y + 0.09 * scale, z + 0.42 * scale), 0.025 * scale, 0.017 * scale, 0.56 * scale, segs=8, mat=MAT_DARK)
+        # Muzzle brake tip
+        bm_add_cylinder(bm, (x + ox, y + 0.09 * scale, z + 0.69 * scale), 0.028 * scale, 0.024 * scale, 0.07 * scale, segs=8, mat=MAT_PRIMARY)
 
 
 def build_ship_8_dreadnought():
@@ -818,9 +1050,13 @@ def build_ship_8_dreadnought():
         bm_add_box(bm, (s * 2.95, -0.18, 0.25), (0.28, 0.34, 1.55), mat=MAT_DARK)
         bm_add_box(bm, (s * 3.04, -0.18, 0.25), (0.10, 0.18, 1.28), mat=MAT_ENGINE)
 
-        # 2x Heavy Flank Triple-Barrel Capital Turrets per side
+        # 2x Heavy Flank Triple-Barrel Capital Turrets + 2x CIWS + VLS bank per side
         bm_add_capital_turret(bm, s * 1.65, 0.96,  1.05, scale=1.45, barrels=3)
         bm_add_capital_turret(bm, s * 2.25, 0.96, -1.15, scale=1.55, barrels=3)
+        bm_add_vls_bank(bm, s * 1.15, 0.74, 3.05, cols=2, rows=4, cell_size=0.16)
+        bm_add_ciws_turret(bm, s * 0.95, 0.74, 4.65, scale=1.1)
+        bm_add_ciws_turret(bm, s * 2.65, 0.96, -2.65, scale=1.15)
+        bm_add_rcs_pod(bm, s * 1.05, 0.25, 5.15, scale=1.35)
 
         # Armored Engine Cowling + 3 massive recessed thruster bells per side (6 total!)
         bm_add_box(bm, (s * 1.75, 0.05, -4.45), (1.85, 1.18, 0.95), mat=MAT_DARK, bevel=0.08)
@@ -856,167 +1092,175 @@ def build_ship_8_dreadnought():
         ( 1.55, -2.55), (-1.55, -2.55),
     ]
     bm_add_hull_prism(bm, bridge_head, 1.68, 2.18, bevel=0.05, mat=MAT_PRIMARY, taper_top=0.88)
-    bm_add_box(bm, (0, 1.96, -2.55), (2.45, 0.16, 0.18), mat=MAT_EMISSIVE)
-    bm_add_sensor_mast(bm, -1.15, 2.16, -3.05, height=0.85)
-    bm_add_sensor_mast(bm,  1.15, 2.16, -3.05, height=0.85)
+    bm_add_bridge_visor(bm, 0.0, 1.96, -2.55, 2.45, 0.16, depth=0.18, mullions=8)
+    bm_add_radiator_bank(bm, 0.0, 2.18, -3.12, 1.95, 0.10, 0.56, fins=6)
+    bm_add_sensor_mast(bm, -1.15, 2.16, -3.05, height=0.92)
+    bm_add_sensor_mast(bm,  1.15, 2.16, -3.05, height=0.92)
 
     # 2x Centerline Heavy Dorsal Siege Turrets (6 triple-barrel turrets total!)
     bm_add_capital_turret(bm, 0, 1.24, -0.35, scale=1.75, barrels=3)
     bm_add_capital_turret(bm, 0, 1.74, -1.75, scale=1.55, barrels=3)
 
-    # Ventral armored keel spine
-    bm_add_box(bm, (0, -0.82, -0.95), (1.35, 0.45, 6.20), mat=MAT_DARK, bevel=0.08)
+    # Ventral armored keel spine with heavy transverse ribs
+    bm_add_ventral_keel_ribs(bm, 0.0, -0.82, -4.05, 3.85, 2.15, 0.42, count=10)
 
     return bm
 
 
 def build_ship_9_alien():
-    """Mantis Hunter / Alien Stinger — swept tri-blade predator scythe-wing vessel."""
+    """Mantis Hunter / Alien Stinger — studio-grade biomechanical tri-blade predator scythe-wing vessel."""
     bm = bmesh.new()
-    # Sleek tapered central predator fuselage
     core = [(-0.42, -1.55), (0.42, -1.55), (0.68, -0.35), (0.52, 0.95), (0.14, 2.05), (-0.14, 2.05), (-0.52, 0.95), (-0.68, -0.35)]
     bm_add_hull_prism(bm, core, -0.24, 0.28, bevel=0.04, mat=MAT_PRIMARY, taper_top=0.76)
-    # Raised dorsal spine crest + glowing plasma core
+    # Layered overlapping carapace spine ribs + glowing plasma core
     crest = [(-0.14, -1.35), (0.14, -1.35), (0.20, 0.35), (0.08, 1.45), (-0.08, 1.45), (-0.20, 0.35)]
     bm_add_hull_prism(bm, crest, 0.20, 0.68, bevel=0.03, mat=MAT_DARK, taper_top=0.65)
+    for cz in (-0.85, -0.35, 0.15, 0.65, 1.15):
+        bm_add_box(bm, (0.0, 0.48, cz), (0.42, 0.12, 0.14), mat=MAT_PRIMARY, bevel=0.02)
     bm_add_box(bm, (0.0, 0.30, 0.35), (0.36, 0.16, 0.95), mat=MAT_EMISSIVE)
-    # Ventral keel blade
+    # Ventral predator keel blade
     bm_add_hull_prism(bm, [(-0.10, -1.10), (0.10, -1.10), (0.08, 1.15), (-0.08, 1.15)], -0.58, -0.18, bevel=0.02, mat=MAT_DARK, taper_top=0.80)
-    # Forward-swept scythe wings + side plasma stingers
+    # Forward-swept scythe wings + side plasma stingers with focusing rings
     for s in (-1, 1):
-        bm_add_wing(bm, s, 0.45, 2.25, 0.20, -0.95, 1.65, 0.55, 0.02, -0.12, thick=0.14, mat=MAT_PRIMARY)
-        bm_add_box(bm, (s * 1.45, -0.05, 0.55), (0.26, 0.18, 1.25), mat=MAT_DARK, bevel=0.02)
-        bm_add_box(bm, (s * 1.45, -0.05, 1.12), (0.12, 0.10, 0.38), mat=MAT_EMISSIVE)
+        bm_add_wing(bm, s, 0.45, 2.28, 0.20, -0.95, 1.65, 0.55, 0.02, -0.12, thick=0.14, mat=MAT_PRIMARY)
+        bm_add_box(bm, (s * 1.45, -0.05, 0.55), (0.28, 0.20, 1.28), mat=MAT_DARK, bevel=0.025)
+        for sz in (0.15, 0.55, 0.95):
+            bm_add_box(bm, (s * 1.45, -0.05, sz), (0.34, 0.24, 0.10), mat=MAT_PRIMARY, bevel=0.015)
+        bm_add_box(bm, (s * 1.45, -0.05, 1.16), (0.14, 0.12, 0.42), mat=MAT_EMISSIVE)
         bm_add_engine_pod(bm, s * 0.44, 0.0, -1.52, radius=0.22, length=0.68)
     bm_add_engine_pod(bm, 0.0, 0.02, -1.60, radius=0.26, length=0.72)
     return bm
 
 
 def build_ship_10_pirate_frigate():
-    """Onyx Fang / Cinder Fang — aggressive forward-swept twin-mandible pirate interceptor."""
+    """Onyx Fang / Cinder Fang — studio-grade forward-swept twin-mandible pirate interceptor."""
     bm = bmesh.new()
-    # Compact angular rear body
     body = [(-0.85, -1.55), (0.85, -1.55), (1.05, -0.25), (0.72, 0.65), (-0.72, 0.65), (-1.05, -0.25)]
     bm_add_hull_prism(bm, body, -0.28, 0.30, bevel=0.04, mat=MAT_PRIMARY, taper_top=0.82)
-    # Armored cockpit hump + glowing crimson slit visor
+    bm_add_ventral_keel_ribs(bm, 0.0, -0.30, -1.35, 0.45, 0.85, 0.14, count=4)
+    # Armored cockpit hump + mullioned crimson visor + dorsal radiator + autocannon
     cockpit = [(-0.42, -0.95), (0.42, -0.95), (0.34, 0.45), (-0.34, 0.45)]
     bm_add_hull_prism(bm, cockpit, 0.24, 0.54, bevel=0.03, mat=MAT_DARK, taper_top=0.72)
-    bm_add_box(bm, (0.0, 0.38, 0.40), (0.54, 0.10, 0.18), mat=MAT_EMISSIVE)
-    # Twin long serrated forward mandible prongs (distinctive fork silhouette!)
+    bm_add_bridge_visor(bm, 0.0, 0.38, 0.40, 0.54, 0.10, depth=0.18, mullions=3)
+    bm_add_radiator_bank(bm, 0.0, 0.32, -1.18, 0.68, 0.08, 0.42, fins=4)
+    bm_add_ciws_turret(bm, 0.0, 0.54, -0.45, scale=0.85)
+    # Twin long serrated forward mandible prongs with armored rib clamps & glowing weapon rails
     for s in (-1, 1):
         prong = [(s * 0.42, -0.40), (s * 0.98, -0.40), (s * 0.88, 1.35), (s * 0.48, 2.25), (s * 0.34, 1.95)]
         if s < 0: prong = list(reversed(prong))
         bm_add_hull_prism(bm, prong, -0.22, 0.22, bevel=0.03, mat=MAT_PRIMARY, taper_top=0.84)
-        # Inner glowing weapon rail on each mandible
+        for mz in (0.35, 0.95, 1.55):
+            bm_add_box(bm, (s * 0.68, 0.0, mz), (0.44, 0.48, 0.14), mat=MAT_DARK, bevel=0.02)
         bm_add_box(bm, (s * 0.46, 0.02, 1.15), (0.14, 0.12, 1.25), mat=MAT_EMISSIVE)
-        # Stubby aggressive side stabilizer fins
-        bm_add_wing(bm, s, 0.85, 1.75, -0.15, -1.25, -0.55, -1.45, 0.0, 0.16, thick=0.14, mat=MAT_DARK)
+        bm_add_wing(bm, s, 0.85, 1.78, -0.15, -1.25, -0.55, -1.45, 0.0, 0.16, thick=0.14, mat=MAT_DARK)
         bm_add_engine_pod(bm, s * 0.52, 0.0, -1.52, radius=0.28, length=0.72)
     return bm
 
 
 def build_ship_11_pirate_cruiser():
-    """Ravager / Void-Reaver — brutalist hammerhead pirate gunship cruiser with broadside sponsons."""
+    """Ravager / Void-Reaver — brutalist studio-grade hammerhead pirate gunship cruiser."""
     bm = bmesh.new()
-    # Heavy central spine hull
     spine = [(-0.92, -2.65), (0.92, -2.65), (1.12, -0.45), (0.88, 1.65), (-0.88, 1.65), (-1.12, -0.45)]
     bm_add_hull_prism(bm, spine, -0.48, 0.50, bevel=0.06, mat=MAT_PRIMARY, taper_top=0.86)
-    # Wide armored hammerhead prow across the front!
+    bm_add_ventral_keel_ribs(bm, 0.0, -0.52, -2.25, 1.55, 1.25, 0.22, count=6)
+    # Wide armored hammerhead prow with vertical ramming ribs & glowing furnace slit
     prow = [(-2.15, 1.25), (2.15, 1.25), (1.85, 2.55), (-1.85, 2.55)]
     bm_add_hull_prism(bm, prow, -0.38, 0.42, bevel=0.06, mat=MAT_DARK, taper_top=0.88)
-    bm_add_box(bm, (0.0, 0.04, 2.48), (2.85, 0.16, 0.18), mat=MAT_EMISSIVE)
-    # Raised armored bridge citadel & dorsal gun battery
+    bm_add_bridge_visor(bm, 0.0, 0.04, 2.48, 2.85, 0.16, depth=0.18, mullions=7)
+    for rx in (-1.45, -0.72, 0.0, 0.72, 1.45):
+        bm_add_box(bm, (rx, 0.44, 1.88), (0.22, 0.10, 0.95), mat=MAT_PRIMARY, bevel=0.02)
+    # Raised armored bridge citadel, mullioned visor, radiators & dorsal gun battery
     bridge = [(-0.68, -2.05), (0.68, -2.05), (0.58, -0.75), (-0.58, -0.75)]
     bm_add_hull_prism(bm, bridge, 0.42, 1.05, bevel=0.04, mat=MAT_PRIMARY, taper_top=0.80)
-    bm_add_box(bm, (0.0, 0.82, -0.78), (0.86, 0.12, 0.16), mat=MAT_EMISSIVE)
-    bm_add_capital_turret(bm, 0.0, 0.46, 0.45, scale=0.95, barrels=2)
-    # Heavy broadside weapon sponsons & triple rear thrusters
+    bm_add_bridge_visor(bm, 0.0, 0.82, -0.78, 0.86, 0.12, depth=0.16, mullions=4)
+    bm_add_sensor_mast(bm, 0.0, 1.05, -1.55, height=0.58)
+    bm_add_capital_turret(bm, 0.0, 0.48, 0.45, scale=0.98, barrels=2)
     for s in (-1, 1):
         bm_add_box(bm, (s * 1.28, 0.02, -0.45), (0.72, 0.54, 2.15), mat=MAT_DARK, bevel=0.05)
         bm_add_box(bm, (s * 1.56, 0.02, -0.45), (0.14, 0.18, 1.55), mat=MAT_EMISSIVE)
-        bm_add_capital_turret(bm, s * 1.25, 0.28, -0.45, scale=0.78, barrels=2)
+        bm_add_capital_turret(bm, s * 1.25, 0.28, -0.45, scale=0.80, barrels=2)
+        bm_add_ciws_turret(bm, s * 1.45, 0.42, 1.75, scale=0.95)
         bm_add_engine_pod(bm, s * 0.72, 0.0, -2.62, radius=0.38, length=0.95)
     bm_add_engine_pod(bm, 0.0, 0.02, -2.68, radius=0.44, length=1.02)
     return bm
 
 
 def build_ship_12_pirate_dread():
-    """Abyssal Dreadnought — colossal spiked obsidian siege fortress with twin ram prows."""
+    """Abyssal Dreadnought — colossal studio-grade spiked obsidian siege fortress with twin ram prows."""
     bm = bmesh.new()
-    # Massive central fortress hull
     core = [(-2.15, -4.40), (2.15, -4.40), (2.55, -1.20), (2.10, 2.40), (-2.10, 2.40), (-2.55, -1.20)]
     bm_add_hull_prism(bm, core, -1.05, 1.05, bevel=0.10, mat=MAT_PRIMARY, taper_top=0.86)
-    # Towering stepped citadel superstructure
+    bm_add_ventral_keel_ribs(bm, 0.0, -1.12, -3.65, 2.05, 2.65, 0.45, count=8)
+    # Towering stepped citadel superstructure with mullioned visor & dual sensor spires
     cit1 = [(-1.45, -3.55), (1.45, -3.55), (1.35, 0.85), (-1.35, 0.85)]
     bm_add_hull_prism(bm, cit1, 0.92, 1.85, bevel=0.08, mat=MAT_DARK, taper_top=0.84)
     cit2 = [(-0.95, -3.15), (0.95, -3.15), (0.82, -1.35), (-0.82, -1.35)]
     bm_add_hull_prism(bm, cit2, 1.72, 2.55, bevel=0.06, mat=MAT_PRIMARY, taper_top=0.80)
-    bm_add_box(bm, (0.0, 2.18, -1.38), (1.28, 0.20, 0.22), mat=MAT_EMISSIVE)
-    # Exposed molten furnace core down the dorsal center
+    bm_add_bridge_visor(bm, 0.0, 2.18, -1.38, 1.28, 0.20, depth=0.22, mullions=5)
+    bm_add_sensor_mast(bm, -0.58, 2.54, -2.35, height=0.95)
+    bm_add_sensor_mast(bm,  0.58, 2.54, -2.35, height=0.95)
+    # Exposed molten furnace core caged in armored ribs
     bm_add_box(bm, (0.0, 1.45, 0.85), (0.72, 0.42, 2.45), mat=MAT_EMISSIVE)
-    # Twin massive forward siege ram prows + broadside armor wings + 4 capital turrets
+    for fz in (-0.05, 0.55, 1.15, 1.75):
+        bm_add_box(bm, (0.0, 1.62, fz), (0.96, 0.16, 0.18), mat=MAT_DARK, bevel=0.02)
+    # Twin massive forward siege ram prows + broadside armor wings + 4 capital turrets + 4 CIWS
     for s in (-1, 1):
         ram = [(s * 0.72, 1.65), (s * 2.05, 1.65), (s * 1.72, 4.85), (s * 0.85, 5.25)]
         if s < 0: ram = list(reversed(ram))
         bm_add_hull_prism(bm, ram, -0.78, 0.78, bevel=0.08, mat=MAT_PRIMARY, taper_top=0.82)
+        for rz in (2.35, 3.25, 4.15):
+            bm_add_box(bm, (s * 1.38, 0.0, rz), (1.15, 1.62, 0.22), mat=MAT_DARK, bevel=0.03)
         bm_add_box(bm, (s * 1.32, 0.0, 3.65), (0.34, 0.45, 2.65), mat=MAT_EMISSIVE)
-        # Heavy spiked broadside armor sponsons
         bm_add_wing(bm, s, 2.10, 3.95, 1.25, -3.25, -0.45, -3.65, 0.0, -0.15, thick=0.68, mat=MAT_DARK)
         bm_add_capital_turret(bm, s * 1.45, 0.95, 1.45, scale=1.35, barrels=3)
         bm_add_capital_turret(bm, s * 1.85, 0.95, -1.65, scale=1.35, barrels=3)
+        bm_add_ciws_turret(bm, s * 1.15, 1.84, -0.35, scale=1.15)
+        bm_add_ciws_turret(bm, s * 1.25, 0.78, 3.55, scale=1.15)
         bm_add_engine_pod(bm, s * 1.45, 0.0, -4.35, radius=0.68, length=1.45)
     bm_add_engine_pod(bm, 0.0, 0.0, -4.42, radius=0.82, length=1.55)
     return bm
 
 
 def build_ship_13_cryo_barge():
-    """Frostbite Cryo-Barge — heavy industrial cobalt/gunmetal ice harvester matching Frostbite.png."""
+    """Frostbite Cryo-Barge — studio-grade heavy industrial cobalt/gunmetal ice harvester."""
     bm = bmesh.new()
 
-    # 1. Main heavy rectangular armored barge fuselage + stepped dorsal spine
+    # 1. Main heavy rectangular armored barge fuselage + stepped dorsal spine + ventral ice-hopper ribs
     bm_add_box(bm, (0.0, 0.0, -0.15), (1.72, 0.86, 3.10), mat=MAT_PRIMARY, bevel=0.08)
     bm_add_box(bm, (0.0, 0.42, 0.15), (0.96, 0.24, 2.35), mat=MAT_DARK, bevel=0.05)
+    bm_add_ventral_keel_ribs(bm, 0.0, -0.46, -1.35, 1.15, 1.35, 0.18, count=6)
+    # Dorsal cryo-cooling radiator bank behind bridge
+    bm_add_radiator_bank(bm, 0.0, 0.54, -1.15, 0.78, 0.08, 0.62, fins=4)
 
     # 2. Forward blunt armored nose prow with recessed cyan visor light
     bm_add_box(bm, (0.0, 0.04, 1.52), (0.86, 0.62, 0.56), mat=MAT_DARK, bevel=0.06)
-    bm_add_box(bm, (0.0, 0.08, 1.81), (0.38, 0.09, 0.05), mat=MAT_ENGINE)
+    bm_add_bridge_visor(bm, 0.0, 0.08, 1.81, 0.42, 0.09, depth=0.06, mullions=2, mat_glow=MAT_ENGINE)
 
-    # 3. Raised central command bridge / cockpit cabin + rear comm antenna masts
+    # 3. Raised central command bridge / cockpit cabin with mullioned cyan visor + rear comm antenna masts
     bm_add_box(bm, (0.0, 0.68, -0.18), (0.92, 0.40, 0.92), mat=MAT_PRIMARY, bevel=0.06)
-    bm_add_box(bm, (0.0, 0.72, 0.29), (0.70, 0.16, 0.08), mat=MAT_DARK, bevel=0.02)
-    bm_add_box(bm, (0.0, 0.56, 0.29), (0.44, 0.06, 0.05), mat=MAT_ENGINE)
-    # Comm antenna masts solidly embedded into dorsal spine behind bridge
-    bm_add_cylinder(bm, (0.20, 0.72, -0.78), 0.032, 0.014, 0.62, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
-    bm_add_cylinder(bm, (-0.12, 0.68, -0.88), 0.026, 0.012, 0.44, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    bm_add_bridge_visor(bm, 0.0, 0.72, 0.29, 0.70, 0.14, depth=0.08, mullions=3, mat_glow=MAT_ENGINE)
+    bm_add_sensor_mast(bm,  0.22, 0.86, -0.52, height=0.52)
+    bm_add_sensor_mast(bm, -0.18, 0.86, -0.58, height=0.38)
 
     # 4. Left & right heavy armored side sponsons, structural ribs, cryo barrels, glowing rings, and U-shaped cryo claws
     for s in (-1, 1):
-        # Heavy side sponson hull pods
         bm_add_box(bm, (s * 1.06, -0.02, -0.10), (0.52, 0.78, 2.85), mat=MAT_PRIMARY, bevel=0.07)
-        # Armored rib bands wrapping the side pods
         for rz in (-1.10, -0.35, 0.40, 1.05):
             bm_add_box(bm, (s * 1.08, 0.0, rz), (0.58, 0.84, 0.22), mat=MAT_DARK, bevel=0.03)
-        # Subtle cyan side running lights embedded into side pods
         bm_add_box(bm, (s * 1.29, 0.08, 0.10), (0.10, 0.07, 0.28), mat=MAT_ENGINE)
         bm_add_box(bm, (s * 1.29, -0.16, -1.25), (0.10, 0.07, 0.18), mat=MAT_ENGINE)
+        bm_add_rcs_pod(bm, s * 1.32, 0.24, 0.95, scale=0.85)
 
-        # Massive forward cylindrical cryo-emitter barrel
         bx = s * 0.88
         bm_add_cylinder(bm, (bx, -0.04, 1.56), 0.30, 0.27, 0.68, segs=16, mat=MAT_DARK)
-        # Glowing cyan cryo-accelerator collar ring around barrel tip
         bm_add_torus(bm, (bx, -0.04, 1.88), 0.26, 0.065, major_segs=20, minor_segs=8, axis='Z', mat=MAT_ENGINE)
 
-        # Twin frost-encrusted U-shaped cryo-claw jaws extending forward from barrel
         bm_add_box(bm, (bx, -0.04, 2.02), (0.52, 0.42, 0.24), mat=MAT_PRIMARY, bevel=0.04)
-        # Left & right prongs of each U-shaped claw
         bm_add_box(bm, (bx - 0.20, -0.04, 2.38), (0.14, 0.38, 0.68), mat=MAT_PRIMARY, bevel=0.03)
         bm_add_box(bm, (bx + 0.20, -0.04, 2.38), (0.14, 0.38, 0.68), mat=MAT_PRIMARY, bevel=0.03)
-        # Bottom tray of U-claw
         bm_add_box(bm, (bx, -0.20, 2.36), (0.46, 0.10, 0.62), mat=MAT_DARK, bevel=0.02)
-        # Glowing cyan cryo-harvesting energy bar across the open jaw tips
         bm_add_box(bm, (bx, -0.06, 2.68), (0.34, 0.06, 0.06), mat=MAT_ENGINE)
 
-        # Rear heavy engine nacelles
         bm_add_engine_pod(bm, s * 0.68, -0.04, -1.85, radius=0.34, length=0.72)
 
     return bm
