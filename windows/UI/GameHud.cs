@@ -2155,7 +2155,7 @@ public sealed class GameHud
                 if (baseMod != null)
                 {
                     ImGui.SameLine();
-                    UiTextDisabled($"  (Store: {GameEngine.FormatCr(baseMod.Price)} CR)");
+                    UiTextDisabled($"  (Store: {GameEngine.FormatCr(baseMod.Price)})");
                 }
 
                 if (ImGui.BeginTable($"##BmRow_{grp.Key}", 3, ImGuiTableFlags.SizingStretchSame))
@@ -2181,7 +2181,7 @@ public sealed class GameHud
                         };
 
                         ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(0.10f, 0.11f, 0.14f, 0.94f));
-                        ImGui.BeginChild($"##BmCard_{offer.Id}", new Vector2(0, 92f * scale), ImGuiChildFlags.Borders);
+                        ImGui.BeginChild($"##BmCard_{offer.Id}", new Vector2(0, 0), ImGuiChildFlags.Borders | ImGuiChildFlags.AutoResizeY, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
 
                         UiTextColored(tierCol, tierLabel);
                         ImGui.SameLine();
@@ -2198,7 +2198,7 @@ public sealed class GameHud
                         {
                             bool canAfford = s.Credits >= offer.FinalPrice;
                             UiTextColored(canAfford ? new Vector4(0.20f, 0.92f, 0.50f, 1f) : new Vector4(0.96f, 0.35f, 0.35f, 1f),
-                                $"{GameEngine.FormatCr(offer.FinalPrice)} CR");
+                                GameEngine.FormatCr(offer.FinalPrice));
                             ImGui.SameLine();
                             if (OrangeSmallButton($"BUY##buy_{offer.Id}"))
                                 _engine.BuyOrTradeNpcOffer(offer.Id, null, null);
