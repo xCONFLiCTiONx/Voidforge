@@ -714,6 +714,11 @@ public sealed class GameState
     public string? ReturnSiteId { get; set; }
     public LoginBonusOffer? PendingLoginBonus { get; set; }
     public bool ShowAlienWarningModal { get; set; }
+    public bool FriendlyFireWarningAccepted { get; set; }
+    public bool ShowFriendlyFireWarningModal { get; set; }
+    public int PendingFriendlyFireSlotIndex { get; set; } = -1;
+    public string? PendingFriendlyFireTargetId { get; set; }
+    public string? PendingFriendlyFireTargetName { get; set; }
     public bool ShowLoginScreen { get; set; }
 
     // Wealth, Logs, UI

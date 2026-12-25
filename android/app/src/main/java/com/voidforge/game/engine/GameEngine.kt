@@ -791,12 +791,41 @@ class GameEngine(private val saveManager: SaveStorage) {
             isSyncing = false,
             syncStatusText = "Synced rev #${maxOf(remote.revision, current.syncRevision)}"
         )
+        val preserveActiveFlight = current.flightMode != FlightMode.DOCKED &&
+            merged.currentSystemId == current.currentSystemId
         val finalHydrated = hydrateShipAndSystem(merged, warpToBeltOnFreshStart = false)
-        val finalState = finalHydrated.copy(
+        val flightPreserved = if (preserveActiveFlight) {
+            finalHydrated.copy(
+                currentSiteId = current.currentSiteId,
+                currentSiteName = current.currentSiteName,
+                entities = current.entities,
+                flightMode = current.flightMode,
+                shipX = current.shipX,
+                shipY = current.shipY,
+                shipZ = current.shipZ,
+                shipYaw = current.shipYaw,
+                shipSpeedMs = current.shipSpeedMs,
+                isInCitadelTether = current.isInCitadelTether,
+                alignProgress = current.alignProgress,
+                warpProgress = current.warpProgress,
+                warpDistanceTotalAu = current.warpDistanceTotalAu,
+                warpDistanceRemainingAu = current.warpDistanceRemainingAu,
+                warpCurrentSpeedAu = current.warpCurrentSpeedAu,
+                warpTargetSiteName = current.warpTargetSiteName,
+                jumpProgress = current.jumpProgress,
+                jumpTargetSystemName = current.jumpTargetSystemName,
+                autoDockOnArrival = current.autoDockOnArrival,
+                lockedEntityIds = current.lockedEntityIds,
+                selectedEntityId = current.selectedEntityId
+            )
+        } else {
+            finalHydrated
+        }
+        val finalState = flightPreserved.copy(
             activeOverlay = current.activeOverlay,
             logs = appendLog(
-                finalHydrated.logs,
-                "Cloud sync merged rev #${remote.revision} (${finalHydrated.currentSystem.name}).",
+                flightPreserved.logs,
+                "Cloud sync merged rev #${remote.revision} (${flightPreserved.currentSystem.name}).",
                 0xFF38BDF8
             )
         )
@@ -1231,10 +1260,12 @@ class GameEngine(private val saveManager: SaveStorage) {
                     }
                     ModuleCategory.TURRET, ModuleCategory.MISSILE,
                     ModuleCategory.TARGET_PAINTER, ModuleCategory.SENSOR_DISRUPTOR, ModuleCategory.ECM_JAMMER -> {
-                        modTarget = entities.firstOrNull { it.id == modState.targetEntityId && (it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE) }
-                            ?: entities.firstOrNull { it.id == selectedId && (it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE) && it.id in lockedIds }
-                            ?: entities.firstOrNull { it.id in lockedIds && (it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE) }
-                            ?: entities.filter { it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE }.minByOrNull { hypot(it.x - shipX, it.z - shipZ) }
+                        fun isFriendly(e: SpaceEntity) = e.type == EntityType.NPC_MINER || e.type == EntityType.NPC_ALLY
+                        fun isHostile(e: SpaceEntity) = e.type == EntityType.PIRATE_RAT || e.type == EntityType.WARP_BUBBLE
+                        modTarget = entities.firstOrNull { it.id == modState.targetEntityId && (isHostile(it) || (s.friendlyFireWarningAccepted && isFriendly(it))) }
+                            ?: entities.firstOrNull { it.id == selectedId && (isHostile(it) || (s.friendlyFireWarningAccepted && isFriendly(it))) && it.id in lockedIds }
+                            ?: entities.firstOrNull { it.id in lockedIds && isHostile(it) }
+                            ?: entities.filter { isHostile(it) }.minByOrNull { hypot(it.x - shipX, it.z - shipZ) }
                         if (modTarget == null) {
                             return@map modState.copy(active = false, cycleProgress = 0f, targetEntityId = null)
                         }
@@ -2625,15 +2656,32 @@ class GameEngine(private val saveManager: SaveStorage) {
                         targetId = rock.id
                     }
                     ModuleCategory.TURRET, ModuleCategory.MISSILE -> {
-                        val rat = s.entities.firstOrNull { it.id == selected && (it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE) }
-                            ?: s.entities.firstOrNull { it.id in locked && (it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE) }
-                            ?: s.entities.filter { it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE }.minByOrNull { hypot(it.x - s.shipX, it.z - s.shipZ) }
-                        if (rat == null) {
-                            return@updateAction s.copy(logs = appendLog(s.logs, "No hostile or bubble target present.", 0xFFFAAD3F))
+                        val selectedFriendly = s.entities.firstOrNull {
+                            it.id == selected && (it.type == EntityType.NPC_MINER || it.type == EntityType.NPC_ALLY)
                         }
-                        if (rat.id !in locked) locked = (locked + rat.id).takeLast(s.activeShip.maxTargets)
-                        selected = rat.id
-                        targetId = rat.id
+                        if (selectedFriendly != null) {
+                            if (!s.friendlyFireWarningAccepted) {
+                                return@updateAction s.copy(
+                                    showFriendlyFireWarningModal = true,
+                                    pendingFriendlyFireSlotIndex = slotIndex,
+                                    pendingFriendlyFireTargetId = selectedFriendly.id,
+                                    pendingFriendlyFireTargetName = selectedFriendly.name
+                                )
+                            }
+                            if (selectedFriendly.id !in locked) locked = (locked + selectedFriendly.id).takeLast(s.activeShip.maxTargets)
+                            selected = selectedFriendly.id
+                            targetId = selectedFriendly.id
+                        } else {
+                            val rat = s.entities.firstOrNull { it.id == selected && (it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE) }
+                                ?: s.entities.firstOrNull { it.id in locked && (it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE) }
+                                ?: s.entities.filter { it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE }.minByOrNull { hypot(it.x - s.shipX, it.z - s.shipZ) }
+                            if (rat == null) {
+                                return@updateAction s.copy(logs = appendLog(s.logs, "No hostile or bubble target present.", 0xFFFAAD3F))
+                            }
+                            if (rat.id !in locked) locked = (locked + rat.id).takeLast(s.activeShip.maxTargets)
+                            selected = rat.id
+                            targetId = rat.id
+                        }
                     }
                     else -> {}
                 }
@@ -2643,6 +2691,54 @@ class GameEngine(private val saveManager: SaveStorage) {
                 if (i == slotIndex) m.copy(active = turningOn, cycleProgress = 0f, targetEntityId = targetId) else m
             }
             s.copy(modules = nextMods, lockedEntityIds = locked, selectedEntityId = selected, gateCloakRemainingSec = 0f)
+        }
+    }
+
+    fun confirmFriendlyFireWarning() {
+        updateAndPersist { s ->
+            val slotIdx = s.pendingFriendlyFireSlotIndex
+            val targetId = s.pendingFriendlyFireTargetId
+            var locked = s.lockedEntityIds
+            var selected = s.selectedEntityId
+            var nextMods = s.modules
+
+            if (slotIdx >= 0 && targetId != null &&
+                s.flightMode != FlightMode.DOCKED && s.flightMode != FlightMode.WARPING && s.flightMode != FlightMode.JUMPING
+            ) {
+                val target = s.entities.firstOrNull {
+                    it.id == targetId && (it.type == EntityType.NPC_MINER || it.type == EntityType.NPC_ALLY)
+                }
+                if (target != null) {
+                    if (target.id !in locked) locked = (locked + target.id).takeLast(s.activeShip.maxTargets)
+                    selected = target.id
+                    nextMods = s.modules.mapIndexed { i, m ->
+                        if (i == slotIdx) m.copy(active = true, cycleProgress = 0f, targetEntityId = target.id) else m
+                    }
+                }
+            }
+
+            s.copy(
+                friendlyFireWarningAccepted = true,
+                showFriendlyFireWarningModal = false,
+                pendingFriendlyFireSlotIndex = -1,
+                pendingFriendlyFireTargetId = null,
+                pendingFriendlyFireTargetName = null,
+                modules = nextMods,
+                lockedEntityIds = locked,
+                selectedEntityId = selected,
+                gateCloakRemainingSec = 0f
+            )
+        }
+    }
+
+    fun cancelFriendlyFireWarning() {
+        updateAction { s ->
+            s.copy(
+                showFriendlyFireWarningModal = false,
+                pendingFriendlyFireSlotIndex = -1,
+                pendingFriendlyFireTargetId = null,
+                pendingFriendlyFireTargetName = null
+            )
         }
     }
 
@@ -5679,15 +5775,22 @@ class GameEngine(private val saveManager: SaveStorage) {
     }
 
     fun startNewGame() {
+        var pushResetToCloud = false
         updateAndPersist { old ->
             val now = System.currentTimeMillis()
+            pushResetToCloud = old.settings.syncServerUrl.isNotBlank()
             val fresh = GameState(
                 settings = old.settings,
                 gameplayMode = old.gameplayMode,
+                syncRevision = old.syncRevision,
                 lastActiveAtMs = now,
                 saveUpdatedAtMs = now
             )
             hydrateShipAndSystem(fresh, warpToBeltOnFreshStart = true)
+        }
+        initialSyncDone = true
+        if (pushResetToCloud) {
+            uploadSaveToServer(force = true)
         }
     }
 

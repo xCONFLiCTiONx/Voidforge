@@ -136,6 +136,7 @@ public sealed class SaveManager
         public Dictionary<string, ShipLeaseState> LeasedShips { get; set; } = new();
         public List<HiredForemanCrew> HiredForemen { get; set; } = new();
         public bool AfkMiningActive { get; set; }
+        public bool FriendlyFireWarningAccepted { get; set; }
         public long LastActiveAtMs { get; set; }
         public WealthStats Wealth { get; set; } = new();
         public long SaveUpdatedAtMs { get; set; }
@@ -311,6 +312,7 @@ public sealed class SaveManager
             LeasedShips = payload.LeasedShips ?? new(),
             HiredForemen = payload.HiredForemen ?? new(),
             AfkMiningActive = payload.AfkMiningActive,
+            FriendlyFireWarningAccepted = payload.FriendlyFireWarningAccepted,
             LastActiveAtMs = payload.LastActiveAtMs,
             Wealth = payload.Wealth ?? new(),
             SaveUpdatedAtMs = payload.SaveUpdatedAtMs,
@@ -389,6 +391,7 @@ public sealed class SaveManager
                 LeasedShips = new Dictionary<string, ShipLeaseState>(s.LeasedShips),
                 HiredForemen = new List<HiredForemanCrew>(s.HiredForemen),
                 AfkMiningActive = s.AfkMiningActive,
+                FriendlyFireWarningAccepted = s.FriendlyFireWarningAccepted,
                 LastActiveAtMs = now,
                 Wealth = s.Wealth,
                 SaveUpdatedAtMs = s.SaveUpdatedAtMs > 0 ? s.SaveUpdatedAtMs : now,
@@ -444,6 +447,7 @@ public sealed class SaveManager
             ["shipYaw"] = (double)state.ShipYaw,
             ["dronesDeployed"] = state.DronesDeployed,
             ["afkMiningActive"] = state.AfkMiningActive,
+            ["friendlyFireWarningAccepted"] = state.FriendlyFireWarningAccepted,
             ["lastActiveAtMs"] = state.LastActiveAtMs > 0 ? state.LastActiveAtMs : now,
             ["activeShipId"] = state.ActiveShipId,
             ["ownedShipIds"] = ToStringArray(state.OwnedShipIds),
@@ -807,6 +811,7 @@ public sealed class SaveManager
                 ShipYaw = GetFloat(root["shipYaw"]),
                 DronesDeployed = GetBool(root["dronesDeployed"], true),
                 AfkMiningActive = GetBool(root["afkMiningActive"]),
+                FriendlyFireWarningAccepted = GetBool(root["friendlyFireWarningAccepted"]),
                 LastActiveAtMs = GetLong(root["lastActiveAtMs"], GetLong(root["saveUpdatedAtMs"])),
                 ActiveShipId = activeShipId,
                 OwnedShipIds = ownedShips,
@@ -864,6 +869,7 @@ public sealed class SaveManager
             ShipZ = primary.ShipZ,
             ShipYaw = primary.ShipYaw,
             AfkMiningActive = primary.AfkMiningActive,
+            FriendlyFireWarningAccepted = a.FriendlyFireWarningAccepted || b.FriendlyFireWarningAccepted,
             OwnedShipIds = a.OwnedShipIds.Union(b.OwnedShipIds).ToHashSet(),
             InsuredShipIds = a.InsuredShipIds.Union(b.InsuredShipIds).ToHashSet(),
             OwnedModuleIds = MergeModuleBag(a.OwnedModuleIds, b.OwnedModuleIds),

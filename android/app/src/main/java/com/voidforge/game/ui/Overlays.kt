@@ -60,6 +60,9 @@ fun OverlayHost(state: GameState, engine: GameEngine) {
     if (state.showAlienWarningModal) {
         AlienWarningDialog(engine)
     }
+    if (state.showFriendlyFireWarningModal) {
+        FriendlyFireWarningDialog(state, engine)
+    }
 
     if (state.activeOverlay == ActiveOverlay.NONE) return
 
@@ -3648,6 +3651,73 @@ fun AlienWarningDialog(engine: GameEngine) {
                     Spacer(Modifier.width(8.dp))
                     OutlinedButton(
                         onClick = { engine.cancelEnterAlienSpace() },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = XColors.TextMuted),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text("CANCEL", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FriendlyFireWarningDialog(state: GameState, engine: GameEngine) {
+    val targetName = state.pendingFriendlyFireTargetName?.takeIf { it.isNotBlank() } ?: "this friendly vessel"
+    androidx.compose.ui.window.Dialog(onDismissRequest = { engine.cancelFriendlyFireWarning() }) {
+        TacticalGlassSurface(cornerRadius = 14.dp, accentColor = XColors.Red) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth(0.95f)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "WARNING — FRIENDLY FIRE ENGAGEMENT",
+                    color = XColors.Red,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    "ARE YOU SURE YOU WANT TO FIRE ON ${targetName.uppercase()}?",
+                    color = XColors.OrangeBright,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Engaging friendly NPCs is a criminal act with severe consequences:",
+                    color = XColors.TextPrimary,
+                    fontSize = 11.sp
+                )
+                Text(
+                    "• Regional Standing drops (-1 on attack, -2 on kill) in the current region.\n" +
+                        "• AEGIS Police (Interceptors, Battlecruisers & Dreadnoughts) will warp in and engage you in High-Sec and Low-Sec (Security >= 0.1).\n" +
+                        "• Nearby friendly vessels and defense allies may retaliate or flee.",
+                    color = XColors.Red,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "This is a one-time warning. Once confirmed, you can freely engage targeted friendlies.",
+                    color = XColors.TextMuted,
+                    fontSize = 10.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = { engine.confirmFriendlyFireWarning() },
+                        colors = ButtonDefaults.buttonColors(containerColor = XColors.Red, contentColor = Color.White),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text("YES, FIRE ON FRIENDLY", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = { engine.cancelFriendlyFireWarning() },
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = XColors.TextMuted),
                         shape = RoundedCornerShape(6.dp)
                     ) {

@@ -180,6 +180,8 @@ public sealed class GameHud
             DrawLoginBonusModal(s.PendingLoginBonus, width, height, scale);
         if (s.ShowAlienWarningModal)
             DrawAlienWarningModal(width, height, scale);
+        if (s.ShowFriendlyFireWarningModal)
+            DrawFriendlyFireWarningModal(s, width, height, scale);
 
         // 11. Right-Click 3D Entity & Space Context Menus (100% Mouse EVE Tactical Control)
         DrawEntityContextPopup(s);
@@ -5655,6 +5657,36 @@ public sealed class GameHud
         if (ImGui.Button("CANCEL##xeno_cancel"))
         {
             _engine.CancelEnterAlienSpace();
+        }
+        ImGui.End();
+        ImGui.PopStyleColor();
+    }
+
+    private void DrawFriendlyFireWarningModal(GameState s, int width, int height, float scale)
+    {
+        ImGui.SetNextWindowPos(new Vector2(width * 0.5f, height * 0.5f), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
+        ImGui.SetNextWindowSize(new Vector2(Math.Max(460f * scale, width * 0.44f), Math.Max(275f * scale, height * 0.38f)), ImGuiCond.Always);
+        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.94f, 0.24f, 0.24f, 1f));
+        ImGui.Begin("WARNING — FRIENDLY FIRE ENGAGEMENT", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove);
+        string targetName = string.IsNullOrWhiteSpace(s.PendingFriendlyFireTargetName) ? "this friendly vessel" : s.PendingFriendlyFireTargetName;
+        UiTextColored(new Vector4(1f, 0.34f, 0.34f, 1f), $"ARE YOU SURE YOU WANT TO FIRE ON {targetName.ToUpperInvariant()}?");
+        ImGui.Separator();
+        UiTextWrapped("Engaging friendly NPCs is a criminal act with severe consequences:");
+        ImGui.Spacing();
+        UiTextColoredWrapped(new Vector4(1f, 0.68f, 0.25f, 1f), "• Regional Standing drops (-1 on attack, -2 on kill) in the current region.");
+        UiTextColoredWrapped(new Vector4(1f, 0.34f, 0.34f, 1f), "• AEGIS Police (Interceptors, Battlecruisers, and Dreadnoughts) will warp in and engage you in High-Sec and Low-Sec (Security >= 0.1).");
+        UiTextColoredWrapped(new Vector4(0.85f, 0.85f, 0.90f, 1f), "• Nearby friendly vessels and defense allies may retaliate or flee.");
+        ImGui.Spacing();
+        UiTextDisabled("This is a one-time warning. Once confirmed, you can freely engage targeted friendlies.");
+        ImGui.Spacing();
+        if (DangerSmallButton("YES, FIRE ON FRIENDLY"))
+        {
+            _engine.ConfirmFriendlyFireWarning();
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("CANCEL##ff_cancel"))
+        {
+            _engine.CancelFriendlyFireWarning();
         }
         ImGui.End();
         ImGui.PopStyleColor();

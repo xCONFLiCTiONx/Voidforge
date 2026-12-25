@@ -633,7 +633,45 @@ public sealed class GameEngine
             merged.IsSyncing = false;
             merged.SyncStatusText = $"Synced rev #{merged.SyncRevision}";
 
+            var prevState = State;
+            bool preserveActiveFlight = prevState.FlightMode != FlightMode.Docked &&
+                                        merged.CurrentSystemId == prevState.CurrentSystemId;
+
             var finalState = HydrateShipAndSystem(merged, warpToBeltOnFreshStart: false);
+            if (preserveActiveFlight)
+            {
+                finalState.CurrentSiteId = prevState.CurrentSiteId;
+                finalState.CurrentSiteName = prevState.CurrentSiteName;
+                finalState.SitePlanetOffsetX = prevState.SitePlanetOffsetX;
+                finalState.SitePlanetOffsetZ = prevState.SitePlanetOffsetZ;
+                finalState.Entities = prevState.Entities;
+                finalState.FlightMode = prevState.FlightMode;
+                finalState.ShipX = prevState.ShipX;
+                finalState.ShipY = prevState.ShipY;
+                finalState.ShipZ = prevState.ShipZ;
+                finalState.ShipYaw = prevState.ShipYaw;
+                finalState.ShipPitch = prevState.ShipPitch;
+                finalState.ShipRoll = prevState.ShipRoll;
+                finalState.ShipSpeedMs = prevState.ShipSpeedMs;
+                finalState.IsInCitadelTether = prevState.IsInCitadelTether;
+                finalState.WarpTargetSiteId = prevState.WarpTargetSiteId;
+                finalState.WarpTargetSiteName = prevState.WarpTargetSiteName;
+                finalState.WarpDistanceTotalAu = prevState.WarpDistanceTotalAu;
+                finalState.WarpDistanceRemainingAu = prevState.WarpDistanceRemainingAu;
+                finalState.WarpLandingRangeKm = prevState.WarpLandingRangeKm;
+                finalState.WarpHeadingYaw = prevState.WarpHeadingYaw;
+                finalState.WarpTotalSec = prevState.WarpTotalSec;
+                finalState.AlignProgress = prevState.AlignProgress;
+                finalState.WarpProgress = prevState.WarpProgress;
+                finalState.WarpElapsedSec = prevState.WarpElapsedSec;
+                finalState.WarpDepartureOffset = prevState.WarpDepartureOffset;
+                finalState.WarpArrivalOffset = prevState.WarpArrivalOffset;
+                finalState.WarpDestinationLoaded = prevState.WarpDestinationLoaded;
+                finalState.AutoDockOnArrival = prevState.AutoDockOnArrival;
+                finalState.LockedEntityIds = prevState.LockedEntityIds;
+                finalState.SelectedEntityId = prevState.SelectedEntityId;
+                finalState.PendingInteractEntityId = prevState.PendingInteractEntityId;
+            }
             finalState.ActiveOverlay = overlay;
             finalState.ShowLoginScreen = State.ShowLoginScreen;
             finalState.Logs = curLogs;
@@ -3206,6 +3244,28 @@ public sealed class GameEngine
             {
                 bool isMining = def.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.IceHarvesting;
                 m.TargetEntityId = null;
+
+                if (!isMining && s.SelectedEntityId != null)
+                {
+                    var selectedFriendly = s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId && IsFriendlyTarget(e));
+                    if (selectedFriendly != null)
+                    {
+                        if (!s.FriendlyFireWarningAccepted)
+                        {
+                            s.ShowFriendlyFireWarningModal = true;
+                            s.PendingFriendlyFireSlotIndex = slotIndex;
+                            s.PendingFriendlyFireTargetId = selectedFriendly.Id;
+                            s.PendingFriendlyFireTargetName = selectedFriendly.Name;
+                            return;
+                        }
+                        m.TargetEntityId = selectedFriendly.Id;
+                        if (!s.LockedEntityIds.Contains(selectedFriendly.Id) && s.LockedEntityIds.Count < s.ActiveShip.MaxTargets)
+                            s.LockedEntityIds.Add(selectedFriendly.Id);
+                        m.Active = true;
+                        return;
+                    }
+                }
+
                 var target = isMining
                     ? ResolveTarget(s, m, EntityType.Asteroid)
                     : ResolveHostileTarget(s, m);
@@ -3220,6 +3280,49 @@ public sealed class GameEngine
                     s.LockedEntityIds.Add(target.Id);
             }
             m.Active = true;
+        }
+    }
+
+    public void ConfirmFriendlyFireWarning()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            s.FriendlyFireWarningAccepted = true;
+            s.ShowFriendlyFireWarningModal = false;
+            int slotIdx = s.PendingFriendlyFireSlotIndex;
+            string? targetId = s.PendingFriendlyFireTargetId;
+            s.PendingFriendlyFireSlotIndex = -1;
+            s.PendingFriendlyFireTargetId = null;
+            s.PendingFriendlyFireTargetName = null;
+
+            if (slotIdx >= 0 && targetId != null &&
+                s.FlightMode is not (FlightMode.Docked or FlightMode.Warping or FlightMode.Jumping))
+            {
+                var m = s.Modules.FirstOrDefault(x => x.SlotIndex == slotIdx);
+                var target = s.Entities.FirstOrDefault(e => e.Id == targetId && IsFriendlyTarget(e));
+                if (m != null && target != null)
+                {
+                    m.TargetEntityId = target.Id;
+                    s.SelectedEntityId = target.Id;
+                    if (!s.LockedEntityIds.Contains(target.Id) && s.LockedEntityIds.Count < s.ActiveShip.MaxTargets)
+                        s.LockedEntityIds.Add(target.Id);
+                    m.Active = true;
+                }
+            }
+            _dirty = true;
+            _saveManager.Save(s);
+        }
+    }
+
+    public void CancelFriendlyFireWarning()
+    {
+        lock (_lock)
+        {
+            State.ShowFriendlyFireWarningModal = false;
+            State.PendingFriendlyFireSlotIndex = -1;
+            State.PendingFriendlyFireTargetId = null;
+            State.PendingFriendlyFireTargetName = null;
         }
     }
 
@@ -5838,6 +5941,7 @@ public sealed class GameEngine
 
     public void StartNewGame()
     {
+        bool pushResetToCloud = false;
         lock (_lock)
         {
             var fresh = new GameState
@@ -5848,6 +5952,7 @@ public sealed class GameEngine
                 ActiveShipId = "barge_frostbite",
                 FlightMode = FlightMode.Docked,
                 Settings = State.Settings,
+                SyncRevision = State.SyncRevision,
                 LastActiveAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 SaveUpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
@@ -5855,9 +5960,14 @@ public sealed class GameEngine
             InitStationHangars(State);
             CheckDailyLoginBonusLocked(State);
             _saveManager.Save(State);
-            _dirty = true;
+            _dirty = false;
+            _syncDirty = false;
+            _initialSyncDone = true;
+            pushResetToCloud = _persistToDisk && !string.IsNullOrWhiteSpace(State.Settings.SyncServerUrl);
             ShowToast("New game started! Your gifted Frostbite Cryo-Barge is ready in the hangar.");
         }
+        if (pushResetToCloud)
+            _ = Task.Run(() => PushCurrentSaveAsync(force: true));
     }
 
     // ===================== WORLD GENERATION =====================
@@ -6576,6 +6686,9 @@ public sealed class GameEngine
 
     // ===================== HELPERS =====================
 
+    private static bool IsFriendlyTarget(SpaceEntity e) =>
+        e.Type == EntityType.NpcMiner || e.Type == EntityType.NpcAlly;
+
     private static bool IsHostileTarget(SpaceEntity e) =>
         e.Type == EntityType.PirateRat || e.Type == EntityType.WarpBubble;
 
@@ -6583,12 +6696,14 @@ public sealed class GameEngine
     {
         if (m.TargetEntityId != null)
         {
-            var t = s.Entities.FirstOrDefault(e => e.Id == m.TargetEntityId && IsHostileTarget(e));
+            var t = s.Entities.FirstOrDefault(e => e.Id == m.TargetEntityId &&
+                (IsHostileTarget(e) || (s.FriendlyFireWarningAccepted && IsFriendlyTarget(e))));
             if (t != null) return t;
         }
         if (s.SelectedEntityId != null)
         {
-            var t = s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId && IsHostileTarget(e));
+            var t = s.Entities.FirstOrDefault(e => e.Id == s.SelectedEntityId &&
+                (IsHostileTarget(e) || (s.FriendlyFireWarningAccepted && IsFriendlyTarget(e))));
             if (t != null) return t;
         }
         foreach (var id in s.LockedEntityIds)

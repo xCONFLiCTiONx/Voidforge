@@ -59,6 +59,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                 put("shipYaw", state.shipYaw.toDouble())
                 put("dronesDeployed", state.dronesDeployed)
                 put("afkMiningActive", state.afkMiningActive)
+                put("friendlyFireWarningAccepted", state.friendlyFireWarningAccepted)
                 put("lastActiveAtMs", if (state.lastActiveAtMs > 0L) state.lastActiveAtMs else System.currentTimeMillis())
                 put("activeShipId", state.activeShipId)
                 put("ownedShipIds", JSONArray(state.ownedShipIds.toList()))
@@ -379,6 +380,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                     shipYaw = root.optDouble("shipYaw", 0.0).toFloat(),
                     dronesDeployed = root.optBoolean("dronesDeployed", true),
                     afkMiningActive = root.optBoolean("afkMiningActive", false),
+                    friendlyFireWarningAccepted = root.optBoolean("friendlyFireWarningAccepted", false),
                     lastActiveAtMs = root.optLong("lastActiveAtMs", root.optLong("saveUpdatedAtMs", 0L)),
                     activeShipId = activeShipId,
                     ownedShipIds = ownedShips,
