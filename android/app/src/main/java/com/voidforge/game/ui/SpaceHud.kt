@@ -330,7 +330,7 @@ fun SpaceHud(
                 val needsAcceptContract = state.contracts.none { it.accepted } && state.contracts.isNotEmpty()
                 val needsSkillTrain = state.activeTrainings.size < state.maxConcurrentSkillTrainings() &&
                     SkillType.entries.any { (state.skillLevels[it] ?: 1) < 5 && state.activeTrainings.none { tr -> tr.skill == it } }
-                val cargoNearlyFull = state.oreHoldCapacityM3() > 0.0 && (state.usedOreHoldM3() / state.oreHoldCapacityM3()) >= 0.90
+                val cargoNearlyFull = state.oreHoldCapacityM3() > 0.0 && (state.oreHoldUsedM3() / state.oreHoldCapacityM3()) >= 0.90
                 val jobReady = state.manufacturingJobs.any { it.endsAtMs <= System.currentTimeMillis() }
 
                 val contractsRailItem: @Composable () -> Unit = {

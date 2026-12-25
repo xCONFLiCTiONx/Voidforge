@@ -3762,6 +3762,7 @@ private fun ContractsOverlay(state: GameState, engine: GameEngine) {
         OverlayHeader(
             title = "AGENT CONTRACTS",
             subtitle = "Rank: ${state.agentRankTitle}  •  Standing: ${"%.2f".format(state.agentStanding)}  •  Streak: ${state.contractStreak} (+$streakPct% Cr)",
+            credits = state.credits,
             onClose = { engine.setOverlay(ActiveOverlay.NONE) }
         )
 
@@ -3805,7 +3806,7 @@ private fun ContractsOverlay(state: GameState, engine: GameEngine) {
                 }
                 val effectiveCr = (c.rewardCr * state.incomeMultiplier * streakMult).toLong()
                 val bonusParts = buildList {
-                    add(engine.formatCr(effectiveCr))
+                    add(formatCr(effectiveCr))
                     if (c.bonusMineral != null && c.bonusMineralQty > 0) {
                         add("+${c.bonusMineralQty} ${c.bonusMineral.displayName}")
                     }
@@ -3816,7 +3817,7 @@ private fun ContractsOverlay(state: GameState, engine: GameEngine) {
                 }.joinToString("  •  ")
 
                 Surface(
-                    color = XColors.BgCard,
+                    color = XColors.CardDark,
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()

@@ -1073,6 +1073,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     val dz = s.moveTargetZ - shipZ
                     val dist = hypot(dx, dz)
                     if (dist < 1.2f) {
+                        s = s.copy(flightMode = FlightMode.IDLE)
                         shipSpeed = lerp(shipSpeed, 0f, dt * 3f)
                     } else {
                         val desiredYaw = atan2(dx, dz)
