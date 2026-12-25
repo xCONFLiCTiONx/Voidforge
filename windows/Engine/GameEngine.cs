@@ -1145,6 +1145,13 @@ public sealed class GameEngine
                 s.ShipPitch = 0f;
                 s.ShipRoll = 0f;
                 s.GateCloakRemainingSec = 0f;
+                s.Beams.Clear();
+                foreach (var m in s.Modules)
+                {
+                    m.Active = false;
+                    m.CycleProgress = 0f;
+                    m.TargetEntityId = null;
+                }
             }
             return;
         }
@@ -1355,6 +1362,17 @@ public sealed class GameEngine
             s.PlayerSensorDisruptedTimer = 0f;
             s.PlayerEcmJammedTimer = 0f;
             s.PlayerEccmActiveTimer = 0f;
+            s.Beams.Clear();
+            foreach (var m in s.Modules)
+            {
+                if (m.Active || m.CycleProgress > 0f || m.TargetEntityId != null)
+                {
+                    m.Active = false;
+                    m.CycleProgress = 0f;
+                    m.TargetEntityId = null;
+                }
+            }
+            return;
         }
         else
         {
@@ -1363,6 +1381,15 @@ public sealed class GameEngine
             if (s.PlayerEcmJammedTimer > 0f) s.PlayerEcmJammedTimer = Math.Max(0f, s.PlayerEcmJammedTimer - dt);
             if (s.PlayerEcmImmunityTimer > 0f) s.PlayerEcmImmunityTimer = Math.Max(0f, s.PlayerEcmImmunityTimer - dt);
             if (s.PlayerEccmActiveTimer > 0f) s.PlayerEccmActiveTimer = Math.Max(0f, s.PlayerEccmActiveTimer - dt);
+            foreach (var m in s.Modules)
+            {
+                if (!m.Active && GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var md) &&
+                    md.Category == ModuleCategory.ShieldBooster)
+                {
+                    m.Active = true;
+                    m.CycleProgress = 0f;
+                }
+            }
         }
 
         float miningSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Mining, 1) - 1) * 0.10f;
@@ -2944,7 +2971,7 @@ public sealed class GameEngine
         lock (_lock)
         {
             var s = State;
-            if (s.FlightMode == FlightMode.Docked) return;
+            if (s.FlightMode is FlightMode.Docked or FlightMode.Warping or FlightMode.Jumping) return;
             var m = s.Modules.FirstOrDefault(x => x.SlotIndex == slotIndex);
             if (m == null || !GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def)) return;
             if (def.Category == ModuleCategory.JumpPortalDrive)

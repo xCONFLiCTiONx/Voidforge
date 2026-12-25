@@ -921,7 +921,9 @@ class GameEngine(private val saveManager: SaveStorage) {
                         shipSpeedMs = s.activeShip.warpSpeedAu * 1_000_000f * 0.25f,
                         gateCloakRemainingSec = 0f,
                         isInCitadelTether = false,
-                        dangerAlertText = null
+                        dangerAlertText = null,
+                        beams = emptyList(),
+                        modules = s.modules.map { it.copy(active = false, cycleProgress = 0f, targetEntityId = null) }
                     )
                 }
                 return@updateAndGet s.copy(
@@ -1133,8 +1135,13 @@ class GameEngine(private val saveManager: SaveStorage) {
             val armorSkillMult = 1f + ((s.skillLevels[SkillType.ARMOR_OPS] ?: 1) - 1) * 0.08f
             val sovSkillMult = 1f + ((s.skillLevels[SkillType.SOVEREIGNTY] ?: 1) - 1) * 0.15f
 
-            val updatedModules = s.modules.map { modState ->
-                val def = GameCatalog.moduleById[modState.moduleId] ?: return@map modState
+            val updatedModules = s.modules.map { rawModState ->
+                val def = GameCatalog.moduleById[rawModState.moduleId] ?: return@map rawModState
+                val modState = if (!rawModState.active && def.category == ModuleCategory.SHIELD_BOOSTER) {
+                    rawModState.copy(active = true, cycleProgress = 0f)
+                } else {
+                    rawModState
+                }
                 if (def.cycleSeconds <= 0f || !modState.active) {
                     return@map modState.copy(cycleProgress = 0f)
                 }
