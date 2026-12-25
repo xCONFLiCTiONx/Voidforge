@@ -4727,7 +4727,7 @@ private fun TrophiesOverlay(state: GameState, engine: GameEngine) {
         }
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(TrophyCatalog.all) { def ->

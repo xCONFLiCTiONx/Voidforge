@@ -6443,15 +6443,17 @@ public sealed class GameHud
 
     private void DrawTrophiesOverlay(GameState s, int width, int height, float scale)
     {
-        float modalW = MathF.Min(width - 80f * scale, 880f * scale);
-        float modalH = MathF.Min(height - 90f * scale, 620f * scale);
+        float modalW = MathF.Min(width - 80f * scale, 980f * scale);
+        float modalH = MathF.Min(height - 90f * scale, 720f * scale);
         ImGui.SetNextWindowPos(new Vector2((width - modalW) * 0.5f, (height - modalH) * 0.5f), ImGuiCond.Always);
         ImGui.SetNextWindowSize(new Vector2(modalW, modalH), ImGuiCond.Always);
         ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.071f, 0.071f, 0.082f, 0.98f));
         ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.953f, 0.502f, 0.125f, 0.75f));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 12f * scale);
 
-        if (ImGui.Begin("TROPHIES & GAME JOLT##TrophiesOverlay", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoMove))
+        if (ImGui.Begin("TROPHIES & GAME JOLT##TrophiesOverlay",
+            ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoMove |
+            ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
             int unlockedCount = s.UnlockedTrophyIds.Count;
             int totalCount = TrophyCatalog.All.Count;
@@ -6462,7 +6464,11 @@ public sealed class GameHud
             UiTextColored(s.GameJoltConnected ? new Vector4(0.133f, 0.773f, 0.369f, 1f) : new Vector4(0.631f, 0.631f, 0.667f, 1f),
                 $"   |   Game Jolt (#{TrophyCatalog.GameJoltGameId}): {s.GameJoltStatusText}");
 
-            ImGui.ProgressBar(frac, new Vector2(-130f * scale, 18f * scale), $"{(int)(frac * 100)}%");
+            var style = ImGui.GetStyle();
+            float buttonsW = ImGui.CalcTextSize("GJ SETTINGS").X + ImGui.CalcTextSize("CLOSE").X
+                + style.FramePadding.X * 4f + style.ItemSpacing.X * 2f + 8f * scale;
+            float barW = MathF.Max(120f * scale, ImGui.GetContentRegionAvail().X - buttonsW);
+            ImGui.ProgressBar(frac, new Vector2(barW, 18f * scale), $"{(int)(frac * 100)}%");
             ImGui.SameLine();
             if (ImGui.SmallButton("GJ SETTINGS"))
                 _engine.SetOverlay(ActiveOverlay.Settings);
@@ -6488,7 +6494,9 @@ public sealed class GameHud
                         : new Vector4(0.17f, 0.17f, 0.20f, 0.7f));
                     ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 8f * scale);
 
-                    if (ImGui.BeginChild($"##tr_{def.Id}", new Vector2(0, 58f * scale), ImGuiChildFlags.Borders))
+                    if (ImGui.BeginChild($"##tr_{def.Id}", new Vector2(0, 0),
+                        ImGuiChildFlags.Borders | ImGuiChildFlags.AutoResizeY,
+                        ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
                     {
                         UiTextColored(unlocked ? tierCol : new Vector4(0.45f, 0.45f, 0.50f, 1f),
                             $"[{def.Difficulty.ToString().ToUpperInvariant()}]");
@@ -6501,7 +6509,9 @@ public sealed class GameHud
                         UiTextColored(unlocked ? new Vector4(0.133f, 0.773f, 0.369f, 1f) : new Vector4(0.45f, 0.45f, 0.50f, 1f),
                             unlocked ? "  [UNLOCKED]" : "  [LOCKED]");
 
+                        ImGui.PushTextWrapPos(0f);
                         UiTextDisabled(def.Description);
+                        ImGui.PopTextWrapPos();
                     }
                     ImGui.EndChild();
                     ImGui.PopStyleVar();
