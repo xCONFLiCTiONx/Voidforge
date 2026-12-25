@@ -38,6 +38,7 @@ public enum ModuleCategory
     IceHarvesting,
     Turret,
     Missile,
+    Smartbomb,
     ShieldBooster,
     ArmorRepairer,
     Afterburner,
@@ -195,6 +196,10 @@ public static class GameCatalog
         new("strip_mk2", "Sovereign Plasma Bore II", "BOR2", ModuleSlotType.High, ModuleCategory.StripMiner,
             14_500_000L, 20f, 62f, 26f, 310f, true,
             "Top-tier crystal-modulated plasma bore. 310 m3 per 20s cycle."),
+        new("nova_smartbomb", "Nova Smartbomb", "NOVA", ModuleSlotType.High, ModuleCategory.Smartbomb,
+            8_500_000L, 30f, 120f, 28f, 1_850f, false,
+            "High-class AoE Nova Smartbomb (Cruiser+). Blasts ALL ships within 28 km for heavy Explosive damage. 30s cooldown.",
+            false, DamageType.Explosive, 0.35f, 1.0f),
 
         // Ice Harvesting High Slots
         new("ice_harvester_mk1", "Cryo Harvesting Beam I", "CRYO1", ModuleSlotType.High, ModuleCategory.IceHarvesting,

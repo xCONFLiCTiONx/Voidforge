@@ -32,6 +32,7 @@ enum class ModuleCategory {
     ICE_HARVESTING,
     TURRET,
     MISSILE,
+    SMARTBOMB,
     SHIELD_BOOSTER,
     ARMOR_REPAIRER,
     AUTO_LOOT,
@@ -157,6 +158,12 @@ object GameCatalog {
             price = 1_450_000L, cycleSeconds = 22f, capCost = 48f, rangeKm = 20f, powerValue = 145f,
             requiresBarge = true,
             description = "Industrial plasma bore for Barges & Excavators. 145 m³ per 22s cycle."
+        ),
+        ModuleDef(
+            "nova_smartbomb", "Nova Smartbomb", "NOVA", ModuleSlotType.HIGH, ModuleCategory.SMARTBOMB,
+            8_500_000L, 30f, 120f, 28f, 1_850f, false,
+            "High-class AoE Nova Smartbomb (Cruiser+). Blasts ALL ships within 28 km for heavy Explosive damage. 30s cooldown.",
+            false, DamageType.EXPLOSIVE, 0.35f, 1.0f
         ),
         ModuleDef(
             "strip_mk2", "Sovereign Plasma Bore II", "BOR2", ModuleSlotType.HIGH, ModuleCategory.STRIP_MINER,

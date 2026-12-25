@@ -1702,6 +1702,31 @@ public sealed class GameEngine
                     break;
                 }
 
+                case ModuleCategory.Smartbomb:
+                {
+                    if (s.GateCloakRemainingSec > 0f) break;
+                    float shipBonus = 1f + s.ActiveShip.CombatBonusPct / 100f;
+                    float gunMult = 1f + s.SkillLevels.GetValueOrDefault(SkillType.Gunnery) * 0.12f;
+                    float aoeDmg = def.PowerValue * shipBonus * gunMult;
+                    float aoeRange = def.RangeKm;
+                    var targets = s.Entities
+                        .Where(e => (e.Type == EntityType.PirateRat || e.Type == EntityType.WarpBubble) &&
+                                    Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z) <= aoeRange)
+                        .ToList();
+                    s.Explosions.Add(new ExplosionVfx { X = s.ShipX, Y = s.ShipY, Z = s.ShipZ, Radius = aoeRange * 0.75f, R = 1.0f, G = 0.62f, B = 0.16f, MaxAge = 1.15f });
+                    AddCameraShake(s, 0.28f);
+                    foreach (var t in targets)
+                    {
+                        UpsertBeam(s, $"nova_{t.Id}", s.ShipX, s.ShipY, s.ShipZ, t.X, t.Y, t.Z, 1.0f, 0.58f, 0.16f, 0.42f, false, 0.45f);
+                        ApplyDamageToRat(s, t, aoeDmg, DamageType.Explosive, def.ArmorPenetration, "NOVA");
+                    }
+                    if (targets.Count > 0)
+                    {
+                        AppendLog($"NOVA SMARTBOMB DETONATED! Blasted {targets.Count} ship(s) within {(int)aoeRange} km for ~{(int)aoeDmg} Explosive dmg!", 0xFFFAAD3F);
+                    }
+                    break;
+                }
+
                 case ModuleCategory.Turret:
                 case ModuleCategory.Missile:
                 {

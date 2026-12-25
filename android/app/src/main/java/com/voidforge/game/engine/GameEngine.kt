@@ -1382,6 +1382,34 @@ class GameEngine(private val saveManager: SaveStorage) {
                             }
                         }
 
+                        ModuleCategory.SMARTBOMB -> {
+                            if (!isCloaked) {
+                                val shipBonus = 1f + s.activeShip.combatBonusPct / 100f
+                                val aoeDmg = def.powerValue * shipBonus * gunnerySkillMult * passiveWeaponMult
+                                val aoeRange = def.rangeKm
+                                val targets = entities.filter {
+                                    (it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE) &&
+                                        hypot(it.x - shipX, it.z - shipZ) <= aoeRange
+                                }
+                                explosions.add(ExplosionVfx(shipX, shipY, shipZ, aoeRange * 0.75f, 1.0f, 0.62f, 0.16f, 0f, 1.15f))
+                                addShake(0.28f)
+                                for (t in targets) {
+                                    beams.add(
+                                        ActiveBeamVfx(
+                                            id = "nova_${t.id}_$tickCounter",
+                                            fromX = shipX, fromY = shipY, fromZ = shipZ,
+                                            toX = t.x, toY = t.y, toZ = t.z,
+                                            r = 1.0f, g = 0.58f, b = 0.16f, width = 3.2f, isMining = false, ttl = 0.45f
+                                        )
+                                    )
+                                    applyDamageToRat(entities, t.id, aoeDmg, explosions, lockedIds, floatingTexts, ::addShake, DamageType.EXPLOSIVE, def.armorPenetration, "NOVA")
+                                }
+                                if (targets.isNotEmpty()) {
+                                    logs = appendLog(logs, "NOVA SMARTBOMB DETONATED! Blasted ${targets.size} ship(s) within ${aoeRange.toInt()} km for ~${aoeDmg.toInt()} Explosive dmg!", 0xFFFAAD3F)
+                                }
+                            }
+                        }
+
                         ModuleCategory.TURRET, ModuleCategory.MISSILE -> {
                             if (s.playerEcmJammedTimer <= 0f) {
                                 val rat = modTarget
