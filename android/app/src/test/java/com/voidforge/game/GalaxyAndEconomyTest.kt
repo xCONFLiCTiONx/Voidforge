@@ -84,7 +84,7 @@ class GalaxyAndEconomyTest {
         try {
             val initial = engine.state.value
             assertEquals("helios_prime", initial.currentSystemId)
-            assertTrue("Expected player to start inside Starport Safe Tether", initial.isInCitadelTether)
+            assertEquals("Expected player to start docked inside Starport", FlightMode.DOCKED, initial.flightMode)
 
             engine.jumpToSystem("solaris_gate")
             val afterRequest = engine.state.value
@@ -368,6 +368,7 @@ class GalaxyAndEconomyTest {
     fun warpBubbleCanBeTargetedDestroyedAndBurnedOutWithoutTarget() {
         val storage = InMemorySaveStorage()
         storage.saved = GameState(
+            activeShipId = "corvette_drifter",
             currentSystemId = "cinder_entry",
             currentSiteId = "gate_cinder_entry_ash_basin",
             currentSiteName = "Jump Gate -> Ash Basin",

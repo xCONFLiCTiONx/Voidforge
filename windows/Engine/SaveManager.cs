@@ -967,9 +967,15 @@ public sealed class SaveManager
         return merged;
     }
 
+    private static readonly HashSet<string> StarterShipIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "barge_frostbite",
+        "corvette_drifter"
+    };
+
     public static long ComputeProgressScore(GameState state)
     {
-        long shipBonus = Math.Max(0, state.OwnedShipIds.Count - 1) * 25_000L;
+        long shipBonus = state.OwnedShipIds.Count(id => !StarterShipIds.Contains(id)) * 25_000L;
         long skillBonus = state.SkillLevels.Values.Sum(v => Math.Max(0, v - 1) * 5_000L);
         long extBonus = state.MoonExtractors.Count * 12_500L;
         long sovBonus = state.ConqueredSystems.Count * 200_000L;
@@ -999,7 +1005,7 @@ public sealed class SaveManager
                         state.Wealth.LifetimeConquestCr +
                         state.Wealth.LifetimeIndustryCr;
         return ComputeProgressScore(state) > 5_000L ||
-               state.OwnedShipIds.Count > 1 ||
+               state.OwnedShipIds.Any(id => !StarterShipIds.Contains(id)) ||
                lifetime > 0L ||
                state.ActiveTrainings.Count > 0 ||
                state.ManufacturingJobs.Count > 0 ||

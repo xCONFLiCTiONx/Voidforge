@@ -499,8 +499,10 @@ class SaveManager(private val context: Context) : SaveStorage {
             )
         }
 
+        private val starterShipIds = setOf("barge_frostbite", "corvette_drifter")
+
         fun computeProgressScore(state: GameState): Long {
-            val shipBonus = (state.ownedShipIds.size - 1).coerceAtLeast(0) * 25_000L
+            val shipBonus = state.ownedShipIds.count { it !in starterShipIds } * 25_000L
             val skillBonus = state.skillLevels.values.sumOf { ((it - 1).coerceAtLeast(0)) * 5_000L }
             val extBonus = state.moonExtractors.size * 12_500L
             val sovBonus = state.conqueredSystems.size * 200_000L
@@ -530,7 +532,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                 state.wealth.lifetimeConquestCr +
                 state.wealth.lifetimeIndustryCr
             return computeProgressScore(state) > 5_000L ||
-                state.ownedShipIds.size > 1 ||
+                state.ownedShipIds.any { it !in starterShipIds } ||
                 lifetime > 0L ||
                 state.activeTrainings.isNotEmpty() ||
                 state.manufacturingJobs.isNotEmpty() ||
