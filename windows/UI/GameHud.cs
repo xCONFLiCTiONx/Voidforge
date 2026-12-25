@@ -2259,14 +2259,16 @@ public sealed class GameHud
             foreach (var sid in leaseable)
             {
                 if (!GameCatalog.ShipById.TryGetValue(sid, out var sh)) continue;
-                long rate = _engine.GetShipLeaseHourlyRate(s, sid);
-                ImGui.TextUnformatted($"{sh.Name} [{sh.ClassLabel}] — Est. {GameEngine.FormatCr(rate)} CR/hr");
+                long pay10 = _engine.GetShipLeasePayout(s, sid, 10);
+                long pay30 = _engine.GetShipLeasePayout(s, sid, 30);
+                long pay60 = _engine.GetShipLeasePayout(s, sid, 60);
+                ImGui.TextUnformatted($"{sh.Name} [{sh.ClassLabel}]");
                 ImGui.SameLine();
-                if (ImGui.SmallButton($"LEASE 10m##l10_{sid}")) _engine.LeaseShip(sid, 10);
+                if (ImGui.SmallButton($"10m ({GameEngine.FormatCr(pay10)})##l10_{sid}")) _engine.LeaseShip(sid, 10);
                 ImGui.SameLine();
-                if (ImGui.SmallButton($"LEASE 30m##l30_{sid}")) _engine.LeaseShip(sid, 30);
+                if (ImGui.SmallButton($"30m ({GameEngine.FormatCr(pay30)})##l30_{sid}")) _engine.LeaseShip(sid, 30);
                 ImGui.SameLine();
-                if (OrangeSmallButton($"LEASE 60m##l60_{sid}")) _engine.LeaseShip(sid, 60);
+                if (OrangeSmallButton($"60m ({GameEngine.FormatCr(pay60)})##l60_{sid}")) _engine.LeaseShip(sid, 60);
             }
         }
     }

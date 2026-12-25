@@ -1211,17 +1211,19 @@ private fun DockTradeTabContent(state: GameState, engine: GameEngine) {
                     }
                     items(leaseable) { sid ->
                         val sh = GameCatalog.shipById[sid] ?: return@items
-                        val rate = engine.getShipLeaseHourlyRate(state, sid)
+                        val pay10 = engine.getShipLeasePayout(state, sid, 10)
+                        val pay30 = engine.getShipLeasePayout(state, sid, 30)
+                        val pay60 = engine.getShipLeasePayout(state, sid, 60)
                         TacticalGlassSurface(cornerRadius = 8.dp, accentColor = XColors.Orange) {
                             Column(modifier = Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("${sh.name} — Est. ${formatCr(rate)}/hr", color = XColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Text("${sh.name} [${sh.shipClass.label}]", color = XColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    OutlinedButton(onClick = { engine.leaseShip(sid, 10) }) { Text("10m", fontSize = 10.sp) }
-                                    OutlinedButton(onClick = { engine.leaseShip(sid, 30) }) { Text("30m", fontSize = 10.sp) }
+                                    OutlinedButton(onClick = { engine.leaseShip(sid, 10) }) { Text("10m (${formatCr(pay10)})", fontSize = 9.5.sp) }
+                                    OutlinedButton(onClick = { engine.leaseShip(sid, 30) }) { Text("30m (${formatCr(pay30)})", fontSize = 9.5.sp) }
                                     Button(
                                         onClick = { engine.leaseShip(sid, 60) },
                                         colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange)
-                                    ) { Text("60m", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
+                                    ) { Text("60m (${formatCr(pay60)})", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 9.5.sp) }
                                 }
                             }
                         }

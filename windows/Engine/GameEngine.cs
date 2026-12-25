@@ -8048,10 +8048,22 @@ public sealed class GameEngine
         _dirty = true;
     }
 
-    public long GetShipLeaseHourlyRate(GameState s, string shipId)
+    public long GetShipLeasePayout(GameState s, string shipId, int durationMinutes)
     {
         if (!GameCatalog.ShipById.TryGetValue(shipId, out var sh)) return 0L;
-        return Math.Max(2_500L, (long)(sh.Price * 0.035 * s.IncomeMultiplier));
+        long effectiveHullVal = Math.Max(150_000L, sh.Price);
+        // 60m base = 62.5% of hull value (Harvester Mk II 2.4M -> 10m: 500K, 30m: 1.0M, 60m: 1.5M)
+        long base60m = Math.Max(30_000L, (long)(effectiveHullVal * 0.625 * s.IncomeMultiplier));
+        if (durationMinutes <= 10) return base60m / 3L;
+        if (durationMinutes <= 30) return (base60m * 2L) / 3L;
+        return (long)(base60m * (durationMinutes / 60.0));
+    }
+
+    public long GetShipLeaseHourlyRate(GameState s, string shipId, int durationMinutes = 60)
+    {
+        int dur = Math.Clamp(durationMinutes, 10, 120);
+        long payout = GetShipLeasePayout(s, shipId, dur);
+        return Math.Max(1_000L, (long)(payout * (60.0 / dur)));
     }
 
     public void LeaseShip(string shipId, int durationMinutes)
@@ -8077,7 +8089,8 @@ public sealed class GameEngine
 
             durationMinutes = Math.Clamp(durationMinutes, 10, 120);
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            long rate = GetShipLeaseHourlyRate(s, shipId);
+            long payout = GetShipLeasePayout(s, shipId, durationMinutes);
+            long rate = GetShipLeaseHourlyRate(s, shipId, durationMinutes);
             string lessee = LesseeCorpNames[_rng.Next(LesseeCorpNames.Length)];
 
             s.LeasedShips[shipId] = new ShipLeaseState
@@ -8091,8 +8104,8 @@ public sealed class GameEngine
                 LastTickMs = now
             };
 
-            AppendLog($"[LEASE] Leased {sh.Name} to {lessee} for {durationMinutes}m at {FormatCr(rate)} CR/hr.", 0xFF38BDF8);
-            ShowToast($"Leased {sh.Name} ({FormatCr(rate)} CR/hr)");
+            AppendLog($"[LEASE] Leased {sh.Name} to {lessee} for {durationMinutes}m (Est. {FormatCr(payout)} total).", 0xFF38BDF8);
+            ShowToast($"Leased {sh.Name} for {durationMinutes}m ({FormatCr(payout)})");
             _dirty = true;
         }
     }

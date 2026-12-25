@@ -6736,9 +6736,22 @@ class GameEngine(private val saveManager: SaveStorage) {
         )
     }
 
-    fun getShipLeaseHourlyRate(s: GameState, shipId: String): Long {
+    fun getShipLeasePayout(s: GameState, shipId: String, durationMinutes: Int): Long {
         val sh = GameCatalog.shipById[shipId] ?: return 0L
-        return maxOf(2_500L, (sh.price * 0.035 * s.incomeMultiplier).toLong())
+        val effectiveHullVal = maxOf(150_000L, sh.price)
+        // 60m base = 62.5% of hull value (Harvester Mk II 2.4M -> 10m: 500K, 30m: 1.0M, 60m: 1.5M)
+        val base60m = maxOf(30_000L, (effectiveHullVal * 0.625 * s.incomeMultiplier).toLong())
+        return when {
+            durationMinutes <= 10 -> base60m / 3L
+            durationMinutes <= 30 -> (base60m * 2L) / 3L
+            else -> (base60m * (durationMinutes / 60.0)).toLong()
+        }
+    }
+
+    fun getShipLeaseHourlyRate(s: GameState, shipId: String, durationMinutes: Int = 60): Long {
+        val dur = durationMinutes.coerceIn(10, 120)
+        val payout = getShipLeasePayout(s, shipId, dur)
+        return maxOf(1_000L, (payout * (60.0 / dur)).toLong())
     }
 
     fun leaseShip(shipId: String, durationMinutes: Int) {
@@ -6750,13 +6763,14 @@ class GameEngine(private val saveManager: SaveStorage) {
 
             val dur = durationMinutes.coerceIn(10, 120)
             val now = System.currentTimeMillis()
-            val rate = getShipLeaseHourlyRate(s, shipId)
+            val payout = getShipLeasePayout(s, shipId, dur)
+            val rate = getShipLeaseHourlyRate(s, shipId, dur)
             val lessee = lesseeCorpNames[Random.nextInt(lesseeCorpNames.size)]
             val lease = ShipLeaseState(shipId, lessee, now, now + dur * 60_000L, rate, 0L, now)
             s.copy(
                 leasedShips = s.leasedShips + (shipId to lease),
-                statusToast = "Leased ${sh.name} (${formatCr(rate)}/hr)",
-                logs = appendLog(s.logs, "[LEASE] Leased ${sh.name} to $lessee for ${dur}m at ${formatCr(rate)}/hr.", 0xFF38BDF8)
+                statusToast = "Leased ${sh.name} for ${dur}m (${formatCr(payout)})",
+                logs = appendLog(s.logs, "[LEASE] Leased ${sh.name} to $lessee for ${dur}m (Est. ${formatCr(payout)} total).", 0xFF38BDF8)
             )
         }
     }
