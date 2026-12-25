@@ -1439,7 +1439,7 @@ private fun NeoComItem(
 
     Box(
         modifier = Modifier
-            .width(36.dp)
+            .width(46.dp)
             .clip(RoundedCornerShape(7.dp))
             .background(if (glow) accent.copy(alpha = 0.14f + 0.14f * glowAlpha) else Color(0x66161C2B))
             .border(
@@ -1448,7 +1448,7 @@ private fun NeoComItem(
                 shape = RoundedCornerShape(7.dp)
             )
             .clickable { onClick() }
-            .padding(vertical = 3.dp),
+            .padding(horizontal = 2.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.5.dp)) {
@@ -1475,7 +1475,10 @@ private fun NeoComItem(
                 color = XColors.TextMuted,
                 fontSize = 6.2.sp,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.4.sp
+                letterSpacing = 0.2.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
