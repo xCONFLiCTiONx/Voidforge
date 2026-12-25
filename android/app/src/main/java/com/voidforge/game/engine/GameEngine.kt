@@ -45,6 +45,9 @@ class GameEngine(private val saveManager: SaveStorage) {
     private var allyReinforceWavesSpawned = 0
     private var npcWarpOutSfxCounter = 0
     private var minerUnderAttackRewardPending = false
+    private val attackedFriendlyIds = mutableSetOf<String>()
+    private var warnedPoliceRegion: String? = null
+    private var escalatedPoliceSiteId: String? = null
     private var warnedGateTargetSystemId: String? = null
     private var warnedGateExpiresAtMs: Long = 0L
     private var lastUiPublishNs = 0L
@@ -1197,6 +1200,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             var lockedIds = s.lockedEntityIds.toMutableList()
             var selectedId = s.selectedEntityId
             var conqueredSystems = s.conqueredSystems
+            var regionStandings = s.regionStandings
 
             // Skill & passive module multipliers
             val passiveMiningMult = 1f + s.modules.sumOf { m ->
@@ -1443,8 +1447,18 @@ class GameEngine(private val saveManager: SaveStorage) {
                                         if (floatingTexts.size >= 24) floatingTexts.removeAt(0)
                                         floatingTexts.add(FloatingTextVfx(rat.x, rat.y + rat.radius * 0.7f, rat.z, "MISS", 0.65f, 0.68f, 0.74f, 0f, 0.75f, false, false))
                                     } else {
+                                        if ((rat.type == EntityType.NPC_MINER || rat.type == EntityType.NPC_ALLY) && attackedFriendlyIds.add(rat.id)) {
+                                            val (nextSt, nextLogs) = recordFriendlyCrime(s.currentSystem, regionStandings, entities, logs, shipX, shipY, shipZ, killed = false)
+                                            regionStandings = nextSt
+                                            logs = nextLogs
+                                        }
                                         val killRes = applyDamageToRat(entities, rat.id, baseDmg * hitMult, explosions, lockedIds, floatingTexts, ::addShake, def.damageType, def.armorPenetration, hitLabel)
                                         if (killRes != null) {
+                                            if (killRes.type == EntityType.NPC_MINER || killRes.type == EntityType.NPC_ALLY) {
+                                                val (nextSt, nextLogs) = recordFriendlyCrime(s.currentSystem, regionStandings, entities, logs, shipX, shipY, shipZ, killed = true)
+                                                regionStandings = nextSt
+                                                logs = nextLogs
+                                            }
                                             if (killRes.type == EntityType.WARP_BUBBLE) {
                                                 logs = appendLog(logs, "Destroyed ${killRes.name}! Interdiction collapsed.", 0xFF22C55E)
                                             } else {
@@ -1724,8 +1738,18 @@ class GameEngine(private val saveManager: SaveStorage) {
                                 )
                             )
                         }
+                        if ((targetRat.type == EntityType.NPC_MINER || targetRat.type == EntityType.NPC_ALLY) && attackedFriendlyIds.add(targetRat.id)) {
+                            val (nextSt, nextLogs) = recordFriendlyCrime(s.currentSystem, regionStandings, entities, logs, shipX, shipY, shipZ, killed = false)
+                            regionStandings = nextSt
+                            logs = nextLogs
+                        }
                         val killRes = applyDamageToRat(entities, targetRat.id, dmg, explosions, lockedIds, floatingTexts, ::addShake)
                         if (killRes != null) {
+                            if (killRes.type == EntityType.NPC_MINER || killRes.type == EntityType.NPC_ALLY) {
+                                val (nextSt, nextLogs) = recordFriendlyCrime(s.currentSystem, regionStandings, entities, logs, shipX, shipY, shipZ, killed = true)
+                                regionStandings = nextSt
+                                logs = nextLogs
+                            }
                             if (killRes.type == EntityType.WARP_BUBBLE) {
                                 logs = appendLog(logs, "Drones destroyed ${killRes.name}! Interdiction collapsed.", 0xFF22C55E)
                             } else {
@@ -1938,6 +1962,42 @@ class GameEngine(private val saveManager: SaveStorage) {
             for (i in entities.indices) {
                 val e = entities[i]
                 if (e.type != EntityType.PIRATE_RAT) continue
+                if (e.isPolice) {
+                    val regStanding = regionStandings[s.currentSystem.region] ?: 0
+                    if (s.currentSystem.security <= 0.0 && regStanding > -5) continue
+                    if (regStanding >= 1) continue
+                    if (regStanding == 0) {
+                        if (warnedPoliceRegion != s.currentSystem.region) {
+                            warnedPoliceRegion = s.currentSystem.region
+                            logs = appendLog(logs, "[LOCAL] AEGIS Police: WARNING! Your standing in ${s.currentSystem.region} is 0. Any further infraction will be met with lethal force!", 0xFFFAAD3F)
+                        }
+                        continue
+                    }
+                    if (inTether) continue
+                    if (escalatedPoliceSiteId != s.currentSiteId) {
+                        escalatedPoliceSiteId = s.currentSiteId
+                        logs = spawnPoliceResponse(s.currentSystem, regionStandings, entities, logs, shipX, shipY, shipZ, forceImmediate = false)
+                    }
+                    // Anti-kite & anti-lure: prevent player from luring police far away or staying out of firing range
+                    val pDistToPlayer = hypot(e.x - shipX, e.z - shipZ)
+                    val pDistFromCenter = hypot(e.x, e.z)
+                    if (pDistFromCenter > 75f) {
+                        val guardTarget = entities.firstOrNull { it.type == EntityType.NPC_MINER }
+                        val gx = if (guardTarget != null) guardTarget.x + 8f else 10f
+                        val gy = guardTarget?.y ?: 0f
+                        val gz = if (guardTarget != null) guardTarget.z - 8f else -10f
+                        entities[i] = e.copy(x = gx, y = gy, z = gz)
+                        npcWarpInSfxCounter++
+                        continue
+                    } else if (pDistToPlayer > 38f && !isCloaked) {
+                        val angle = atan2(e.z - shipZ, e.x - shipX)
+                        val wx = shipX + cos(angle) * 11f
+                        val wz = shipZ + sin(angle) * 11f
+                        entities[i] = e.copy(x = wx, y = shipY, z = wz)
+                        npcWarpInSfxCounter++
+                        continue
+                    }
+                }
                 ratIndex++
 
                 val nextPainted = (e.targetPaintedTimer - dt).coerceAtLeast(0f)
@@ -2253,6 +2313,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 lockedEntityIds = lockedIds,
                 selectedEntityId = selectedId,
                 conqueredSystems = conqueredSystems,
+                regionStandings = regionStandings,
                 gateCloakRemainingSec = cloakSec,
                 isInCitadelTether = inTether,
                 warpScrambleStrength = scramTotal,
@@ -4049,6 +4110,97 @@ class GameEngine(private val saveManager: SaveStorage) {
                 dps = 65f, scramStrength = 0
             )
         }
+
+    private fun recordFriendlyCrime(
+        system: StarSystemDef,
+        regionStandings: Map<String, Int>,
+        entities: MutableList<SpaceEntity>,
+        logs: List<CombatLogEntry>,
+        shipX: Float,
+        shipY: Float,
+        shipZ: Float,
+        killed: Boolean
+    ): Pair<Map<String, Int>, List<CombatLogEntry>> {
+        val reg = system.region
+        val prev = regionStandings[reg] ?: 0
+        val delta = if (killed) -2 else -1
+        var next = (prev + delta).coerceIn(-5, 5)
+        if (system.security >= 0.1 && next >= 0) {
+            next = -1
+        }
+        val updatedStandings = regionStandings + (reg to next)
+        val prevStr = if (prev > 0) "+$prev" else "$prev"
+        val nextStr = if (next > 0) "+$next" else "$next"
+        var outLogs = appendLog(logs, "[LOCAL] AEGIS Police: CRIMINAL ACT in $reg! Standing $prevStr -> $nextStr.", 0xFFEF4444)
+        if (system.security >= 0.1) {
+            outLogs = spawnPoliceResponse(system, updatedStandings, entities, outLogs, shipX, shipY, shipZ, forceImmediate = true)
+        }
+        hasUnsavedProgress = true
+        return Pair(updatedStandings, outLogs)
+    }
+
+    private fun spawnPoliceResponse(
+        system: StarSystemDef,
+        regionStandings: Map<String, Int>,
+        entities: MutableList<SpaceEntity>,
+        logs: List<CombatLogEntry>,
+        shipX: Float,
+        shipY: Float,
+        shipZ: Float,
+        forceImmediate: Boolean = false
+    ): List<CombatLogEntry> {
+        if (system.security <= 0.0) return logs
+        val st = regionStandings[system.region] ?: 0
+        var outLogs = logs
+        if (!forceImmediate) {
+            if (st >= 1) return outLogs
+            if (st == 0) {
+                return appendLog(outLogs, "[LOCAL] AEGIS Police: Final warning, pilot. Your standing in ${system.region} is 0 — stand down!", 0xFFFAAD3F)
+            }
+        }
+        val tag = System.currentTimeMillis().toString()
+        if (st <= -5) {
+            if (entities.none { it.isPolice && it.policeRole == "DREADNOUGHT" }) {
+                entities.add(createPoliceShip("pol_dread_$tag", "AEGIS Executioner Dreadnought", "DREADNOUGHT", shipX + 12f, 0f, shipZ - 14f))
+                npcWarpInSfxCounter++
+                outLogs = appendLog(outLogs, "[LOCAL] AEGIS Executioner Dreadnought: Standing -5 KILL-ON-SIGHT warrant! Warping in — executing immediately!", 0xFFEF4444)
+            }
+            return outLogs
+        }
+        if (st <= -2 && entities.none { it.type == EntityType.WARP_BUBBLE }) {
+            entities.add(
+                SpaceEntity(
+                    id = "pol_bubble_$tag", name = "AEGIS Interdiction Bubble", type = EntityType.WARP_BUBBLE,
+                    x = shipX, y = shipY, z = shipZ, radius = 14f
+                )
+            )
+        }
+        val existingGunners = entities.count { it.isPolice && it.policeRole == "GUNNER" }
+        for (i in existingGunners until 2) {
+            val gx = shipX + if (i == 0) -10f else 10f
+            val gz = shipZ - 12f
+            entities.add(createPoliceShip("pol_gun_${tag}_$i", "AEGIS Police Gunner ${i + 1}", "GUNNER", gx, 1f, gz))
+            npcWarpInSfxCounter++
+        }
+        val wantInterceptors = if (st <= -4) 2 else if (st == -3 || forceImmediate) 1 else 0
+        val existingInt = entities.count { it.isPolice && it.policeRole == "INTERCEPTOR" }
+        for (i in existingInt until wantInterceptors) {
+            val ix = shipX + if (i == 0) -7f else 7f
+            val iz = shipZ - 8f
+            entities.add(createPoliceShip("pol_int_${tag}_$i", "AEGIS Police Interceptor ${i + 1}", "INTERCEPTOR", ix, -0.5f, iz))
+            npcWarpInSfxCounter++
+        }
+        if (st <= -4) {
+            val existingBc = entities.count { it.isPolice && it.policeRole == "BATTLECRUISER" }
+            for (i in existingBc until 2) {
+                val bx = shipX + if (i == 0) -14f else 14f
+                val bz = shipZ - 16f
+                entities.add(createPoliceShip("pol_bc_${tag}_$i", "AEGIS Police Battlecruiser ${i + 1}", "BATTLECRUISER", bx, 2f, bz))
+                npcWarpInSfxCounter++
+            }
+        }
+        return outLogs
+    }
 
     fun buyShipInsurance(shipId: String? = null) {
         updateAndPersist { s ->
@@ -6270,7 +6422,7 @@ class GameEngine(private val saveManager: SaveStorage) {
         // 4. Allied Response Ships & AEGIS Gate Police hunt and destroy non-police hostiles on grid
         val hostiles = entities.filter { (it.type == EntityType.PIRATE_RAT && !it.isPolice) || (it.type == EntityType.WARP_BUBBLE && it.isGanker) }
         val policeIndices = entities.indices.filter { entities[it].type == EntityType.PIRATE_RAT && entities[it].isPolice }
-        if (policeIndices.isNotEmpty() && hostiles.isNotEmpty()) {
+        if (policeIndices.isNotEmpty() && hostiles.isNotEmpty() && liveState.getRegionStanding() >= 0) {
             for (pi in policeIndices) {
                 if (pi >= entities.size) continue
                 val pol = entities[pi]

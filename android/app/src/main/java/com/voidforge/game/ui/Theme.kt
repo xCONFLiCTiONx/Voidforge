@@ -42,6 +42,7 @@ object XColors {
     val OrangeBright = Color(0xFF2B95E8)
     val OrangeTint = Color(0xFF0E2438)
     val OrangeGlow = Color(0x4D0078D4)
+    val Amber = Color(0xFFFAAD3F)
     val Gold = Color(0xFFFBBF24)
 
     val Green = Color(0xFF22C55E)

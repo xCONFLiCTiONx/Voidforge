@@ -2032,7 +2032,7 @@ public sealed class GameEngine
                 int regStanding = s.GetRegionStanding();
                 if (s.CurrentSystem.Security <= 0.0 && regStanding > -5) continue;
 
-                if (regStanding > -5)
+                if (regStanding >= 0)
                 {
                     var pirateTarget = allRats
                         .Where(p => !p.IsPolice && p.Hull > 0f && p.AiState != 4)
@@ -2079,6 +2079,29 @@ public sealed class GameEngine
                 {
                     _escalatedPoliceSiteId = s.CurrentSiteId;
                     SpawnPoliceResponse(s);
+                }
+
+                // Anti-kite & anti-lure: prevent player from luring police far away or staying out of firing range
+                float pDistToPlayer = Dist(rat.X, rat.Y, rat.Z, s.ShipX, s.ShipY, s.ShipZ);
+                float pDistFromCenter = MathF.Sqrt(rat.X * rat.X + rat.Z * rat.Z);
+                if (pDistFromCenter > 75f)
+                {
+                    // Leash back toward nearest friendly NPC miner or site center if lured far out
+                    var guardTarget = s.Entities.FirstOrDefault(e => e.Type == EntityType.NpcMiner);
+                    float gx = guardTarget != null ? guardTarget.X + 8f : 10f;
+                    float gy = guardTarget != null ? guardTarget.Y : 0f;
+                    float gz = guardTarget != null ? guardTarget.Z - 8f : -10f;
+                    ConfigureWarpIn(s, rat, gx, gy, gz, 0.9f);
+                    continue;
+                }
+                else if (pDistToPlayer > 38f && s.GateCloakRemainingSec <= 0f)
+                {
+                    // Micro-warp onto criminal player so they cannot kite police out of firing range
+                    float angle = MathF.Atan2(rat.Z - s.ShipZ, rat.X - s.ShipX);
+                    float wx = s.ShipX + MathF.Cos(angle) * 11f;
+                    float wz = s.ShipZ + MathF.Sin(angle) * 11f;
+                    ConfigureWarpIn(s, rat, wx, s.ShipY, wz, 0.85f);
+                    continue;
                 }
             }
 
@@ -2773,6 +2796,10 @@ public sealed class GameEngine
                 s.Entities.Remove(rat);
                 s.LockedEntityIds.Remove(rat.Id);
                 if (s.SelectedEntityId == rat.Id) s.SelectedEntityId = null;
+                if (rat.Type is EntityType.NpcMiner or EntityType.NpcAlly && hitLabel != "ALLY")
+                {
+                    RecordFriendlyCrime(s, killed: true);
+                }
 
                 bool playerHasLootRights = rat.PlayerDamageDealt > rat.NpcDamageDealt;
                 if (playerHasLootRights)
@@ -4377,8 +4404,8 @@ public sealed class GameEngine
         int prev = s.GetRegionStanding(reg);
         int delta = killed ? -2 : -1;
         int next = Math.Clamp(prev + delta, -5, 5);
-        // In High-Sec (>= 0.5), any criminal act immediately flags criminal standing (<= -1) for instant AEGIS response
-        if (s.CurrentSystem.Security >= 0.5 && next >= 0)
+        // In any policed space (High-Sec or Low-Sec, >= 0.1), any criminal act immediately flags criminal standing (<= -1) for instant AEGIS response
+        if (s.CurrentSystem.Security >= 0.1 && next >= 0)
             next = -1;
         s.RegionStandings[reg] = next;
         AppendLog($"[LOCAL] AEGIS Police: CRIMINAL ACT in {reg}! Standing {prev:+0;-0;0} -> {next:+0;-0;0}.", 0xFFEF4444);
@@ -4386,7 +4413,7 @@ public sealed class GameEngine
         // Police respond anywhere in High-Sec or Low-Sec, NEVER in Void-Sec (<= 0.0)
         if (s.CurrentSystem.Security >= 0.1)
         {
-            SpawnPoliceResponse(s, forceImmediate: s.CurrentSystem.Security >= 0.5);
+            SpawnPoliceResponse(s, forceImmediate: true);
         }
         _dirty = true;
     }

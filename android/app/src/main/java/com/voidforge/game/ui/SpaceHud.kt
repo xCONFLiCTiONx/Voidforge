@@ -1561,13 +1561,13 @@ private fun ShipStatusWheel(
                         style = Stroke(strokeW, cap = StrokeCap.Round)
                     )
                     drawArc(
-                        XColors.OrangeBright.copy(alpha = 0.22f), 145f, 250f * armorFrac, false,
+                        XColors.Amber.copy(alpha = 0.22f), 145f, 250f * armorFrac, false,
                         topLeft = Offset(pad1, pad1),
                         size = Size(size.width - pad1 * 2, size.height - pad1 * 2),
                         style = Stroke(strokeW * 1.9f, cap = StrokeCap.Round)
                     )
                     drawArc(
-                        XColors.OrangeBright, 145f, 250f * armorFrac, false,
+                        XColors.Amber, 145f, 250f * armorFrac, false,
                         topLeft = Offset(pad1, pad1),
                         size = Size(size.width - pad1 * 2, size.height - pad1 * 2),
                         style = Stroke(strokeW, cap = StrokeCap.Round)
@@ -1854,7 +1854,7 @@ private fun LockedTargetMedallion(
                 val hu = (entity.hull / entity.maxHull.coerceAtLeast(1f)).coerceIn(0f, 1f)
                 Canvas(modifier = Modifier.size(21.dp)) {
                     drawArc(XColors.Cyan, -90f, 360f * sh, false, style = Stroke(2.3f))
-                    drawArc(XColors.OrangeBright, -90f, 360f * ar, false, topLeft = Offset(3f, 3f), size = Size(size.width - 6f, size.height - 6f), style = Stroke(2.3f))
+                    drawArc(XColors.Amber, -90f, 360f * ar, false, topLeft = Offset(3f, 3f), size = Size(size.width - 6f, size.height - 6f), style = Stroke(2.3f))
                     drawArc(XColors.Red, -90f, 360f * hu, false, topLeft = Offset(6f, 6f), size = Size(size.width - 12f, size.height - 12f), style = Stroke(2.3f))
                 }
             }
