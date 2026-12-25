@@ -254,6 +254,31 @@ class GameEngine(private val saveManager: SaveStorage) {
             s = s.copy(manufacturingJobs = updatedJobs, logs = logs)
         }
 
+        // 2b. Auto-Train Skill Plan (pulls credits only when credits >= skillReserveCredits + cost)
+        if (s.settings.autoTrainSkills && s.activeTrainings.size < s.maxConcurrentSkillTrainings()) {
+            val trainings = s.activeTrainings.toMutableList()
+            var curCredits = s.credits
+            var autoLogs = s.logs
+            val reserve = s.settings.skillReserveCredits.coerceIn(0L, 9_000_000_000L)
+            while (trainings.size < s.maxConcurrentSkillTrainings()) {
+                val nextSkill = SkillType.progressiveOrder
+                    .map { sk -> sk to (s.skillLevels[sk] ?: 0) }
+                    .filter { (sk, lvl) -> lvl < 5 && trainings.none { it.skill == sk } }
+                    .minByOrNull { it.second } ?: break
+                val (sk, curLvl) = nextSkill
+                val targetLvl = curLvl + 1
+                val cost = sk.trainingCost(targetLvl)
+                if (curCredits < reserve + cost) break
+                curCredits -= cost
+                val durSec = sk.trainingDurationSec(curLvl)
+                trainings.add(SkillTrainingState(sk, targetLvl, now + durSec * 1000L))
+                autoLogs = appendLog(autoLogs, "Auto-Train started ${sk.displayName} Lv.$targetLvl (-${formatCr(cost)}, kept ${formatCr(reserve)} reserve).", 0xFF38BDF8)
+            }
+            if (trainings.size != s.activeTrainings.size) {
+                s = s.copy(credits = curCredits, activeTrainings = trainings, logs = autoLogs)
+            }
+        }
+
         // 3. Offline / Live Moon Extraction (Base yield rate reduced to 25%)
         val moonSkill = (s.skillLevels[SkillType.MOON_HARVESTING] ?: 0)
         var totalMoonGained = 0
@@ -2695,7 +2720,13 @@ class GameEngine(private val saveManager: SaveStorage) {
     }
 
     private fun rollRareJackpot(totalLootDropsAfter: Int): Long {
-        return if (totalLootDropsAfter >= 10 && Random.nextInt(100) == 0) 10_000_000L else 0L
+        if (totalLootDropsAfter < 10 || Random.nextInt(100) != 0) return 0L
+        val sec = liveState.currentSystem.security
+        return when {
+            sec <= 0.0 -> 10_000_000L
+            sec <= 0.4 -> 750_000L
+            else -> 150_000L
+        }
     }
 
     private fun revealHiddenStashes(s: GameState): GameState {
@@ -4774,9 +4805,24 @@ class GameEngine(private val saveManager: SaveStorage) {
 
     // === SKILLS & SETTINGS ===
 
+    fun setAutoTrainSkills(enabled: Boolean) {
+        updateAndPersist { s ->
+            s.copy(
+                settings = s.settings.copy(autoTrainSkills = enabled),
+                statusToast = if (enabled) "Auto-Train Skill Plan: ON" else "Auto-Train Skill Plan: OFF"
+            )
+        }
+    }
+
+    fun setSkillReserveCredits(reserve: Long) {
+        updateAndPersist { s ->
+            s.copy(settings = s.settings.copy(skillReserveCredits = reserve.coerceIn(0L, 9_000_000_000L)))
+        }
+    }
+
     fun startSkillTraining(skill: SkillType) {
         updateAndPersist { s ->
-            val currentLvl = s.skillLevels[skill] ?: 1
+            val currentLvl = s.skillLevels[skill] ?: 0
             if (currentLvl >= 5) return@updateAndPersist s
             if (s.activeTrainings.any { it.skill == skill }) return@updateAndPersist s
             val maxSlots = s.maxConcurrentSkillTrainings()
@@ -4790,9 +4836,16 @@ class GameEngine(private val saveManager: SaveStorage) {
                 )
             }
             val targetLvl = currentLvl + 1
-            val durationSec = skill.baseTrainSeconds * (1L shl (targetLvl - 1)) * (targetLvl - 1)
+            val cost = skill.trainingCost(targetLvl)
+            if (s.credits < cost) {
+                return@updateAndPersist s.copy(
+                    statusToast = "Need ${formatCr(cost)} to train ${skill.displayName} Lv.$targetLvl."
+                )
+            }
+            val durationSec = skill.trainingDurationSec(currentLvl)
             val endsAt = System.currentTimeMillis() + durationSec * 1000L
             s.copy(
+                credits = s.credits - cost,
                 activeTrainings = s.activeTrainings + SkillTrainingState(skill, targetLvl, endsAt),
                 logs = appendLog(
                     s.logs,
@@ -5148,7 +5201,11 @@ class GameEngine(private val saveManager: SaveStorage) {
                     loot[LootItemType.ANCIENT_CORE] = rng.nextInt(2, 5)
                     loot[LootItemType.FACTION_DATACORE] = rng.nextInt(1, 3)
                     loot[LootItemType.COVERT_CHIP] = if (sys.security <= 0.2 || site.difficultyTier >= 4) rng.nextInt(1, 3) else 1
-                    val baseCacheCr = 420_000L + site.difficultyTier * 140_000L
+                    val baseCacheCr = when {
+                        sys.security > 0.4 -> 45_000L + site.difficultyTier * 20_000L
+                        sys.security > 0.0 -> 160_000L + site.difficultyTier * 60_000L
+                        else -> 420_000L + site.difficultyTier * 140_000L
+                    }
                     val cr = (baseCacheCr * sys.marketPriceMultiplier * (1.6 - sys.security * 0.45)).toLong()
                     list.add(
                         SpaceEntity(

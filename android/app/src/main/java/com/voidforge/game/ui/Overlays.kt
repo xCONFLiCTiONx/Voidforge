@@ -1958,12 +1958,60 @@ private fun SkillsOverlay(state: GameState, engine: GameEngine) {
             icon = Icons.Rounded.School,
             onClose = { engine.setOverlay(ActiveOverlay.NONE) }
         )
+
+        // Auto-Train Skill Plan + Credit Surplus Reserve Buffer
+        val reservePresets = listOf(
+            "0" to 0L, "500K" to 500_000L, "1M" to 1_000_000L, "5M" to 5_000_000L,
+            "25M" to 25_000_000L, "100M" to 100_000_000L, "1B" to 1_000_000_000L, "9B" to 9_000_000_000L
+        )
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                val autoOn = state.settings.autoTrainSkills
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (autoOn) XColors.Green else XColors.RaisedDark)
+                        .border(1.dp, if (autoOn) XColors.Green else XColors.BorderDark, RoundedCornerShape(6.dp))
+                        .clickable { engine.setAutoTrainSkills(!autoOn) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        if (autoOn) "AUTO-TRAIN PLAN: ON" else "AUTO-TRAIN PLAN: OFF",
+                        color = if (autoOn) Color(0xFF0A0D14) else XColors.TextPrimary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                Text(
+                    "Reserve: ${formatCr(state.settings.skillReserveCredits)}",
+                    color = XColors.OrangeBright,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                items(reservePresets) { (lbl, amt) ->
+                    val sel = state.settings.skillReserveCredits == amt
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (sel) XColors.Cyan else XColors.RaisedDark)
+                            .border(1.dp, if (sel) XColors.Cyan else XColors.BorderDark, RoundedCornerShape(6.dp))
+                            .clickable { engine.setSkillReserveCredits(amt) }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(lbl, color = if (sel) Color(0xFF0A0D14) else XColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        }
+
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            items(SkillType.entries) { skill ->
-                val lvl = state.skillLevels[skill] ?: 1
+            items(SkillType.progressiveOrder) { skill ->
+                val lvl = state.skillLevels[skill] ?: 0
                 val activeTr = state.activeTrainings.firstOrNull { it.skill == skill }
                 val isTraining = activeTr != null
                 val hasFreeSlot = state.activeTrainings.size < maxSlots
@@ -2013,16 +2061,28 @@ private fun SkillsOverlay(state: GameState, engine: GameEngine) {
                                     }
                                 }
                             } else {
+                                val cost = skill.trainingCost(lvl + 1)
+                                val dur = skill.trainingDurationSec(lvl)
+                                val canAfford = state.credits >= cost
+                                val canTrain = hasFreeSlot && canAfford
                                 Button(
                                     onClick = { engine.startSkillTraining(skill) },
-                                    enabled = hasFreeSlot,
+                                    enabled = canTrain,
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (hasFreeSlot) XColors.Orange else XColors.RaisedDark,
-                                        contentColor = if (hasFreeSlot) XColors.BgDark else XColors.TextSubtle
+                                        containerColor = if (canTrain) XColors.Orange else XColors.RaisedDark,
+                                        contentColor = if (canTrain) XColors.BgDark else XColors.TextSubtle
                                     ),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
-                                    Text(if (hasFreeSlot) "TRAIN LV ${lvl + 1}" else "SLOTS FULL", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text(
+                                        when {
+                                            !hasFreeSlot -> "SLOTS FULL"
+                                            !canAfford -> "NEED ${formatCr(cost)}"
+                                            else -> "LV ${lvl + 1} • ${formatCr(cost)} (${formatDuration(dur)})"
+                                        },
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
                                 }
                             }
                         } else {

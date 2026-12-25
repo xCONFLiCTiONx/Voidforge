@@ -41,7 +41,7 @@ enum class OreType(
     PYROXENE(
         "Pyroclast", 2, 0.3, 52L, 0.3, 0.9,
         0.82f, 0.28f, 0.24f, 0xFFD1473D,
-        mapOf(MineralType.FERRITE to 351, MineralType.PYROCLITE to 25, MineralType.CORUNDUM to 50, MineralType.NEBULITE to 5)
+        mapOf(MineralType.FERRITE to 351, MineralType.PYROCLITE to 45, MineralType.CORUNDUM to 60)
     ),
     PLAGIOITE(
         "Aurite", 2, 0.35, 64L, 0.3, 0.8,
@@ -49,24 +49,24 @@ enum class OreType(
         mapOf(MineralType.FERRITE to 107, MineralType.PYROCLITE to 213, MineralType.CORUNDUM to 107)
     ),
     KERNIFER(
-        "Veridite", 3, 1.2, 230L, 0.0, 0.5,
+        "Veridite", 3, 1.2, 230L, 0.0, 0.4,
         0.24f, 0.78f, 0.48f, 0xFF3DC77A,
         mapOf(MineralType.FERRITE to 134, MineralType.CORUNDUM to 267, MineralType.CRYOLITE to 134)
     ),
     JASPIRITE(
         "Azurlite", 3, 2.0, 460L, -0.2, 0.4,
         0.22f, 0.76f, 0.88f, 0xFF38C2E0,
-        mapOf(MineralType.CORUNDUM to 350, MineralType.NEBULITE to 75, MineralType.AETHERIUM to 8)
+        mapOf(MineralType.CORUNDUM to 350, MineralType.CRYOLITE to 95, MineralType.NEBULITE to 75)
     ),
     HAEMATITE(
         "Crimsonite", 4, 3.0, 790L, -0.4, 0.3,
         0.86f, 0.30f, 0.68f, 0xFFDB4DAD,
-        mapOf(MineralType.CRYOLITE to 240, MineralType.NEBULITE to 120, MineralType.AETHERIUM to 15)
+        mapOf(MineralType.CRYOLITE to 240, MineralType.NEBULITE to 135)
     ),
     HEDBERGINE(
         "Indigolite", 4, 3.0, 920L, -0.5, 0.2,
         0.48f, 0.44f, 0.92f, 0xFF7A70EB,
-        mapOf(MineralType.PYROCLITE to 350, MineralType.CRYOLITE to 200, MineralType.NEBULITE to 140, MineralType.AETHERIUM to 22)
+        mapOf(MineralType.PYROCLITE to 350, MineralType.CRYOLITE to 210, MineralType.NEBULITE to 165)
     ),
     SPODUMITE(
         "Voidstone", 5, 16.0, 3_600L, -1.0, 0.0,
@@ -89,9 +89,9 @@ enum class OreType(
         mapOf(MineralType.XENONITE to 280)
     ),
     ICE_GLACIER(
-        "Glacial Ice Chunk", 1, 10.0, 2_400L, 0.0, 1.0,
+        "Glacial Ice Chunk", 1, 10.0, 1_400L, 0.0, 1.0,
         0.30f, 0.85f, 1.00f, 0xFF4DE0FF,
-        mapOf(MineralType.CRYOLITE to 85, MineralType.FERRITE to 400)
+        mapOf(MineralType.FERRITE to 420, MineralType.PYROCLITE to 140, MineralType.CORUNDUM to 55)
     ),
     ICE_CLEARICING(
         "Clearicing Monolith", 2, 10.0, 4_800L, -0.3, 0.8,
@@ -120,12 +120,12 @@ enum class MoonOreType(
     val maxSec: Double,
     val colorHex: Long
 ) {
-    BITUMENITE("Lunar Shale", 2_200L, 1.0, 0.1, 0.4, 0xFFA1A1AA),
-    QUARTZITE("Selenite Crystal", 4_000L, 1.0, 0.0, 0.3, 0xFF60A5FA),
-    SYLVINITE("Helium-3 Ice", 8_000L, 1.2, -0.3, 0.0, 0xFF34D399),
-    ZEOLITE("Regolith Core", 16_000L, 1.4, -0.6, -0.2, 0xFFC084FC),
-    VANADITE("Tidal Alloy", 34_000L, 1.8, -0.8, -0.4, 0xFFFB7185),
-    MONAZITE("Eclipse Crystal", 82_000L, 2.0, -1.0, -0.7, 0xFFFAAD3F)
+    BITUMENITE("Lunar Shale", 650L, 1.0, 0.1, 0.4, 0xFFA1A1AA),
+    QUARTZITE("Selenite Crystal", 1_250L, 1.0, 0.0, 0.3, 0xFF60A5FA),
+    SYLVINITE("Helium-3 Ice", 3_200L, 1.2, -0.3, 0.0, 0xFF34D399),
+    ZEOLITE("Regolith Core", 7_500L, 1.4, -0.6, -0.2, 0xFFC084FC),
+    VANADITE("Tidal Alloy", 16_500L, 1.8, -0.8, -0.4, 0xFFFB7185),
+    MONAZITE("Eclipse Crystal", 42_000L, 2.0, -1.0, -0.7, 0xFFFAAD3F)
 }
 
 enum class LootItemType(
@@ -167,7 +167,41 @@ enum class SkillType(
     CRUISER_PILOTING("Cruiser Command", "Piloting", "Required to pilot cruisers and battlecruisers.", 1800L, "Unlocks Cruiser-class hulls"),
     BATTLESHIP_PILOTING("Battleship Command", "Piloting", "Required to pilot flagship battleships.", 4500L, "Unlocks Battleship-class hulls"),
     SOVEREIGNTY("Sector Command", "Conquest", "Boosts Border-Sec & Void-Sec conquest speed & tax income by +15% per level.", 180L, "+15% Sector Speed & Tax"),
-    CAPITAL_PILOTING("Capital Command", "Piloting", "Required to command 100m Siege Dreadnoughts.", 12000L, "Unlocks Siege Dreadnoughts")
+    CAPITAL_PILOTING("Capital Command", "Piloting", "Required to command 100m Siege Dreadnoughts.", 12000L, "Unlocks Siege Dreadnoughts");
+
+    fun trainingDurationSec(currentLevel: Int): Long {
+        val lvl = currentLevel.coerceAtLeast(1).toLong()
+        return baseTrainSeconds * lvl * lvl * 3L
+    }
+
+    fun trainingCost(targetLevel: Int): Long {
+        val baseCost = when (this) {
+            MINING, ORE_COMPRESSION, REPROCESSING, FRIGATE_PILOTING, GUNNERY,
+            SHIELD_OPS, ARMOR_OPS, CAPACITOR, EXPLORATION -> 25_000L
+            NEURAL_MULTITASKING, DRONE_OPS, INDUSTRIAL_PILOTING,
+            STRIP_MINING, MANUFACTURING, MOON_HARVESTING -> 120_000L
+            CRUISER_PILOTING, BATTLESHIP_PILOTING, SOVEREIGNTY -> 450_000L
+            CAPITAL_PILOTING -> 2_000_000L
+        }
+        val mult = when {
+            targetLevel <= 1 -> 1L
+            targetLevel == 2 -> 2L
+            targetLevel == 3 -> 5L
+            targetLevel == 4 -> 12L
+            else -> 28L
+        }
+        return baseCost * mult
+    }
+
+    companion object {
+        val progressiveOrder: List<SkillType> = listOf(
+            MINING, ORE_COMPRESSION, REPROCESSING, FRIGATE_PILOTING, GUNNERY,
+            SHIELD_OPS, ARMOR_OPS, CAPACITOR, EXPLORATION, NEURAL_MULTITASKING,
+            DRONE_OPS, INDUSTRIAL_PILOTING, STRIP_MINING, MANUFACTURING,
+            MOON_HARVESTING, CRUISER_PILOTING, BATTLESHIP_PILOTING,
+            SOVEREIGNTY, CAPITAL_PILOTING
+        )
+    }
 }
 
 data class ManufacturingRecipe(

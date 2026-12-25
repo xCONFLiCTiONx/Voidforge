@@ -169,17 +169,17 @@ public static class ResourceCatalog
         new(OreType.Scoriam, "Cinderore", 1, 0.15, 24L, 0.4, 1.0, 0.72f, 0.48f, 0.30f, 0xFFB87A4D,
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 346, [MineralType.Pyroclite] = 173 }),
         new(OreType.Pyroxene, "Pyroclast", 2, 0.3, 52L, 0.3, 0.9, 0.82f, 0.28f, 0.24f, 0xFFD1473D,
-            new Dictionary<MineralType, int> { [MineralType.Ferrite] = 351, [MineralType.Pyroclite] = 25, [MineralType.Corundum] = 50, [MineralType.Nebulite] = 5 }),
+            new Dictionary<MineralType, int> { [MineralType.Ferrite] = 351, [MineralType.Pyroclite] = 45, [MineralType.Corundum] = 60 }),
         new(OreType.Plagioite, "Aurite", 2, 0.35, 64L, 0.3, 0.8, 0.92f, 0.78f, 0.28f, 0xFFEBC747,
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 107, [MineralType.Pyroclite] = 213, [MineralType.Corundum] = 107 }),
-        new(OreType.Kernifer, "Veridite", 3, 1.2, 230L, 0.0, 0.5, 0.24f, 0.78f, 0.48f, 0xFF3DC77A,
+        new(OreType.Kernifer, "Veridite", 3, 1.2, 230L, 0.0, 0.4, 0.24f, 0.78f, 0.48f, 0xFF3DC77A,
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 134, [MineralType.Corundum] = 267, [MineralType.Cryolite] = 134 }),
         new(OreType.Jaspirite, "Azurlite", 3, 2.0, 460L, -0.2, 0.4, 0.22f, 0.76f, 0.88f, 0xFF38C2E0,
-            new Dictionary<MineralType, int> { [MineralType.Corundum] = 350, [MineralType.Nebulite] = 75, [MineralType.Aetherium] = 8 }),
+            new Dictionary<MineralType, int> { [MineralType.Corundum] = 350, [MineralType.Cryolite] = 95, [MineralType.Nebulite] = 75 }),
         new(OreType.Haematite, "Crimsonite", 4, 3.0, 790L, -0.4, 0.3, 0.86f, 0.30f, 0.68f, 0xFFDB4DAD,
-            new Dictionary<MineralType, int> { [MineralType.Cryolite] = 240, [MineralType.Nebulite] = 120, [MineralType.Aetherium] = 15 }),
+            new Dictionary<MineralType, int> { [MineralType.Cryolite] = 240, [MineralType.Nebulite] = 135 }),
         new(OreType.Hedbergine, "Indigolite", 4, 3.0, 920L, -0.5, 0.2, 0.48f, 0.44f, 0.92f, 0xFF7A70EB,
-            new Dictionary<MineralType, int> { [MineralType.Pyroclite] = 350, [MineralType.Cryolite] = 200, [MineralType.Nebulite] = 140, [MineralType.Aetherium] = 22 }),
+            new Dictionary<MineralType, int> { [MineralType.Pyroclite] = 350, [MineralType.Cryolite] = 210, [MineralType.Nebulite] = 165 }),
         new(OreType.Spodumite, "Voidstone", 5, 16.0, 3_600L, -1.0, 0.0, 0.68f, 0.36f, 0.94f, 0xFFAD5CF0,
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 48_000, [MineralType.Pyroclite] = 10_000, [MineralType.Corundum] = 1_800, [MineralType.Cryolite] = 420 }),
         new(OreType.Bistorite, "Thalassite", 5, 16.0, 5_400L, -1.0, -0.1, 0.16f, 0.84f, 0.72f, 0xFF29D6B8,
@@ -188,8 +188,8 @@ public static class ResourceCatalog
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 22_000, [MineralType.Corundum] = 2_500, [MineralType.Astralite] = 320 }),
         new(OreType.Mercoxium, "Abyssalite", 7, 40.0, 26_000L, -1.0, -0.6, 0.98f, 0.48f, 0.12f, 0xFFFA7A1F,
             new Dictionary<MineralType, int> { [MineralType.Xenonite] = 280 }),
-        new(OreType.IceGlacier, "Glacial Ice Chunk", 1, 10.0, 2_400L, 0.0, 1.0, 0.30f, 0.85f, 1.00f, 0xFF4DE0FF,
-            new Dictionary<MineralType, int> { [MineralType.Cryolite] = 85, [MineralType.Ferrite] = 400 }),
+        new(OreType.IceGlacier, "Glacial Ice Chunk", 1, 10.0, 1_400L, 0.0, 1.0, 0.30f, 0.85f, 1.00f, 0xFF4DE0FF,
+            new Dictionary<MineralType, int> { [MineralType.Ferrite] = 420, [MineralType.Pyroclite] = 140, [MineralType.Corundum] = 55 }),
         new(OreType.IceClearicing, "Clearicing Monolith", 2, 10.0, 4_800L, -0.3, 0.8, 0.20f, 0.95f, 0.95f, 0xFF33F2F2,
             new Dictionary<MineralType, int> { [MineralType.Cryolite] = 180, [MineralType.Corundum] = 120 }),
         new(OreType.IceBlueGlaze, "Blue Glaze Monolith", 3, 10.0, 8_500L, -0.6, 0.4, 0.15f, 0.65f, 1.00f, 0xFF26A6FF,
@@ -205,12 +205,12 @@ public static class ResourceCatalog
 
     public static readonly IReadOnlyList<MoonOreInfo> MoonOres = new List<MoonOreInfo>
     {
-        new(MoonOreType.Bitumenite, "Lunar Shale",      2_200L,  1.0, 0.1,  0.4,  0xFFA1A1AA),
-        new(MoonOreType.Quartzite,  "Selenite Crystal", 4_000L,  1.0, 0.0,  0.3,  0xFF60A5FA),
-        new(MoonOreType.Sylvinite,  "Helium-3 Ice",     8_000L,  1.2, -0.3, 0.0,  0xFF34D399),
-        new(MoonOreType.Zeolite,    "Regolith Core",    16_000L, 1.4, -0.6, -0.2, 0xFFC084FC),
-        new(MoonOreType.Vanadite,   "Tidal Alloy",      34_000L, 1.8, -0.8, -0.4, 0xFFFB7185),
-        new(MoonOreType.Monazite,   "Eclipse Crystal",  82_000L, 2.0, -1.0, -0.7, 0xFFFAAD3F),
+        new(MoonOreType.Bitumenite, "Lunar Shale",      650L,    1.0, 0.1,  0.4,  0xFFA1A1AA),
+        new(MoonOreType.Quartzite,  "Selenite Crystal", 1_250L,  1.0, 0.0,  0.3,  0xFF60A5FA),
+        new(MoonOreType.Sylvinite,  "Helium-3 Ice",     3_200L,  1.2, -0.3, 0.0,  0xFF34D399),
+        new(MoonOreType.Zeolite,    "Regolith Core",    7_500L,  1.4, -0.6, -0.2, 0xFFC084FC),
+        new(MoonOreType.Vanadite,   "Tidal Alloy",      16_500L, 1.8, -0.8, -0.4, 0xFFFB7185),
+        new(MoonOreType.Monazite,   "Eclipse Crystal",  42_000L, 2.0, -1.0, -0.7, 0xFFFAAD3F),
     };
 
     public static readonly IReadOnlyDictionary<MoonOreType, MoonOreInfo> MoonOreByType =
@@ -235,26 +235,58 @@ public static class ResourceCatalog
 
     public static readonly IReadOnlyList<SkillInfo> Skills = new List<SkillInfo>
     {
-        new(SkillType.NeuralMultitasking, "Neural Multitasking",   "Engineering", "Train multiple skills simultaneously: unlocks 1 concurrent skill slot per level (max 5 total).", 110L, "+1 Skill Slot (Max 5)"),
+        // Ordered progressively from earliest starter skills at the top to late-game capital skills at the bottom
         new(SkillType.Mining,             "Ore Extraction",        "Industry",    "Increases ore cutter yield by +10% per level.", 45L, "+10% Cutter Yield"),
-        new(SkillType.MoonHarvesting,     "Moon Harvesting",       "Industry",    "Allows +1 active Moon Extractor (Lv.5: Unlimited) & +12% moon yield per level.", 150L, "+1 Extractor (Lv.5: All), +12% Yield"),
         new(SkillType.OreCompression,     "Ore Hold Ops",          "Industry",    "Expands ship ore hold capacity by +8% per level.", 75L, "+8% Ore Hold"),
         new(SkillType.Reprocessing,       "Refining Efficiency",   "Industry",    "Improves station ore refining efficiency by +4% per level.", 60L, "+4% Refine Efficiency"),
         new(SkillType.FrigatePiloting,    "Frigate Command",     "Piloting",    "Required to pilot combat, mining, and exploration frigates.", 600L, "Unlocks Frigate-class hulls"),
+        new(SkillType.Gunnery,            "Weapon Systems",        "Combat",      "Increases turret & missile damage by +8% per level.", 60L, "+8% Weapon DPS"),
         new(SkillType.ShieldOps,          "Shield Operations",     "Defense",     "Increases max shield HP & booster output by +8% per level.", 60L, "+8% Shield & Boost"),
         new(SkillType.ArmorOps,           "Armor Repair",          "Defense",     "Increases max armor HP & repairer output by +8% per level.", 60L, "+8% Armor & Rep"),
         new(SkillType.Capacitor,          "Capacitor Mgmt",        "Engineering", "Increases capacitor capacity & recharge by +8% per level.", 60L, "+8% Cap & Recharge"),
-        new(SkillType.Gunnery,            "Weapon Systems",        "Combat",      "Increases turret & missile damage by +8% per level.", 60L, "+8% Weapon DPS"),
-        new(SkillType.DroneOps,           "Drone Command",         "Combat",      "Increases combat & mining drone efficiency by +10% per level.", 90L, "+10% Drone Output"),
         new(SkillType.Exploration,        "System Scanning",       "Exploration", "Improves system scan speed & stash loot value by +12% per level.", 75L, "+12% Scan & Loot"),
+        new(SkillType.NeuralMultitasking, "Neural Multitasking",   "Engineering", "Train multiple skills simultaneously: unlocks 1 concurrent skill slot per level (max 5 total).", 110L, "+1 Skill Slot (Max 5)"),
+        new(SkillType.DroneOps,           "Drone Command",         "Combat",      "Increases combat & mining drone efficiency by +10% per level.", 90L, "+10% Drone Output"),
         new(SkillType.IndustrialPiloting, "Industrial Command",  "Piloting",    "Required to pilot mining barges, cryo-barges, and freighters.", 1200L, "Unlocks Industrial & Cryo hulls"),
         new(SkillType.StripMining,        "Heavy Bore Ops",        "Industry",    "Increases barge/excavator plasma bore yield by +12% per level.", 120L, "+12% Bore Yield"),
         new(SkillType.Manufacturing,      "Industrial Production", "Industry",    "Boosts crafted item sell value (+10%/lvl), speeds build time (-10%/lvl), and unlocks +1 crafting slot per level.", 90L, "+10% Profit, -10% Time, +1 Slot"),
+        new(SkillType.MoonHarvesting,     "Moon Harvesting",       "Industry",    "Allows +1 active Moon Extractor (Lv.5: Unlimited) & +12% moon yield per level.", 150L, "+1 Extractor (Lv.5: All), +12% Yield"),
         new(SkillType.CruiserPiloting,    "Cruiser Command",     "Piloting",    "Required to pilot cruisers and battlecruisers.", 1800L, "Unlocks Cruiser-class hulls"),
         new(SkillType.BattleshipPiloting, "Battleship Command",  "Piloting",    "Required to pilot flagship battleships.", 4500L, "Unlocks Battleship-class hulls"),
         new(SkillType.Sovereignty,        "Sector Command",        "Conquest",    "Boosts Border-Sec & Void-Sec conquest speed & tax income by +15% per level.", 180L, "+15% Sector Speed & Tax"),
         new(SkillType.CapitalPiloting,    "Capital Command",     "Piloting",    "Required to command 100m Siege Dreadnoughts.", 12000L, "Unlocks Siege Dreadnoughts"),
     };
+
+    public static long SkillTrainingDurationSec(SkillType skill, int currentLevel)
+    {
+        var info = Skill(skill);
+        long lvl = Math.Max(1, currentLevel);
+        return info.BaseTrainSeconds * lvl * lvl * 3L;
+    }
+
+    public static long SkillTrainingCost(SkillType skill, int targetLevel)
+    {
+        long baseCost = skill switch
+        {
+            SkillType.Mining or SkillType.OreCompression or SkillType.Reprocessing or
+            SkillType.FrigatePiloting or SkillType.Gunnery or SkillType.ShieldOps or
+            SkillType.ArmorOps or SkillType.Capacitor or SkillType.Exploration => 25_000L,
+            SkillType.NeuralMultitasking or SkillType.DroneOps or SkillType.IndustrialPiloting or
+            SkillType.StripMining or SkillType.Manufacturing or SkillType.MoonHarvesting => 120_000L,
+            SkillType.CruiserPiloting or SkillType.BattleshipPiloting or SkillType.Sovereignty => 450_000L,
+            SkillType.CapitalPiloting => 2_000_000L,
+            _ => 50_000L
+        };
+        long mult = targetLevel switch
+        {
+            <= 1 => 1L,
+            2 => 2L,
+            3 => 5L,
+            4 => 12L,
+            _ => 28L
+        };
+        return baseCost * mult;
+    }
 
     public static readonly IReadOnlyDictionary<SkillType, SkillInfo> SkillByType =
         Skills.ToDictionary(s => s.Type);

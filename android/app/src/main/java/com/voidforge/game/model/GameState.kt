@@ -309,7 +309,9 @@ data class GameSettings(
     val syncProfileId: String = "default",
     val syncKey: String = "",
     val autoSyncEnabled: Boolean = true,
-    val deviceId: String = ""
+    val deviceId: String = "",
+    val autoTrainSkills: Boolean = false,
+    val skillReserveCredits: Long = 1_000_000L // Credit buffer kept before auto-training pulls funds (0..9B)
 )
 
 data class CombatLogEntry(

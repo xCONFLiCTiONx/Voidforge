@@ -690,6 +690,29 @@ public sealed class GameEngine
             }
         }
 
+        // 1b. Auto-Train Skill Plan (pulls credits only when Credits >= SkillReserveCredits + cost)
+        if (s.Settings.AutoTrainSkills && s.ActiveTrainings.Count < s.MaxConcurrentSkillTrainings())
+        {
+            while (s.ActiveTrainings.Count < s.MaxConcurrentSkillTrainings())
+            {
+                var nextSkill = ResourceCatalog.Skills
+                    .Select(sk => (Skill: sk.Type, Lvl: s.SkillLevels.GetValueOrDefault(sk.Type, 0)))
+                    .Where(x => x.Lvl < 5 && !s.ActiveTrainings.Any(t => t.Skill == x.Skill))
+                    .OrderBy(x => x.Lvl)
+                    .FirstOrDefault();
+                if (nextSkill.Lvl >= 5 || s.ActiveTrainings.Any(t => t.Skill == nextSkill.Skill)) break;
+                int targetLvl = nextSkill.Lvl + 1;
+                long cost = ResourceCatalog.SkillTrainingCost(nextSkill.Skill, targetLvl);
+                long reserve = Math.Clamp(s.Settings.SkillReserveCredits, 0L, 9_000_000_000L);
+                if (s.Credits < reserve + cost) break;
+                s.Credits -= cost;
+                long durSec = ResourceCatalog.SkillTrainingDurationSec(nextSkill.Skill, nextSkill.Lvl);
+                s.ActiveTrainings.Add(new SkillTrainingState { Skill = nextSkill.Skill, TargetLevel = targetLvl, EndsAtMs = now + durSec * 1000L });
+                AppendLog($"Auto-Train started {ResourceCatalog.Skill(nextSkill.Skill).DisplayName} Lv.{targetLvl} (-{FormatCr(cost)}, kept {FormatCr(reserve)} reserve).", 0xFF38BDF8);
+                _dirty = true;
+            }
+        }
+
         // 3. Moon Extractors (Yields balanced to 25% base rate)
         float moonSkillMult = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.MoonHarvesting, 0) - 1) * 0.14f;
         foreach (var ext in s.MoonExtractors.Values)
@@ -3189,16 +3212,17 @@ public sealed class GameEngine
     private void TryRollRareJackpot(GameState s, bool isStash)
     {
         s.Wealth.TotalLootDrops++;
-        // 1 in 100 rare 10,000,000 Cr drop, gated until player has received at least 10 loot drops first
+        // 1 in 100 rare jackpot drop scaled by system security (Void-Sec = 10M, Border-Sec = 750K, Core-Sec = 150K)
         if (s.Wealth.TotalLootDrops >= 10 && _rng.Next(100) == 0)
         {
-            const long jackpot = 10_000_000L;
+            long jackpot = s.CurrentSystem.Security <= 0.0 ? 10_000_000L
+                : (s.CurrentSystem.Security <= 0.4 ? 750_000L : 150_000L);
             s.Credits += jackpot;
             s.Wealth.SessionEarnedCr += jackpot;
             if (isStash) s.Wealth.LifetimeStashCr += jackpot;
             else s.Wealth.LifetimeRattingCr += jackpot;
             AppendLog($"RARE JACKPOT DROP! Recovered {FormatCr(jackpot)} Encrypted Vault Key!", 0xFFFFD700);
-            ShowToast("RARE 10,000,000 CR JACKPOT DROP!");
+            ShowToast($"RARE {FormatCr(jackpot)} JACKPOT DROP!");
             _dirty = true;
         }
     }
@@ -5256,12 +5280,31 @@ public sealed class GameEngine
         }
     }
 
+    public void SetAutoTrainSkills(bool enabled)
+    {
+        lock (_lock)
+        {
+            State.Settings.AutoTrainSkills = enabled;
+            _dirty = true;
+            ShowToast(enabled ? "Auto-Train Skill Plan: ON" : "Auto-Train Skill Plan: OFF");
+        }
+    }
+
+    public void SetSkillReserveCredits(long reserve)
+    {
+        lock (_lock)
+        {
+            State.Settings.SkillReserveCredits = Math.Clamp(reserve, 0L, 9_000_000_000L);
+            _dirty = true;
+        }
+    }
+
     public void StartSkillTraining(SkillType skill)
     {
         lock (_lock)
         {
             var s = State;
-            int curLvl = s.SkillLevels.GetValueOrDefault(skill, 1);
+            int curLvl = s.SkillLevels.GetValueOrDefault(skill, 0);
             if (curLvl >= 5) { ShowToast("Skill already at max Level 5."); return; }
             if (s.ActiveTrainings.Any(t => t.Skill == skill)) return;
             if (s.ActiveTrainings.Count >= s.MaxConcurrentSkillTrainings())
@@ -5270,10 +5313,18 @@ public sealed class GameEngine
                 return;
             }
             var info = ResourceCatalog.Skill(skill);
-            long durSec = info.BaseTrainSeconds * curLvl * curLvl;
+            int targetLvl = curLvl + 1;
+            long cost = ResourceCatalog.SkillTrainingCost(skill, targetLvl);
+            if (s.Credits < cost)
+            {
+                ShowToast($"Need {FormatCr(cost)} to train {info.DisplayName} Lv.{targetLvl}.");
+                return;
+            }
+            s.Credits -= cost;
+            long durSec = ResourceCatalog.SkillTrainingDurationSec(skill, curLvl);
             long endsAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + durSec * 1000L;
-            s.ActiveTrainings.Add(new SkillTrainingState { Skill = skill, TargetLevel = curLvl + 1, EndsAtMs = endsAt });
-            AppendLog($"Training {info.DisplayName} Lv.{curLvl + 1} ({FormatDuration(durSec)}).", 0xFF38BDF8);
+            s.ActiveTrainings.Add(new SkillTrainingState { Skill = skill, TargetLevel = targetLvl, EndsAtMs = endsAt });
+            AppendLog($"Training {info.DisplayName} Lv.{targetLvl} (-{FormatCr(cost)}, {FormatDuration(durSec)}).", 0xFF38BDF8);
             _dirty = true;
         }
     }
@@ -5897,7 +5948,9 @@ public sealed class GameEngine
                         [LootItemType.FactionDatacore] = 1 + r.Next(2),
                         [LootItemType.CovertChip] = (sys.Security <= 0.2 || site.DifficultyTier >= 4) ? (1 + r.Next(2)) : 1
                     };
-                    long baseCacheCr = 420_000L + site.DifficultyTier * 140_000L;
+                    long baseCacheCr = sys.Security > 0.4
+                        ? 45_000L + site.DifficultyTier * 20_000L
+                        : (sys.Security > 0.0 ? 160_000L + site.DifficultyTier * 60_000L : 420_000L + site.DifficultyTier * 140_000L);
                     // Hide each vault in a different alcove/bay around and inside the megastructure so players hunt for them
                     float baseAng = i * (MathF.PI * 2f / 3f) + (float)(r.NextDouble() * 0.75 + 0.35);
                     float vaultDist = 9.2f + (float)(r.NextDouble() * 5.2);

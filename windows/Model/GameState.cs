@@ -418,6 +418,8 @@ public sealed class GameSettings
     public float AmbientMusicVolume { get; set; } = 0.12f; // Very low by default (12%)
     public bool SfxEnabled { get; set; } = true;
     public float SfxVolume { get; set; } = 0.18f; // Distant vacuum SFX volume (18% default)
+    public bool AutoTrainSkills { get; set; } = false;
+    public long SkillReserveCredits { get; set; } = 1_000_000L; // Credit buffer kept before auto-training pulls funds (0..9B)
     public int WindowLeft { get; set; } = 120;
     public int WindowTop { get; set; } = 80;
     public int WindowWidth { get; set; } = 1120;

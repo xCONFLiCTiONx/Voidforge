@@ -3935,29 +3935,48 @@ public sealed class GameHud
 
     private void DrawSkillsOverlay(GameState s, int width, int height, float scale)
     {
-        BeginCenteredModal($"NEURAL SKILL TRAINING ({s.ActiveTrainings.Count}/{s.MaxConcurrentSkillTrainings()} SLOTS)", width, height, 0.90f, 0.86f);
+        BeginCenteredModal($"NEURAL SKILL TRAINING ({s.ActiveTrainings.Count}/{s.MaxConcurrentSkillTrainings()} SLOTS)", width, height, 0.90f, 0.88f);
         if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
         ImGui.SameLine();
-        UiTextDisabled($"  |  Active Slots: {s.ActiveTrainings.Count}/{s.MaxConcurrentSkillTrainings()}  |  All 19 Neural Skills organized by discipline (hover any skill for full details)");
+        bool autoTrain = s.Settings.AutoTrainSkills;
+        if (ArcadeToggleButton(autoTrain ? "AUTO-TRAIN PLAN: ON##AutoTrain" : "AUTO-TRAIN PLAN: OFF##AutoTrain", autoTrain, new Vector4(0.13f, 0.80f, 0.45f, 1f), new Vector2(0f, 0f)))
+            _engine.SetAutoTrainSkills(!autoTrain);
+        ImGui.SameLine();
+        UiTextColored(new Vector4(0.98f, 0.72f, 0.25f, 1f), $"  Credit Reserve Buffer: {GameEngine.FormatCr(s.Settings.SkillReserveCredits)}");
+
+        // Reserve buffer presets (0 to 9B)
+        (string Lbl, long Val)[] reservePresets =
+        {
+            ("0", 0L), ("500K", 500_000L), ("1M", 1_000_000L), ("5M", 5_000_000L),
+            ("25M", 25_000_000L), ("100M", 100_000_000L), ("1B", 1_000_000_000L), ("9B", 9_000_000_000L)
+        };
+        UiTextDisabled("Reserve:");
+        foreach (var (lbl, val) in reservePresets)
+        {
+            ImGui.SameLine(0f, 5f * scale);
+            if (ArcadeToggleButton($"{lbl}##res_{lbl}", s.Settings.SkillReserveCredits == val, new Vector4(0.22f, 0.74f, 0.97f, 1f), new Vector2(0f, 22f * scale)))
+                _engine.SetSkillReserveCredits(val);
+        }
         ImGui.Separator();
 
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
+        // Progressive ordering: earliest needed starter skills at the top, endgame at the bottom
         var col0 = new[]
         {
-            SkillType.Mining, SkillType.MoonHarvesting, SkillType.OreCompression,
-            SkillType.Reprocessing, SkillType.StripMining, SkillType.Manufacturing
+            SkillType.Mining, SkillType.OreCompression, SkillType.Reprocessing,
+            SkillType.StripMining, SkillType.Manufacturing, SkillType.MoonHarvesting
         };
         var col1 = new[]
         {
             SkillType.FrigatePiloting, SkillType.IndustrialPiloting, SkillType.CruiserPiloting,
-            SkillType.BattleshipPiloting, SkillType.CapitalPiloting, SkillType.Sovereignty
+            SkillType.BattleshipPiloting, SkillType.Sovereignty, SkillType.CapitalPiloting
         };
         var col2 = new[]
         {
-            SkillType.Gunnery, SkillType.DroneOps, SkillType.ShieldOps,
-            SkillType.ArmorOps, SkillType.NeuralMultitasking, SkillType.Capacitor,
-            SkillType.Exploration
+            SkillType.Gunnery, SkillType.ShieldOps, SkillType.ArmorOps,
+            SkillType.Capacitor, SkillType.Exploration, SkillType.NeuralMultitasking,
+            SkillType.DroneOps
         };
 
         var columns = new (string Header, Vector4 Color, SkillType[] Skills)[]
@@ -4011,9 +4030,20 @@ public sealed class GameHud
                     }
                     else if (lvl < 5)
                     {
-                        long dur = sk.BaseTrainSeconds * lvl * lvl;
-                        if (OrangeSmallButton($"TRAIN Lv.{lvl + 1} ({GameEngine.FormatDuration(dur)})##{sk.Type}"))
-                            _engine.StartSkillTraining(sk.Type);
+                        long dur = ResourceCatalog.SkillTrainingDurationSec(sk.Type, lvl);
+                        long cost = ResourceCatalog.SkillTrainingCost(sk.Type, lvl + 1);
+                        bool canAfford = s.Credits >= cost;
+                        if (canAfford)
+                        {
+                            if (OrangeSmallButton($"TRAIN Lv.{lvl + 1} ({GameEngine.FormatCr(cost)} • {GameEngine.FormatDuration(dur)})##{sk.Type}"))
+                                _engine.StartSkillTraining(sk.Type);
+                        }
+                        else
+                        {
+                            ImGui.BeginDisabled();
+                            ImGui.SmallButton($"NEED {GameEngine.FormatCr(cost)} ({GameEngine.FormatDuration(dur)})##{sk.Type}");
+                            ImGui.EndDisabled();
+                        }
                         ImGui.SameLine();
                         UiTextDisabled(sk.BonusPerLevel);
                     }
