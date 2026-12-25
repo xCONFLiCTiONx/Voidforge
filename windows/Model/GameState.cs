@@ -419,6 +419,82 @@ public sealed class CombatLogEntry
     public uint ColorHex { get; set; } = 0xFFF4F4F5;
 }
 
+public sealed class NpcTradeOffer
+{
+    public string Id { get; set; } = "";
+    public string TraderName { get; set; } = "";
+    public string TraderRole { get; set; } = "";
+    public bool IsShip { get; set; }
+    public string ItemId { get; set; } = "";
+    public long BasePrice { get; set; }
+    public int DiscountPct { get; set; }
+    public int TradeInBonusPct { get; set; }
+    public int BarterAttemptsLeft { get; set; } = 3;
+    public bool BarterLocked { get; set; }
+    public bool Sold { get; set; }
+
+    public long FinalPrice => Math.Max(1L, (long)(BasePrice * (1.0 - Math.Clamp(DiscountPct, 0, 40) / 100.0)));
+}
+
+public sealed class ShipLeaseState
+{
+    public string ShipId { get; set; } = "";
+    public string LesseeName { get; set; } = "";
+    public long StartedAtMs { get; set; }
+    public long EndsAtMs { get; set; }
+    public long RatePerHourCr { get; set; }
+    public long AccruedCr { get; set; }
+    public long LastTickMs { get; set; }
+}
+
+public sealed record ForemanTierDef(
+    string Id,
+    string Title,
+    string Description,
+    long HireCostCr,
+    long UpkeepPerMinuteCr,
+    int UnitsPerMinute,
+    OreType DefaultOre
+);
+
+public static class ForemanCatalog
+{
+    public static readonly IReadOnlyList<ForemanTierDef> Tiers = new List<ForemanTierDef>
+    {
+        new("foreman_skiff", "Belt Foreman & Skiff Crew",
+            "Veteran belt foreman running 4 autonomous mining skiffs. Deposits ore directly into your station hangar.",
+            2_500_000L, 15_000L, 180, OreType.Veldite),
+        new("foreman_barge", "Deep-Core Foreman & Barge Wing",
+            "Heavy industrial foreman commanding a 6-barge strip-mining wing for mid-tier border ores.",
+            18_000_000L, 90_000L, 650, OreType.Jaspirite),
+        new("foreman_exhumer", "Abyssal Foreman & Exhumer Fleet",
+            "Elite Void-Sec mining foreman with armed escort drones and high-yield exhumer rigs.",
+            85_000_000L, 380_000L, 2_200, OreType.Bistorite),
+        new("foreman_capital", "Sovereign Chief Foreman & Capital Rig",
+            "Massive corporate extraction operation led by a Chief Foreman. Industrial-scale automated ore harvesting.",
+            350_000_000L, 1_400_000L, 7_500, OreType.Mercoxium),
+    };
+
+    public static readonly IReadOnlyDictionary<string, ForemanTierDef> ById =
+        Tiers.ToDictionary(t => t.Id);
+}
+
+public sealed class HiredForemanCrew
+{
+    public string Id { get; set; } = "";
+    public string TierId { get; set; } = "";
+    public string ForemanName { get; set; } = "";
+    public string CrewTitle { get; set; } = "";
+    public string SystemId { get; set; } = "helios_prime";
+    public OreType TargetOre { get; set; } = OreType.Veldite;
+    public bool Active { get; set; } = true;
+    public int UnitsPerMinute { get; set; } = 180;
+    public long UpkeepPerMinuteCr { get; set; } = 15_000L;
+    public long TotalUnitsMined { get; set; }
+    public long LastTickMs { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    public double PartialUnitCarry { get; set; }
+}
+
 public sealed class GameState
 {
     public GameplayMode GameplayMode { get; set; } = GameplayMode.Normal;
@@ -555,6 +631,14 @@ public sealed class GameState
     public List<AgentContract> Contracts { get; set; } = new();
     public int CompletedContractsCount { get; set; }
     public float AgentStanding { get; set; }
+
+    // Dock Trade, Ship Leasing & Mining Foremen
+    public List<NpcTradeOffer> DockTradeOffers { get; set; } = new();
+    public string DockTradeSystemId { get; set; } = "";
+    public long DockTradeLastRefreshMs { get; set; }
+    public string? SelectedTradeOfferId { get; set; }
+    public Dictionary<string, ShipLeaseState> LeasedShips { get; set; } = new();
+    public List<HiredForemanCrew> HiredForemen { get; set; } = new();
 
     // Offline / AFK Field Persistence
     public bool AfkMiningActive { get; set; }

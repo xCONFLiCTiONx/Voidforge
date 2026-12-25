@@ -308,6 +308,84 @@ data class CombatLogEntry(
     val colorHex: Long = 0xFFF4F4F5
 )
 
+data class NpcTradeOffer(
+    val id: String = "",
+    val traderName: String = "",
+    val traderRole: String = "",
+    val isShip: Boolean = false,
+    val itemId: String = "",
+    val basePrice: Long = 0L,
+    val discountPct: Int = 0,
+    val tradeInBonusPct: Int = 0,
+    val barterAttemptsLeft: Int = 3,
+    val barterLocked: Boolean = false,
+    val sold: Boolean = false
+) {
+    val finalPrice: Long
+        get() = maxOf(1L, (basePrice * (1.0 - discountPct.coerceIn(0, 40) / 100.0)).toLong())
+}
+
+data class ShipLeaseState(
+    val shipId: String = "",
+    val lesseeName: String = "",
+    val startedAtMs: Long = 0L,
+    val endsAtMs: Long = 0L,
+    val ratePerHourCr: Long = 0L,
+    val accruedCr: Long = 0L,
+    val lastTickMs: Long = 0L
+)
+
+data class ForemanTierDef(
+    val id: String,
+    val title: String,
+    val description: String,
+    val hireCostCr: Long,
+    val upkeepPerMinuteCr: Long,
+    val unitsPerMinute: Int,
+    val defaultOre: OreType
+)
+
+object ForemanCatalog {
+    val tiers: List<ForemanTierDef> = listOf(
+        ForemanTierDef(
+            "foreman_skiff", "Belt Foreman & Skiff Crew",
+            "Veteran belt foreman running 4 autonomous mining skiffs. Deposits ore directly into your station hangar.",
+            2_500_000L, 15_000L, 180, OreType.VELDITE
+        ),
+        ForemanTierDef(
+            "foreman_barge", "Deep-Core Foreman & Barge Wing",
+            "Heavy industrial foreman commanding a 6-barge strip-mining wing for mid-tier border ores.",
+            18_000_000L, 90_000L, 650, OreType.JASPIRITE
+        ),
+        ForemanTierDef(
+            "foreman_exhumer", "Abyssal Foreman & Exhumer Fleet",
+            "Elite Void-Sec mining foreman with armed escort drones and high-yield exhumer rigs.",
+            85_000_000L, 380_000L, 2_200, OreType.BISTORITE
+        ),
+        ForemanTierDef(
+            "foreman_capital", "Sovereign Chief Foreman & Capital Rig",
+            "Massive corporate extraction operation led by a Chief Foreman. Industrial-scale automated ore harvesting.",
+            350_000_000L, 1_400_000L, 7_500, OreType.MERCOXIUM
+        )
+    )
+    val byId: Map<String, ForemanTierDef> = tiers.associateBy { it.id }
+}
+
+data class HiredForemanCrew(
+    val id: String = "",
+    val tierId: String = "",
+    val foremanName: String = "",
+    val crewTitle: String = "",
+    val systemId: String = "helios_prime",
+    val targetOre: OreType = OreType.VELDITE,
+    val active: Boolean = true,
+    val unitsPerMinute: Int = 180,
+    val upkeepPerMinuteCr: Long = 15_000L,
+    val totalUnitsMined: Long = 0L,
+    val lastTickMs: Long = System.currentTimeMillis(),
+    val partialUnitCarry: Double = 0.0
+)
+
 enum class ActiveOverlay {
     NONE,
     STATION,
@@ -452,6 +530,12 @@ data class GameState(
     val wealth: WealthStats = WealthStats(),
     val settings: GameSettings = GameSettings(),
     val logs: List<CombatLogEntry> = emptyList(),
+    val dockTradeOffers: List<NpcTradeOffer> = emptyList(),
+    val dockTradeSystemId: String = "",
+    val dockTradeLastRefreshMs: Long = 0L,
+    val selectedTradeOfferId: String? = null,
+    val leasedShips: Map<String, ShipLeaseState> = emptyMap(),
+    val hiredForemen: List<HiredForemanCrew> = emptyList(),
     val activeOverlay: ActiveOverlay = ActiveOverlay.NONE,
     val hasWonGame: Boolean = false,
     val statusToast: String? = null,

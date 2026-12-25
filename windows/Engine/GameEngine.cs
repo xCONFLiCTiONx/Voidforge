@@ -25,6 +25,15 @@ public sealed class GameEngine
     private float _passiveTickTimer;
     private float _syncDebounceTimer;
     private int _npcProvocationLevel;
+    private readonly List<(long DeliverAtMs, Action<GameState> Action)> _pendingChatReplies = new();
+    private static readonly string[] QuickHagglePhrases =
+    {
+        "Can you cut me a deal on that?",
+        "How about a discount?",
+        "Too expensive — lower the price?",
+        "Let's barter, what's the best you can do?",
+        "Knock a bit off the price and we have a deal."
+    };
     private float _ambientGankTimer = 210f;
     private float _allyCleanupTimer;
     private float _npcMinerBeamTimer;
@@ -776,6 +785,9 @@ public sealed class GameEngine
 
         s.LastActiveAtMs = now;
 
+        // Tick ship leases & hired mining foreman crews (online + offline)
+        TickShipLeasesAndForemen(s, now);
+
         if (isResumeFromOffline && elapsedSec >= 30 &&
             (minedM3 > 0.1 || moonOreUnits > 0 || jobsCompleted > 0 || skillsDone.Count > 0 || sovTaxCr > 0 || retreated))
         {
@@ -870,6 +882,21 @@ public sealed class GameEngine
             if (s.CameraShakeIntensity > 0f) s.CameraShakeIntensity = Math.Max(0f, s.CameraShakeIntensity - dt * 2.8f);
 
             if (s.ShowLoginScreen) return;
+
+            // Deliver delayed NPC chat replies (~1.9s realistic response time)
+            if (_pendingChatReplies.Count > 0)
+            {
+                for (int i = 0; i < _pendingChatReplies.Count; )
+                {
+                    if (now >= _pendingChatReplies[i].DeliverAtMs)
+                    {
+                        var act = _pendingChatReplies[i].Action;
+                        _pendingChatReplies.RemoveAt(i);
+                        act(s);
+                    }
+                    else i++;
+                }
+            }
 
             // Passive timers (skills, manufacturing, moons, sov tax) every 1.0s
             _passiveTickTimer += dt;
@@ -3760,7 +3787,12 @@ public sealed class GameEngine
 
     private void UndockInternal(GameState s)
     {
-        if (s.FlightMode != FlightMode.Docked) return;
+        if (s.FlightMode != FlightMode.Docked)
+        {
+            if (s.ActiveOverlay == ActiveOverlay.Station)
+                s.ActiveOverlay = ActiveOverlay.None;
+            return;
+        }
 
         var stationSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station);
         if (stationSite != null && (s.CurrentSiteId != stationSite.Id || !s.Entities.Any(e => e.Type == EntityType.Station)))
@@ -4706,6 +4738,12 @@ public sealed class GameEngine
     private void SwitchShipInternal(GameState s, string shipId)
     {
         if (!s.OwnedShipIds.Contains(shipId) || !GameCatalog.ShipById.TryGetValue(shipId, out var ship)) return;
+        if (s.LeasedShips.ContainsKey(shipId))
+        {
+            ShowToast($"{ship.Name} is currently leased out. Recall it in Dock Trade > Leasing first.");
+            AppendLog($"Cannot board {ship.Name}: ship is currently on an active lease.", 0xFFFAAD3F);
+            return;
+        }
         if (shipId != "corvette_drifter" && shipId != "barge_frostbite")
         {
             int reqLvl = s.SkillLevels.GetValueOrDefault(ship.RequiredPilotingSkill, 0);
@@ -6875,6 +6913,18 @@ public sealed class GameEngine
         }
     }
 
+    public void SendQuickHaggleChat()
+    {
+        string phrase = QuickHagglePhrases[_rng.Next(QuickHagglePhrases.Length)];
+        SendChatMessage(phrase);
+    }
+
+    private void ScheduleChatReply(Action<GameState> action, int delayMs = 1900)
+    {
+        long deliverAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + delayMs;
+        _pendingChatReplies.Add((deliverAt, action));
+    }
+
     public void SendChatMessage(string rawText)
     {
         if (string.IsNullOrWhiteSpace(rawText)) return;
@@ -6883,81 +6933,709 @@ public sealed class GameEngine
 
         lock (_lock)
         {
-            var s = State;
             AppendLog($"[LOCAL] You: {text}", 0xFF38BDF8);
 
-            // 1. Check if player is seeking help
-            bool askingForHelp = HelpTokens.Any(tok => lower.Contains(tok));
-            if (askingForHelp)
+            ScheduleChatReply(s =>
             {
+                // 0. Docked Trade & Barter Chat
                 if (s.FlightMode == FlightMode.Docked)
                 {
-                    AppendLog("[LOCAL] Local Patrol: You're safe inside the Starport hangar, pilot.", 0xFF22C55E);
-                    return;
+                    if (TryHandleDockedTradeChat(s, text, lower))
+                        return;
                 }
-                bool hasHostiles = s.Entities.Any(e => e.Type == EntityType.PirateRat);
-                if (hasHostiles)
-                {
-                    AppendLog("[LOCAL] Cmdr. Vance (Defense Fleet): Copy that! Heavy defense wing warping to your grid now—hold on!", 0xFF22C55E);
-                    SpawnAlliedHelp(s);
-                }
-                else
-                {
-                    AppendLog("[LOCAL] Local Patrol: Scanners show your grid is clear, pilot. Call again if hostiles drop on you.", 0xFF22C55E);
-                }
-                return;
-            }
 
-            // 2. Check if player is cussing / pushing NPCs
-            bool isProvoking = ProfanityAndTauntTokens.Any(tok => lower.Contains(tok));
-            if (isProvoking)
-            {
-                if (_npcProvocationLevel == 0)
+                // 1. Check if player is seeking help
+                bool askingForHelp = HelpTokens.Any(tok => lower.Contains(tok));
+                if (askingForHelp)
                 {
-                    _npcProvocationLevel = 1;
-                    AppendLog("[LOCAL] Vex \"Reaper\" Kane: Shut the fuck up! Keep running your mouth and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444);
-                }
-                else
-                {
-                    _npcProvocationLevel = 0;
                     if (s.FlightMode == FlightMode.Docked)
                     {
-                        AppendLog("[LOCAL] Vex \"Reaper\" Kane: Talking shit from inside the station? Undock and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444);
+                        AppendLog("[LOCAL] Local Patrol: You're safe inside the Starport hangar, pilot.", 0xFF22C55E);
+                        return;
+                    }
+                    bool hasHostiles = s.Entities.Any(e => e.Type == EntityType.PirateRat);
+                    if (hasHostiles)
+                    {
+                        AppendLog("[LOCAL] Cmdr. Vance (Defense Fleet): Copy that! Heavy defense wing warping to your grid now—hold on!", 0xFF22C55E);
+                        SpawnAlliedHelp(s);
                     }
                     else
                     {
-                        AppendLog("[LOCAL] Vex \"Reaper\" Kane: That's it, motherfucker! Boys, bubble and warp-scram this bastard! I will fucking destroy your ship and sell the scraps!", 0xFFEF4444);
-                        SpawnGankSquad(s, s.ShipX, s.ShipY, s.ShipZ, targetEntityId: null);
-                        ShowToast("GANK SQUAD DROPPED ON YOU!");
+                        AppendLog("[LOCAL] Local Patrol: Scanners show your grid is clear, pilot. Call again if hostiles drop on you.", 0xFF22C55E);
+                    }
+                    return;
+                }
+
+                // 2. Check if player is cussing / pushing NPCs
+                bool isProvoking = ProfanityAndTauntTokens.Any(tok => lower.Contains(tok));
+                if (isProvoking)
+                {
+                    if (_npcProvocationLevel == 0)
+                    {
+                        _npcProvocationLevel = 1;
+                        AppendLog("[LOCAL] Vex \"Reaper\" Kane: Shut the fuck up! Keep running your mouth and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444);
+                    }
+                    else
+                    {
+                        _npcProvocationLevel = 0;
+                        if (s.FlightMode == FlightMode.Docked)
+                        {
+                            AppendLog("[LOCAL] Vex \"Reaper\" Kane: Talking shit from inside the station? Undock and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444);
+                        }
+                        else
+                        {
+                            AppendLog("[LOCAL] Vex \"Reaper\" Kane: That's it, motherfucker! Boys, bubble and warp-scram this bastard! I will fucking destroy your ship and sell the scraps!", 0xFFEF4444);
+                            SpawnGankSquad(s, s.ShipX, s.ShipY, s.ShipZ, targetEntityId: null);
+                            ShowToast("GANK SQUAD DROPPED ON YOU!");
+                        }
+                    }
+                    return;
+                }
+
+                // 3. Check if player is replying to a miner under attack
+                if (_minerUnderAttackRewardPending && (lower.Contains("omw") || lower.Contains("coming") || lower.Contains("on my way") || lower.Contains("got you") || lower.Contains("hold on")))
+                {
+                    var victim = s.Entities.FirstOrDefault(e => e.Type == EntityType.NpcMiner);
+                    string mName = victim?.Name ?? "Miner";
+                    AppendLog($"[LOCAL] {mName}: Hurry! They've got me bubbled and scrammed—watch out, they're heavily tanked!", 0xFFFAAD3F);
+                    return;
+                }
+
+                // 4. General local space chatter response from nearby NPC miner
+                var miner = s.Entities.FirstOrDefault(e => e.Type == EntityType.NpcMiner);
+                if (miner != null)
+                {
+                    string[] replies =
+                    {
+                        "o7 fly safe out there. Keep an eye on the outer rim for red gankers.",
+                        "Good ore out here today, just hoping Vex's gang doesn't drop on us.",
+                        "Copy that. Watch your overview—if red gankers show up, don't mess with them unless you're in a Battleship or Dreadnought!"
+                    };
+                    AppendLog($"[LOCAL] {miner.Name}: {replies[_rng.Next(replies.Length)]}", 0xFFA1A1AA);
+                }
+                else
+                {
+                    AppendLog("[LOCAL] Local Relay: Signal received. Watch your six out in the belts, pilot.", 0xFFA1A1AA);
+                }
+            }, 1900);
+        }
+    }
+
+    // ===================== DOCK TRADE, BARTER CHAT, SHIP LEASING & FOREMEN =====================
+
+    private static readonly string[] DockTraderNames =
+    {
+        "Maren \"Scrap\" Vex", "Kaelen Vos", "Sera \"Lowball\" Rook", "Dax Orlov",
+        "Juno Halcyon", "Tarkin Crowe", "Nyla Vance", "Bram Kestrel"
+    };
+
+    private static readonly string[] DockTraderRoles =
+    {
+        "Salvage Broker", "Arms & Fit Dealer", "Hull Liquidator", "Freeport Quartermaster", "Surplus Outfitter"
+    };
+
+    private static readonly string[] LesseeCorpNames =
+    {
+        "Aurelia Mining Co.", "Helios Freight Guild", "Rimward Prospectors",
+        "Vanguard Escort Wing", "Solis Ore Syndicate", "Deep-Core Contractors"
+    };
+
+    private static readonly string[] ForemanFirstNames =
+    {
+        "Foreman Briggs", "Foreman Talia", "Foreman Kowalski", "Foreman Rourke",
+        "Foreman Vega", "Foreman Lindqvist", "Foreman Okafor", "Foreman Reyes"
+    };
+
+    private static readonly string[] BarterChatTokens =
+    {
+        "barter", "haggle", "discount", "cheaper", "lower", "deal", "offer",
+        "negotiate", "price", "knock off", "cut me", "trade", "best you can do", "too much", "expensive"
+    };
+
+    public void EnsureDockTradeOffers(bool forceRefresh = false)
+    {
+        lock (_lock)
+        {
+            EnsureDockTradeOffersInternal(State, forceRefresh);
+        }
+    }
+
+    private void EnsureDockTradeOffersInternal(GameState s, bool forceRefresh)
+    {
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        bool expired = (now - s.DockTradeLastRefreshMs) > 15 * 60 * 1000L;
+        if (!forceRefresh && s.DockTradeOffers.Count > 0 && s.DockTradeSystemId == s.CurrentSystemId && !expired)
+            return;
+
+        s.DockTradeOffers.Clear();
+        s.DockTradeSystemId = s.CurrentSystemId;
+        s.DockTradeLastRefreshMs = now;
+
+        var shipPool = GameCatalog.Ships
+            .Where(sh => sh.Id != "corvette_drifter")
+            .OrderBy(_ => _rng.Next())
+            .Take(3)
+            .ToList();
+
+        var modPool = GameCatalog.Modules
+            .OrderBy(_ => _rng.Next())
+            .Take(4)
+            .ToList();
+
+        int idx = 0;
+        foreach (var sh in shipPool)
+        {
+            double variance = 0.94 + _rng.NextDouble() * 0.14;
+            long basePrice = Math.Max(10_000L, (long)(sh.Price * variance));
+            s.DockTradeOffers.Add(new NpcTradeOffer
+            {
+                Id = $"offer_ship_{idx++}_{_rng.Next(1000, 9999)}",
+                TraderName = DockTraderNames[_rng.Next(DockTraderNames.Length)],
+                TraderRole = DockTraderRoles[_rng.Next(DockTraderRoles.Length)],
+                IsShip = true,
+                ItemId = sh.Id,
+                BasePrice = basePrice,
+                DiscountPct = _rng.Next(0, 6),
+                TradeInBonusPct = 0,
+                BarterAttemptsLeft = 3,
+                BarterLocked = false,
+                Sold = false
+            });
+        }
+
+        foreach (var mod in modPool)
+        {
+            double variance = 0.92 + _rng.NextDouble() * 0.16;
+            long basePrice = Math.Max(1_000L, (long)(mod.Price * variance));
+            s.DockTradeOffers.Add(new NpcTradeOffer
+            {
+                Id = $"offer_mod_{idx++}_{_rng.Next(1000, 9999)}",
+                TraderName = DockTraderNames[_rng.Next(DockTraderNames.Length)],
+                TraderRole = DockTraderRoles[_rng.Next(DockTraderRoles.Length)],
+                IsShip = false,
+                ItemId = mod.Id,
+                BasePrice = basePrice,
+                DiscountPct = _rng.Next(0, 6),
+                TradeInBonusPct = 0,
+                BarterAttemptsLeft = 3,
+                BarterLocked = false,
+                Sold = false
+            });
+        }
+
+        s.SelectedTradeOfferId = s.DockTradeOffers.FirstOrDefault()?.Id;
+        _dirty = true;
+    }
+
+    public void SelectTradeOffer(string offerId)
+    {
+        lock (_lock)
+        {
+            State.SelectedTradeOfferId = offerId;
+        }
+    }
+
+    public long GetTradeInValue(bool isShip, string itemId, int bonusPct = 0)
+    {
+        long baseVal = isShip
+            ? (GameCatalog.ShipById.TryGetValue(itemId, out var sh) ? sh.Price : 0L)
+            : (GameCatalog.ModuleById.TryGetValue(itemId, out var mod) ? mod.Price : 0L);
+        double pct = Math.Clamp(0.75 + bonusPct / 100.0, 0.75, 0.92);
+        return (long)(baseVal * pct);
+    }
+
+    public void BarterWithTrader(string? offerId = null, string? customMessage = null)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.FlightMode != FlightMode.Docked)
+            {
+                ShowToast("Dock at a Starport to barter with NPC traders.");
+                return;
+            }
+            EnsureDockTradeOffersInternal(s, false);
+            var offer = ResolveTradeOffer(s, offerId);
+            if (offer == null)
+            {
+                ShowToast("No active trader offers available. Refresh the Trade Floor.");
+                return;
+            }
+            BarterWithTraderInternal(s, offer, customMessage);
+        }
+    }
+
+    private NpcTradeOffer? ResolveTradeOffer(GameState s, string? offerId)
+    {
+        if (!string.IsNullOrEmpty(offerId))
+        {
+            var exact = s.DockTradeOffers.FirstOrDefault(o => o.Id == offerId && !o.Sold);
+            if (exact != null) return exact;
+        }
+        if (!string.IsNullOrEmpty(s.SelectedTradeOfferId))
+        {
+            var sel = s.DockTradeOffers.FirstOrDefault(o => o.Id == s.SelectedTradeOfferId && !o.Sold);
+            if (sel != null) return sel;
+        }
+        return s.DockTradeOffers.FirstOrDefault(o => !o.Sold);
+    }
+
+    private string GetOfferItemName(NpcTradeOffer offer)
+    {
+        if (offer.IsShip)
+            return GameCatalog.ShipById.TryGetValue(offer.ItemId, out var sh) ? sh.Name : offer.ItemId;
+        return GameCatalog.ModuleById.TryGetValue(offer.ItemId, out var mod) ? mod.Name : offer.ItemId;
+    }
+
+    private void BarterWithTraderInternal(GameState s, NpcTradeOffer offer, string? chatText)
+    {
+        s.SelectedTradeOfferId = offer.Id;
+        string itemName = GetOfferItemName(offer);
+
+        if (offer.Sold)
+        {
+            AppendLog($"[DOCK TRADE] {offer.TraderName}: Already sold that {itemName}, pilot.", 0xFFA1A1AA);
+            return;
+        }
+        if (offer.BarterLocked || offer.BarterAttemptsLeft <= 0)
+        {
+            AppendLog($"[DOCK TRADE] {offer.TraderName}: Price on {itemName} is final at {FormatCr(offer.FinalPrice)} CR ({offer.DiscountPct}% off). Take it or leave it.", 0xFFFAAD3F);
+            ShowToast($"{offer.TraderName}: Price locked at {offer.DiscountPct}% off.");
+            return;
+        }
+
+        offer.BarterAttemptsLeft--;
+        double standingBonus = Math.Clamp(s.AgentStanding * 0.03, 0.0, 0.18);
+        bool polite = !string.IsNullOrEmpty(chatText) &&
+                      (chatText.Contains("please") || chatText.Contains("deal") || chatText.Contains("fair") || chatText.Contains("cash"));
+        double successChance = 0.72 + standingBonus + (polite ? 0.10 : 0.0);
+
+        if (_rng.NextDouble() <= successChance)
+        {
+            int addDisc = _rng.Next(6, 13);
+            int addTrade = _rng.Next(3, 6);
+            offer.DiscountPct = Math.Min(35, offer.DiscountPct + addDisc);
+            offer.TradeInBonusPct = Math.Min(15, offer.TradeInBonusPct + addTrade);
+            if (offer.DiscountPct >= 35) offer.BarterLocked = true;
+
+            string[] lines =
+            {
+                $"Alright, you drive a hard bargain. {offer.DiscountPct}% off on {itemName} — now {FormatCr(offer.FinalPrice)} CR.",
+                $"Fine, pilot. I'll shave it down to {FormatCr(offer.FinalPrice)} CR ({offer.DiscountPct}% off) and bump your trade-in value +{offer.TradeInBonusPct}%.",
+                $"Deal! For you, {itemName} drops to {FormatCr(offer.FinalPrice)} CR ({offer.DiscountPct}% off)."
+            };
+            AppendLog($"[DOCK TRADE] {offer.TraderName}: {lines[_rng.Next(lines.Length)]}", 0xFF22C55E);
+            ShowToast($"Barter success! {offer.DiscountPct}% OFF {itemName}");
+        }
+        else
+        {
+            if (offer.BarterAttemptsLeft <= 0) offer.BarterLocked = true;
+            AppendLog($"[DOCK TRADE] {offer.TraderName}: Too low! I've got dock fees to pay. {itemName} stays at {FormatCr(offer.FinalPrice)} CR ({offer.BarterAttemptsLeft} tries left).", 0xFFFAAD3F);
+            ShowToast($"Barter rejected ({offer.BarterAttemptsLeft} tries left)");
+        }
+        _dirty = true;
+    }
+
+    private bool TryHandleDockedTradeChat(GameState s, string text, string lower)
+    {
+        EnsureDockTradeOffersInternal(s, false);
+
+        if (lower.StartsWith("buy ") || lower.Contains("i'll take") || lower.Contains("ill take") || lower == "buy")
+        {
+            NpcTradeOffer? match = null;
+            foreach (var o in s.DockTradeOffers.Where(x => !x.Sold))
+            {
+                string nm = GetOfferItemName(o).ToLowerInvariant();
+                if (lower.Contains(nm) || lower.Contains(o.TraderName.Split(' ')[0].ToLowerInvariant()))
+                {
+                    match = o;
+                    break;
+                }
+            }
+            match ??= ResolveTradeOffer(s, null);
+            if (match != null)
+            {
+                BuyOrTradeNpcOfferInternal(s, match.Id, null, null);
+                return true;
+            }
+        }
+
+        bool isBarter = BarterChatTokens.Any(tok => lower.Contains(tok));
+        if (!isBarter) return false;
+
+        NpcTradeOffer? target = null;
+        foreach (var o in s.DockTradeOffers.Where(x => !x.Sold))
+        {
+            string nm = GetOfferItemName(o).ToLowerInvariant();
+            string traderFirst = o.TraderName.Split(' ')[0].ToLowerInvariant();
+            if (lower.Contains(nm) || lower.Contains(traderFirst))
+            {
+                target = o;
+                break;
+            }
+        }
+        target ??= ResolveTradeOffer(s, null);
+        if (target == null)
+        {
+            AppendLog("[DOCK TRADE] Dock Broker: Floor is sold out right now. Hit REFRESH FLOOR in the Trade tab for new arrivals.", 0xFFA1A1AA);
+            return true;
+        }
+
+        BarterWithTraderInternal(s, target, lower);
+        return true;
+    }
+
+    public void BuyOrTradeNpcOffer(string offerId, string? tradeInShipId = null, string? tradeInModuleId = null)
+    {
+        lock (_lock)
+        {
+            BuyOrTradeNpcOfferInternal(State, offerId, tradeInShipId, tradeInModuleId);
+        }
+    }
+
+    private void BuyOrTradeNpcOfferInternal(GameState s, string offerId, string? tradeInShipId, string? tradeInModuleId)
+    {
+        if (s.FlightMode != FlightMode.Docked)
+        {
+            ShowToast("You must be docked to trade with NPCs.");
+            return;
+        }
+
+        var offer = s.DockTradeOffers.FirstOrDefault(o => o.Id == offerId);
+        if (offer == null || offer.Sold)
+        {
+            ShowToast("This trade offer is no longer available.");
+            return;
+        }
+
+        if (offer.IsShip && s.OwnedShipIds.Contains(offer.ItemId))
+        {
+            ShowToast("You already own this ship hull.");
+            return;
+        }
+
+        long tradeInCredit = 0L;
+        string tradeInDesc = "";
+
+        if (!string.IsNullOrEmpty(tradeInShipId))
+        {
+            if (tradeInShipId == s.ActiveShipId)
+            {
+                ShowToast("Cannot trade in your active ship. Board another ship first.");
+                return;
+            }
+            if (tradeInShipId == "corvette_drifter" && s.OwnedShipIds.Count <= 1)
+            {
+                ShowToast("Cannot trade in your last starter ship.");
+                return;
+            }
+            if (s.LeasedShips.ContainsKey(tradeInShipId))
+            {
+                ShowToast("Cannot trade in a ship that is currently leased out.");
+                return;
+            }
+            if (!s.OwnedShipIds.Contains(tradeInShipId) || !GameCatalog.ShipById.TryGetValue(tradeInShipId, out var tiShip))
+            {
+                ShowToast("Selected trade-in ship is not owned.");
+                return;
+            }
+            tradeInCredit = GetTradeInValue(true, tradeInShipId, offer.TradeInBonusPct);
+            tradeInDesc = tiShip.Name;
+        }
+        else if (!string.IsNullOrEmpty(tradeInModuleId))
+        {
+            if (!s.OwnedModuleIds.Contains(tradeInModuleId) || !GameCatalog.ModuleById.TryGetValue(tradeInModuleId, out var tiMod))
+            {
+                ShowToast("Selected trade-in module is not in your vault.");
+                return;
+            }
+            tradeInCredit = GetTradeInValue(false, tradeInModuleId, offer.TradeInBonusPct);
+            tradeInDesc = tiMod.Name;
+        }
+
+        long netCost = offer.FinalPrice - tradeInCredit;
+        if (netCost > 0 && s.Credits < netCost)
+        {
+            ShowToast($"Need {FormatCr(netCost)} CR (have {FormatCr(s.Credits)} CR). Try bartering in chat!");
+            AppendLog($"[DOCK TRADE] {offer.TraderName}: You're short {FormatCr(netCost - s.Credits)} CR. Try haggling or trading in gear!", 0xFFEF4444);
+            return;
+        }
+
+        s.Credits -= netCost;
+
+        if (!string.IsNullOrEmpty(tradeInShipId))
+        {
+            s.OwnedShipIds.Remove(tradeInShipId);
+            s.InsuredShipIds.Remove(tradeInShipId);
+            s.ShipFittings.Remove(tradeInShipId);
+        }
+        else if (!string.IsNullOrEmpty(tradeInModuleId))
+        {
+            s.OwnedModuleIds.Remove(tradeInModuleId);
+        }
+
+        string itemName = GetOfferItemName(offer);
+        if (offer.IsShip && GameCatalog.ShipById.TryGetValue(offer.ItemId, out var newShip))
+        {
+            s.OwnedShipIds.Add(newShip.Id);
+            if (!s.ShipFittings.ContainsKey(newShip.Id))
+                s.ShipFittings[newShip.Id] = newShip.DefaultModules.ToList();
+        }
+        else if (!offer.IsShip)
+        {
+            s.OwnedModuleIds.Add(offer.ItemId);
+        }
+
+        offer.Sold = true;
+        string tradeNote = string.IsNullOrEmpty(tradeInDesc)
+            ? $"for {FormatCr(offer.FinalPrice)} CR"
+            : $"trading {tradeInDesc} ({(netCost >= 0 ? $"paid {FormatCr(netCost)}" : $"received +{FormatCr(-netCost)}")} CR)";
+        AppendLog($"[DOCK TRADE] Acquired {itemName} from {offer.TraderName} {tradeNote} ({offer.DiscountPct}% off).", 0xFF22C55E);
+        ShowToast($"Traded for {itemName}!");
+        _dirty = true;
+    }
+
+    public long GetShipLeaseHourlyRate(GameState s, string shipId)
+    {
+        if (!GameCatalog.ShipById.TryGetValue(shipId, out var sh)) return 0L;
+        return Math.Max(2_500L, (long)(sh.Price * 0.035 * s.IncomeMultiplier));
+    }
+
+    public void LeaseShip(string shipId, int durationMinutes)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!s.OwnedShipIds.Contains(shipId) || !GameCatalog.ShipById.TryGetValue(shipId, out var sh))
+            {
+                ShowToast("Ship not owned.");
+                return;
+            }
+            if (shipId == s.ActiveShipId)
+            {
+                ShowToast("Board another ship before leasing your active ship.");
+                return;
+            }
+            if (s.LeasedShips.ContainsKey(shipId))
+            {
+                ShowToast($"{sh.Name} is already leased out.");
+                return;
+            }
+
+            durationMinutes = Math.Clamp(durationMinutes, 10, 120);
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            long rate = GetShipLeaseHourlyRate(s, shipId);
+            string lessee = LesseeCorpNames[_rng.Next(LesseeCorpNames.Length)];
+
+            s.LeasedShips[shipId] = new ShipLeaseState
+            {
+                ShipId = shipId,
+                LesseeName = lessee,
+                StartedAtMs = now,
+                EndsAtMs = now + durationMinutes * 60_000L,
+                RatePerHourCr = rate,
+                AccruedCr = 0L,
+                LastTickMs = now
+            };
+
+            AppendLog($"[LEASE] Leased {sh.Name} to {lessee} for {durationMinutes}m at {FormatCr(rate)} CR/hr.", 0xFF38BDF8);
+            ShowToast($"Leased {sh.Name} ({FormatCr(rate)} CR/hr)");
+            _dirty = true;
+        }
+    }
+
+    public void RecallLeasedShip(string shipId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!s.LeasedShips.TryGetValue(shipId, out var lease)) return;
+            long payout = lease.AccruedCr;
+            if (payout > 0)
+            {
+                s.Credits += payout;
+                s.Wealth.LifetimeIndustryCr += payout;
+                s.Wealth.SessionEarnedCr += payout;
+            }
+            s.LeasedShips.Remove(shipId);
+            string name = GameCatalog.ShipById.TryGetValue(shipId, out var sh) ? sh.Name : shipId;
+            AppendLog($"[LEASE] Recalled {name} from {lease.LesseeName}. Collected {FormatCr(payout)} CR.", 0xFF22C55E);
+            ShowToast($"Recalled {name} (+{FormatCr(payout)} CR)");
+            _dirty = true;
+        }
+    }
+
+    public void CollectAllLeasePayouts()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            long total = 0L;
+            foreach (var lease in s.LeasedShips.Values)
+            {
+                total += lease.AccruedCr;
+                lease.AccruedCr = 0L;
+            }
+            if (total <= 0)
+            {
+                ShowToast("No lease payouts ready to collect yet.");
+                return;
+            }
+            s.Credits += total;
+            s.Wealth.LifetimeIndustryCr += total;
+            s.Wealth.SessionEarnedCr += total;
+            AppendLog($"[LEASE] Collected {FormatCr(total)} CR in ship lease payouts.", 0xFF22C55E);
+            ShowToast($"Collected +{FormatCr(total)} CR from leases!");
+            _dirty = true;
+        }
+    }
+
+    public void HireForemanCrew(string tierId, OreType? targetOre = null)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!ForemanCatalog.ById.TryGetValue(tierId, out var tier)) return;
+            long cost = (long)(tier.HireCostCr * s.ReplacementCostMultiplier);
+            if (s.Credits < cost)
+            {
+                ShowToast($"Need {FormatCr(cost)} CR to hire {tier.Title}.");
+                return;
+            }
+
+            s.Credits -= cost;
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var crew = new HiredForemanCrew
+            {
+                Id = $"foreman_{now}_{_rng.Next(100, 999)}",
+                TierId = tier.Id,
+                ForemanName = ForemanFirstNames[_rng.Next(ForemanFirstNames.Length)],
+                CrewTitle = tier.Title,
+                SystemId = s.CurrentSystemId,
+                TargetOre = targetOre ?? tier.DefaultOre,
+                Active = true,
+                UnitsPerMinute = tier.UnitsPerMinute,
+                UpkeepPerMinuteCr = tier.UpkeepPerMinuteCr,
+                TotalUnitsMined = 0,
+                LastTickMs = now
+            };
+            s.HiredForemen.Add(crew);
+            AppendLog($"[FOREMAN] Hired {crew.ForemanName} ({crew.CrewTitle}) for {FormatCr(cost)} CR! Mining {ResourceCatalog.Ore(crew.TargetOre).DisplayName} into your hangar.", 0xFF22C55E);
+            ShowToast($"Hired {crew.ForemanName}!");
+            _dirty = true;
+        }
+    }
+
+    public void ToggleForemanCrew(string crewId)
+    {
+        lock (_lock)
+        {
+            var crew = State.HiredForemen.FirstOrDefault(c => c.Id == crewId);
+            if (crew == null) return;
+            crew.Active = !crew.Active;
+            crew.LastTickMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            ShowToast(crew.Active ? $"{crew.ForemanName} resumed mining." : $"{crew.ForemanName} paused.");
+            _dirty = true;
+        }
+    }
+
+    public void SetForemanTargetOre(string crewId, OreType ore)
+    {
+        lock (_lock)
+        {
+            var crew = State.HiredForemen.FirstOrDefault(c => c.Id == crewId);
+            if (crew == null) return;
+            crew.TargetOre = ore;
+            ShowToast($"{crew.ForemanName} now mining {ResourceCatalog.Ore(ore).DisplayName}.");
+            _dirty = true;
+        }
+    }
+
+    public void DismissForemanCrew(string crewId)
+    {
+        lock (_lock)
+        {
+            var crew = State.HiredForemen.FirstOrDefault(c => c.Id == crewId);
+            if (crew == null) return;
+            State.HiredForemen.Remove(crew);
+            AppendLog($"[FOREMAN] Dismissed {crew.ForemanName} ({crew.CrewTitle}).", 0xFFFAAD3F);
+            ShowToast($"Dismissed {crew.ForemanName}.");
+            _dirty = true;
+        }
+    }
+
+    private void TickShipLeasesAndForemen(GameState s, long now)
+    {
+        if (s.LeasedShips.Count > 0)
+        {
+            var completedIds = new List<string>();
+            foreach (var kv in s.LeasedShips)
+            {
+                var lease = kv.Value;
+                long effectiveNow = Math.Min(now, lease.EndsAtMs);
+                long deltaMs = Math.Max(0L, effectiveNow - lease.LastTickMs);
+                if (deltaMs >= 1000L)
+                {
+                    long earned = (long)(lease.RatePerHourCr * (deltaMs / 3_600_000.0));
+                    if (earned > 0)
+                    {
+                        lease.AccruedCr += earned;
+                        lease.LastTickMs = effectiveNow;
+                        _dirty = true;
                     }
                 }
-                return;
+                if (now >= lease.EndsAtMs)
+                    completedIds.Add(kv.Key);
             }
 
-            // 3. Check if player is replying to a miner under attack
-            if (_minerUnderAttackRewardPending && (lower.Contains("omw") || lower.Contains("coming") || lower.Contains("on my way") || lower.Contains("got you") || lower.Contains("hold on")))
+            foreach (var shipId in completedIds)
             {
-                var victim = s.Entities.FirstOrDefault(e => e.Type == EntityType.NpcMiner);
-                string mName = victim?.Name ?? "Miner";
-                AppendLog($"[LOCAL] {mName}: Hurry! They've got me bubbled and scrammed—watch out, they're heavily tanked!", 0xFFFAAD3F);
-                return;
-            }
-
-            // 4. General local space chatter response from nearby NPC miner
-            var miner = s.Entities.FirstOrDefault(e => e.Type == EntityType.NpcMiner);
-            if (miner != null)
-            {
-                string[] replies =
+                var lease = s.LeasedShips[shipId];
+                if (lease.AccruedCr > 0)
                 {
-                    "o7 fly safe out there. Keep an eye on the outer rim for red gankers.",
-                    "Good ore out here today, just hoping Vex's gang doesn't drop on us.",
-                    "Copy that. Watch your overview—if red gankers show up, don't mess with them unless you're in a Battleship or Dreadnought!"
-                };
-                AppendLog($"[LOCAL] {miner.Name}: {replies[_rng.Next(replies.Length)]}", 0xFFA1A1AA);
+                    s.Credits += lease.AccruedCr;
+                    s.Wealth.LifetimeIndustryCr += lease.AccruedCr;
+                    s.Wealth.SessionEarnedCr += lease.AccruedCr;
+                }
+                string name = GameCatalog.ShipById.TryGetValue(shipId, out var sh) ? sh.Name : shipId;
+                AppendLog($"[LEASE] Lease completed for {name} ({lease.LesseeName}). Auto-credited {FormatCr(lease.AccruedCr)} CR.", 0xFF22C55E);
+                s.LeasedShips.Remove(shipId);
+                _dirty = true;
             }
-            else
+        }
+
+        foreach (var crew in s.HiredForemen)
+        {
+            if (!crew.Active)
             {
-                AppendLog("[LOCAL] Local Relay: Signal received. Watch your six out in the belts, pilot.", 0xFFA1A1AA);
+                crew.LastTickMs = now;
+                continue;
+            }
+            long deltaMs = Math.Max(0L, now - crew.LastTickMs);
+            if (deltaMs < 1000L) continue;
+
+            double elapsedMin = Math.Min(deltaMs / 60_000.0, 480.0);
+            long upkeepDue = (long)(crew.UpkeepPerMinuteCr * elapsedMin);
+            if (upkeepDue > 0 && s.Credits < upkeepDue)
+            {
+                crew.Active = false;
+                crew.LastTickMs = now;
+                AppendLog($"[FOREMAN] {crew.ForemanName} paused: insufficient credits for crew upkeep ({FormatCr(crew.UpkeepPerMinuteCr)} CR/min).", 0xFFEF4444);
+                _dirty = true;
+                continue;
+            }
+
+            if (upkeepDue > 0) s.Credits -= upkeepDue;
+            double minedExact = crew.UnitsPerMinute * elapsedMin * s.IncomeMultiplier + crew.PartialUnitCarry;
+            int wholeUnits = (int)Math.Floor(minedExact);
+            crew.PartialUnitCarry = minedExact - wholeUnits;
+            crew.LastTickMs = now;
+
+            if (wholeUnits > 0)
+            {
+                s.HangarOres[crew.TargetOre] = s.HangarOres.GetValueOrDefault(crew.TargetOre) + wholeUnits;
+                crew.TotalUnitsMined += wholeUnits;
+                _dirty = true;
             }
         }
     }

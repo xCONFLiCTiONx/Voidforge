@@ -45,6 +45,10 @@ public sealed class GameHud
     private string? _inspectedModuleId;
     private int _inspectedModuleSlotIndex = -1;
     private string _chatInput = "";
+    private int _tradeSubTab;
+    private string _tradeBarterInput = "";
+    private string? _tradeInShipId;
+    private string? _tradeInModuleId;
     private int _frostbiteTexId;
     private int _frostbiteTexW;
     private int _frostbiteTexH;
@@ -1683,9 +1687,16 @@ public sealed class GameHud
         ImGui.EndChild();
 
         ImGui.Separator();
+        float quickW = 94f * scale;
         float sendW = 58f * scale;
-        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - sendW - 6f * scale);
+        ImGui.SetNextItemWidth(MathF.Max(80f * scale, ImGui.GetContentRegionAvail().X - sendW - quickW - 18f * scale));
         bool enterPressed = ImGui.InputTextWithHint("##LocalChatInput", "Type in Local Chat (ask for help, talk to pilots)...", ref _chatInput, 180, ImGuiInputTextFlags.EnterReturnsTrue);
+        ImGui.SameLine(0f, 6f * scale);
+        if (ImGui.SmallButton("o7##chato7"))
+            _engine.SendChatMessage("o7");
+        ImGui.SameLine(0f, 4f * scale);
+        if (ImGui.SmallButton("Help!##chathelp"))
+            _engine.SendChatMessage("Help!");
         ImGui.SameLine(0f, 6f * scale);
         bool sendClicked = OrangeSmallButton("SEND##chat");
         if ((enterPressed || sendClicked) && !string.IsNullOrWhiteSpace(_chatInput))
@@ -1837,8 +1848,11 @@ public sealed class GameHud
             case 3:
                 DrawArcadeIndustryTab(s, scale);
                 break;
-            default:
+            case 4:
                 DrawArcadeContractsTab(s, scale);
+                break;
+            default:
+                DrawDockTradeTab(s, scale);
                 break;
         }
 
@@ -1879,6 +1893,7 @@ public sealed class GameHud
             (2, "SHIPYARD", $"{s.OwnedShipIds.Count}/{GameCatalog.Ships.Count}", new Vector4(0.98f, 0.68f, 0.25f, 1f)),
             (3, "INDUSTRY", doneJobs > 0 ? $"{doneJobs} READY" : "", new Vector4(0.20f, 0.88f, 0.48f, 1f)),
             (4, "CONTRACTS", readyContracts > 0 ? $"{readyContracts} CLAIM" : "", new Vector4(0.76f, 0.52f, 1.0f, 1f)),
+            (5, "TRADE", s.LeasedShips.Count > 0 || s.HiredForemen.Count > 0 ? $"{s.LeasedShips.Count}L/{s.HiredForemen.Count}F" : "BARTER", new Vector4(0.98f, 0.78f, 0.20f, 1f)),
         };
 
         float gap = 8f * scale;
@@ -1968,13 +1983,355 @@ public sealed class GameHud
                 dl.AddCircle(c, r * 0.72f, col, 12, th);
                 dl.AddCircleFilled(c, r * 0.28f, col, 8);
                 break;
-            default: // Contracts (diamond mission badge)
+            case 4: // Contracts (diamond mission badge)
                 dl.AddQuad(
                     new Vector2(c.X, c.Y - r),
                     new Vector2(c.X + r * 0.8f, c.Y),
                     new Vector2(c.X, c.Y + r),
                     new Vector2(c.X - r * 0.8f, c.Y), col, th);
                 break;
+            default: // Trade (dual swap arrows)
+                dl.AddLine(new Vector2(c.X - r * 0.8f, c.Y - r * 0.35f), new Vector2(c.X + r * 0.8f, c.Y - r * 0.35f), col, th);
+                dl.AddLine(new Vector2(c.X + r * 0.45f, c.Y - r * 0.75f), new Vector2(c.X + r * 0.8f, c.Y - r * 0.35f), col, th);
+                dl.AddLine(new Vector2(c.X + r * 0.8f, c.Y + r * 0.35f), new Vector2(c.X - r * 0.8f, c.Y + r * 0.35f), col, th);
+                dl.AddLine(new Vector2(c.X - r * 0.45f, c.Y + r * 0.75f), new Vector2(c.X - r * 0.8f, c.Y + r * 0.35f), col, th);
+                break;
+        }
+    }
+
+    private void DrawDockTradeTab(GameState s, float scale)
+    {
+        _engine.EnsureDockTradeOffers(false);
+
+        // Sub-tab selector: NPC TRADE & BARTER | SHIP LEASING | MINING FOREMEN
+        string[] subLabels =
+        {
+            "NPC TRADE & BARTER",
+            $"SHIP LEASING ({s.LeasedShips.Count})",
+            $"MINING FOREMEN ({s.HiredForemen.Count})"
+        };
+        for (int i = 0; i < subLabels.Length; i++)
+        {
+            if (i > 0) ImGui.SameLine();
+            bool sel = _tradeSubTab == i;
+            if (sel)
+            {
+                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.95f, 0.50f, 0.13f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.05f, 0.05f, 0.07f, 1f));
+            }
+            if (ImGui.Button($"{subLabels[i]}##trsub_{i}"))
+                _tradeSubTab = i;
+            if (sel) ImGui.PopStyleColor(2);
+        }
+
+        ImGui.Separator();
+        ImGui.Spacing();
+
+        if (_tradeSubTab == 0)
+            DrawNpcTradeAndBarterSubTab(s, scale);
+        else if (_tradeSubTab == 1)
+            DrawShipLeasingSubTab(s, scale);
+        else
+            DrawMiningForemenSubTab(s, scale);
+    }
+
+    private void DrawNpcTradeAndBarterSubTab(GameState s, float scale)
+    {
+        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "DOCKED NPC TRADERS — BUY, TRADE-IN OR BARTER IN CHAT FOR DISCOUNTS");
+        ImGui.SameLine();
+        if (ImGui.SmallButton("REFRESH FLOOR##trref"))
+            _engine.EnsureDockTradeOffers(true);
+
+        float availW = ImGui.GetContentRegionAvail().X;
+        float leftW = availW * 0.60f;
+        float rightW = availW - leftW - 10f * scale;
+        float panelH = MathF.Max(260f * scale, ImGui.GetContentRegionAvail().Y - 6f * scale);
+
+        // LEFT: NPC Offers list
+        ImGui.BeginChild("##TradeOffersList", new Vector2(leftW, panelH), ImGuiChildFlags.Borders);
+        foreach (var offer in s.DockTradeOffers)
+        {
+            string itemName = offer.IsShip
+                ? (GameCatalog.ShipById.TryGetValue(offer.ItemId, out var sh) ? sh.Name : offer.ItemId)
+                : (GameCatalog.ModuleById.TryGetValue(offer.ItemId, out var mod) ? mod.Name : offer.ItemId);
+            string tag = offer.IsShip ? "[SHIP]" : "[MOD]";
+            bool selected = s.SelectedTradeOfferId == offer.Id;
+
+            if (selected)
+                ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(0.18f, 0.12f, 0.08f, 0.92f));
+            else
+                ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(0.10f, 0.11f, 0.14f, 0.90f));
+
+            ImGui.BeginChild($"##OfferCard_{offer.Id}", new Vector2(0, 74f * scale), ImGuiChildFlags.Borders);
+            UiTextColored(offer.IsShip ? new Vector4(0.98f, 0.68f, 0.25f, 1f) : new Vector4(0.22f, 0.74f, 0.97f, 1f),
+                $"{tag} {itemName}");
+            ImGui.SameLine();
+            UiTextDisabled($"  — {offer.TraderName} ({offer.TraderRole})");
+
+            if (offer.Sold)
+            {
+                UiTextDisabled("SOLD");
+            }
+            else
+            {
+                UiTextColored(new Vector4(0.20f, 0.92f, 0.50f, 1f), $"{GameEngine.FormatCr(offer.FinalPrice)} CR");
+                if (offer.DiscountPct > 0)
+                {
+                    ImGui.SameLine();
+                    UiTextColored(new Vector4(0.98f, 0.78f, 0.20f, 1f), $"  (-{offer.DiscountPct}% BARTERED)");
+                }
+                if (offer.TradeInBonusPct > 0)
+                {
+                    ImGui.SameLine();
+                    UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"  (+{offer.TradeInBonusPct}% Trade-In)");
+                }
+
+                if (ImGui.SmallButton($"SELECT##sel_{offer.Id}"))
+                    _engine.SelectTradeOffer(offer.Id);
+                ImGui.SameLine();
+                if (!offer.BarterLocked && offer.BarterAttemptsLeft > 0)
+                {
+                    if (OrangeSmallButton($"BARTER ({offer.BarterAttemptsLeft})##bar_{offer.Id}"))
+                        _engine.BarterWithTrader(offer.Id);
+                    ImGui.SameLine();
+                }
+                if (ImGui.SmallButton($"BUY CASH##buy_{offer.Id}"))
+                    _engine.BuyOrTradeNpcOffer(offer.Id, null, null);
+            }
+
+            ImGui.EndChild();
+            ImGui.PopStyleColor();
+        }
+        ImGui.EndChild();
+
+        ImGui.SameLine();
+
+        // RIGHT: Trade-In & Docked Barter Chat
+        ImGui.BeginChild("##TradeDetailAndChat", new Vector2(rightW, panelH), ImGuiChildFlags.Borders);
+        var activeOffer = s.DockTradeOffers.FirstOrDefault(o => o.Id == s.SelectedTradeOfferId && !o.Sold)
+                          ?? s.DockTradeOffers.FirstOrDefault(o => !o.Sold);
+
+        if (activeOffer != null)
+        {
+            string itemName = activeOffer.IsShip
+                ? (GameCatalog.ShipById.TryGetValue(activeOffer.ItemId, out var sh) ? sh.Name : activeOffer.ItemId)
+                : (GameCatalog.ModuleById.TryGetValue(activeOffer.ItemId, out var mod) ? mod.Name : activeOffer.ItemId);
+
+            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"DEAL WITH {activeOffer.TraderName.ToUpperInvariant()}");
+            ImGui.TextUnformatted($"Item: {itemName}");
+            UiTextColored(new Vector4(0.20f, 0.92f, 0.50f, 1f),
+                $"Price: {GameEngine.FormatCr(activeOffer.FinalPrice)} CR ({activeOffer.DiscountPct}% off)");
+
+            ImGui.Spacing();
+            UiTextDisabled("OPTIONAL TRADE-IN (Ship or Vault Module):");
+
+            // Trade-in ship selector
+            var eligibleShips = s.OwnedShipIds
+                .Where(id => id != s.ActiveShipId && !s.LeasedShips.ContainsKey(id) && !(id == "corvette_drifter" && s.OwnedShipIds.Count <= 1))
+                .ToList();
+            if (_tradeInShipId != null && !eligibleShips.Contains(_tradeInShipId)) _tradeInShipId = null;
+
+            string shipPreview = _tradeInShipId != null && GameCatalog.ShipById.TryGetValue(_tradeInShipId, out var ts)
+                ? $"{ts.Name} (+{GameEngine.FormatCr(_engine.GetTradeInValue(true, _tradeInShipId, activeOffer.TradeInBonusPct))} CR)"
+                : "None (No ship trade-in)";
+            ImGui.SetNextItemWidth(-1);
+            if (ImGui.BeginCombo("##TradeInShip", shipPreview))
+            {
+                if (ImGui.Selectable("None (No ship trade-in)", _tradeInShipId == null)) _tradeInShipId = null;
+                foreach (var sid in eligibleShips)
+                {
+                    var shDef = GameCatalog.ShipById[sid];
+                    long val = _engine.GetTradeInValue(true, sid, activeOffer.TradeInBonusPct);
+                    if (ImGui.Selectable($"{shDef.Name} (+{GameEngine.FormatCr(val)} CR)##tis_{sid}", _tradeInShipId == sid))
+                    {
+                        _tradeInShipId = sid;
+                        _tradeInModuleId = null;
+                    }
+                }
+                ImGui.EndCombo();
+            }
+
+            // Trade-in module selector
+            var vaultMods = s.OwnedModuleIds.Distinct().ToList();
+            if (_tradeInModuleId != null && !s.OwnedModuleIds.Contains(_tradeInModuleId)) _tradeInModuleId = null;
+
+            string modPreview = _tradeInModuleId != null && GameCatalog.ModuleById.TryGetValue(_tradeInModuleId, out var tm)
+                ? $"{tm.Name} (+{GameEngine.FormatCr(_engine.GetTradeInValue(false, _tradeInModuleId, activeOffer.TradeInBonusPct))} CR)"
+                : "None (No module trade-in)";
+            ImGui.SetNextItemWidth(-1);
+            if (ImGui.BeginCombo("##TradeInMod", modPreview))
+            {
+                if (ImGui.Selectable("None (No module trade-in)", _tradeInModuleId == null)) _tradeInModuleId = null;
+                foreach (var mid in vaultMods)
+                {
+                    if (!GameCatalog.ModuleById.TryGetValue(mid, out var md)) continue;
+                    long val = _engine.GetTradeInValue(false, mid, activeOffer.TradeInBonusPct);
+                    if (ImGui.Selectable($"{md.Name} (+{GameEngine.FormatCr(val)} CR)##tim_{mid}", _tradeInModuleId == mid))
+                    {
+                        _tradeInModuleId = mid;
+                        _tradeInShipId = null;
+                    }
+                }
+                ImGui.EndCombo();
+            }
+
+            long tradeCredit = _tradeInShipId != null
+                ? _engine.GetTradeInValue(true, _tradeInShipId, activeOffer.TradeInBonusPct)
+                : _tradeInModuleId != null
+                    ? _engine.GetTradeInValue(false, _tradeInModuleId, activeOffer.TradeInBonusPct)
+                    : 0L;
+            long netCost = activeOffer.FinalPrice - tradeCredit;
+            UiTextColored(netCost <= s.Credits ? new Vector4(0.20f, 0.92f, 0.50f, 1f) : new Vector4(0.96f, 0.32f, 0.32f, 1f),
+                netCost >= 0 ? $"Net Cost: {GameEngine.FormatCr(netCost)} CR" : $"You Receive: +{GameEngine.FormatCr(-netCost)} CR");
+
+            if (OrangeSmallButton("COMPLETE TRADE / BUY##exec_tr"))
+            {
+                _engine.BuyOrTradeNpcOffer(activeOffer.Id, _tradeInShipId, _tradeInModuleId);
+                _tradeInShipId = null;
+                _tradeInModuleId = null;
+            }
+        }
+        else
+        {
+            UiTextDisabled("All offers sold. Click REFRESH FLOOR.");
+        }
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), "DOCK BARTER CHAT");
+        UiTextDisabled("Type 'discount', 'barter', 'lower price', or 'buy <item>'");
+
+        float chatBoxH = MathF.Max(80f * scale, ImGui.GetContentRegionAvail().Y - 34f * scale);
+        ImGui.BeginChild("##DockBarterChatLog", new Vector2(0, chatBoxH), ImGuiChildFlags.Borders);
+        var recentTradeLogs = s.Logs.Where(l => l.Message.StartsWith("[DOCK TRADE]") || l.Message.StartsWith("[LOCAL]")).TakeLast(12);
+        foreach (var entry in recentTradeLogs)
+        {
+            ImGui.TextWrapped(entry.Message);
+        }
+        ImGui.EndChild();
+
+        ImGui.SetNextItemWidth(MathF.Max(80f * scale, ImGui.GetContentRegionAvail().X - 138f * scale));
+        bool enterBarter = ImGui.InputTextWithHint("##TradeBarterChatInput", "Haggle for a discount...", ref _tradeBarterInput, 140, ImGuiInputTextFlags.EnterReturnsTrue);
+        ImGui.SameLine();
+        if (OrangeSmallButton("HAGGLE##trhaggle"))
+            _engine.SendQuickHaggleChat();
+        ImGui.SameLine();
+        bool sendBarter = ImGui.SmallButton("SEND##trchat");
+        if ((enterBarter || sendBarter) && !string.IsNullOrWhiteSpace(_tradeBarterInput))
+        {
+            _engine.SendChatMessage(_tradeBarterInput);
+            _tradeBarterInput = "";
+        }
+
+        ImGui.EndChild();
+    }
+
+    private void DrawShipLeasingSubTab(GameState s, float scale)
+    {
+        long totalAccrued = s.LeasedShips.Values.Sum(l => l.AccruedCr);
+        UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), "SHIP LEASING — RENT OUT IDLE SHIPS FOR PASSIVE CREDITS");
+        if (totalAccrued > 0)
+        {
+            ImGui.SameLine();
+            if (OrangeSmallButton($"COLLECT ALL (+{GameEngine.FormatCr(totalAccrued)} CR)##colleases"))
+                _engine.CollectAllLeasePayouts();
+        }
+        ImGui.Spacing();
+
+        // Active Leases
+        if (s.LeasedShips.Count > 0)
+        {
+            UiTextColored(new Vector4(0.20f, 0.92f, 0.50f, 1f), "ACTIVE LEASES");
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            foreach (var kv in s.LeasedShips.ToList())
+            {
+                var lease = kv.Value;
+                string shipName = GameCatalog.ShipById.TryGetValue(lease.ShipId, out var sh) ? sh.Name : lease.ShipId;
+                long remSec = Math.Max(0L, (lease.EndsAtMs - now) / 1000L);
+                ImGui.BulletText($"{shipName} -> {lease.LesseeName} | {GameEngine.FormatCr(lease.RatePerHourCr)} CR/hr | Accrued: {GameEngine.FormatCr(lease.AccruedCr)} CR | {remSec / 60}m {remSec % 60}s left");
+                ImGui.SameLine();
+                if (ImGui.SmallButton($"RECALL##rec_{lease.ShipId}"))
+                    _engine.RecallLeasedShip(lease.ShipId);
+            }
+            ImGui.Separator();
+            ImGui.Spacing();
+        }
+
+        // Idle Ships Available to Lease
+        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "AVAILABLE SHIPS IN HANGAR");
+        var leaseable = s.OwnedShipIds.Where(id => id != s.ActiveShipId && !s.LeasedShips.ContainsKey(id)).ToList();
+        if (leaseable.Count == 0)
+        {
+            UiTextDisabled("No idle ships available to lease. Your active ship cannot be leased — buy or board another ship first.");
+        }
+        else
+        {
+            foreach (var sid in leaseable)
+            {
+                if (!GameCatalog.ShipById.TryGetValue(sid, out var sh)) continue;
+                long rate = _engine.GetShipLeaseHourlyRate(s, sid);
+                ImGui.TextUnformatted($"{sh.Name} [{sh.ClassLabel}] — Est. {GameEngine.FormatCr(rate)} CR/hr");
+                ImGui.SameLine();
+                if (ImGui.SmallButton($"LEASE 10m##l10_{sid}")) _engine.LeaseShip(sid, 10);
+                ImGui.SameLine();
+                if (ImGui.SmallButton($"LEASE 30m##l30_{sid}")) _engine.LeaseShip(sid, 30);
+                ImGui.SameLine();
+                if (OrangeSmallButton($"LEASE 60m##l60_{sid}")) _engine.LeaseShip(sid, 60);
+            }
+        }
+    }
+
+    private void DrawMiningForemenSubTab(GameState s, float scale)
+    {
+        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "MINING FOREMEN — HIRE AUTONOMOUS CREWS TO MINE FOR YOU");
+        UiTextDisabled("Always available to view, but hiring a full mining crew is expensive. Ore is deposited directly into your Station Hangar.");
+        ImGui.Spacing();
+
+        // Active Hired Foremen
+        if (s.HiredForemen.Count > 0)
+        {
+            UiTextColored(new Vector4(0.20f, 0.92f, 0.50f, 1f), $"HIRED FOREMAN CREWS ({s.HiredForemen.Count})");
+            foreach (var crew in s.HiredForemen.ToList())
+            {
+                string oreName = ResourceCatalog.Ore(crew.TargetOre).DisplayName;
+                string status = crew.Active ? "MINING" : "PAUSED";
+                ImGui.TextUnformatted($"[{status}] {crew.ForemanName} — {crew.CrewTitle} | {crew.UnitsPerMinute} u/min {oreName} | Upkeep: {GameEngine.FormatCr(crew.UpkeepPerMinuteCr)} CR/min | Mined: {crew.TotalUnitsMined:N0} u");
+                ImGui.SameLine();
+                if (ImGui.SmallButton(crew.Active ? $"PAUSE##fp_{crew.Id}" : $"RESUME##fr_{crew.Id}"))
+                    _engine.ToggleForemanCrew(crew.Id);
+                ImGui.SameLine();
+                if (ImGui.SmallButton($"DISMISS##fd_{crew.Id}"))
+                    _engine.DismissForemanCrew(crew.Id);
+            }
+            ImGui.Separator();
+            ImGui.Spacing();
+        }
+
+        // Available Foreman Tiers to Hire
+        UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), "HIRE A FOREMAN CREW");
+        foreach (var tier in ForemanCatalog.Tiers)
+        {
+            long hireCost = (long)(tier.HireCostCr * s.ReplacementCostMultiplier);
+            bool canAfford = s.Credits >= hireCost;
+
+            ImGui.BeginChild($"##ForemanTier_{tier.Id}", new Vector2(0, 68f * scale), ImGuiChildFlags.Borders);
+            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), tier.Title);
+            ImGui.SameLine();
+            UiTextColored(canAfford ? new Vector4(0.20f, 0.92f, 0.50f, 1f) : new Vector4(0.96f, 0.32f, 0.32f, 1f),
+                $"  |  Hire: {GameEngine.FormatCr(hireCost)} CR");
+            ImGui.SameLine();
+            UiTextDisabled($"  |  Upkeep: {GameEngine.FormatCr(tier.UpkeepPerMinuteCr)} CR/min  |  Yield: {tier.UnitsPerMinute} {ResourceCatalog.Ore(tier.DefaultOre).DisplayName}/min");
+            UiTextDisabled(tier.Description);
+            if (canAfford)
+            {
+                if (OrangeSmallButton($"HIRE {tier.Title.ToUpperInvariant()}##hire_{tier.Id}"))
+                    _engine.HireForemanCrew(tier.Id);
+            }
+            else
+            {
+                UiTextDisabled($"Need {GameEngine.FormatCr(hireCost - s.Credits)} more CR to hire this crew.");
+            }
+            ImGui.EndChild();
         }
     }
 

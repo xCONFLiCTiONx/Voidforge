@@ -445,6 +445,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             }
         }
 
+        s = tickShipLeasesAndForemen(s, now)
         return s.copy(lastActiveAtMs = now)
     }
 
@@ -3116,6 +3117,9 @@ class GameEngine(private val saveManager: SaveStorage) {
 
     fun undock() {
         updateAndPersist { s ->
+            if (s.flightMode != FlightMode.DOCKED) {
+                return@updateAndPersist if (s.activeOverlay == ActiveOverlay.STATION) s.copy(activeOverlay = ActiveOverlay.NONE) else s
+            }
             val citadelSite = s.warpSites.firstOrNull { it.type == WarpSiteType.STATION } ?: s.warpSites.first()
             val entities = generateEntitiesForSite(s.currentSystem, citadelSite, s.conqueredSystems[s.currentSystemId])
             val citadelEntity = entities.firstOrNull { it.type == EntityType.STATION }
@@ -3832,6 +3836,12 @@ class GameEngine(private val saveManager: SaveStorage) {
     private fun switchShipInternal(s: GameState, shipId: String): GameState {
         if (shipId !in s.ownedShipIds) return s
         val ship = GameCatalog.shipById[shipId] ?: return s
+        if (s.leasedShips.containsKey(shipId)) {
+            return s.copy(
+                statusToast = "${ship.name} is currently leased out. Recall it in Dock Trade > Leasing first.",
+                logs = appendLog(s.logs, "Cannot board ${ship.name}: ship is currently on an active lease.", 0xFFFAAD3F)
+            )
+        }
         if (shipId != "corvette_drifter" && shipId != "barge_frostbite") {
             val lvl = s.skillLevels[ship.requiredPilotingSkill] ?: 0
             if (lvl < 1) {
@@ -5651,56 +5661,520 @@ class GameEngine(private val saveManager: SaveStorage) {
         return r
     }
 
+    private val quickHagglePhrases = listOf(
+        "Can you cut me a deal on that?",
+        "How about a discount?",
+        "Too expensive — lower the price?",
+        "Let's barter, what's the best you can do?",
+        "Knock a bit off the price and we have a deal."
+    )
+
+    fun sendQuickHaggleChat() {
+        sendChatMessage(quickHagglePhrases[Random.nextInt(quickHagglePhrases.size)])
+    }
+
     fun sendChatMessage(rawText: String) {
         val text = rawText.trim()
         if (text.isEmpty()) return
         val lower = text.lowercase()
         updateAction { s ->
-            var logs = appendLog(s.logs, "[LOCAL] You: $text", 0xFF38BDF8)
-            val entities = s.entities.toMutableList()
-            val explosions = s.explosions.toMutableList()
+            s.copy(logs = appendLog(s.logs, "[LOCAL] You: $text", 0xFF38BDF8))
+        }
+        scope.launch {
+            delay(1900L)
+            updateAction { s ->
+                var logs = s.logs
+                val entities = s.entities.toMutableList()
+                val explosions = s.explosions.toMutableList()
 
-            if (helpTokens.any { lower.contains(it) }) {
                 if (s.flightMode == FlightMode.DOCKED) {
-                    logs = appendLog(logs, "[LOCAL] Local Patrol: You're safe inside the Starport hangar, pilot.", 0xFF22C55E)
-                } else if (entities.any { it.type == EntityType.PIRATE_RAT }) {
-                    logs = appendLog(logs, "[LOCAL] Cmdr. Vance (Defense Fleet): Copy that! Heavy defense wing warping to your grid now—hold on!", 0xFF22C55E)
-                    spawnAlliedHelp(entities, explosions, s.shipX, s.shipY, s.shipZ)
-                } else {
-                    logs = appendLog(logs, "[LOCAL] Local Patrol: Scanners show your grid is clear, pilot. Call again if hostiles drop on you.", 0xFF22C55E)
+                    val handled = tryHandleDockedTradeChat(s, text, lower)
+                    if (handled != null) return@updateAction handled
                 }
-            } else if (profanityTokens.any { lower.contains(it) }) {
-                if (npcProvocationLevel == 0) {
-                    npcProvocationLevel = 1
-                    logs = appendLog(logs, "[LOCAL] Vex \"Reaper\" Kane: Shut the fuck up! Keep running your mouth and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444)
-                } else {
-                    npcProvocationLevel = 0
+
+                if (helpTokens.any { lower.contains(it) }) {
                     if (s.flightMode == FlightMode.DOCKED) {
-                        logs = appendLog(logs, "[LOCAL] Vex \"Reaper\" Kane: Talking shit from inside the station? Undock and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444)
+                        logs = appendLog(logs, "[LOCAL] Local Patrol: You're safe inside the Starport hangar, pilot.", 0xFF22C55E)
+                    } else if (entities.any { it.type == EntityType.PIRATE_RAT }) {
+                        logs = appendLog(logs, "[LOCAL] Cmdr. Vance (Defense Fleet): Copy that! Heavy defense wing warping to your grid now—hold on!", 0xFF22C55E)
+                        spawnAlliedHelp(entities, explosions, s.shipX, s.shipY, s.shipZ)
                     } else {
-                        logs = appendLog(logs, "[LOCAL] Vex \"Reaper\" Kane: That's it, motherfucker! Boys, bubble and warp-scram this bastard! I will fucking destroy your ship and sell the scraps!", 0xFFEF4444)
-                        spawnGankSquad(entities, explosions, s.shipX, s.shipY, s.shipZ, null)
+                        logs = appendLog(logs, "[LOCAL] Local Patrol: Scanners show your grid is clear, pilot. Call again if hostiles drop on you.", 0xFF22C55E)
+                    }
+                } else if (profanityTokens.any { lower.contains(it) }) {
+                    if (npcProvocationLevel == 0) {
+                        npcProvocationLevel = 1
+                        logs = appendLog(logs, "[LOCAL] Vex \"Reaper\" Kane: Shut the fuck up! Keep running your mouth and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444)
+                    } else {
+                        npcProvocationLevel = 0
+                        if (s.flightMode == FlightMode.DOCKED) {
+                            logs = appendLog(logs, "[LOCAL] Vex \"Reaper\" Kane: Talking shit from inside the station? Undock and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444)
+                        } else {
+                            logs = appendLog(logs, "[LOCAL] Vex \"Reaper\" Kane: That's it, motherfucker! Boys, bubble and warp-scram this bastard! I will fucking destroy your ship and sell the scraps!", 0xFFEF4444)
+                            spawnGankSquad(entities, explosions, s.shipX, s.shipY, s.shipZ, null)
+                        }
+                    }
+                } else if (minerUnderAttackRewardPending && (lower.contains("omw") || lower.contains("coming") || lower.contains("on my way") || lower.contains("got you") || lower.contains("hold on"))) {
+                    val victim = entities.firstOrNull { it.type == EntityType.NPC_MINER }
+                    logs = appendLog(logs, "[LOCAL] ${victim?.name ?: "Miner"}: Hurry! They've got me bubbled and scrammed—watch out, they're heavily tanked!", 0xFFFAAD3F)
+                } else {
+                    val miner = entities.firstOrNull { it.type == EntityType.NPC_MINER }
+                    if (miner != null) {
+                        val replies = listOf(
+                            "o7 fly safe out there. Keep an eye on the outer rim for red gankers.",
+                            "Good ore out here today, just hoping Vex's gang doesn't drop on us.",
+                            "Copy that. Watch your overview—if red gankers show up, don't mess with them unless you're in a Battleship or Dreadnought!"
+                        )
+                        logs = appendLog(logs, "[LOCAL] ${miner.name}: ${replies[Random.nextInt(replies.size)]}", 0xFFA1A1AA)
+                    } else {
+                        logs = appendLog(logs, "[LOCAL] Local Relay: Signal received. Watch your six out in the belts, pilot.", 0xFFA1A1AA)
                     }
                 }
-            } else if (minerUnderAttackRewardPending && (lower.contains("omw") || lower.contains("coming") || lower.contains("on my way") || lower.contains("got you") || lower.contains("hold on"))) {
-                val victim = entities.firstOrNull { it.type == EntityType.NPC_MINER }
-                logs = appendLog(logs, "[LOCAL] ${victim?.name ?: "Miner"}: Hurry! They've got me bubbled and scrammed—watch out, they're heavily tanked!", 0xFFFAAD3F)
-            } else {
-                val miner = entities.firstOrNull { it.type == EntityType.NPC_MINER }
-                if (miner != null) {
-                    val replies = listOf(
-                        "o7 fly safe out there. Keep an eye on the outer rim for red gankers.",
-                        "Good ore out here today, just hoping Vex's gang doesn't drop on us.",
-                        "Copy that. Watch your overview—if red gankers show up, don't mess with them unless you're in a Battleship or Dreadnought!"
-                    )
-                    logs = appendLog(logs, "[LOCAL] ${miner.name}: ${replies[Random.nextInt(replies.size)]}", 0xFFA1A1AA)
-                } else {
-                    logs = appendLog(logs, "[LOCAL] Local Relay: Signal received. Watch your six out in the belts, pilot.", 0xFFA1A1AA)
+
+                s.copy(logs = logs, entities = entities, explosions = explosions)
+            }
+        }
+    }
+
+    // ===================== DOCK TRADE, BARTER CHAT, SHIP LEASING & FOREMEN =====================
+
+    private val dockTraderNames = listOf(
+        "Maren \"Scrap\" Vex", "Kaelen Vos", "Sera \"Lowball\" Rook", "Dax Orlov",
+        "Juno Halcyon", "Tarkin Crowe", "Nyla Vance", "Bram Kestrel"
+    )
+    private val dockTraderRoles = listOf(
+        "Salvage Broker", "Arms & Fit Dealer", "Hull Liquidator", "Freeport Quartermaster", "Surplus Outfitter"
+    )
+    private val lesseeCorpNames = listOf(
+        "Aurelia Mining Co.", "Helios Freight Guild", "Rimward Prospectors",
+        "Vanguard Escort Wing", "Solis Ore Syndicate", "Deep-Core Contractors"
+    )
+    private val foremanFirstNames = listOf(
+        "Foreman Briggs", "Foreman Talia", "Foreman Kowalski", "Foreman Rourke",
+        "Foreman Vega", "Foreman Lindqvist", "Foreman Okafor", "Foreman Reyes"
+    )
+    private val barterChatTokens = listOf(
+        "barter", "haggle", "discount", "cheaper", "lower", "deal", "offer",
+        "negotiate", "price", "knock off", "cut me", "trade", "best you can do", "too much", "expensive"
+    )
+
+    fun ensureDockTradeOffers(forceRefresh: Boolean = false) {
+        updateAndPersist { s -> ensureDockTradeOffersInternal(s, forceRefresh) }
+    }
+
+    private fun ensureDockTradeOffersInternal(s: GameState, forceRefresh: Boolean): GameState {
+        val now = System.currentTimeMillis()
+        val expired = (now - s.dockTradeLastRefreshMs) > 15 * 60 * 1000L
+        if (!forceRefresh && s.dockTradeOffers.isNotEmpty() && s.dockTradeSystemId == s.currentSystemId && !expired) {
+            return s
+        }
+        val offers = mutableListOf<NpcTradeOffer>()
+        val shipPool = GameCatalog.ships.filter { it.id != "corvette_drifter" }.shuffled().take(3)
+        val modPool = GameCatalog.modules.shuffled().take(4)
+        var idx = 0
+        for (sh in shipPool) {
+            val variance = 0.94 + Random.nextDouble() * 0.14
+            val basePrice = maxOf(10_000L, (sh.price * variance).toLong())
+            offers.add(
+                NpcTradeOffer(
+                    id = "offer_ship_${idx++}_${Random.nextInt(1000, 9999)}",
+                    traderName = dockTraderNames[Random.nextInt(dockTraderNames.size)],
+                    traderRole = dockTraderRoles[Random.nextInt(dockTraderRoles.size)],
+                    isShip = true,
+                    itemId = sh.id,
+                    basePrice = basePrice,
+                    discountPct = Random.nextInt(0, 6),
+                    tradeInBonusPct = 0,
+                    barterAttemptsLeft = 3,
+                    barterLocked = false,
+                    sold = false
+                )
+            )
+        }
+        for (mod in modPool) {
+            val variance = 0.92 + Random.nextDouble() * 0.16
+            val basePrice = maxOf(1_000L, (mod.price * variance).toLong())
+            offers.add(
+                NpcTradeOffer(
+                    id = "offer_mod_${idx++}_${Random.nextInt(1000, 9999)}",
+                    traderName = dockTraderNames[Random.nextInt(dockTraderNames.size)],
+                    traderRole = dockTraderRoles[Random.nextInt(dockTraderRoles.size)],
+                    isShip = false,
+                    itemId = mod.id,
+                    basePrice = basePrice,
+                    discountPct = Random.nextInt(0, 6),
+                    tradeInBonusPct = 0,
+                    barterAttemptsLeft = 3,
+                    barterLocked = false,
+                    sold = false
+                )
+            )
+        }
+        return s.copy(
+            dockTradeOffers = offers,
+            dockTradeSystemId = s.currentSystemId,
+            dockTradeLastRefreshMs = now,
+            selectedTradeOfferId = offers.firstOrNull()?.id
+        )
+    }
+
+    fun selectTradeOffer(offerId: String) {
+        updateAction { s -> s.copy(selectedTradeOfferId = offerId) }
+    }
+
+    fun getTradeInValue(isShip: Boolean, itemId: String, bonusPct: Int = 0): Long {
+        val baseVal = if (isShip) {
+            GameCatalog.shipById[itemId]?.price ?: 0L
+        } else {
+            GameCatalog.moduleById[itemId]?.price ?: 0L
+        }
+        val pct = (0.75 + bonusPct / 100.0).coerceIn(0.75, 0.92)
+        return (baseVal * pct).toLong()
+    }
+
+    private fun getOfferItemName(offer: NpcTradeOffer): String =
+        if (offer.isShip) GameCatalog.shipById[offer.itemId]?.name ?: offer.itemId
+        else GameCatalog.moduleById[offer.itemId]?.name ?: offer.itemId
+
+    private fun resolveTradeOffer(s: GameState, offerId: String?): NpcTradeOffer? {
+        if (!offerId.isNullOrEmpty()) {
+            s.dockTradeOffers.firstOrNull { it.id == offerId && !it.sold }?.let { return it }
+        }
+        if (!s.selectedTradeOfferId.isNullOrEmpty()) {
+            s.dockTradeOffers.firstOrNull { it.id == s.selectedTradeOfferId && !it.sold }?.let { return it }
+        }
+        return s.dockTradeOffers.firstOrNull { !it.sold }
+    }
+
+    fun barterWithTrader(offerId: String? = null, customMessage: String? = null) {
+        updateAndPersist { raw ->
+            if (raw.flightMode != FlightMode.DOCKED) {
+                return@updateAndPersist raw.copy(statusToast = "Dock at a Starport to barter with NPC traders.")
+            }
+            val s = ensureDockTradeOffersInternal(raw, false)
+            val offer = resolveTradeOffer(s, offerId)
+                ?: return@updateAndPersist s.copy(statusToast = "No active trader offers available. Refresh the Trade Floor.")
+            barterWithTraderInternal(s, offer, customMessage)
+        }
+    }
+
+    private fun barterWithTraderInternal(s: GameState, offer: NpcTradeOffer, chatText: String?): GameState {
+        val itemName = getOfferItemName(offer)
+        if (offer.sold) {
+            return s.copy(logs = appendLog(s.logs, "[DOCK TRADE] ${offer.traderName}: Already sold that $itemName, pilot.", 0xFFA1A1AA))
+        }
+        if (offer.barterLocked || offer.barterAttemptsLeft <= 0) {
+            return s.copy(
+                selectedTradeOfferId = offer.id,
+                statusToast = "${offer.traderName}: Price locked at ${offer.discountPct}% off.",
+                logs = appendLog(s.logs, "[DOCK TRADE] ${offer.traderName}: Price on $itemName is final at ${formatCr(offer.finalPrice)} (${offer.discountPct}% off).", 0xFFFAAD3F)
+            )
+        }
+        val attemptsLeft = offer.barterAttemptsLeft - 1
+        val polite = !chatText.isNullOrEmpty() &&
+            (chatText.contains("please") || chatText.contains("deal") || chatText.contains("fair") || chatText.contains("cash"))
+        val successChance = 0.72 + (if (polite) 0.10 else 0.0)
+        return if (Random.nextDouble() <= successChance) {
+            val newDisc = minOf(35, offer.discountPct + Random.nextInt(6, 13))
+            val newTrade = minOf(15, offer.tradeInBonusPct + Random.nextInt(3, 6))
+            val updated = offer.copy(
+                discountPct = newDisc,
+                tradeInBonusPct = newTrade,
+                barterAttemptsLeft = attemptsLeft,
+                barterLocked = newDisc >= 35
+            )
+            val nextOffers = s.dockTradeOffers.map { if (it.id == offer.id) updated else it }
+            s.copy(
+                dockTradeOffers = nextOffers,
+                selectedTradeOfferId = offer.id,
+                statusToast = "Barter success! $newDisc% OFF $itemName",
+                logs = appendLog(s.logs, "[DOCK TRADE] ${offer.traderName}: Deal! $itemName drops to ${formatCr(updated.finalPrice)} ($newDisc% off, +$newTrade% trade-in).", 0xFF22C55E)
+            )
+        } else {
+            val updated = offer.copy(barterAttemptsLeft = attemptsLeft, barterLocked = attemptsLeft <= 0)
+            val nextOffers = s.dockTradeOffers.map { if (it.id == offer.id) updated else it }
+            s.copy(
+                dockTradeOffers = nextOffers,
+                selectedTradeOfferId = offer.id,
+                statusToast = "Barter rejected ($attemptsLeft tries left)",
+                logs = appendLog(s.logs, "[DOCK TRADE] ${offer.traderName}: Too low! $itemName stays at ${formatCr(updated.finalPrice)} ($attemptsLeft tries left).", 0xFFFAAD3F)
+            )
+        }
+    }
+
+    private fun tryHandleDockedTradeChat(raw: GameState, text: String, lower: String): GameState? {
+        val s = ensureDockTradeOffersInternal(raw, false)
+        if (lower.startsWith("buy ") || lower.contains("i'll take") || lower.contains("ill take") || lower == "buy") {
+            val match = s.dockTradeOffers.firstOrNull { o ->
+                !o.sold && (lower.contains(getOfferItemName(o).lowercase()) || lower.contains(o.traderName.substringBefore(' ').lowercase()))
+            } ?: resolveTradeOffer(s, null)
+            if (match != null) return buyOrTradeNpcOfferInternal(s, match.id, null, null)
+        }
+        if (!barterChatTokens.any { lower.contains(it) }) return null
+        val target = s.dockTradeOffers.firstOrNull { o ->
+            !o.sold && (lower.contains(getOfferItemName(o).lowercase()) || lower.contains(o.traderName.substringBefore(' ').lowercase()))
+        } ?: resolveTradeOffer(s, null)
+        if (target == null) {
+            return s.copy(logs = appendLog(s.logs, "[DOCK TRADE] Dock Broker: Floor is sold out. Tap REFRESH FLOOR in the Trade tab.", 0xFFA1A1AA))
+        }
+        return barterWithTraderInternal(s, target, lower)
+    }
+
+    fun buyOrTradeNpcOffer(offerId: String, tradeInShipId: String? = null, tradeInModuleId: String? = null) {
+        updateAndPersist { s -> buyOrTradeNpcOfferInternal(s, offerId, tradeInShipId, tradeInModuleId) }
+    }
+
+    private fun buyOrTradeNpcOfferInternal(s: GameState, offerId: String, tradeInShipId: String?, tradeInModuleId: String?): GameState {
+        if (s.flightMode != FlightMode.DOCKED) return s.copy(statusToast = "You must be docked to trade with NPCs.")
+        val offer = s.dockTradeOffers.firstOrNull { it.id == offerId }
+        if (offer == null || offer.sold) return s.copy(statusToast = "This trade offer is no longer available.")
+        if (offer.isShip && offer.itemId in s.ownedShipIds) return s.copy(statusToast = "You already own this ship hull.")
+
+        var tradeInCredit = 0L
+        var tradeInDesc = ""
+        if (!tradeInShipId.isNullOrEmpty()) {
+            if (tradeInShipId == s.activeShipId) return s.copy(statusToast = "Cannot trade in your active ship.")
+            if (tradeInShipId == "corvette_drifter" && s.ownedShipIds.size <= 1) return s.copy(statusToast = "Cannot trade in your last starter ship.")
+            if (s.leasedShips.containsKey(tradeInShipId)) return s.copy(statusToast = "Cannot trade in a leased ship.")
+            val tiShip = GameCatalog.shipById[tradeInShipId] ?: return s.copy(statusToast = "Trade-in ship not found.")
+            if (tradeInShipId !in s.ownedShipIds) return s.copy(statusToast = "Trade-in ship not owned.")
+            tradeInCredit = getTradeInValue(true, tradeInShipId, offer.tradeInBonusPct)
+            tradeInDesc = tiShip.name
+        } else if (!tradeInModuleId.isNullOrEmpty()) {
+            val tiMod = GameCatalog.moduleById[tradeInModuleId] ?: return s.copy(statusToast = "Trade-in module not found.")
+            if (tradeInModuleId !in s.ownedModuleIds) return s.copy(statusToast = "Trade-in module not in vault.")
+            tradeInCredit = getTradeInValue(false, tradeInModuleId, offer.tradeInBonusPct)
+            tradeInDesc = tiMod.name
+        }
+
+        val netCost = offer.finalPrice - tradeInCredit
+        if (netCost > 0L && s.credits < netCost) {
+            return s.copy(
+                statusToast = "Need ${formatCr(netCost)}. Try bartering in chat!",
+                logs = appendLog(s.logs, "[DOCK TRADE] ${offer.traderName}: You're short ${formatCr(netCost - s.credits)}. Try haggling or trading in gear!", 0xFFEF4444)
+            )
+        }
+
+        val nextOwnedShips = s.ownedShipIds.toMutableSet()
+        val nextInsured = s.insuredShipIds.toMutableSet()
+        val nextFittings = s.shipFittings.toMutableMap()
+        val nextOwnedMods = s.ownedModuleIds.toMutableList()
+
+        if (!tradeInShipId.isNullOrEmpty()) {
+            nextOwnedShips.remove(tradeInShipId)
+            nextInsured.remove(tradeInShipId)
+            nextFittings.remove(tradeInShipId)
+        } else if (!tradeInModuleId.isNullOrEmpty()) {
+            nextOwnedMods.remove(tradeInModuleId)
+        }
+
+        val itemName = getOfferItemName(offer)
+        if (offer.isShip) {
+            val newShip = GameCatalog.shipById[offer.itemId]
+            if (newShip != null) {
+                nextOwnedShips.add(newShip.id)
+                if (!nextFittings.containsKey(newShip.id)) nextFittings[newShip.id] = newShip.defaultModules
+            }
+        } else {
+            nextOwnedMods.add(offer.itemId)
+        }
+
+        val nextOffers = s.dockTradeOffers.map { if (it.id == offer.id) it.copy(sold = true) else it }
+        val tradeNote = if (tradeInDesc.isEmpty()) "for ${formatCr(offer.finalPrice)}"
+        else "trading $tradeInDesc (${if (netCost >= 0) "paid ${formatCr(netCost)}" else "received +${formatCr(-netCost)}"})"
+
+        return s.copy(
+            credits = s.credits - netCost,
+            ownedShipIds = nextOwnedShips,
+            insuredShipIds = nextInsured,
+            shipFittings = nextFittings,
+            ownedModuleIds = nextOwnedMods,
+            dockTradeOffers = nextOffers,
+            statusToast = "Traded for $itemName!",
+            logs = appendLog(s.logs, "[DOCK TRADE] Acquired $itemName from ${offer.traderName} $tradeNote (${offer.discountPct}% off).", 0xFF22C55E)
+        )
+    }
+
+    fun getShipLeaseHourlyRate(s: GameState, shipId: String): Long {
+        val sh = GameCatalog.shipById[shipId] ?: return 0L
+        return maxOf(2_500L, (sh.price * 0.035 * s.incomeMultiplier).toLong())
+    }
+
+    fun leaseShip(shipId: String, durationMinutes: Int) {
+        updateAndPersist { s ->
+            val sh = GameCatalog.shipById[shipId] ?: return@updateAndPersist s
+            if (shipId !in s.ownedShipIds) return@updateAndPersist s.copy(statusToast = "Ship not owned.")
+            if (shipId == s.activeShipId) return@updateAndPersist s.copy(statusToast = "Board another ship before leasing your active ship.")
+            if (s.leasedShips.containsKey(shipId)) return@updateAndPersist s.copy(statusToast = "${sh.name} is already leased out.")
+
+            val dur = durationMinutes.coerceIn(10, 120)
+            val now = System.currentTimeMillis()
+            val rate = getShipLeaseHourlyRate(s, shipId)
+            val lessee = lesseeCorpNames[Random.nextInt(lesseeCorpNames.size)]
+            val lease = ShipLeaseState(shipId, lessee, now, now + dur * 60_000L, rate, 0L, now)
+            s.copy(
+                leasedShips = s.leasedShips + (shipId to lease),
+                statusToast = "Leased ${sh.name} (${formatCr(rate)}/hr)",
+                logs = appendLog(s.logs, "[LEASE] Leased ${sh.name} to $lessee for ${dur}m at ${formatCr(rate)}/hr.", 0xFF38BDF8)
+            )
+        }
+    }
+
+    fun recallLeasedShip(shipId: String) {
+        updateAndPersist { s ->
+            val lease = s.leasedShips[shipId] ?: return@updateAndPersist s
+            val payout = lease.accruedCr
+            val name = GameCatalog.shipById[shipId]?.name ?: shipId
+            s.copy(
+                credits = s.credits + payout,
+                leasedShips = s.leasedShips - shipId,
+                wealth = s.wealth.copy(
+                    lifetimeIndustryCr = s.wealth.lifetimeIndustryCr + payout,
+                    sessionEarnedCr = s.wealth.sessionEarnedCr + payout
+                ),
+                statusToast = "Recalled $name (+${formatCr(payout)})",
+                logs = appendLog(s.logs, "[LEASE] Recalled $name from ${lease.lesseeName}. Collected ${formatCr(payout)}.", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun collectAllLeasePayouts() {
+        updateAndPersist { s ->
+            val total = s.leasedShips.values.sumOf { it.accruedCr }
+            if (total <= 0L) return@updateAndPersist s.copy(statusToast = "No lease payouts ready yet.")
+            val resetLeases = s.leasedShips.mapValues { (_, v) -> v.copy(accruedCr = 0L) }
+            s.copy(
+                credits = s.credits + total,
+                leasedShips = resetLeases,
+                wealth = s.wealth.copy(
+                    lifetimeIndustryCr = s.wealth.lifetimeIndustryCr + total,
+                    sessionEarnedCr = s.wealth.sessionEarnedCr + total
+                ),
+                statusToast = "Collected +${formatCr(total)} from leases!",
+                logs = appendLog(s.logs, "[LEASE] Collected ${formatCr(total)} in ship lease payouts.", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun hireForemanCrew(tierId: String, targetOre: OreType? = null) {
+        updateAndPersist { s ->
+            val tier = ForemanCatalog.byId[tierId] ?: return@updateAndPersist s
+            val cost = (tier.hireCostCr * s.replacementCostMultiplier).toLong()
+            if (s.credits < cost) return@updateAndPersist s.copy(statusToast = "Need ${formatCr(cost)} to hire ${tier.title}.")
+            val now = System.currentTimeMillis()
+            val crew = HiredForemanCrew(
+                id = "foreman_${now}_${Random.nextInt(100, 999)}",
+                tierId = tier.id,
+                foremanName = foremanFirstNames[Random.nextInt(foremanFirstNames.size)],
+                crewTitle = tier.title,
+                systemId = s.currentSystemId,
+                targetOre = targetOre ?: tier.defaultOre,
+                active = true,
+                unitsPerMinute = tier.unitsPerMinute,
+                upkeepPerMinuteCr = tier.upkeepPerMinuteCr,
+                totalUnitsMined = 0L,
+                lastTickMs = now
+            )
+            s.copy(
+                credits = s.credits - cost,
+                hiredForemen = s.hiredForemen + crew,
+                statusToast = "Hired ${crew.foremanName}!",
+                logs = appendLog(s.logs, "[FOREMAN] Hired ${crew.foremanName} (${crew.crewTitle}) for ${formatCr(cost)}! Mining ${crew.targetOre.displayName} into your hangar.", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun toggleForemanCrew(crewId: String) {
+        updateAndPersist { s ->
+            val now = System.currentTimeMillis()
+            val next = s.hiredForemen.map { c -> if (c.id == crewId) c.copy(active = !c.active, lastTickMs = now) else c }
+            s.copy(hiredForemen = next)
+        }
+    }
+
+    fun dismissForemanCrew(crewId: String) {
+        updateAndPersist { s ->
+            val crew = s.hiredForemen.firstOrNull { it.id == crewId } ?: return@updateAndPersist s
+            s.copy(
+                hiredForemen = s.hiredForemen.filterNot { it.id == crewId },
+                statusToast = "Dismissed ${crew.foremanName}.",
+                logs = appendLog(s.logs, "[FOREMAN] Dismissed ${crew.foremanName} (${crew.crewTitle}).", 0xFFFAAD3F)
+            )
+        }
+    }
+
+    private fun tickShipLeasesAndForemen(state: GameState, now: Long): GameState {
+        var credits = state.credits
+        var wealth = state.wealth
+        var logs = state.logs
+        val nextLeases = mutableMapOf<String, ShipLeaseState>()
+
+        for ((shipId, lease) in state.leasedShips) {
+            val effectiveNow = minOf(now, lease.endsAtMs)
+            val deltaMs = maxOf(0L, effectiveNow - lease.lastTickMs)
+            var accrued = lease.accruedCr
+            var lastTick = lease.lastTickMs
+            if (deltaMs >= 1000L) {
+                val earned = (lease.ratePerHourCr * (deltaMs / 3_600_000.0)).toLong()
+                if (earned > 0L) {
+                    accrued += earned
+                    lastTick = effectiveNow
                 }
             }
-
-            s.copy(logs = logs, entities = entities, explosions = explosions)
+            if (now >= lease.endsAtMs) {
+                if (accrued > 0L) {
+                    credits += accrued
+                    wealth = wealth.copy(
+                        lifetimeIndustryCr = wealth.lifetimeIndustryCr + accrued,
+                        sessionEarnedCr = wealth.sessionEarnedCr + accrued
+                    )
+                }
+                val name = GameCatalog.shipById[shipId]?.name ?: shipId
+                logs = appendLog(logs, "[LEASE] Lease completed for $name (${lease.lesseeName}). Auto-credited ${formatCr(accrued)}.", 0xFF22C55E)
+            } else {
+                nextLeases[shipId] = lease.copy(accruedCr = accrued, lastTickMs = lastTick)
+            }
         }
+
+        val nextHangarOres = state.hangarOres.toMutableMap()
+        val nextForemen = state.hiredForemen.map { crew ->
+            if (!crew.active) {
+                crew.copy(lastTickMs = now)
+            } else {
+                val deltaMs = maxOf(0L, now - crew.lastTickMs)
+                if (deltaMs < 1000L) {
+                    crew
+                } else {
+                    val elapsedMin = minOf(deltaMs / 60_000.0, 480.0)
+                    val upkeepDue = (crew.upkeepPerMinuteCr * elapsedMin).toLong()
+                    if (upkeepDue > 0L && credits < upkeepDue) {
+                        logs = appendLog(logs, "[FOREMAN] ${crew.foremanName} paused: insufficient credits for upkeep.", 0xFFEF4444)
+                        crew.copy(active = false, lastTickMs = now)
+                    } else {
+                        if (upkeepDue > 0L) credits -= upkeepDue
+                        val minedExact = crew.unitsPerMinute * elapsedMin * state.incomeMultiplier + crew.partialUnitCarry
+                        val wholeUnits = kotlin.math.floor(minedExact).toInt()
+                        if (wholeUnits > 0) {
+                            nextHangarOres[crew.targetOre] = (nextHangarOres[crew.targetOre] ?: 0) + wholeUnits
+                        }
+                        crew.copy(
+                            totalUnitsMined = crew.totalUnitsMined + wholeUnits,
+                            lastTickMs = now,
+                            partialUnitCarry = minedExact - wholeUnits
+                        )
+                    }
+                }
+            }
+        }
+
+        return state.copy(
+            credits = credits,
+            wealth = wealth,
+            logs = logs,
+            leasedShips = nextLeases,
+            hangarOres = nextHangarOres,
+            hiredForemen = nextForemen
+        )
     }
 }
 

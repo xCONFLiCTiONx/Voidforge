@@ -322,7 +322,7 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             TacticalSegmentedTabBar(
-                tabs = listOf("HANGAR & REFINE", mfgTabTitle, "SHIPYARD", "SHIP LAYOUT", "STARPORT"),
+                tabs = listOf("HANGAR & REFINE", mfgTabTitle, "SHIPYARD", "SHIP LAYOUT", "STARPORT", "TRADE"),
                 selectedIndex = tab,
                 onSelect = { tab = it }
             )
@@ -932,7 +932,7 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                 ShipLayoutTab(state = state, engine = engine)
             }
 
-            else -> {
+            4 -> {
                 val sys = state.currentSystem
                 val isHome = state.homeCitadelSystemId == sys.id
                 val tierLabel = when (sys.citadelTier) {
@@ -1009,6 +1009,227 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                                 }
                                 OutlinedButton(onClick = { engine.setOverlay(ActiveOverlay.CONQUEST) }) {
                                     Text("MANAGE SOV", color = XColors.OrangeBright, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else -> DockTradeTabContent(state, engine)
+        }
+    }
+}
+
+@Composable
+private fun DockTradeTabContent(state: GameState, engine: GameEngine) {
+    LaunchedEffect(state.currentSystemId) {
+        engine.ensureDockTradeOffers(false)
+    }
+    var subTab by remember { mutableIntStateOf(0) }
+    var barterText by remember { mutableStateOf("") }
+    var tradeInShipId by remember { mutableStateOf<String?>(null) }
+    var tradeInModuleId by remember { mutableStateOf<String?>(null) }
+
+    Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TacticalSegmentedTabBar(
+            tabs = listOf(
+                "NPC TRADE & BARTER",
+                "LEASING (${state.leasedShips.size})",
+                "FOREMEN (${state.hiredForemen.size})"
+            ),
+            selectedIndex = subTab,
+            onSelect = { subTab = it }
+        )
+
+        when (subTab) {
+            0 -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("DOCKED NPC TRADERS — BARTER IN CHAT FOR DISCOUNTS", color = XColors.OrangeBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    OutlinedButton(onClick = { engine.ensureDockTradeOffers(true) }) {
+                        Text("REFRESH", fontSize = 10.sp)
+                    }
+                }
+
+                // Quick Barter Chat bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = barterText,
+                        onValueChange = { barterText = it },
+                        placeholder = { Text("Type 'discount', 'barter', or 'buy <item>'...", fontSize = 11.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = { engine.sendQuickHaggleChat() },
+                        colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange)
+                    ) {
+                        Text("HAGGLE", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (barterText.isNotBlank()) {
+                                engine.sendChatMessage(barterText)
+                                barterText = ""
+                            }
+                        }
+                    ) {
+                        Text("SEND", fontSize = 10.sp)
+                    }
+                }
+
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                    items(state.dockTradeOffers) { offer ->
+                        val itemName = if (offer.isShip) GameCatalog.shipById[offer.itemId]?.name ?: offer.itemId
+                        else GameCatalog.moduleById[offer.itemId]?.name ?: offer.itemId
+                        val selected = state.selectedTradeOfferId == offer.id
+                        TacticalGlassSurface(cornerRadius = 8.dp, accentColor = if (selected) XColors.Orange else XColors.Cyan) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(
+                                        "${if (offer.isShip) "[SHIP]" else "[MOD]"} $itemName",
+                                        color = if (offer.isShip) XColors.OrangeBright else XColors.Cyan,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                    Text(
+                                        if (offer.sold) "SOLD" else "${formatCr(offer.finalPrice)}${if (offer.discountPct > 0) " (-${offer.discountPct}%)" else ""}",
+                                        color = if (offer.sold) XColors.TextMuted else XColors.Green,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                Text("${offer.traderName} — ${offer.traderRole}", color = XColors.TextMuted, fontSize = 10.sp)
+                                if (!offer.sold) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (!offer.barterLocked && offer.barterAttemptsLeft > 0) {
+                                            OutlinedButton(onClick = { engine.barterWithTrader(offer.id) }) {
+                                                Text("HAGGLE (${offer.barterAttemptsLeft})", fontSize = 10.sp)
+                                            }
+                                        }
+                                        Button(
+                                            onClick = {
+                                                engine.buyOrTradeNpcOffer(offer.id, tradeInShipId, tradeInModuleId)
+                                                tradeInShipId = null
+                                                tradeInModuleId = null
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange)
+                                        ) {
+                                            Text("BUY / TRADE", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            1 -> {
+                val totalAccrued = state.leasedShips.values.sumOf { it.accruedCr }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("SHIP LEASING — PASSIVE CREDITS FROM IDLE SHIPS", color = XColors.Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    if (totalAccrued > 0L) {
+                        Button(
+                            onClick = { engine.collectAllLeasePayouts() },
+                            colors = ButtonDefaults.buttonColors(containerColor = XColors.Green)
+                        ) {
+                            Text("COLLECT +${formatCr(totalAccrued)}", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                        }
+                    }
+                }
+                val leaseable = state.ownedShipIds.filter { it != state.activeShipId && !state.leasedShips.containsKey(it) }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                    items(state.leasedShips.values.toList()) { lease ->
+                        val name = GameCatalog.shipById[lease.shipId]?.name ?: lease.shipId
+                        val remSec = maxOf(0L, (lease.endsAtMs - System.currentTimeMillis()) / 1000L)
+                        TacticalGlassSurface(cornerRadius = 8.dp, accentColor = XColors.Green) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(9.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text("$name -> ${lease.lesseeName}", color = XColors.Green, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                    Text("${formatCr(lease.ratePerHourCr)}/hr | Accrued: ${formatCr(lease.accruedCr)} | ${remSec / 60}m ${remSec % 60}s", color = XColors.TextMuted, fontSize = 10.sp)
+                                }
+                                OutlinedButton(onClick = { engine.recallLeasedShip(lease.shipId) }) {
+                                    Text("RECALL", fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
+                    items(leaseable) { sid ->
+                        val sh = GameCatalog.shipById[sid] ?: return@items
+                        val rate = engine.getShipLeaseHourlyRate(state, sid)
+                        TacticalGlassSurface(cornerRadius = 8.dp, accentColor = XColors.Orange) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("${sh.name} — Est. ${formatCr(rate)}/hr", color = XColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(onClick = { engine.leaseShip(sid, 10) }) { Text("10m", fontSize = 10.sp) }
+                                    OutlinedButton(onClick = { engine.leaseShip(sid, 30) }) { Text("30m", fontSize = 10.sp) }
+                                    Button(
+                                        onClick = { engine.leaseShip(sid, 60) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange)
+                                    ) { Text("60m", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                Text("MINING FOREMEN — HIRE AUTONOMOUS CREWS (EXPENSIVE)", color = XColors.OrangeBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                    items(state.hiredForemen) { crew ->
+                        TacticalGlassSurface(cornerRadius = 8.dp, accentColor = if (crew.active) XColors.Green else XColors.TextMuted) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(9.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("[${if (crew.active) "MINING" else "PAUSED"}] ${crew.foremanName} — ${crew.crewTitle}", color = XColors.Green, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                    Text("${crew.unitsPerMinute} u/min ${crew.targetOre.displayName} | Upkeep: ${formatCr(crew.upkeepPerMinuteCr)}/min | Mined: ${crew.totalUnitsMined}", color = XColors.TextMuted, fontSize = 10.sp)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    OutlinedButton(onClick = { engine.toggleForemanCrew(crew.id) }) {
+                                        Text(if (crew.active) "PAUSE" else "RESUME", fontSize = 9.5.sp)
+                                    }
+                                    OutlinedButton(onClick = { engine.dismissForemanCrew(crew.id) }) {
+                                        Text("DISMISS", fontSize = 9.5.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    items(ForemanCatalog.tiers) { tier ->
+                        val hireCost = (tier.hireCostCr * state.replacementCostMultiplier).toLong()
+                        val canAfford = state.credits >= hireCost
+                        TacticalGlassSurface(cornerRadius = 8.dp, accentColor = if (canAfford) XColors.Orange else XColors.TextMuted) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(tier.title, color = XColors.OrangeBright, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                    Text(formatCr(hireCost), color = if (canAfford) XColors.Green else XColors.Red, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                }
+                                Text("${tier.unitsPerMinute} ${tier.defaultOre.displayName}/min | Upkeep ${formatCr(tier.upkeepPerMinuteCr)}/min", color = XColors.Cyan, fontSize = 10.sp)
+                                Text(tier.description, color = XColors.TextMuted, fontSize = 10.sp)
+                                Button(
+                                    onClick = { engine.hireForemanCrew(tier.id) },
+                                    enabled = canAfford,
+                                    colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange)
+                                ) {
+                                    Text(if (canAfford) "HIRE CREW" else "NEED ${formatCr(hireCost - state.credits)} MORE", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                                 }
                             }
                         }

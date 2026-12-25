@@ -129,6 +129,11 @@ public sealed class SaveManager
         public List<AgentContract> Contracts { get; set; } = new();
         public int CompletedContractsCount { get; set; }
         public float AgentStanding { get; set; }
+        public List<NpcTradeOffer> DockTradeOffers { get; set; } = new();
+        public string DockTradeSystemId { get; set; } = "";
+        public long DockTradeLastRefreshMs { get; set; }
+        public Dictionary<string, ShipLeaseState> LeasedShips { get; set; } = new();
+        public List<HiredForemanCrew> HiredForemen { get; set; } = new();
         public bool AfkMiningActive { get; set; }
         public long LastActiveAtMs { get; set; }
         public WealthStats Wealth { get; set; } = new();
@@ -298,6 +303,11 @@ public sealed class SaveManager
             Contracts = payload.Contracts ?? new(),
             CompletedContractsCount = payload.CompletedContractsCount,
             AgentStanding = payload.AgentStanding,
+            DockTradeOffers = payload.DockTradeOffers ?? new(),
+            DockTradeSystemId = payload.DockTradeSystemId ?? "",
+            DockTradeLastRefreshMs = payload.DockTradeLastRefreshMs,
+            LeasedShips = payload.LeasedShips ?? new(),
+            HiredForemen = payload.HiredForemen ?? new(),
             AfkMiningActive = payload.AfkMiningActive,
             LastActiveAtMs = payload.LastActiveAtMs,
             Wealth = payload.Wealth ?? new(),
@@ -370,6 +380,11 @@ public sealed class SaveManager
                 Contracts = new List<AgentContract>(s.Contracts),
                 CompletedContractsCount = s.CompletedContractsCount,
                 AgentStanding = s.AgentStanding,
+                DockTradeOffers = new List<NpcTradeOffer>(s.DockTradeOffers),
+                DockTradeSystemId = s.DockTradeSystemId,
+                DockTradeLastRefreshMs = s.DockTradeLastRefreshMs,
+                LeasedShips = new Dictionary<string, ShipLeaseState>(s.LeasedShips),
+                HiredForemen = new List<HiredForemanCrew>(s.HiredForemen),
                 AfkMiningActive = s.AfkMiningActive,
                 LastActiveAtMs = now,
                 Wealth = s.Wealth,
@@ -864,6 +879,11 @@ public sealed class SaveManager
             Contracts = primary.Contracts.Count > 0 ? primary.Contracts : a.Contracts,
             CompletedContractsCount = Math.Max(a.CompletedContractsCount, b.CompletedContractsCount),
             AgentStanding = Math.Max(a.AgentStanding, b.AgentStanding),
+            DockTradeOffers = primary.DockTradeOffers.Count > 0 ? primary.DockTradeOffers : a.DockTradeOffers,
+            DockTradeSystemId = !string.IsNullOrEmpty(primary.DockTradeSystemId) ? primary.DockTradeSystemId : a.DockTradeSystemId,
+            DockTradeLastRefreshMs = Math.Max(a.DockTradeLastRefreshMs, b.DockTradeLastRefreshMs),
+            LeasedShips = primary.LeasedShips.Count > 0 ? primary.LeasedShips : a.LeasedShips,
+            HiredForemen = primary.HiredForemen.Count > 0 ? primary.HiredForemen : a.HiredForemen,
             Settings = a.Settings,
             SaveUpdatedAtMs = Math.Max(Math.Max(a.SaveUpdatedAtMs, b.SaveUpdatedAtMs), now),
             SyncRevision = Math.Max(a.SyncRevision, b.SyncRevision),

@@ -956,6 +956,34 @@ fun SpaceHud(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(5.dp))
+                                            .background(Color(0xFF222227))
+                                            .clickable { engine.sendChatMessage("o7") }
+                                            .padding(horizontal = 6.dp, vertical = 3.5.dp)
+                                    ) {
+                                        Text(
+                                            "o7",
+                                            color = XColors.Cyan,
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(Color(0xFF331417))
+                                            .clickable { engine.sendChatMessage("Help!") }
+                                            .padding(horizontal = 6.dp, vertical = 3.5.dp)
+                                    ) {
+                                        Text(
+                                            "Help!",
+                                            color = XColors.Red,
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
                                             .background(XColors.Orange)
                                             .clickable {
                                                 if (chatDraft.isNotBlank()) {
