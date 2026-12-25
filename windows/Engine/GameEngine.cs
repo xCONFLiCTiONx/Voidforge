@@ -15,6 +15,10 @@ public sealed class GameEngine
     private readonly Random _rng = new();
     private readonly object _lock = new();
     private readonly object _syncRunLock = new();
+    private readonly GameJoltClient _gameJolt = new();
+    private readonly Queue<(string Title, TrophyDifficulty Difficulty)> _trophyToastQueue = new();
+    private float _trophyEvalTimer;
+    private float _gameJoltPingTimer;
 
     public GameState State { get; private set; }
 
@@ -51,6 +55,11 @@ public sealed class GameEngine
     private float _stationWarReinforceTimer;
     private string? _wingmanLastSiteId;
     private float _wingmanWarpDelay;
+    private string? _wingmanTargetRockId;
+    private bool _wingmanScatterMode;
+    private bool _wingmanFollowMode;
+    private float _wingmanMoonScoutTimer;
+    private float _wingmanMineTimer;
     private bool _dirty;
     private bool _syncDirty;
     private bool _initialSyncDone;
@@ -264,6 +273,7 @@ public sealed class GameEngine
 
     public void SyncOnStartup()
     {
+        ConnectGameJoltOnStartup();
         if (!_persistToDisk) { _initialSyncDone = true; return; }
         string url;
         bool autoSync;
@@ -278,6 +288,110 @@ public sealed class GameEngine
             return;
         }
         _ = Task.Run(() => SyncBidirectionalAsync(quietIfUnreachable: true));
+    }
+
+    public void ConnectGameJoltOnStartup()
+    {
+        string user, token, key;
+        List<string> unlocked;
+        lock (_lock)
+        {
+            user = State.Settings.GameJoltUsername;
+            token = State.Settings.GameJoltToken;
+            key = GameJoltClient.ResolvePrivateKey(State.Settings);
+            unlocked = State.UnlockedTrophyIds.ToList();
+        }
+        if (string.IsNullOrWhiteSpace(user) || string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(key))
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            var (ok, msg) = await _gameJolt.SignInAsync(user, token, key, unlocked);
+            lock (_lock)
+            {
+                State.GameJoltConnected = ok;
+                State.GameJoltStatusText = msg;
+            }
+        });
+    }
+
+    public void SignInGameJolt(string username, string token, string privateKey)
+    {
+        string u = (username ?? "").Trim();
+        string t = (token ?? "").Trim();
+        string k = (privateKey ?? "").Trim();
+        List<string> unlocked;
+        lock (_lock)
+        {
+            State.Settings.GameJoltUsername = u;
+            State.Settings.GameJoltToken = t;
+            if (!string.IsNullOrWhiteSpace(k))
+                State.Settings.GameJoltPrivateKey = k;
+            _saveManager.SaveSettings(State.Settings);
+            k = GameJoltClient.ResolvePrivateKey(State.Settings);
+            unlocked = State.UnlockedTrophyIds.ToList();
+            State.GameJoltStatusText = "Signing in...";
+        }
+
+        _ = Task.Run(async () =>
+        {
+            var (ok, msg) = await _gameJolt.SignInAsync(u, t, k, unlocked);
+            lock (_lock)
+            {
+                State.GameJoltConnected = ok;
+                State.GameJoltStatusText = msg;
+                if (ok)
+                {
+                    State.StatusToast = $"Game Jolt connected: {u}";
+                    State.StatusToastTtl = 3.5f;
+                }
+            }
+        });
+    }
+
+    public void SignOutGameJolt()
+    {
+        lock (_lock)
+        {
+            State.GameJoltConnected = false;
+            State.GameJoltStatusText = "Not signed in";
+        }
+        _ = Task.Run(() => _gameJolt.SignOutAsync());
+    }
+
+    public void ShutdownGameJolt()
+    {
+        if (!_gameJolt.IsAuthenticated) return;
+        try { _gameJolt.SignOutAsync().Wait(1500); } catch { }
+    }
+
+    private void EvaluateTrophiesLocked(GameState s)
+    {
+        bool anyNew = false;
+        foreach (var def in TrophyCatalog.All)
+        {
+            if (s.UnlockedTrophyIds.Contains(def.Id)) continue;
+            if (!TrophyCatalog.IsConditionMet(def.Id, s)) continue;
+
+            s.UnlockedTrophyIds.Add(def.Id);
+            anyNew = true;
+            _trophyToastQueue.Enqueue((def.Title, def.Difficulty));
+            s.Logs.Add(new CombatLogEntry
+            {
+                TimestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Message = $"TROPHY UNLOCKED [{def.Difficulty}]: {def.Title} - {def.Description}",
+                ColorHex = 0xFFF38020
+            });
+            if (s.Logs.Count > 80) s.Logs.RemoveAt(0);
+
+            if (_gameJolt.IsAuthenticated)
+            {
+                string idCopy = def.Id;
+                _ = Task.Run(() => _gameJolt.SyncTrophyAsync(idCopy));
+            }
+        }
+        if (anyNew)
+            _dirty = true;
     }
 
     public void TestSyncServer()
@@ -954,6 +1068,46 @@ public sealed class GameEngine
             {
                 s.StatusToastTtl -= dt;
                 if (s.StatusToastTtl <= 0f) s.StatusToast = null;
+            }
+
+            if (s.TrophyToastTtl > 0f)
+            {
+                s.TrophyToastTtl -= dt;
+                if (s.TrophyToastTtl <= 0f)
+                {
+                    s.TrophyToastTitle = null;
+                    if (_trophyToastQueue.Count > 0)
+                    {
+                        var next = _trophyToastQueue.Dequeue();
+                        s.TrophyToastTitle = next.Title;
+                        s.TrophyToastDifficulty = next.Difficulty;
+                        s.TrophyToastTtl = 4.5f;
+                    }
+                }
+            }
+            else if (_trophyToastQueue.Count > 0)
+            {
+                var next = _trophyToastQueue.Dequeue();
+                s.TrophyToastTitle = next.Title;
+                s.TrophyToastDifficulty = next.Difficulty;
+                s.TrophyToastTtl = 4.5f;
+            }
+
+            _trophyEvalTimer += dt;
+            if (_trophyEvalTimer >= 2.0f)
+            {
+                _trophyEvalTimer = 0f;
+                EvaluateTrophiesLocked(s);
+            }
+
+            if (_gameJolt.IsAuthenticated)
+            {
+                _gameJoltPingTimer += dt;
+                if (_gameJoltPingTimer >= 30.0f)
+                {
+                    _gameJoltPingTimer = 0f;
+                    _ = Task.Run(() => _gameJolt.PingSessionAsync());
+                }
             }
 
             if (s.ShieldHitFlash > 0f) s.ShieldHitFlash = Math.Max(0f, s.ShieldHitFlash - dt * 2.4f);
@@ -6804,6 +6958,20 @@ public sealed class GameEngine
         {
             list.RemoveAll(e => e.Type == EntityType.NpcMiner || (e.Type == EntityType.NpcAlly && !e.IsWingman) || e.IsPolice);
         }
+        if (State?.WingmanHired == true)
+        {
+            foreach (var ratEnt in list)
+            {
+                if (ratEnt.Type == EntityType.PirateRat && !ratEnt.IsPolice)
+                {
+                    ratEnt.Shield *= 1.35f; ratEnt.MaxShield *= 1.35f;
+                    ratEnt.Armor *= 1.35f; ratEnt.MaxArmor *= 1.35f;
+                    ratEnt.Hull *= 1.35f; ratEnt.MaxHull *= 1.35f;
+                    ratEnt.Dps *= 1.25f;
+                    ratEnt.BountyCr = (long)(ratEnt.BountyCr * 1.25);
+                }
+            }
+        }
         DeduplicateFleetHullShapes(list);
         return list;
     }
@@ -7718,10 +7886,21 @@ public sealed class GameEngine
             _wingmanLastSiteId = null;
             return;
         }
+        if (_wingmanMoonScoutTimer > 0f)
+        {
+            _wingmanMoonScoutTimer -= dt;
+            if (_wingmanMoonScoutTimer <= 0f)
+            {
+                _wingmanWarpDelay = 0.2f;
+                AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Back from moon recon — orbital grid looks clear.", 0xFF22C55E);
+            }
+            return;
+        }
         if (_wingmanLastSiteId != s.CurrentSiteId)
         {
             _wingmanLastSiteId = s.CurrentSiteId;
-            _wingmanWarpDelay = 1.6f; // Wingman warps in right AFTER you arrive!
+            _wingmanWarpDelay = 2.0f; // Wingman warps in right AFTER you arrive!
+            _wingmanTargetRockId = null;
             s.Entities.RemoveAll(e => e.IsWingman);
         }
         var wm = s.Entities.FirstOrDefault(e => e.IsWingman);
@@ -7730,7 +7909,7 @@ public sealed class GameEngine
             _wingmanWarpDelay -= dt;
             if (_wingmanWarpDelay > 0f) return;
             int gunSkill = s.SkillLevels.GetValueOrDefault(SkillType.Gunnery);
-            float gx = s.ShipX + 14f, gy = s.ShipY + 1.5f, gz = s.ShipZ - 10f;
+            float gx = s.ShipX + 24f, gy = s.ShipY + 2.5f, gz = s.ShipZ - 16f;
             wm = new SpaceEntity
             {
                 Id = "wingman_ship",
@@ -7746,7 +7925,20 @@ public sealed class GameEngine
                 Dps = (float)(38.0 * s.WingmanBonusMultiplier * (1.0 + gunSkill * 0.14)),
                 SpeedMs = Math.Max(190f, s.ActiveShip.MaxSpeedMs)
             };
-            ConfigureWarpIn(s, wm, gx, gy, gz, 1.75f);
+            // Warp in along the exact same arrival vector the player came from!
+            float backX = -MathF.Sin(s.ShipYaw);
+            float backZ = -MathF.Cos(s.ShipYaw);
+            wm.WarpStartX = gx + backX * 165f;
+            wm.WarpStartY = gy + 3f;
+            wm.WarpStartZ = gz + backZ * 165f;
+            wm.X = wm.WarpStartX; wm.Y = wm.WarpStartY; wm.Z = wm.WarpStartZ;
+            wm.TrafficGoalX = gx; wm.TrafficGoalY = gy; wm.TrafficGoalZ = gz;
+            wm.HeadingYaw = s.ShipYaw;
+            wm.AiState = 4;
+            wm.AiTimer = 0f;
+            wm.WarpDuration = 1.9f;
+            wm.WarpVisualProgress = 0.01f;
+            s.NpcWarpInSfxCounter++;
             s.Entities.Add(wm);
         }
         else
@@ -7764,50 +7956,123 @@ public sealed class GameEngine
                 if (u >= 1f) { wm.X = wm.TrafficGoalX; wm.Y = wm.TrafficGoalY; wm.Z = wm.TrafficGoalZ; wm.AiState = 0; wm.WarpVisualProgress = 0f; }
                 return;
             }
-            // Keep Wingman hull & skills synced to player's current ship and skills!
             wm.ShipShapeId = s.ActiveShip.HullShapeId;
             wm.MaxShield = s.MaxShield;
             wm.MaxArmor = s.MaxArmor;
             wm.MaxHull = s.MaxHull;
             wm.Dps = (float)(38.0 * s.WingmanBonusMultiplier * (1.0 + s.SkillLevels.GetValueOrDefault(SkillType.Gunnery) * 0.14));
-            // Natural nearby tactical orbit (not on a rigid leash!)
-            float dist = Dist(wm.X, wm.Y, wm.Z, s.ShipX, s.ShipY, s.ShipZ);
-            float orbitDist = 16f;
-            float dx = (s.ShipX - wm.X) / Math.Max(0.01f, dist);
-            float dy = (s.ShipY - wm.Y) / Math.Max(0.01f, dist);
-            float dz = (s.ShipZ - wm.Z) / Math.Max(0.01f, dist);
-            float tanX = -dz, tanZ = dx;
-            float radial = dist > orbitDist + 6f ? 0.85f : (dist < orbitDist - 4f ? -0.45f : 0.0f);
-            float tanWeight = dist <= orbitDist + 14f ? 0.85f : 0.25f;
-            float vx = dx * radial + tanX * tanWeight;
-            float vz = dz * radial + tanZ * tanWeight;
-            float vLen = MathF.Sqrt(vx * vx + vz * vz);
-            if (vLen > 0.01f) { vx /= vLen; vz /= vLen; }
-            float spd = (Math.Max(180f, wm.SpeedMs) / 48f) * dt;
-            wm.X += vx * spd;
-            wm.Y += dy * spd * 0.35f;
-            wm.Z += vz * spd;
-            float desiredYaw = MathF.Atan2(vx, vz);
-            float yawDiff = desiredYaw - wm.HeadingYaw;
-            while (yawDiff > MathF.PI) yawDiff -= MathF.Tau;
-            while (yawDiff < -MathF.PI) yawDiff += MathF.Tau;
-            wm.HeadingYaw += yawDiff * Math.Min(1f, dt * 3.5f);
-            // Assist against any hostile pirates when player is not gate-cloaked
-            if (s.GateCloakRemainingSec <= 0f)
+
+            // 1. Combat priority (respects Focus Fire vs Scatter radio command!)
+            var hostiles = s.Entities.Where(e => e.Type == EntityType.PirateRat && !e.IsPolice && e.Hull > 0f).ToList();
+            SpaceEntity? combatTarget = null;
+            if (s.GateCloakRemainingSec <= 0f && hostiles.Count > 0)
             {
-                var hostile = s.Entities
-                    .Where(e => e.Type == EntityType.PirateRat && !e.IsPolice && e.Hull > 0f)
-                    .OrderBy(e => Dist(wm.X, wm.Y, wm.Z, e.X, e.Y, e.Z))
-                    .FirstOrDefault();
+                string? playerPrimary = s.SelectedEntityId ?? s.LockedEntityIds.FirstOrDefault();
+                if (!_wingmanScatterMode && playerPrimary != null)
+                    combatTarget = hostiles.FirstOrDefault(h => h.Id == playerPrimary);
+                if (combatTarget == null && _wingmanScatterMode && playerPrimary != null)
+                    combatTarget = hostiles.FirstOrDefault(h => h.Id != playerPrimary);
+                combatTarget ??= hostiles.OrderBy(h => Dist(wm.X, wm.Y, wm.Z, h.X, h.Y, h.Z)).First();
+            }
+
+            if (combatTarget != null)
+            {
+                float dist = Dist(wm.X, wm.Y, wm.Z, combatTarget.X, combatTarget.Y, combatTarget.Z);
+                float orbitDist = combatTarget.IsDreadnought ? 26f : 16f;
+                float dx = (combatTarget.X - wm.X) / Math.Max(0.01f, dist);
+                float dy = (combatTarget.Y - wm.Y) / Math.Max(0.01f, dist);
+                float dz = (combatTarget.Z - wm.Z) / Math.Max(0.01f, dist);
+                float tanX = -dz, tanZ = dx;
+                float radial = dist > orbitDist + 4f ? 0.85f : (dist < orbitDist - 3f ? -0.45f : 0.0f);
+                float vx = dx * radial + tanX * 0.88f, vz = dz * radial + tanZ * 0.88f;
+                float vLen = MathF.Sqrt(vx * vx + vz * vz);
+                if (vLen > 0.01f) { vx /= vLen; vz /= vLen; }
+                float spd = (Math.Max(185f, wm.SpeedMs) / 46f) * dt;
+                wm.X += vx * spd; wm.Y += dy * spd * 0.35f; wm.Z += vz * spd;
+                float desiredYaw = MathF.Atan2(vx, vz);
+                float yawDiff = desiredYaw - wm.HeadingYaw;
+                while (yawDiff > MathF.PI) yawDiff -= MathF.Tau;
+                while (yawDiff < -MathF.PI) yawDiff += MathF.Tau;
+                wm.HeadingYaw += yawDiff * Math.Min(1f, dt * 3.5f);
+
                 wm.AiFireCooldown -= dt;
-                if (hostile != null && wm.AiFireCooldown <= 0f && Dist(wm.X, wm.Y, wm.Z, hostile.X, hostile.Y, hostile.Z) <= 42f)
+                if (wm.AiFireCooldown <= 0f && dist <= 44f)
                 {
                     wm.AiFireCooldown = 1.05f;
-                    UpsertBeam(s, "wingman_atk", wm.X, wm.Y, wm.Z, hostile.X, hostile.Y, hostile.Z,
+                    UpsertBeam(s, "wingman_atk", wm.X, wm.Y, wm.Z, combatTarget.X, combatTarget.Y, combatTarget.Z,
                         0.18f, 0.92f, 0.55f, 0.24f, false, 0.40f);
-                    ApplyDamageToRat(s, hostile, wm.Dps, DamageType.Thermal, 0.25f, "ALLY");
+                    ApplyDamageToRat(s, combatTarget, wm.Dps, DamageType.Thermal, 0.25f, "ALLY");
                 }
+                return;
             }
+
+            // 2. Independent Mining: pick a DIFFERENT asteroid away from the player and mine it (unless in Follow Me mode!)
+            var rocks = _wingmanFollowMode ? new List<SpaceEntity>() : s.Entities.Where(e => e.Type == EntityType.Asteroid && e.RemainingUnits > 0).ToList();
+            if (rocks.Count > 0)
+            {
+                var rock = _wingmanTargetRockId != null ? rocks.FirstOrDefault(r => r.Id == _wingmanTargetRockId) : null;
+                if (rock == null)
+                {
+                    rock = rocks
+                        .Where(r => r.Id != s.SelectedEntityId && Dist(r.X, r.Y, r.Z, s.ShipX, s.ShipY, s.ShipZ) >= 14f)
+                        .OrderBy(r => Dist(wm.X, wm.Y, wm.Z, r.X, r.Y, r.Z))
+                        .FirstOrDefault() ?? rocks.Last();
+                    _wingmanTargetRockId = rock.Id;
+                }
+                float rDist = Dist(wm.X, wm.Y, wm.Z, rock.X, rock.Y, rock.Z);
+                float mineOrbit = Math.Max(8f, rock.Radius + 5.5f);
+                float dx = (rock.X - wm.X) / Math.Max(0.01f, rDist);
+                float dy = (rock.Y - wm.Y) / Math.Max(0.01f, rDist);
+                float dz = (rock.Z - wm.Z) / Math.Max(0.01f, rDist);
+                float tanX = -dz, tanZ = dx;
+                float radial = rDist > mineOrbit + 3f ? 0.85f : (rDist < mineOrbit - 2f ? -0.35f : 0.0f);
+                float vx = dx * radial + tanX * 0.70f, vz = dz * radial + tanZ * 0.70f;
+                float vLen = MathF.Sqrt(vx * vx + vz * vz);
+                if (vLen > 0.01f) { vx /= vLen; vz /= vLen; }
+                float spd = (Math.Max(150f, wm.SpeedMs) / 52f) * dt;
+                wm.X += vx * spd; wm.Y += dy * spd * 0.3f; wm.Z += vz * spd;
+                float desiredYaw = MathF.Atan2(vx, vz);
+                float yawDiff = desiredYaw - wm.HeadingYaw;
+                while (yawDiff > MathF.PI) yawDiff -= MathF.Tau;
+                while (yawDiff < -MathF.PI) yawDiff += MathF.Tau;
+                wm.HeadingYaw += yawDiff * Math.Min(1f, dt * 3.0f);
+
+                _wingmanMineTimer -= dt;
+                if (rDist <= mineOrbit + 8f && _wingmanMineTimer <= 0f)
+                {
+                    _wingmanMineTimer = 2.6f;
+                    UpsertBeam(s, "wingman_mine", wm.X, wm.Y, wm.Z, rock.X, rock.Y, rock.Z,
+                        0.98f, 0.72f, 0.22f, 0.22f, true, 1.8f);
+                    if (rock.OreType.HasValue && s.OreHoldUsedM3() < s.OreHoldCapacityM3())
+                    {
+                        var ore = rock.OreType.Value;
+                        int units = Math.Min(rock.RemainingUnits, (int)Math.Max(2, Math.Round(4 * s.WingmanBonusMultiplier)));
+                        rock.RemainingUnits -= units;
+                        s.OreHold[ore] = s.OreHold.GetValueOrDefault(ore) + units;
+                        if (rock.RemainingUnits <= 0) { s.Entities.Remove(rock); _wingmanTargetRockId = null; }
+                    }
+                }
+                return;
+            }
+
+            // 3. Follow Me / Idle patrol orbit nearby
+            float dist2 = Dist(wm.X, wm.Y, wm.Z, s.ShipX, s.ShipY, s.ShipZ);
+            float idleOrbit = _wingmanFollowMode ? 10f : 20f;
+            float idx = (s.ShipX - wm.X) / Math.Max(0.01f, dist2);
+            float idy = (s.ShipY - wm.Y) / Math.Max(0.01f, dist2);
+            float idz = (s.ShipZ - wm.Z) / Math.Max(0.01f, dist2);
+            float itx = -idz, itz = idx;
+            float irad = dist2 > idleOrbit + 6f ? 0.85f : (dist2 < idleOrbit - 4f ? -0.45f : 0.0f);
+            float ivx = idx * irad + itx * 0.85f, ivz = idz * irad + itz * 0.85f;
+            float ivLen = MathF.Sqrt(ivx * ivx + ivz * ivz);
+            if (ivLen > 0.01f) { ivx /= ivLen; ivz /= ivLen; }
+            float ispd = (Math.Max(160f, wm.SpeedMs) / 50f) * dt;
+            wm.X += ivx * ispd; wm.Y += idy * ispd * 0.35f; wm.Z += ivz * ispd;
+            float idYaw = MathF.Atan2(ivx, ivz);
+            float iDiff = idYaw - wm.HeadingYaw;
+            while (iDiff > MathF.PI) iDiff -= MathF.Tau;
+            while (iDiff < -MathF.PI) iDiff += MathF.Tau;
+            wm.HeadingYaw += iDiff * Math.Min(1f, dt * 3.0f);
         }
     }
 
@@ -8040,7 +8305,7 @@ public sealed class GameEngine
     private void ResolveSolidCollisions(GameState s)
     {
         // Solid boundaries & ship-to-ship separation (disabled only while actively in warp/jump)
-        bool playerCanCollide = s.FlightMode != FlightMode.Warping && s.FlightMode != FlightMode.Jumping && s.FlightMode != FlightMode.Docked;
+        bool playerCanCollide = s.FlightMode != FlightMode.Warping && s.FlightMode != FlightMode.Jumping && s.FlightMode != FlightMode.Docked && s.GateCloakRemainingSec <= 0f;
         float playerR = s.ActiveShip.HullShapeId >= 5 ? 3.2f : 1.35f;
 
         if (playerCanCollide)
@@ -8981,6 +9246,102 @@ public sealed class GameEngine
                         AppendLog("[LOCAL] Local Patrol: Scanners show your grid is clear, pilot. Call again if hostiles drop on you.", 0xFF22C55E);
                     }
                     return;
+                }
+
+                // 1b. Secret Wingman Radio Commands (when Wingman is hired & undocked)
+                if (s.WingmanHired && s.FlightMode != FlightMode.Docked)
+                {
+                    if (lower.Contains("follow me") || lower.Contains("form up") || lower.Contains("on my wing"))
+                    {
+                        _wingmanFollowMode = true;
+                        _wingmanTargetRockId = null;
+                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Copy — forming up on your wing!", 0xFF22C55E);
+                        return;
+                    }
+                    if (lower.Contains("other rock") || lower.Contains("different rock") || lower.Contains("different ore") || lower.Contains("move further") || lower.Contains("mine another"))
+                    {
+                        _wingmanFollowMode = false;
+                        var nextRock = s.Entities
+                            .Where(e => e.Type == EntityType.Asteroid && e.RemainingUnits > 0 && e.Id != _wingmanTargetRockId && e.Id != s.SelectedEntityId)
+                            .OrderByDescending(e => Dist(e.X, e.Y, e.Z, s.ShipX, s.ShipY, s.ShipZ))
+                            .FirstOrDefault();
+                        if (nextRock != null)
+                        {
+                            _wingmanTargetRockId = nextRock.Id;
+                            AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Copy, moving further out to mine {nextRock.Name}.", 0xFF22C55E);
+                        }
+                        else AppendLog($"[LOCAL] {s.WingmanName} (Wingman): No other rocks left on this grid.", 0xFFFAAD3F);
+                        return;
+                    }
+                    if (lower.Contains("focus"))
+                    {
+                        _wingmanScatterMode = false;
+                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Roger — focusing fire on your primary target!", 0xFF22C55E);
+                        return;
+                    }
+                    if (lower.Contains("scatter") || lower.Contains("split up"))
+                    {
+                        _wingmanScatterMode = true;
+                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Copy — scattering to engage other hostiles!", 0xFF22C55E);
+                        return;
+                    }
+                    if (lower.Contains("loot"))
+                    {
+                        var wrecks = s.Entities.Where(e => e.Type == EntityType.Wreck).ToList();
+                        if (wrecks.Count > 0)
+                        {
+                            long totCr = 0L;
+                            foreach (var w in wrecks)
+                            {
+                                totCr += w.LootCredits;
+                                foreach (var kv in w.LootItems) s.LootHold[kv.Key] = s.LootHold.GetValueOrDefault(kv.Key) + kv.Value;
+                                foreach (var kv in w.LootOres) s.OreHold[kv.Key] = s.OreHold.GetValueOrDefault(kv.Key) + kv.Value;
+                                s.Entities.Remove(w);
+                            }
+                            s.Credits += totCr;
+                            AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Scooped {wrecks.Count} wreck(s) (+{FormatCr(totCr)}) into your hold!", 0xFF22C55E);
+                            _dirty = true;
+                        }
+                        else AppendLog($"[LOCAL] {s.WingmanName} (Wingman): No wrecks on grid to loot.", 0xFFA1A1AA);
+                        return;
+                    }
+                    if (lower.Contains("decrypt") || lower.Contains("hack") || lower.Contains("crack"))
+                    {
+                        var stashes = s.Entities.Where(e => e.Type == EntityType.Stash).ToList();
+                        if (stashes.Count > 0)
+                        {
+                            long totCr = 0L;
+                            foreach (var st in stashes)
+                            {
+                                totCr += Math.Max(50_000L, st.LootCredits);
+                                foreach (var kv in st.LootItems) s.LootHold[kv.Key] = s.LootHold.GetValueOrDefault(kv.Key) + kv.Value;
+                                s.Entities.Remove(st);
+                            }
+                            s.Credits += totCr;
+                            AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Decrypted {stashes.Count} stash(es) (+{FormatCr(totCr)})!", 0xFF22C55E);
+                            _dirty = true;
+                        }
+                        else AppendLog($"[LOCAL] {s.WingmanName} (Wingman): No encrypted stashes on this grid.", 0xFFA1A1AA);
+                        return;
+                    }
+                    if (lower.Contains("warp to the moon") || lower.Contains("scout moon"))
+                    {
+                        s.Entities.RemoveAll(e => e.IsWingman);
+                        s.NpcWarpOutSfxCounter++;
+                        _wingmanMoonScoutTimer = 6.0f;
+                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Warping out to recon the moon — I'll be right back!", 0xFF38BDF8);
+                        return;
+                    }
+                    if (lower.Contains("warp off") || lower.Contains("bug out") || lower.Contains("evac"))
+                    {
+                        var safeSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station) ?? s.WarpSites.FirstOrDefault();
+                        if (safeSite != null)
+                        {
+                            AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Copy — warping off to {safeSite.Name}!", 0xFF38BDF8);
+                            WarpToSite(safeSite.Id);
+                        }
+                        return;
+                    }
                 }
 
                 // 2. Check if player is cussing / pushing NPCs

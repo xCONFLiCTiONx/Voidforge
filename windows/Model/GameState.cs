@@ -81,6 +81,7 @@ public enum ActiveOverlay
     Cargo,
     MiningGuide,
     Contracts,
+    Trophies,
     Settings,
     Victory
 }
@@ -434,6 +435,9 @@ public sealed class GameSettings
     public string SyncKey { get; set; } = "";
     public bool AutoSyncEnabled { get; set; } = true;
     public string DeviceId { get; set; } = "";
+    public string GameJoltUsername { get; set; } = "";
+    public string GameJoltToken { get; set; } = "";
+    public string GameJoltPrivateKey { get; set; } = "";
 }
 
 public sealed class CombatLogEntry
@@ -750,6 +754,12 @@ public sealed class GameState
     public bool HasWonGame { get; set; } = false;
     public string? StatusToast { get; set; }
     public float StatusToastTtl { get; set; }
+    public HashSet<string> UnlockedTrophyIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    [System.Text.Json.Serialization.JsonIgnore] public string? TrophyToastTitle { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public TrophyDifficulty TrophyToastDifficulty { get; set; } = TrophyDifficulty.Bronze;
+    [System.Text.Json.Serialization.JsonIgnore] public float TrophyToastTtl { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public string GameJoltStatusText { get; set; } = "Not signed in";
+    [System.Text.Json.Serialization.JsonIgnore] public bool GameJoltConnected { get; set; }
     public long SaveUpdatedAtMs { get; set; }
     public int SyncRevision { get; set; }
     public string SyncStatusText { get; set; } = "Not configured";

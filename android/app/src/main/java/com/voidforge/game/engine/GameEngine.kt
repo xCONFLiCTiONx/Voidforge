@@ -48,6 +48,11 @@ class GameEngine(private val saveManager: SaveStorage) {
     private var stationWarReinforceTimer = 0f
     private var wingmanLastSiteId: String? = null
     private var wingmanWarpDelay = 0f
+    private var wingmanTargetRockId: String? = null
+    private var wingmanScatterMode = false
+    private var wingmanFollowMode = false
+    private var wingmanMoonScoutTimer = 0f
+    private var wingmanMineTimer = 0f
     private var npcWarpOutSfxCounter = 0
     private var minerUnderAttackRewardPending = false
     private val attackedFriendlyIds = mutableSetOf<String>()
@@ -58,6 +63,11 @@ class GameEngine(private val saveManager: SaveStorage) {
     private var lastUiPublishNs = 0L
     private val syncMutex = Mutex()
     private var pendingSyncJob: Job? = null
+    private val gameJolt = GameJoltClient()
+    private var trophyEvalTimer = 0f
+    private var gameJoltPingTimer = 0f
+    private var trophyToastTtl = 0f
+    private val trophyToastQueue = ArrayDeque<Pair<String, TrophyDifficulty>>()
 
     private inline fun updateAction(crossinline transform: (GameState) -> GameState) {
         val next = _liveState.updateAndGet { transform(it) }
@@ -185,7 +195,7 @@ class GameEngine(private val saveManager: SaveStorage) {
 
         val welcomeMsg = when {
             restoredDocked -> "Docked inside ${restoredSite.name} (${base.currentSystem.name} ${formatSec(base.currentSystem.security)})."
-            isBelt -> "Resumed in ${restoredSite.name} (${base.currentSystem.name} ${formatSec(base.currentSystem.security)}) — mining & drone guard active!"
+            isBelt -> "Resumed in ${restoredSite.name} (${base.currentSystem.name} ${formatSec(base.currentSystem.security)}) â€” mining & drone guard active!"
             else -> "Welcome to Voidforge. Undocked inside ${restoredSite.name} Safe Tether (${base.currentSystem.name} ${formatSec(base.currentSystem.security)})."
         }
 
@@ -315,7 +325,7 @@ class GameEngine(private val saveManager: SaveStorage) {
         var nextLogs = s.logs
         var nextToast = s.statusToast
         for (mName in newlyFullMoons) {
-            nextLogs = appendLog(nextLogs, "Moon Extractor FULL on $mName — ready to collect!", 0xFF22C55E)
+            nextLogs = appendLog(nextLogs, "Moon Extractor FULL on $mName â€” ready to collect!", 0xFF22C55E)
             nextToast = "Moon Extractor FULL: $mName"
         }
         s = s.copy(moonExtractors = updatedExtractors, logs = nextLogs, statusToast = nextToast)
@@ -344,7 +354,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             )
         }
 
-        // 5. Offline AFK Belt Mining (pure wall-clock elapsed delta — zero background process!)
+        // 5. Offline AFK Belt Mining (pure wall-clock elapsed delta â€” zero background process!)
         val elapsedOfflineSec = if (isResumeFromOffline && s.lastActiveAtMs > 0L) {
             ((now - s.lastActiveAtMs) / 1000L).coerceIn(0L, 86_400L)
         } else 0L
@@ -368,9 +378,9 @@ class GameEngine(private val saveManager: SaveStorage) {
                     val stationEntities = generateEntitiesForSite(s.currentSystem, stationSite, s.conqueredSystems[s.currentSystemId])
                     retreatedToCitadel = true
                     retreatReason = if (!s.dronesDeployed) {
-                        "Drones were recalled — ship retreated to ${stationSite.name} Safe Tether."
+                        "Drones were recalled â€” ship retreated to ${stationSite.name} Safe Tether."
                     } else {
-                        "Belt pirate threat (${threat.toInt()}) exceeded drone/tank guard (${defense.toInt()}) — retreated to ${stationSite.name}."
+                        "Belt pirate threat (${threat.toInt()}) exceeded drone/tank guard (${defense.toInt()}) â€” retreated to ${stationSite.name}."
                     }
                     s = s.copy(
                         currentSiteId = stationSite.id,
@@ -448,7 +458,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 if (minedM3Total > 0.0) {
                     logs = appendLog(
                         logs,
-                        "AFK Belt Mining (${formatDuration(elapsedOfflineSec)}): +${minedM3Total.toInt()} m³ ($minedSummary)!",
+                        "AFK Belt Mining (${formatDuration(elapsedOfflineSec)}): +${minedM3Total.toInt()} mÂ³ ($minedSummary)!",
                         0xFF22C55E
                     )
                 }
@@ -754,7 +764,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             _state.value = updated
             saveManager.save(updated)
         } else if (res.serverEnvelope != null && res.conflictReason != null) {
-            // Server blocked stale, starter, or regression overwrite — pull latest server save automatically
+            // Server blocked stale, starter, or regression overwrite â€” pull latest server save automatically
             val serverEnv = res.serverEnvelope
             if (serverEnv.stateJson != null && (
                     serverEnv.revision > snapshot.syncRevision ||
@@ -768,7 +778,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 updateAction { s ->
                     s.copy(
                         isSyncing = false,
-                        syncStatusText = "Conflict (${res.conflictReason}) — server rev #${serverEnv.revision}",
+                        syncStatusText = "Conflict (${res.conflictReason}) â€” server rev #${serverEnv.revision}",
                         logs = appendLog(s.logs, "Sync conflict (${res.conflictReason}). Tap UPLOAD or LOAD in Settings.", 0xFFFAAD3F)
                     )
                 }
@@ -866,6 +876,37 @@ class GameEngine(private val saveManager: SaveStorage) {
                 s = processOfflineProgress(s, isResumeFromOffline = false)
             }
 
+            if (trophyToastTtl > 0f) {
+                trophyToastTtl -= dt
+                if (trophyToastTtl <= 0f) {
+                    val nextToast = trophyToastQueue.removeFirstOrNull()
+                    s = if (nextToast != null) {
+                        trophyToastTtl = 4.5f
+                        s.copy(trophyToastTitle = nextToast.first, trophyToastDifficulty = nextToast.second)
+                    } else {
+                        s.copy(trophyToastTitle = null)
+                    }
+                }
+            } else if (trophyToastQueue.isNotEmpty()) {
+                val nextToast = trophyToastQueue.removeFirst()
+                trophyToastTtl = 4.5f
+                s = s.copy(trophyToastTitle = nextToast.first, trophyToastDifficulty = nextToast.second)
+            }
+
+            trophyEvalTimer += dt
+            if (trophyEvalTimer >= 2.0f) {
+                trophyEvalTimer = 0f
+                s = evaluateTrophies(s)
+            }
+
+            if (gameJolt.isAuthenticated) {
+                gameJoltPingTimer += dt
+                if (gameJoltPingTimer >= 30.0f) {
+                    gameJoltPingTimer = 0f
+                    scope.launch(Dispatchers.IO) { gameJolt.pingSession() }
+                }
+            }
+
             // Smart timed autosave: only writes & syncs every 2 minutes if progression actually changed
             if (hasUnsavedProgress && now - lastAutoSaveMs >= 120_000L) {
                 lastAutoSaveMs = now
@@ -946,7 +987,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 if (hasThreat) {
                     s = s.copy(
                         autopilotActive = false,
-                        dangerAlertText = "GATECAMP! Autopilot disengaged — burn out or crash gate!",
+                        dangerAlertText = "GATECAMP! Autopilot disengaged â€” burn out or crash gate!",
                         logs = appendLog(s.logs, "Autopilot paused: Hostile gatecamp / bubble detected on gate!", 0xFFEF4444)
                     )
                 } else if (cloakSec <= 4.0f) {
@@ -1543,7 +1584,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                                                             entities.add(rat)
                                                             spawnWormholeVfx(explosions, rat.x, rat.y, rat.z, isHostile = true, scale = rat.radius * 3.8f)
                                                         }
-                                                        val waveMsg = if (isFinal) "FINAL WAVE ($nextWave/${s.anomalyMaxWaves}) — COORDINATED FLEET & COMMANDER ON GRID!" else "WAVE $nextWave/${s.anomalyMaxWaves} — EWAR & LOGISTICS WING WARPING IN!"
+                                                        val waveMsg = if (isFinal) "FINAL WAVE ($nextWave/${s.anomalyMaxWaves}) â€” COORDINATED FLEET & COMMANDER ON GRID!" else "WAVE $nextWave/${s.anomalyMaxWaves} â€” EWAR & LOGISTICS WING WARPING IN!"
                                                         logs = appendLog(logs, waveMsg, 0xFFFAAD3F)
                                                     } else if (remainingRats == 0) {
                                                         val sysOres = s.currentSystem.availableOres()
@@ -1893,9 +1934,9 @@ class GameEngine(private val saveManager: SaveStorage) {
                             spawnWormholeVfx(explosions, newRat.x, newRat.y, newRat.z, isHostile = true, scale = newRat.radius * 3.8f)
                             val caller = entities.firstOrNull { it.type == EntityType.NPC_MINER || it.type == EntityType.NPC_ALLY }?.name ?: "Local Patrol"
                             val callouts = listOf(
-                                "CONTACT! Hostile ${newRat.name} just landed on grid — weapons hot!",
+                                "CONTACT! Hostile ${newRat.name} just landed on grid â€” weapons hot!",
                                 "HEADS UP! ${newRat.name} just dropped out of warp right on top of us!",
-                                "RED ON GRID! ${newRat.name} just landed in the belt — watch your shields!",
+                                "RED ON GRID! ${newRat.name} just landed in the belt â€” watch your shields!",
                                 "INCOMING! ${newRat.name} warped in on grid! Engage or align out!"
                             )
                             logs = appendLog(logs, "[LOCAL] $caller: ${callouts[Random.nextInt(callouts.size)]}", 0xFFEF4444)
@@ -1971,7 +2012,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             }
 
             // Player solid boundary bumping (disabled only while actively in warp/jump)
-            if (s.flightMode != FlightMode.WARPING && s.flightMode != FlightMode.JUMPING && s.flightMode != FlightMode.DOCKED) {
+            if (s.flightMode != FlightMode.WARPING && s.flightMode != FlightMode.JUMPING && s.flightMode != FlightMode.DOCKED && !isCloaked) {
                 val playerR = if (s.activeShip.hullShapeId >= 5) 3.2f else 1.35f
                 for (e in entities) {
                     if (e.type != EntityType.ASTEROID && e.type != EntityType.PIRATE_RAT && e.type != EntityType.NPC_MINER && e.type != EntityType.NPC_ALLY && e.type != EntityType.STATION) continue
@@ -2323,7 +2364,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             val anyRatsLeft = entities.any { it.type == EntityType.PIRATE_RAT }
             if (!anyRatsLeft && entities.any { it.type == EntityType.WARP_BUBBLE }) {
                 entities.removeAll { it.type == EntityType.WARP_BUBBLE }
-                logs = appendLog(logs, "Hostiles cleared — Warp Disruption Bubble collapsed!", 0xFF22C55E)
+                logs = appendLog(logs, "Hostiles cleared â€” Warp Disruption Bubble collapsed!", 0xFF22C55E)
             }
 
             val inBubble = !inTether && entities.any { e ->
@@ -2331,7 +2372,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             }
 
             val alertMsg = when {
-                isCloaked && anyRatsLeft -> "GATECAMP! Cloak ${cloakSec.toInt() + 1}s — Crash gate or engage Surge Drive!"
+                isCloaked && anyRatsLeft -> "GATECAMP! Cloak ${cloakSec.toInt() + 1}s â€” Crash gate or engage Surge Drive!"
                 inBubble -> "INTERDICTION BUBBLE! Burn past perimeter or crash gate!"
                 scramTotal > s.playerWarpStability() -> "WARP SCRAMBLED ($scramTotal vs ${s.playerWarpStability()} stab)! Destroy tackler!"
                 else -> null
@@ -2602,7 +2643,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 entities.add(
                     SpaceEntity(
                         id = "wreck_${rat.id}",
-                        name = if (isBoss) "★ ${rat.name} Capital Wreck" else if (rat.type == EntityType.NPC_MINER) "${rat.name} Mining Wreck" else "${rat.name} Wreck",
+                        name = if (isBoss) "â˜… ${rat.name} Capital Wreck" else if (rat.type == EntityType.NPC_MINER) "${rat.name} Mining Wreck" else "${rat.name} Wreck",
                         type = EntityType.WRECK,
                         x = rat.x, y = rat.y, z = rat.z, radius = if (isBoss) 1.5f else 0.8f,
                         lootItems = loot,
@@ -2809,7 +2850,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 return@updateAction s.copy(
                     jumpPortalMapMode = true,
                     activeOverlay = ActiveOverlay.STAR_MAP,
-                    statusToast = "SINGULARITY PORTAL ONLINE — Tap any system on the Star Map!"
+                    statusToast = "SINGULARITY PORTAL ONLINE â€” Tap any system on the Star Map!"
                 )
             }
             if (def.cycleSeconds <= 0f) return@updateAction s // Passive module
@@ -3311,9 +3352,9 @@ class GameEngine(private val saveManager: SaveStorage) {
         val arrivalLogs = if (greeter != null) {
             ambientGankTimer = computeAmbientGankInterval(s.currentSystem.security)
             val greetings = listOf(
-                "o7 Welcome to the field, pilot! Watch your overview for red gankers—if they jump you, just type \"help\" in chat and defense fleet will warp in!",
+                "o7 Welcome to the field, pilot! Watch your overview for red gankersâ€”if they jump you, just type \"help\" in chat and defense fleet will warp in!",
                 "o7 Fly safe out here! Red gank squads drop on miners every now and then. Just say \"help\" in local if you need backup!",
-                "o7 Good to see another ship on grid. Keep an eye out for Vex's red gankers—type \"help\" in chat anytime if you get tackled!"
+                "o7 Good to see another ship on grid. Keep an eye out for Vex's red gankersâ€”type \"help\" in chat anytime if you get tackled!"
             )
             appendLog(s.logs, "[LOCAL] ${greeter.name}: ${greetings[Random.nextInt(greetings.size)]}", 0xFFFAAD3F)
         } else s.logs
@@ -3387,7 +3428,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 warnedGateTargetSystemId = targetSystemId
                 warnedGateExpiresAtMs = nowMs + 12_000L
                 val warn = "WARNING: Your ${s.activeShip.name} (${s.activeShip.shipClass.label}) is rated for ${s.activeShip.recommendedZoneLabel}. " +
-                    "${destSys.name} is ${formatSec(destSys.security)} sec — your ship is outmatched there! Tap Jump Gate again within 12s to jump anyway."
+                    "${destSys.name} is ${formatSec(destSys.security)} sec â€” your ship is outmatched there! Tap Jump Gate again within 12s to jump anyway."
                 return s.copy(
                     logs = appendLog(s.logs, warn, 0xFFEF4444),
                     statusToast = "DANGER: ${s.activeShip.name} outmatched in ${destSys.name} (${formatSec(destSys.security)})! Tap Jump again to confirm."
@@ -3582,7 +3623,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 logs = if (s.wingmanHired) {
                     appendLog(
                         s.logs,
-                        "[LOCAL] ${s.wingmanName} (Wingman): Undocked and synced on your wing. I've got your six — let's make some credits.",
+                        "[LOCAL] ${s.wingmanName} (Wingman): Undocked and synced on your wing. I've got your six â€” let's make some credits.",
                         0xFF22C55E
                     )
                 } else s.logs
@@ -4103,7 +4144,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 shipYaw = Math.PI.toFloat(),
                 flightMode = FlightMode.IDLE,
                 shipSpeedMs = 45f,
-                logs = appendLog(baseState.logs, "XENORIFT BREACHED! Massive rewards ahead — DO NOT GO AFK OR YOU WILL DIE!", 0xFFEF4444),
+                logs = appendLog(baseState.logs, "XENORIFT BREACHED! Massive rewards ahead â€” DO NOT GO AFK OR YOU WILL DIE!", 0xFFEF4444),
                 statusToast = "Entered Alien Space! Keep moving & watch shields!"
             )
         }
@@ -4241,7 +4282,7 @@ class GameEngine(private val saveManager: SaveStorage) {
         if (!forceImmediate) {
             if (st >= 1) return outLogs
             if (st == 0) {
-                return appendLog(outLogs, "[LOCAL] AEGIS Police: Final warning, pilot. Your standing in ${system.region} is 0 — stand down!", 0xFFFAAD3F)
+                return appendLog(outLogs, "[LOCAL] AEGIS Police: Final warning, pilot. Your standing in ${system.region} is 0 â€” stand down!", 0xFFFAAD3F)
             }
         }
         val tag = System.currentTimeMillis().toString()
@@ -4249,7 +4290,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             if (entities.none { it.isPolice && it.policeRole == "DREADNOUGHT" }) {
                 entities.add(createPoliceShip("pol_dread_$tag", "AEGIS Executioner Dreadnought", "DREADNOUGHT", shipX + 12f, 0f, shipZ - 14f))
                 npcWarpInSfxCounter++
-                outLogs = appendLog(outLogs, "[LOCAL] AEGIS Executioner Dreadnought: Standing -5 KILL-ON-SIGHT warrant! Warping in — executing immediately!", 0xFFEF4444)
+                outLogs = appendLog(outLogs, "[LOCAL] AEGIS Executioner Dreadnought: Standing -5 KILL-ON-SIGHT warrant! Warping in â€” executing immediately!", 0xFFEF4444)
             }
             return outLogs
         }
@@ -4294,7 +4335,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             if (id !in s.ownedShipIds) return@updateAndPersist s
             val ship = GameCatalog.shipById[id] ?: return@updateAndPersist s
             if (id == "corvette_drifter") {
-                return@updateAndPersist s.copy(statusToast = "Drifter Mk I is a free station ship — no insurance needed.")
+                return@updateAndPersist s.copy(statusToast = "Drifter Mk I is a free station ship â€” no insurance needed.")
             }
             if (id in s.insuredShipIds) {
                 return@updateAndPersist s.copy(statusToast = "${ship.name} is already insured.")
@@ -4740,7 +4781,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 hangarMoonOres = destHangar.moonOres,
                 hangarLoot = destHangar.loot,
                 stationHangars = savedHangars,
-                statusToast = "SINGULARITY JUMP COMPLETE — Tethered outside ${destSys.stationName}!",
+                statusToast = "SINGULARITY JUMP COMPLETE â€” Tethered outside ${destSys.stationName}!",
                 logs = appendLog(s.logs, "Singularity Jump Portal collapsed outside ${destSys.stationName}. Dock to unload cargo!", 0xFFC084FC)
             )
         }
@@ -5225,7 +5266,7 @@ class GameEngine(private val saveManager: SaveStorage) {
         return if (completed != null) {
             s.copy(
                 contracts = updated,
-                statusToast = "Contract complete: ${completed.title} — Claim in CONTRACTS!",
+                statusToast = "Contract complete: ${completed.title} â€” Claim in CONTRACTS!",
                 logs = appendLog(s.logs, "Contract complete: ${completed.title}! Open CONTRACTS in the sidebar to claim.", 0xFF22C55E)
             )
         } else {
@@ -5346,7 +5387,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     mineralsReward = mapOf(MineralType.FERRITE to 8_000, MineralType.PYROCLITE to 2_000),
                     lootReward = mapOf(LootItemType.SALVAGE_ALLOY to 2),
                     summary = if (nextDay == 1)
-                        "FIRST LOGIN WELCOME BONUS: +5.00M Cr & fully insured starter ships! Log in tomorrow for +1.00M Cr — growing +1.00M Cr every consecutive day!"
+                        "FIRST LOGIN WELCOME BONUS: +5.00M Cr & fully insured starter ships! Log in tomorrow for +1.00M Cr â€” growing +1.00M Cr every consecutive day!"
                     else
                         "Day $nextDay Supply Drop: +${formatCr(creditsReward)} & core minerals (grows +1.00M Cr every consecutive day!)."
                 )
@@ -5479,7 +5520,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             if (s.activeTrainings.none { it.skill == skill }) return@updateAndPersist s
             s.copy(
                 activeTrainings = s.activeTrainings.filterNot { it.skill == skill },
-                logs = appendLog(s.logs, "Paused training for ${skill.displayName} — slot freed.", 0xFFFAAD3F)
+                logs = appendLog(s.logs, "Paused training for ${skill.displayName} â€” slot freed.", 0xFFFAAD3F)
             )
         }
     }
@@ -5512,7 +5553,7 @@ class GameEngine(private val saveManager: SaveStorage) {
     ): List<WarpSite> {
         val list = mutableListOf<WarpSite>()
         val stName = sys.stationName ?: "${sys.name} Starport"
-        list.add(WarpSite("station_${sys.id}", stName, WarpSiteType.STATION, "Safe Tether • Dock, Market, Refine, Shipyard", 2.2f))
+        list.add(WarpSite("station_${sys.id}", stName, WarpSiteType.STATION, "Safe Tether â€¢ Dock, Market, Refine, Shipyard", 2.2f))
         val oreNames = sys.availableOres().takeLast(3).joinToString(" / ") { it.displayName }
         for (i in 1..sys.beltCount) {
             list.add(
@@ -5530,7 +5571,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 id = "ice_${sys.id}_1",
                 name = "${sys.name} Glacial Ice Field",
                 type = WarpSiteType.ICE_FIELD,
-                subtitle = "Subzero Ice Monoliths • Cold Arctic Space Fog",
+                subtitle = "Subzero Ice Monoliths â€¢ Cold Arctic Space Fog",
                 distanceAu = 16.8f
             )
         )
@@ -5550,7 +5591,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     id = "anom_${sys.id}_$idx",
                     name = label,
                     type = WarpSiteType.COMBAT_ANOMALY,
-                    subtitle = "Combat Ratting • Tier $boostedTier",
+                    subtitle = "Combat Ratting â€¢ Tier $boostedTier",
                     distanceAu = 5.5f + idx * 3.1f,
                     difficultyTier = boostedTier
                 )
@@ -5562,7 +5603,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     id = "moon_${moon.id}",
                     name = moon.name,
                     type = WarpSiteType.MOON,
-                    subtitle = "Moon Mining • ${moon.oreType.displayName}",
+                    subtitle = "Moon Mining â€¢ ${moon.oreType.displayName}",
                     distanceAu = 8.0f + idx * 2.5f,
                     moonId = moon.id
                 )
@@ -5584,7 +5625,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     id = siteId,
                     name = siteName,
                     type = WarpSiteType.STASH_SITE,
-                    subtitle = "Hidden Signal • Tier $tier Multi-Million Vault",
+                    subtitle = "Hidden Signal â€¢ Tier $tier Multi-Million Vault",
                     distanceAu = 18.0f + tier * 2.1f,
                     difficultyTier = tier,
                     discovered = siteId in discoveredSiteIds
@@ -5601,7 +5642,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     subtitle = if (sov != null) {
                         if (isLowSec) "Your Border-Sec Territory" else "Your Void-Sec Territory"
                     } else {
-                        if (isLowSec) "Border-Sec Warfare • Clear & capture" else "Void-Sec Sov • Clear & capture"
+                        if (isLowSec) "Border-Sec Warfare â€¢ Clear & capture" else "Void-Sec Sov â€¢ Clear & capture"
                     },
                     distanceAu = 9.2f,
                     difficultyTier = when {
@@ -5883,7 +5924,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                         list.add(SpaceEntity("concord_r_${site.id}", "Aegis Gate Sentry II", EntityType.SENTRY_TURRET, 7.2f, -0.5f, -10f, 0.8f))
                         list.add(createPoliceShip("police_gate_1_${site.id}", "AEGIS Gate Police I", "GUNNER", -11.5f, 0.8f, -10.5f))
                         list.add(createPoliceShip("police_gate_2_${site.id}", "AEGIS Gate Police II", "GUNNER", 11.5f, -0.6f, -10.5f))
-                        // Rare (18%) bold pirate skirmish at High-Sec gates — AEGIS Police immediately engage them
+                        // Rare (18%) bold pirate skirmish at High-Sec gates â€” AEGIS Police immediately engage them
                         if (rng.nextFloat() < 0.18f) {
                             list.add(createPirateRat("hs_gate_raider1_${site.id}", 1, -4.5f, -3.5f, rng).copy(name = "Pirate Gate Raider"))
                             if (rng.nextFloat() < 0.45f) {
@@ -5970,6 +6011,20 @@ class GameEngine(private val saveManager: SaveStorage) {
         }
         if (site.id.startsWith("anom_")) {
             list.removeAll { it.type == EntityType.NPC_MINER || (it.type == EntityType.NPC_ALLY && !it.isWingman) || it.isPolice }
+        }
+        if (liveState.wingmanHired) {
+            for (i in list.indices) {
+                val r = list[i]
+                if (r.type == EntityType.PIRATE_RAT && !r.isPolice) {
+                    list[i] = r.copy(
+                        shield = r.shield * 1.35f, maxShield = r.maxShield * 1.35f,
+                        armor = r.armor * 1.35f, maxArmor = r.maxArmor * 1.35f,
+                        hull = r.hull * 1.35f, maxHull = r.maxHull * 1.35f,
+                        dps = r.dps * 1.25f,
+                        bountyCr = (r.bountyCr * 1.25).toLong()
+                    )
+                }
+            }
         }
         deduplicateFleetHullShapes(list)
         return list
@@ -6441,8 +6496,8 @@ class GameEngine(private val saveManager: SaveStorage) {
         stationWarActive = true
         stationWarSiteId = s.currentSiteId
         stationWarReinforceTimer = 1.5f
-        var outLogs = appendLog(logs, "[LOCAL] AEGIS Fleet Command: RED ALERT! Cartel gank fleet on station undock! Cyno lit — ALL AEGIS capitals and subcaps, JUMP JUMP JUMP!", 0xFF38BDF8)
-        outLogs = appendLog(outLogs, "[LOCAL] Vex \"Reaper\" Kane: OH SHIT, AEGIS LIT A CYNO! ALL CARTEL DREADNOUGHTS AND FLEETS — COUNTER-DROP ON STATION UNDOCK! BURN THEM ALL!", 0xFFEF4444)
+        var outLogs = appendLog(logs, "[LOCAL] AEGIS Fleet Command: RED ALERT! Cartel gank fleet on station undock! Cyno lit â€” ALL AEGIS capitals and subcaps, JUMP JUMP JUMP!", 0xFF38BDF8)
+        outLogs = appendLog(outLogs, "[LOCAL] Vex \"Reaper\" Kane: OH SHIT, AEGIS LIT A CYNO! ALL CARTEL DREADNOUGHTS AND FLEETS â€” COUNTER-DROP ON STATION UNDOCK! BURN THEM ALL!", 0xFFEF4444)
         return spawnStationWarWave(s, entities, outLogs, spawnPolice = true, spawnGankers = true)
     }
 
@@ -6514,7 +6569,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     )
                 )
                 npcWarpInSfxCounter++
-                outLogs = appendLog(outLogs, "[LOCAL] AEGIS Sovereign Dreadnought: Cyno lock acquired — siege green at long range!", 0xFF38BDF8)
+                outLogs = appendLog(outLogs, "[LOCAL] AEGIS Sovereign Dreadnought: Cyno lock acquired â€” siege green at long range!", 0xFF38BDF8)
             }
         }
 
@@ -6905,7 +6960,19 @@ class GameEngine(private val saveManager: SaveStorage) {
                         dps = wmDps,
                         speedMs = liveState.activeShip.maxSpeedMs.coerceAtLeast(190f)
                     )
-                    entities.add(configureWarpIn(wmShip, gx, gy, gz, 1.75f))
+                    val backX = -sin(liveState.shipYaw)
+                    val backZ = -cos(liveState.shipYaw)
+                    val sxW = gx + backX * 165f; val syW = gy + 3f; val szW = gz + backZ * 165f
+                    npcWarpInSfxCounter++
+                    entities.add(
+                        wmShip.copy(
+                            x = sxW, y = syW, z = szW,
+                            warpStartX = sxW, warpStartY = syW, warpStartZ = szW,
+                            trafficGoalX = gx, trafficGoalY = gy, trafficGoalZ = gz,
+                            headingYaw = liveState.shipYaw,
+                            aiState = 4, aiTimer = 0f, warpDuration = 1.9f, warpVisualProgress = 0.01f
+                        )
+                    )
                 }
             } else {
                 val wm = entities[wmIdx]
@@ -7413,7 +7480,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                         val ny = ship.trafficGoalY + sin(nSeed * 0.7f) * 0.28f
                         val nt = ship.aiTimer - dt
                         if (nt <= 0f) {
-                            outLogs.add("[LOCAL] ${ship.name}: Opening Space-Time Rift — jumping high-value convoy to tethered berth in neighboring system." to 0xFF38BDF8)
+                            outLogs.add("[LOCAL] ${ship.name}: Opening Space-Time Rift â€” jumping high-value convoy to tethered berth in neighboring system." to 0xFF38BDF8)
                             entities[i] = ship.copy(y = ny, seed = nSeed, isTethered = true, aiState = 6, riftPhase = 0.01f)
                         } else {
                             entities[i] = ship.copy(y = ny, seed = nSeed, isTethered = true, riftPhase = 0f, aiTimer = nt)
@@ -7624,7 +7691,7 @@ class GameEngine(private val saveManager: SaveStorage) {
     private val quickHagglePhrases = listOf(
         "Can you cut me a deal on that?",
         "How about a discount?",
-        "Too expensive — lower the price?",
+        "Too expensive â€” lower the price?",
         "Let's barter, what's the best you can do?",
         "Knock a bit off the price and we have a deal."
     )
@@ -7656,13 +7723,71 @@ class GameEngine(private val saveManager: SaveStorage) {
                     if (s.flightMode == FlightMode.DOCKED) {
                         logs = appendLog(logs, "[LOCAL] Local Patrol: You're safe inside the Starport hangar, pilot.", 0xFF22C55E)
                     } else if (entities.any { it.type == EntityType.PIRATE_RAT }) {
-                        logs = appendLog(logs, "[LOCAL] Cmdr. Vance (Defense Fleet): Copy that! First defense team warping in now — additional teams on standby until hostiles are cleared!", 0xFF22C55E)
+                        logs = appendLog(logs, "[LOCAL] Cmdr. Vance (Defense Fleet): Copy that! First defense team warping in now â€” additional teams on standby until hostiles are cleared!", 0xFF22C55E)
                         spawnAlliedHelp(entities, explosions, s.shipX, s.shipY, s.shipZ, teamSize = 2)
                         allyHelpActive = true
                         allyReinforceWavesSpawned = 1
                         allyReinforceTimer = 5.5f
                     } else {
                         logs = appendLog(logs, "[LOCAL] Local Patrol: Scanners show your grid is clear, pilot. Call again if hostiles drop on you.", 0xFF22C55E)
+                    }
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("follow me") || lower.contains("form up") || lower.contains("on my wing"))) {
+                    wingmanFollowMode = true
+                    wingmanTargetRockId = null
+                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Copy — forming up on your wing!", 0xFF22C55E)
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("other rock") || lower.contains("different rock") || lower.contains("different ore") || lower.contains("move further") || lower.contains("mine another"))) {
+                    wingmanFollowMode = false
+                    val nextRock = entities
+                        .filter { it.type == EntityType.ASTEROID && it.remainingUnits > 0 && it.id != wingmanTargetRockId && it.id != s.selectedEntityId }
+                        .maxByOrNull { hypot(it.x - s.shipX, it.z - s.shipZ) }
+                    if (nextRock != null) {
+                        wingmanTargetRockId = nextRock.id
+                        logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Copy, moving further out to mine ${nextRock.name}.", 0xFF22C55E)
+                    } else {
+                        logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): No other rocks left on this grid.", 0xFFFAAD3F)
+                    }
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && lower.contains("focus")) {
+                    wingmanScatterMode = false
+                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Roger â€” focusing fire on your primary target!", 0xFF22C55E)
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("scatter") || lower.contains("split up"))) {
+                    wingmanScatterMode = true
+                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Copy â€” scattering to engage other hostiles!", 0xFF22C55E)
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("warp to the moon") || lower.contains("scout moon"))) {
+                    entities.removeAll { it.isWingman }
+                    npcWarpOutSfxCounter++
+                    wingmanMoonScoutTimer = 6.0f
+                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Warping out to recon the moon â€” I'll be right back!", 0xFF38BDF8)
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && lower.contains("loot")) {
+                    val wrecks = entities.filter { it.type == EntityType.WRECK }
+                    if (wrecks.isNotEmpty()) {
+                        var totCr = 0L
+                        val nextLoot = s.lootHold.toMutableMap()
+                        val nextOre = s.oreHold.toMutableMap()
+                        for (w in wrecks) {
+                            totCr += w.lootCredits
+                            w.lootItems.forEach { (k, v) -> nextLoot[k] = (nextLoot[k] ?: 0) + v }
+                            w.lootOres.forEach { (k, v) -> nextOre[k] = (nextOre[k] ?: 0) + v }
+                        }
+                        entities.removeAll { it.type == EntityType.WRECK }
+                        logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Scooped ${wrecks.size} wreck(s) (+${formatCr(totCr)}) into your hold!", 0xFF22C55E)
+                        return@updateAction s.copy(credits = s.credits + totCr, lootHold = nextLoot, oreHold = nextOre, entities = entities, logs = logs, explosions = explosions)
+                    } else {
+                        logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): No wrecks on grid to loot.", 0xFFA1A1AA)
+                    }
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("decrypt") || lower.contains("hack") || lower.contains("crack"))) {
+                    val stashes = entities.filter { it.type == EntityType.STASH }
+                    if (stashes.isNotEmpty()) {
+                        var totCr = 0L
+                        val nextLoot = s.lootHold.toMutableMap()
+                        for (st in stashes) {
+                            totCr += maxOf(50_000L, st.lootCredits)
+                            st.lootItems.forEach { (k, v) -> nextLoot[k] = (nextLoot[k] ?: 0) + v }
+                        }
+                        entities.removeAll { it.type == EntityType.STASH }
+                        logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Decrypted ${stashes.size} stash(es) (+${formatCr(totCr)})!", 0xFF22C55E)
+                        return@updateAction s.copy(credits = s.credits + totCr, lootHold = nextLoot, entities = entities, logs = logs, explosions = explosions)
+                    } else {
+                        logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): No encrypted stashes on this grid.", 0xFFA1A1AA)
                     }
                 } else if (profanityTokens.any { lower.contains(it) }) {
                     if (npcProvocationLevel == 0) {
@@ -7688,14 +7813,14 @@ class GameEngine(private val saveManager: SaveStorage) {
                     }
                 } else if (minerUnderAttackRewardPending && (lower.contains("omw") || lower.contains("coming") || lower.contains("on my way") || lower.contains("got you") || lower.contains("hold on"))) {
                     val victim = entities.firstOrNull { it.type == EntityType.NPC_MINER }
-                    logs = appendLog(logs, "[LOCAL] ${victim?.name ?: "Miner"}: Hurry! They've got me bubbled and scrammed—watch out, they're heavily tanked!", 0xFFFAAD3F)
+                    logs = appendLog(logs, "[LOCAL] ${victim?.name ?: "Miner"}: Hurry! They've got me bubbled and scrammedâ€”watch out, they're heavily tanked!", 0xFFFAAD3F)
                 } else {
                     val miner = entities.firstOrNull { it.type == EntityType.NPC_MINER }
                     if (miner != null) {
                         val replies = listOf(
                             "o7 fly safe out there. Keep an eye on the outer rim for red gankers.",
                             "Good ore out here today, just hoping Vex's gang doesn't drop on us.",
-                            "Copy that. Watch your overview—if red gankers show up, don't mess with them unless you're in a Battleship or Dreadnought!"
+                            "Copy that. Watch your overviewâ€”if red gankers show up, don't mess with them unless you're in a Battleship or Dreadnought!"
                         )
                         logs = appendLog(logs, "[LOCAL] ${miner.name}: ${replies[Random.nextInt(replies.size)]}", 0xFFA1A1AA)
                     } else {
@@ -8216,6 +8341,63 @@ class GameEngine(private val saveManager: SaveStorage) {
             hangarOres = nextHangarOres,
             hiredForemen = nextForemen
         )
+    }
+    fun signInGameJolt(username: String, token: String, privateKey: String) {
+        val u = username.trim()
+        val t = token.trim()
+        val k = privateKey.trim()
+        val cur = _liveState.updateAndGet { s ->
+            val nextSettings = s.settings.copy(
+                gameJoltUsername = u,
+                gameJoltToken = t,
+                gameJoltPrivateKey = k.ifBlank { s.settings.gameJoltPrivateKey }
+            )
+            s.copy(settings = nextSettings, gameJoltStatusText = "Signing in...")
+        }
+        saveManager.save(cur)
+        _state.value = cur
+        val keyToUse = cur.settings.gameJoltPrivateKey
+        val unlocked = cur.unlockedTrophyIds.toList()
+        scope.launch(Dispatchers.IO) {
+            val (ok, msg) = gameJolt.signIn(u, t, keyToUse, unlocked)
+            val updated = _liveState.updateAndGet { s ->
+                s.copy(
+                    gameJoltConnected = ok,
+                    gameJoltStatusText = msg,
+                    statusToast = if (ok) "Game Jolt connected: $u" else s.statusToast
+                )
+            }
+            _state.value = updated
+        }
+    }
+
+    fun signOutGameJolt() {
+        val updated = _liveState.updateAndGet { s ->
+            s.copy(gameJoltConnected = false, gameJoltStatusText = "Not signed in")
+        }
+        _state.value = updated
+        scope.launch(Dispatchers.IO) { gameJolt.signOut() }
+    }
+
+    private fun evaluateTrophies(s: GameState): GameState {
+        var unlocked = s.unlockedTrophyIds
+        var logs = s.logs
+        var anyNew = false
+        val now = System.currentTimeMillis()
+        for (def in TrophyCatalog.all) {
+            if (unlocked.contains(def.id)) continue
+            if (!TrophyCatalog.isConditionMet(def.id, s)) continue
+            unlocked = unlocked + def.id
+            anyNew = true
+            trophyToastQueue.addLast(def.title to def.difficulty)
+            logs = (logs + CombatLogEntry(now, "TROPHY UNLOCKED [${def.difficulty}]: ${def.title} - ${def.description}", 0xFFF38020L)).takeLast(80)
+            if (gameJolt.isAuthenticated) {
+                val idCopy = def.id
+                scope.launch(Dispatchers.IO) { gameJolt.syncTrophy(idCopy) }
+            }
+        }
+        if (anyNew) hasUnsavedProgress = true
+        return if (anyNew) s.copy(unlockedTrophyIds = unlocked, logs = logs) else s
     }
 }
 

@@ -128,6 +128,17 @@ public sealed class SaveManager
         public Dictionary<string, ConqueredSystemState> ConqueredSystems { get; set; } = new();
         public List<AgentContract> Contracts { get; set; } = new();
         public int CompletedContractsCount { get; set; }
+        public int PlayerPortraitId { get; set; }
+        public bool WingmanHired { get; set; }
+        public string WingmanGender { get; set; } = "Female";
+        public string WingmanName { get; set; } = "Sera Vance";
+        public int WingmanPortraitId { get; set; } = 4;
+        public int WingmanLoyaltyRank { get; set; } = 1;
+        public int WingmanRunsCompleted { get; set; }
+        public long WingmanRunStartCredits { get; set; }
+        public long WingmanTotalPaidCr { get; set; }
+        public bool HasSeenPoliceStandingJumpWarning { get; set; }
+        public Dictionary<string, int> RegionStandings { get; set; } = new();
         public int ContractStreak { get; set; }
         public float AgentStanding { get; set; }
         public List<NpcTradeOffer> DockTradeOffers { get; set; } = new();
@@ -146,6 +157,7 @@ public sealed class SaveManager
         public string LastLoginBonusDate { get; set; } = "";
         public int LoginStreakDays { get; set; }
         public int MiningTripsUntilAmbush { get; set; } = 28;
+        public HashSet<string> UnlockedTrophyIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
     private readonly bool _persistToDisk;
@@ -304,6 +316,17 @@ public sealed class SaveManager
             ConqueredSystems = payload.ConqueredSystems ?? new(),
             Contracts = payload.Contracts ?? new(),
             CompletedContractsCount = payload.CompletedContractsCount,
+            PlayerPortraitId = payload.PlayerPortraitId,
+            WingmanHired = payload.WingmanHired,
+            WingmanGender = string.IsNullOrWhiteSpace(payload.WingmanGender) ? "Female" : payload.WingmanGender,
+            WingmanName = string.IsNullOrWhiteSpace(payload.WingmanName) ? "Sera Vance" : payload.WingmanName,
+            WingmanPortraitId = payload.WingmanPortraitId,
+            WingmanLoyaltyRank = Math.Clamp(payload.WingmanLoyaltyRank, 1, 10),
+            WingmanRunsCompleted = payload.WingmanRunsCompleted,
+            WingmanRunStartCredits = payload.WingmanRunStartCredits,
+            WingmanTotalPaidCr = payload.WingmanTotalPaidCr,
+            HasSeenPoliceStandingJumpWarning = payload.HasSeenPoliceStandingJumpWarning,
+            RegionStandings = payload.RegionStandings != null ? new Dictionary<string, int>(payload.RegionStandings) : new(),
             ContractStreak = payload.ContractStreak,
             AgentStanding = payload.AgentStanding,
             DockTradeOffers = payload.DockTradeOffers ?? new(),
@@ -322,6 +345,9 @@ public sealed class SaveManager
             LastLoginBonusDate = payload.LastLoginBonusDate ?? "",
             LoginStreakDays = payload.LoginStreakDays,
             MiningTripsUntilAmbush = payload.MiningTripsUntilAmbush > 0 ? payload.MiningTripsUntilAmbush : 28,
+            UnlockedTrophyIds = payload.UnlockedTrophyIds != null
+                ? new HashSet<string>(payload.UnlockedTrophyIds, StringComparer.OrdinalIgnoreCase)
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             Settings = settings
         };
 
@@ -383,6 +409,17 @@ public sealed class SaveManager
                 ConqueredSystems = new Dictionary<string, ConqueredSystemState>(s.ConqueredSystems),
                 Contracts = new List<AgentContract>(s.Contracts),
                 CompletedContractsCount = s.CompletedContractsCount,
+                PlayerPortraitId = s.PlayerPortraitId,
+                WingmanHired = s.WingmanHired,
+                WingmanGender = s.WingmanGender,
+                WingmanName = s.WingmanName,
+                WingmanPortraitId = s.WingmanPortraitId,
+                WingmanLoyaltyRank = s.WingmanLoyaltyRank,
+                WingmanRunsCompleted = s.WingmanRunsCompleted,
+                WingmanRunStartCredits = s.WingmanRunStartCredits,
+                WingmanTotalPaidCr = s.WingmanTotalPaidCr,
+                HasSeenPoliceStandingJumpWarning = s.HasSeenPoliceStandingJumpWarning,
+                RegionStandings = new Dictionary<string, int>(s.RegionStandings),
                 ContractStreak = s.ContractStreak,
                 AgentStanding = s.AgentStanding,
                 DockTradeOffers = new List<NpcTradeOffer>(s.DockTradeOffers),
@@ -399,7 +436,8 @@ public sealed class SaveManager
                 InsuredShipIds = new HashSet<string>(s.InsuredShipIds),
                 LastLoginBonusDate = s.LastLoginBonusDate,
                 LoginStreakDays = s.LoginStreakDays,
-                MiningTripsUntilAmbush = s.MiningTripsUntilAmbush
+                MiningTripsUntilAmbush = s.MiningTripsUntilAmbush,
+                UnlockedTrophyIds = new HashSet<string>(s.UnlockedTrophyIds, StringComparer.OrdinalIgnoreCase)
             };
 
             if (File.Exists(savePath))
@@ -887,6 +925,17 @@ public sealed class SaveManager
             DiscoveredSiteIds = a.DiscoveredSiteIds.Union(b.DiscoveredSiteIds).ToHashSet(),
             Contracts = primary.Contracts.Count > 0 ? primary.Contracts : a.Contracts,
             CompletedContractsCount = Math.Max(a.CompletedContractsCount, b.CompletedContractsCount),
+            PlayerPortraitId = primary.PlayerPortraitId,
+            WingmanHired = primary.WingmanHired,
+            WingmanGender = primary.WingmanGender,
+            WingmanName = primary.WingmanName,
+            WingmanPortraitId = primary.WingmanPortraitId,
+            WingmanLoyaltyRank = Math.Max(a.WingmanLoyaltyRank, b.WingmanLoyaltyRank),
+            WingmanRunsCompleted = Math.Max(a.WingmanRunsCompleted, b.WingmanRunsCompleted),
+            WingmanRunStartCredits = primary.WingmanRunStartCredits,
+            WingmanTotalPaidCr = Math.Max(a.WingmanTotalPaidCr, b.WingmanTotalPaidCr),
+            HasSeenPoliceStandingJumpWarning = a.HasSeenPoliceStandingJumpWarning || b.HasSeenPoliceStandingJumpWarning,
+            RegionStandings = new Dictionary<string, int>(primary.RegionStandings),
             ContractStreak = Math.Max(a.ContractStreak, b.ContractStreak),
             AgentStanding = Math.Max(a.AgentStanding, b.AgentStanding),
             DockTradeOffers = primary.DockTradeOffers.Count > 0 ? primary.DockTradeOffers : a.DockTradeOffers,

@@ -315,7 +315,10 @@ data class GameSettings(
     val autoSyncEnabled: Boolean = true,
     val deviceId: String = "",
     val autoTrainSkills: Boolean = false,
-    val skillReserveCredits: Long = 1_000_000L // Credit buffer kept before auto-training pulls funds (0..9B)
+    val skillReserveCredits: Long = 1_000_000L, // Credit buffer kept before auto-training pulls funds (0..9B)
+    val gameJoltUsername: String = "",
+    val gameJoltToken: String = "",
+    val gameJoltPrivateKey: String = ""
 )
 
 data class CombatLogEntry(
@@ -417,6 +420,7 @@ enum class ActiveOverlay {
     CARGO,
     MINING_GUIDE,
     CONTRACTS,
+    TROPHIES,
     SETTINGS,
     VICTORY
 }
@@ -625,6 +629,11 @@ data class GameState(
     val activeOverlay: ActiveOverlay = ActiveOverlay.NONE,
     val hasWonGame: Boolean = false,
     val statusToast: String? = null,
+    val unlockedTrophyIds: Set<String> = emptySet(),
+    val trophyToastTitle: String? = null,
+    val trophyToastDifficulty: TrophyDifficulty = TrophyDifficulty.Bronze,
+    val gameJoltStatusText: String = "Not signed in",
+    val gameJoltConnected: Boolean = false,
     val saveUpdatedAtMs: Long = 0L,
     val syncRevision: Int = 0,
     val syncStatusText: String = "Not configured",

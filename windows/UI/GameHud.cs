@@ -30,6 +30,10 @@ public sealed class GameHud
     private float _warpDistanceKm; // 0, 10, 30, 50 km
     private bool _syncBuffersInit;
     private string _syncUrlInput = "";
+    private string _gjUserInput = "";
+    private string _gjTokenInput = "";
+    private string _gjKeyInput = "";
+    private bool _gjInputsLoaded;
     private string _syncProfileInput = "default";
     private string _syncKeyInput = "";
     private string? _selectedMapSystemId;
@@ -208,6 +212,7 @@ public sealed class GameHud
             case ActiveOverlay.Wealth:      DrawWealthOverlay(s, width, height, scale); break;
             case ActiveOverlay.MiningGuide: DrawMiningGuideOverlay(s, width, height, scale); break;
             case ActiveOverlay.Contracts:   DrawContractsOverlay(s, width, height, scale); break;
+            case ActiveOverlay.Trophies:    DrawTrophiesOverlay(s, width, height, scale); break;
             case ActiveOverlay.Settings:    DrawSettingsOverlay(s, width, height, scale); break;
             case ActiveOverlay.Victory:  DrawVictoryOverlay(s, width, height, scale); break;
         }
@@ -230,6 +235,8 @@ public sealed class GameHud
         // 12. Always-Topmost Toast Notification (renders over all overlays, menus & modals)
         if (!string.IsNullOrEmpty(s.StatusToast))
             DrawToast(s.StatusToast, width, height, scale);
+        if (!string.IsNullOrEmpty(s.TrophyToastTitle))
+            DrawTrophyToast(s.TrophyToastTitle, s.TrophyToastDifficulty, width, height, scale);
     }
 
     private void DrawEntityContextPopup(GameState s)
@@ -696,6 +703,7 @@ public sealed class GameHud
             RailTab(moonsLbl, ActiveOverlay.Moons, moonsGlow);
             RailTab("SOV", ActiveOverlay.Conquest);
             RailTab("WEALTH", ActiveOverlay.Wealth);
+            RailTab($"TROPHIES {s.UnlockedTrophyIds.Count}/{TrophyCatalog.All.Count}", ActiveOverlay.Trophies);
             RailTab("MAP", ActiveOverlay.StarMap);
         }
         else
@@ -745,6 +753,7 @@ public sealed class GameHud
             RailTab(moonsLbl, ActiveOverlay.Moons, moonsGlow);
             RailTab("SOV", ActiveOverlay.Conquest);
             RailTab("WEALTH", ActiveOverlay.Wealth);
+            RailTab($"TROPHIES {s.UnlockedTrophyIds.Count}/{TrophyCatalog.All.Count}", ActiveOverlay.Trophies);
         }
 
         ImGui.Separator();
@@ -5145,6 +5154,7 @@ public sealed class GameHud
     private bool _portraitLoadAttempted;
     private string? _pendingDeleteProfileId;
     private int _selectedWingmanPreview = 0;
+    private int _newProfilePortraitId = 0;
 
     private int EnsurePortraitTexture()
     {
@@ -5235,6 +5245,13 @@ public sealed class GameHud
             s.ActiveOverlay = ActiveOverlay.None;
             s.ShowLoginScreen = true;
         }
+        ImGui.SameLine();
+        if (ImGui.Button("EXIT TO DESKTOP"))
+        {
+            _engine.SaveNow();
+            if (hasServer) _engine.PushSyncOnExit();
+            ExitRequested?.Invoke();
+        }
         ImGui.Separator();
 
         // === PILOT PORTRAIT & CONTRACT WINGMAN ===
@@ -5285,13 +5302,6 @@ public sealed class GameHud
             if (DangerSmallButton("END CONTRACT##wm_dismiss")) _engine.DismissWingman();
         }
         ImGui.Separator();
-        ImGui.SameLine();
-        if (ImGui.Button("EXIT TO DESKTOP"))
-        {
-            _engine.SaveNow();
-            if (hasServer) _engine.PushSyncOnExit();
-            ExitRequested?.Invoke();
-        }
         if (s.ConqueredSystems.ContainsKey("apex_throne"))
         {
             ImGui.SameLine();
@@ -5442,6 +5452,31 @@ public sealed class GameHud
                 _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
                 _engine.ForceDownloadFromServer();
             }
+
+            ImGui.Spacing();
+            ImGui.Separator();
+            if (!_gjInputsLoaded)
+            {
+                _gjUserInput = s.Settings.GameJoltUsername ?? "";
+                _gjTokenInput = s.Settings.GameJoltToken ?? "";
+                _gjKeyInput = s.Settings.GameJoltPrivateKey ?? "";
+                _gjInputsLoaded = true;
+            }
+            UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"GAME JOLT TROPHIES (GAME #{TrophyCatalog.GameJoltGameId})");
+            UiTextDisabled("Sign in with your Game Jolt username & Game Token to sync trophies.");
+            ImGui.InputTextWithHint("GJ Username", "Game Jolt username", ref _gjUserInput, 128);
+            ImGui.InputTextWithHint("Game Token", "Game Jolt token", ref _gjTokenInput, 128, ImGuiInputTextFlags.Password);
+            ImGui.InputTextWithHint("API Key (local)", "optional if in gamejolt.key", ref _gjKeyInput, 128, ImGuiInputTextFlags.Password);
+            UiTextColored(s.GameJoltConnected ? new Vector4(0.133f, 0.773f, 0.369f, 1f) : new Vector4(0.631f, 0.631f, 0.667f, 1f),
+                $"Game Jolt: {s.GameJoltStatusText}");
+            if (OrangeSmallButton("SIGN IN"))
+                _engine.SignInGameJolt(_gjUserInput, _gjTokenInput, _gjKeyInput);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("SIGN OUT"))
+                _engine.SignOutGameJolt();
+            ImGui.SameLine();
+            if (ImGui.SmallButton("VIEW TROPHIES"))
+                _engine.SetOverlay(ActiveOverlay.Trophies);
 
             ImGui.Spacing();
             ImGui.Separator();
@@ -5708,7 +5743,15 @@ public sealed class GameHud
             ImGui.PopStyleColor(2);
         }
 
-        // Inline Create New Pilot Save
+        // Inline Create New Pilot Save (with portrait picker!)
+        UiTextDisabled("Choose portrait for new pilot:");
+        for (int pi = 0; pi < 8; pi++)
+        {
+            if (pi > 0) ImGui.SameLine(0f, 5f * scale);
+            int capPi = pi;
+            DrawPortraitTile(capPi, 30f * scale, _newProfilePortraitId == capPi, $"new_prof_port_{capPi}", () => _newProfilePortraitId = capPi);
+        }
+        ImGui.Spacing();
         float newBtnW = 132f * scale;
         ImGui.SetNextItemWidth(innerW - newBtnW - 8f * scale);
         ImGui.InputTextWithHint("##newprof", "New pilot callsign...", ref _newProfileName, 32);
@@ -5719,6 +5762,7 @@ public sealed class GameHud
             if (!string.IsNullOrWhiteSpace(_newProfileName))
             {
                 _engine.CreateNewProfile(_newProfileName);
+                _engine.SetPlayerPortrait(_newProfilePortraitId);
                 _newProfileName = "";
             }
         }
@@ -6316,6 +6360,117 @@ public sealed class GameHud
             ImGui.End();
         }
 
+        ImGui.PopStyleVar();
+        ImGui.PopStyleColor(2);
+    }
+
+    private static Vector4 TrophyTierColor(TrophyDifficulty d) => d switch
+    {
+        TrophyDifficulty.Bronze => new Vector4(0.80f, 0.50f, 0.25f, 1f),
+        TrophyDifficulty.Silver => new Vector4(0.76f, 0.80f, 0.86f, 1f),
+        TrophyDifficulty.Gold => new Vector4(0.98f, 0.78f, 0.20f, 1f),
+        TrophyDifficulty.Platinum => new Vector4(0.35f, 0.86f, 1.0f, 1f),
+        _ => new Vector4(0.85f, 0.85f, 0.88f, 1f)
+    };
+
+    private void DrawTrophyToast(string title, TrophyDifficulty diff, int width, int height, float scale)
+    {
+        float toastW = MathF.Min(width - 32f, 360f * scale);
+        float toastH = 66f * scale;
+        float x = (width - toastW) * 0.5f;
+        float y = 62f * scale;
+
+        var tierCol = TrophyTierColor(diff);
+        ImGui.SetNextWindowPos(new Vector2(x, y), ImGuiCond.Always);
+        ImGui.SetNextWindowSize(new Vector2(toastW, toastH), ImGuiCond.Always);
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.08f, 0.08f, 0.10f, 0.96f));
+        ImGui.PushStyleColor(ImGuiCol.Border, tierCol);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 10f * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 1.6f);
+
+        if (ImGui.Begin("##TrophyToast",
+                ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove |
+                ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoInputs | ImGuiWindowFlags.NoSavedSettings))
+        {
+            UiTextColored(tierCol, $"TROPHY UNLOCKED  [{diff.ToString().ToUpperInvariant()}]");
+            UiTextColored(new Vector4(0.96f, 0.96f, 0.97f, 1f), title);
+        }
+        ImGui.End();
+        ImGui.PopStyleVar(2);
+        ImGui.PopStyleColor(2);
+    }
+
+    private void DrawTrophiesOverlay(GameState s, int width, int height, float scale)
+    {
+        float modalW = MathF.Min(width - 80f * scale, 880f * scale);
+        float modalH = MathF.Min(height - 90f * scale, 620f * scale);
+        ImGui.SetNextWindowPos(new Vector2((width - modalW) * 0.5f, (height - modalH) * 0.5f), ImGuiCond.Always);
+        ImGui.SetNextWindowSize(new Vector2(modalW, modalH), ImGuiCond.Always);
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.071f, 0.071f, 0.082f, 0.98f));
+        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.953f, 0.502f, 0.125f, 0.75f));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 12f * scale);
+
+        if (ImGui.Begin("TROPHIES & GAME JOLT##TrophiesOverlay", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoMove))
+        {
+            int unlockedCount = s.UnlockedTrophyIds.Count;
+            int totalCount = TrophyCatalog.All.Count;
+            float frac = totalCount > 0 ? (float)unlockedCount / totalCount : 0f;
+
+            UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"VOIDFORGE TROPHIES  —  {unlockedCount} / {totalCount} UNLOCKED");
+            ImGui.SameLine();
+            UiTextColored(s.GameJoltConnected ? new Vector4(0.133f, 0.773f, 0.369f, 1f) : new Vector4(0.631f, 0.631f, 0.667f, 1f),
+                $"   |   Game Jolt (#{TrophyCatalog.GameJoltGameId}): {s.GameJoltStatusText}");
+
+            ImGui.ProgressBar(frac, new Vector2(-130f * scale, 18f * scale), $"{(int)(frac * 100)}%");
+            ImGui.SameLine();
+            if (ImGui.SmallButton("GJ SETTINGS"))
+                _engine.SetOverlay(ActiveOverlay.Settings);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("CLOSE"))
+                _engine.SetOverlay(ActiveOverlay.None);
+
+            ImGui.Separator();
+            ImGui.Spacing();
+
+            if (ImGui.BeginChild("##TrophyList", new Vector2(0, 0), ImGuiChildFlags.None))
+            {
+                foreach (var def in TrophyCatalog.All)
+                {
+                    bool unlocked = s.UnlockedTrophyIds.Contains(def.Id);
+                    var tierCol = TrophyTierColor(def.Difficulty);
+
+                    ImGui.PushStyleColor(ImGuiCol.ChildBg, unlocked
+                        ? new Vector4(0.11f, 0.12f, 0.14f, 0.98f)
+                        : new Vector4(0.085f, 0.085f, 0.098f, 0.90f));
+                    ImGui.PushStyleColor(ImGuiCol.Border, unlocked
+                        ? new Vector4(tierCol.X, tierCol.Y, tierCol.Z, 0.65f)
+                        : new Vector4(0.17f, 0.17f, 0.20f, 0.7f));
+                    ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 8f * scale);
+
+                    if (ImGui.BeginChild($"##tr_{def.Id}", new Vector2(0, 58f * scale), ImGuiChildFlags.Borders))
+                    {
+                        UiTextColored(unlocked ? tierCol : new Vector4(0.45f, 0.45f, 0.50f, 1f),
+                            $"[{def.Difficulty.ToString().ToUpperInvariant()}]");
+                        ImGui.SameLine();
+                        UiTextColored(unlocked ? new Vector4(0.96f, 0.96f, 0.97f, 1f) : new Vector4(0.62f, 0.62f, 0.67f, 1f),
+                            def.Title);
+                        ImGui.SameLine();
+                        UiTextDisabled($"({def.Category})");
+                        ImGui.SameLine();
+                        UiTextColored(unlocked ? new Vector4(0.133f, 0.773f, 0.369f, 1f) : new Vector4(0.45f, 0.45f, 0.50f, 1f),
+                            unlocked ? "  [UNLOCKED]" : "  [LOCKED]");
+
+                        UiTextDisabled(def.Description);
+                    }
+                    ImGui.EndChild();
+                    ImGui.PopStyleVar();
+                    ImGui.PopStyleColor(2);
+                    ImGui.Spacing();
+                }
+            }
+            ImGui.EndChild();
+        }
+        ImGui.End();
         ImGui.PopStyleVar();
         ImGui.PopStyleColor(2);
     }

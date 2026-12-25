@@ -160,3 +160,12 @@ When loading existing save data with advanced ships, Voidforge automatically gra
 - **Emergency Defense Fleet Callout**: Typing distress keywords (`"help"`, `"mayday"`, `"killing me"`, `"police"`, `"concord"`, `"send help"`, `"im dying"`) in Local chat while hostiles are on grid summons an Allied Defense Fleet wing (and reinforcing waves) to help clear the grid.
 - **NPC Miner Rescue Callout**: Replying `"omw"`, `"coming"`, `"on my way"`, `"got you"`, or `"hold on"` when an NPC miner is under attack by ambient gankers triggers live radio chatter from the miner; eliminating the gankers awards a 250,000 Cr gratitude payout.
 - **Docked Trader Haggling**: While docked, using the haggle phrases or negotiating in chat with dock traders dynamically adjusts their offers.
+- **Contracted Wingman Radio Commands (Secret Local Chat Controls)**:
+  - `"other rock"` / `"different rock"` / `"move further"` / `"mine another"`: Commands your Wingman to break off and independently mine a different asteroid further out.
+  - `"focus"` / `"focus fire"`: Wingman locks and focuses fire on your primary combat target.
+  - `"scatter"` / `"split up"`: Wingman splits off to engage other hostiles on grid.
+  - `"loot"`: Wingman scoops all wrecks on grid into your cargo/wallet.
+  - `"decrypt"` / `"hack"` / `"crack"`: Wingman decrypts all encrypted stashes on grid.
+  - `"warp to the moon"` / `"scout moon"`: Wingman warps out to recon the moon and warps back in ~6s later with a report.
+  - `"warp off"` / `"bug out"` / `"evac"`: Warps both you and your Wingman off grid to the nearest Starport.
+  - `"follow me"` / `"form up"` / `"on my wing"`: Wingman breaks off mining and forms up closely on your wing.

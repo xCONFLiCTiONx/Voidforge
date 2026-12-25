@@ -175,7 +175,11 @@ class SaveManager(private val context: Context) : SaveStorage {
                         put("syncKey", state.settings.syncKey)
                         put("autoSyncEnabled", state.settings.autoSyncEnabled)
                         put("deviceId", state.settings.deviceId)
+                        put("gameJoltUsername", state.settings.gameJoltUsername)
+                        put("gameJoltToken", state.settings.gameJoltToken)
+                        put("gameJoltPrivateKey", state.settings.gameJoltPrivateKey)
                     })
+                    put("unlockedTrophyIds", JSONArray(state.unlockedTrophyIds.toList()))
                 }
             }
         }
@@ -340,7 +344,10 @@ class SaveManager(private val context: Context) : SaveStorage {
                         syncProfileId = sObj.optString("syncProfileId", "default").ifBlank { "default" },
                         syncKey = sObj.optString("syncKey", ""),
                         autoSyncEnabled = sObj.optBoolean("autoSyncEnabled", true),
-                        deviceId = sObj.optString("deviceId", "")
+                        deviceId = sObj.optString("deviceId", ""),
+                        gameJoltUsername = sObj.optString("gameJoltUsername", ""),
+                        gameJoltToken = sObj.optString("gameJoltToken", ""),
+                        gameJoltPrivateKey = sObj.optString("gameJoltPrivateKey", "")
                     )
                 } else GameSettings()
 
@@ -405,6 +412,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                     wealth = wealth,
                     settings = settings,
                     hasWonGame = root.optBoolean("hasWonGame", false),
+                    unlockedTrophyIds = readStringSet(root.optJSONArray("unlockedTrophyIds")),
                     saveUpdatedAtMs = root.optLong("saveUpdatedAtMs", 0L),
                     syncRevision = root.optInt("syncRevision", 0)
                 )

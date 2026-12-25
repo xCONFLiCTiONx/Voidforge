@@ -491,6 +491,7 @@ fun SpaceHud(
                         moonsRailItem,
                         { NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) { engine.setOverlay(ActiveOverlay.CONQUEST) } },
                         { NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) { engine.setOverlay(ActiveOverlay.WEALTH) } },
+                        { NeoComItem(Icons.Rounded.EmojiEvents, "TROPHIES", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.TROPHIES) } },
                         { NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) { engine.setOverlay(ActiveOverlay.STAR_MAP) } }
                     )
                 } else {
@@ -504,7 +505,8 @@ fun SpaceHud(
                         skillsRailItem,
                         moonsRailItem,
                         { NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) { engine.setOverlay(ActiveOverlay.CONQUEST) } },
-                        { NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) { engine.setOverlay(ActiveOverlay.WEALTH) } }
+                        { NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) { engine.setOverlay(ActiveOverlay.WEALTH) } },
+                        { NeoComItem(Icons.Rounded.EmojiEvents, "TROPHIES", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.TROPHIES) } }
                     )
                 }
                 Box(

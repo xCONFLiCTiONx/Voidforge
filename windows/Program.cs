@@ -587,5 +587,6 @@ public static class Program
 
         using var window = new VoidforgeWindow(GameWindowSettings.Default, nws, engine);
         window.Run();
+        engine.ShutdownGameJolt();
     }
 }
