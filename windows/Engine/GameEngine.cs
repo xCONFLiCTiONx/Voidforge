@@ -5191,17 +5191,54 @@ public sealed class GameEngine
             var s = State;
             var done = s.ManufacturingJobs.Where(j => j.Completed).ToList();
             if (done.Count == 0) return;
-            long total = 0L;
+            int modulesDelivered = 0;
+            long totalCredits = 0L;
             foreach (var j in done)
             {
                 if (ResourceCatalog.RecipeById.TryGetValue(j.RecipeId, out var rec))
-                    total += (long)(rec.BaseSellPrice * j.Quantity * s.ManufacturingValueMultiplier());
+                {
+                    if (!string.IsNullOrEmpty(rec.OutputModuleId) && GameCatalog.ModuleById.TryGetValue(rec.OutputModuleId, out var modDef))
+                    {
+                        int qty = Math.Max(1, j.Quantity);
+                        for (int k = 0; k < qty; k++)
+                            s.OwnedModuleIds.Add(modDef.Id);
+                        modulesDelivered += qty;
+                        s.Wealth.LifetimeIndustryCr += modDef.Price * qty;
+                    }
+                    else
+                    {
+                        long cr = (long)(rec.BaseSellPrice * j.Quantity * s.ManufacturingValueMultiplier());
+                        totalCredits += cr;
+                        s.Wealth.LifetimeIndustryCr += cr;
+                        s.Wealth.SessionEarnedCr += cr;
+                    }
+                }
                 s.ManufacturingJobs.Remove(j);
             }
+            if (totalCredits > 0) s.Credits += totalCredits;
+            if (modulesDelivered > 0 && totalCredits > 0)
+                ShowToast($"Delivered {modulesDelivered} module(s) to Vault + {FormatCr(totalCredits)}!");
+            else if (modulesDelivered > 0)
+                ShowToast($"Delivered {modulesDelivered} crafted module(s) to your Module Vault!");
+            else
+                ShowToast($"Collected {FormatCr(totalCredits)} from {done.Count} industry job(s)!");
+            _dirty = true;
+        }
+    }
+
+    public void SellAllVaultModules(string moduleId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!GameCatalog.ModuleById.TryGetValue(moduleId, out var mod)) return;
+            int count = s.OwnedModuleIds.RemoveAll(id => id == moduleId);
+            if (count <= 0) return;
+            long unitPayout = Math.Max(1_000L, (long)Math.Round(mod.Price * 0.70));
+            long total = unitPayout * count;
             s.Credits += total;
-            s.Wealth.LifetimeIndustryCr += total;
             s.Wealth.SessionEarnedCr += total;
-            ShowToast($"Collected {FormatCr(total)} from {done.Count} industry job(s)!");
+            ShowToast($"Sold {count}x {mod.Name} for {FormatCr(total)}");
             _dirty = true;
         }
     }

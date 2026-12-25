@@ -34,7 +34,6 @@ public sealed class SpaceSfxPlayer : IDisposable
     private FlightMode _prevFlightMode = FlightMode.Docked;
     private string? _prevSiteId;
     private int _prevMissileCount;
-    private long _lastLaserMs;
     private long _lastMissileMs;
     private long _lastExplosionMs;
     private long _lastShipSpawnMs;
@@ -47,8 +46,6 @@ public sealed class SpaceSfxPlayer : IDisposable
             string[] names =
             {
                 "sfx_ship_idle",
-                "sfx_laser_1",
-                "sfx_laser_2",
                 "sfx_missile",
                 "sfx_explosion_1",
                 "sfx_explosion_2",
@@ -193,17 +190,9 @@ public sealed class SpaceSfxPlayer : IDisposable
             }
             else
             {
-                bool playedLaser = false;
                 for (int i = 0; i < s.Beams.Count; i++)
                 {
-                    var b = s.Beams[i];
-                    if (_seenBeamIds.Add(b.Id) && !b.IsMining && !playedLaser && nowMs - _lastLaserMs >= 160)
-                    {
-                        string clip = _rng.Next(2) == 0 ? "sfx_laser_1" : "sfx_laser_2";
-                        PlayOneShotLocked(clip, _volume * 0.45f);
-                        _lastLaserMs = nowMs;
-                        playedLaser = true;
-                    }
+                    _seenBeamIds.Add(s.Beams[i].Id);
                 }
                 if (_seenBeamIds.Count > 256)
                     _seenBeamIds.Clear();

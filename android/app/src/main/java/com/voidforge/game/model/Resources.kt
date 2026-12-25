@@ -179,7 +179,8 @@ data class ManufacturingRecipe(
     val moonOreCosts: Map<MoonOreType, Int> = emptyMap(),
     val baseDurationSeconds: Long,
     val baseSellPrice: Long,
-    val accentHex: Long
+    val accentHex: Long,
+    val outputModuleId: String? = null
 ) {
     fun rawMaterialValue(): Long {
         val minVal = mineralCosts.entries.sumOf { (m, q) -> m.basePrice * q }
@@ -192,50 +193,54 @@ object ManufacturingCatalog {
     val recipes: List<ManufacturingRecipe> = listOf(
         ManufacturingRecipe(
             id = "thruster_conduit",
-            name = "Ion Thruster Conduit",
+            name = "1MN Afterburner Blueprint",
             tier = 1,
-            description = "Precision plasma manifold forged from refined Core-Sec minerals. Fast turnaround, ~2.1x raw value.",
+            description = "Builds a usable 1MN Afterburner module (+75% sub-warp speed) into your Module Vault.",
             mineralCosts = mapOf(MineralType.FERRITE to 600, MineralType.PYROCLITE to 120),
             baseDurationSeconds = 120L,
-            baseSellPrice = 8_200L,
-            accentHex = 0xFFD4D4D8
+            baseSellPrice = 25_000L,
+            accentHex = 0xFFFA9F33,
+            outputModuleId = "ab_mk1"
         ),
         ManufacturingRecipe(
             id = "drone_core",
-            name = "Autonomous Drone Core",
+            name = "Area Tractor Collector Blueprint",
             tier = 1,
-            description = "Compact AI flight-control core used in combat and mining drones. Great early offline earner.",
+            description = "Builds a usable Area Tractor Collector (Auto-Loot) module into your Module Vault.",
             mineralCosts = mapOf(MineralType.FERRITE to 1_500, MineralType.PYROCLITE to 450, MineralType.CORUNDUM to 90),
             baseDurationSeconds = 240L,
-            baseSellPrice = 33_000L,
-            accentHex = 0xFF38BDF8
+            baseSellPrice = 45_000L,
+            accentHex = 0xFF38BDF8,
+            outputModuleId = "auto_loot_mk1"
         ),
         ManufacturingRecipe(
             id = "nanite_plate",
-            name = "Reinforced Nanite Plating",
+            name = "Ore Yield Amplifier I Blueprint",
             tier = 2,
-            description = "Self-sealing hull armor composite sought by Border-Sec fleet outfitters.",
+            description = "Builds a usable Ore Yield Amplifier I (+15% mining yield) into your Module Vault.",
             mineralCosts = mapOf(MineralType.FERRITE to 2_400, MineralType.PYROCLITE to 800, MineralType.CORUNDUM to 260, MineralType.CRYOLITE to 45),
             baseDurationSeconds = 480L,
-            baseSellPrice = 78_000L,
-            accentHex = 0xFF22C55E
+            baseSellPrice = 110_000L,
+            accentHex = 0xFF22C55E,
+            outputModuleId = "mlu_mk1"
         ),
         ManufacturingRecipe(
             id = "moon_polymer",
-            name = "Composite Moon Polymer",
+            name = "Deep Core Cutter II Blueprint",
             tier = 2,
-            description = "Refined Lunar Shale & Corundum reaction alloy that doubles moon-harvest profits offline.",
+            description = "Builds a usable Deep Core Cutter II mining laser into your Module Vault.",
             mineralCosts = mapOf(MineralType.CORUNDUM to 120, MineralType.CRYOLITE to 60),
             moonOreCosts = mapOf(MoonOreType.BITUMENITE to 40),
             baseDurationSeconds = 600L,
-            baseSellPrice = 210_000L,
-            accentHex = 0xFF60A5FA
+            baseSellPrice = 185_000L,
+            accentHex = 0xFF60A5FA,
+            outputModuleId = "miner_mk2"
         ),
         ManufacturingRecipe(
             id = "cap_flux_coil",
-            name = "Capacitor Flux Coil",
+            name = "5MN Surge Drive Blueprint",
             tier = 3,
-            description = "High-density induction coil for Cruiser and Barge powergrids.",
+            description = "Builds a usable 5MN Surge Drive (+220% speed burst) into your Module Vault.",
             mineralCosts = mapOf(
                 MineralType.FERRITE to 3_200,
                 MineralType.PYROCLITE to 1_100,
@@ -244,14 +249,15 @@ object ManufacturingCatalog {
                 MineralType.NEBULITE to 35
             ),
             baseDurationSeconds = 840L,
-            baseSellPrice = 175_000L,
-            accentHex = 0xFFA855F7
+            baseSellPrice = 180_000L,
+            accentHex = 0xFFA855F7,
+            outputModuleId = "mwd_mk1"
         ),
         ManufacturingRecipe(
             id = "warp_matrix",
-            name = "Warp Stabilizer Matrix",
+            name = "Drive Stabilizer I Blueprint",
             tier = 3,
-            description = "Counter-interdiction field core built from Border-Sec ores. High margin for overnight runs.",
+            description = "Builds a usable Drive Stabilizer I (+2 Warp Stability) into your Module Vault.",
             mineralCosts = mapOf(
                 MineralType.FERRITE to 5_500,
                 MineralType.PYROCLITE to 2_000,
@@ -261,14 +267,15 @@ object ManufacturingCatalog {
                 MineralType.AETHERIUM to 18
             ),
             baseDurationSeconds = 1_320L,
-            baseSellPrice = 465_000L,
-            accentHex = 0xFF14B8A6
+            baseSellPrice = 140_000L,
+            accentHex = 0xFF14B8A6,
+            outputModuleId = "wcs_mk1"
         ),
         ManufacturingRecipe(
             id = "hyper_reactor",
-            name = "Hyper-Core Reactor",
+            name = "Large Shield Booster II Blueprint",
             tier = 4,
-            description = "Capital-grade fusion assembly forged from Void-Sec Astralite and Aetherium.",
+            description = "Builds a usable Large Shield Booster II (+360 Shield HP/cycle) into your Module Vault.",
             mineralCosts = mapOf(
                 MineralType.FERRITE to 8_000,
                 MineralType.PYROCLITE to 3_200,
@@ -279,14 +286,15 @@ object ManufacturingCatalog {
                 MineralType.ASTRALITE to 25
             ),
             baseDurationSeconds = 2_100L,
-            baseSellPrice = 1_320_000L,
-            accentHex = 0xFFF43F5E
+            baseSellPrice = 950_000L,
+            accentHex = 0xFFF43F5E,
+            outputModuleId = "shield_mk2"
         ),
         ManufacturingRecipe(
             id = "quantum_nexus",
-            name = "Quantum Sovereignty Core",
+            name = "Plasma Bore I Blueprint",
             tier = 5,
-            description = "Pinnacle Deep-Void Xenonite superstructure core. Massive offline industrial payout.",
+            description = "Builds a usable Plasma Bore I industrial strip miner into your Module Vault.",
             mineralCosts = mapOf(
                 MineralType.FERRITE to 12_000,
                 MineralType.PYROCLITE to 5_000,
@@ -298,8 +306,9 @@ object ManufacturingCatalog {
                 MineralType.XENONITE to 18
             ),
             baseDurationSeconds = 3_000L,
-            baseSellPrice = 3_250_000L,
-            accentHex = 0xFFF38020
+            baseSellPrice = 1_450_000L,
+            accentHex = 0xFFF38020,
+            outputModuleId = "strip_mk1"
         )
     )
 

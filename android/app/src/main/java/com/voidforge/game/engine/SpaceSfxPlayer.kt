@@ -24,7 +24,6 @@ class SpaceSfxPlayer(private val context: Context) {
     private var prevFlightMode = FlightMode.DOCKED
     private var prevSiteId: String? = null
     private var prevMissileCount = 0
-    private var lastLaserMs = 0L
     private var lastMissileMs = 0L
     private var lastExplosionMs = 0L
     private var lastShipSpawnMs = 0L
@@ -42,8 +41,6 @@ class SpaceSfxPlayer(private val context: Context) {
             .build()
 
         val oneShots = listOf(
-            "sfx_laser_1",
-            "sfx_laser_2",
             "sfx_missile",
             "sfx_explosion_1",
             "sfx_explosion_2",
@@ -157,14 +154,8 @@ class SpaceSfxPlayer(private val context: Context) {
         if (state.beams.isEmpty()) {
             seenBeamIds.clear()
         } else {
-            var playedLaser = false
             for (b in state.beams) {
-                if (seenBeamIds.add(b.id) && !b.isMining && !playedLaser && nowMs - lastLaserMs >= 160L) {
-                    val clip = if (Random.nextBoolean()) "sfx_laser_1" else "sfx_laser_2"
-                    playOneShot(clip, vol * 0.45f)
-                    lastLaserMs = nowMs
-                    playedLaser = true
-                }
+                seenBeamIds.add(b.id)
             }
             if (seenBeamIds.size > 256) seenBeamIds.clear()
         }

@@ -1843,6 +1843,7 @@ private fun OverviewEntityRow(
         EntityType.LANDMARK -> XColors.Cyan to Icons.Rounded.TripOrigin
         EntityType.NPC_MINER -> XColors.OrangeBright to Icons.Rounded.PrecisionManufacturing
         EntityType.NPC_ALLY -> XColors.Green to Icons.Rounded.Shield
+        EntityType.NPC_TRAFFIC -> XColors.Cyan to Icons.Rounded.LocalShipping
     }
     val gankFlashOn = entity.isGanker && ((System.currentTimeMillis() / 220L) % 2L == 0L)
     val rowBg = when {

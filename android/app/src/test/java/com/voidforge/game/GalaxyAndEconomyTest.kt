@@ -234,11 +234,9 @@ class GalaxyAndEconomyTest {
     @Test
     fun manufacturingDoublesOreProfitAndCompletesOffline() {
         for (recipe in ManufacturingCatalog.recipes) {
-            val raw = recipe.rawMaterialValue()
-            assertTrue(
-                "Expected ${recipe.name} sell price (${recipe.baseSellPrice}) to be >= 2x raw ($raw)",
-                recipe.baseSellPrice >= raw * 2L
-            )
+            val outId = recipe.outputModuleId
+            assertNotNull("Expected ${recipe.name} to output a usable module", outId)
+            assertNotNull("Expected valid module $outId in catalog", GameCatalog.moduleById[outId])
         }
 
         val now = System.currentTimeMillis()
@@ -268,9 +266,8 @@ class GalaxyAndEconomyTest {
             engine.collectManufacturingJob(job.id)
             val afterCollect = engine.state.value
             assertTrue(afterCollect.manufacturingJobs.isEmpty())
-            // Lv 3 Manufacturing = +20% value; 2x 8,200 * 1.2 = 19,680 CR
-            assertTrue("Expected >= 19,000 CR payout, got ${afterCollect.credits}", afterCollect.credits >= 19_000L)
-            assertEquals(afterCollect.credits, afterCollect.wealth.lifetimeIndustryCr)
+            assertEquals(2, afterCollect.ownedModuleIds.count { it == "ab_mk1" })
+            assertEquals(50_000L, afterCollect.wealth.lifetimeIndustryCr)
         } finally {
             engine.shutdown()
         }

@@ -2094,25 +2094,157 @@ private fun MiningGuideOverlay(state: GameState, engine: GameEngine) {
     }
 }
 
+private data class AssetItemRow(
+    val key: String,
+    val name: String,
+    val category: String,
+    val location: String,
+    val qty: Int,
+    val unitValue: Long,
+    val totalValue: Long,
+    val color: Color,
+    val vaultModuleId: String? = null,
+    val modCat: ModuleCategory? = null
+)
+
 @Composable
 private fun CargoOverlay(state: GameState, engine: GameEngine) {
+    val categories = listOf("ALL", "MODULES", "ORES", "MINERALS", "MOON", "LOOT", "SHIPS")
+    val sortLabels = listOf("VALUE ↓", "VALUE ↑", "NAME A-Z", "QTY ↓", "CATEGORY")
+    var selectedCat by remember { mutableStateOf("ALL") }
+    var sortIdx by remember { mutableIntStateOf(0) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val allRows = remember(
+        state.ownedModuleIds, state.modules, state.oreHold, state.hangarOres,
+        state.hangarMinerals, state.moonHold, state.hangarMoonOres,
+        state.lootHold, state.hangarLoot, state.ownedShipIds, state.activeShipId
+    ) {
+        buildList {
+            state.ownedModuleIds.groupingBy { it }.eachCount().forEach { (id, qty) ->
+                val mod = GameCatalog.moduleById[id] ?: return@forEach
+                add(AssetItemRow("vault_$id", mod.name, "MODULES", "MODULE VAULT", qty, mod.price, mod.price * qty, moduleAccentColor(mod.category), id, mod.category))
+            }
+            state.modules.groupingBy { it.moduleId }.eachCount().forEach { (id, qty) ->
+                val mod = GameCatalog.moduleById[id] ?: return@forEach
+                add(AssetItemRow("fit_$id", mod.name, "MODULES", "FITTED", qty, mod.price, mod.price * qty, moduleAccentColor(mod.category), null, mod.category))
+            }
+            state.oreHold.filterValues { it > 0 }.forEach { (ore, qty) ->
+                add(AssetItemRow("s_ore_${ore.name}", ore.displayName, "ORES", "SHIP HOLD", qty, ore.basePrice, ore.basePrice * qty, Color(ore.colorHex)))
+            }
+            state.hangarOres.filterValues { it > 0 }.forEach { (ore, qty) ->
+                add(AssetItemRow("h_ore_${ore.name}", ore.displayName, "ORES", "HANGAR", qty, ore.basePrice, ore.basePrice * qty, Color(ore.colorHex)))
+            }
+            state.hangarMinerals.filterValues { it > 0 }.forEach { (m, qty) ->
+                add(AssetItemRow("h_min_${m.name}", m.displayName, "MINERALS", "HANGAR", qty, m.basePrice, m.basePrice * qty, Color(m.colorHex)))
+            }
+            state.moonHold.filterValues { it > 0 }.forEach { (m, qty) ->
+                add(AssetItemRow("s_moon_${m.name}", m.displayName, "MOON", "SHIP HOLD", qty, m.basePrice, m.basePrice * qty, Color(m.colorHex)))
+            }
+            state.hangarMoonOres.filterValues { it > 0 }.forEach { (m, qty) ->
+                add(AssetItemRow("h_moon_${m.name}", m.displayName, "MOON", "HANGAR", qty, m.basePrice, m.basePrice * qty, Color(m.colorHex)))
+            }
+            state.lootHold.filterValues { it > 0 }.forEach { (l, qty) ->
+                add(AssetItemRow("s_loot_${l.name}", l.displayName, "LOOT", "SHIP HOLD", qty, l.basePrice, l.basePrice * qty, Color(l.colorHex)))
+            }
+            state.hangarLoot.filterValues { it > 0 }.forEach { (l, qty) ->
+                add(AssetItemRow("h_loot_${l.name}", l.displayName, "LOOT", "HANGAR", qty, l.basePrice, l.basePrice * qty, Color(l.colorHex)))
+            }
+            state.ownedShipIds.forEach { sid ->
+                val sh = GameCatalog.shipById[sid] ?: return@forEach
+                val loc = if (sid == state.activeShipId) "ACTIVE SHIP" else "SHIP HANGAR"
+                add(AssetItemRow("ship_$sid", "${sh.name} (${sh.shipClass.name})", "SHIPS", loc, 1, sh.price, sh.price, XColors.OrangeBright))
+            }
+        }
+    }
+
+    val q = searchQuery.trim()
+    val filtered = allRows.filter { r ->
+        (selectedCat == "ALL" || r.category == selectedCat) &&
+            (q.isEmpty() || r.name.contains(q, ignoreCase = true) || r.location.contains(q, ignoreCase = true))
+    }.let { list ->
+        when (sortIdx) {
+            1 -> list.sortedWith(compareBy<AssetItemRow> { it.totalValue }.thenBy { it.name })
+            2 -> list.sortedBy { it.name }
+            3 -> list.sortedWith(compareByDescending<AssetItemRow> { it.qty }.thenByDescending { it.totalValue })
+            4 -> list.sortedWith(compareBy<AssetItemRow> { it.category }.thenByDescending { it.totalValue })
+            else -> list.sortedWith(compareByDescending<AssetItemRow> { it.totalValue }.thenBy { it.name })
+        }
+    }
+    val totalVal = filtered.sumOf { it.totalValue }
+    val isDocked = state.flightMode == FlightMode.DOCKED
+
     Column(modifier = Modifier.fillMaxSize()) {
         OverlayHeader(
-            title = "SHIP ORE HOLD & CARGO",
-            subtitle = "${state.oreHoldUsedM3().toInt()} / ${state.oreHoldCapacityM3().toInt()} m³ • Est. Value ${formatCr(state.estimateCargoValue())}",
+            title = "ASSETS & INVENTORY",
+            subtitle = "${filtered.size} items • Value ${formatCr(totalVal)} • Hold ${state.oreHoldUsedM3().toInt()}/${state.oreHoldCapacityM3().toInt()} m³",
             credits = state.credits,
             icon = Icons.Rounded.Inventory2,
             onClose = { engine.setOverlay(ActiveOverlay.NONE) }
         )
+
+        // Category Filter Chips
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(categories) { cat ->
+                val active = selectedCat == cat
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (active) XColors.Orange else XColors.RaisedDark)
+                        .border(1.dp, if (active) XColors.OrangeBright else XColors.BorderDark, RoundedCornerShape(6.dp))
+                        .clickable { selectedCat = cat }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(cat, color = if (active) Color(0xFF0A0D14) else XColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+
+        // Search + Sort Row
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search assets...", fontSize = 11.sp, color = XColors.TextSubtle) },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = XColors.TextPrimary,
+                    unfocusedTextColor = XColors.TextPrimary,
+                    focusedContainerColor = Color(0xFF0A0D14),
+                    unfocusedContainerColor = Color(0xFF0A0D14),
+                    focusedBorderColor = XColors.Orange,
+                    unfocusedBorderColor = XColors.BorderDark
+                )
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(XColors.RaisedDark)
+                    .border(1.dp, XColors.Cyan.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                    .clickable { sortIdx = (sortIdx + 1) % sortLabels.size }
+                    .padding(horizontal = 10.dp, vertical = 10.dp)
+            ) {
+                Text("SORT: ${sortLabels[sortIdx]}", color = XColors.Cyan, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            if (state.oreHold.isEmpty() && state.moonHold.isEmpty() && state.lootHold.isEmpty()) {
+            if (filtered.isEmpty()) {
                 item {
                     TacticalGlassSurface(cornerRadius = 10.dp) {
                         Text(
-                            text = "Your ship's Ore Hold is empty. Lock an asteroid and activate a Mining Laser!",
+                            text = "No matching assets found.",
                             color = XColors.TextMuted,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(14.dp)
@@ -2120,14 +2252,58 @@ private fun CargoOverlay(state: GameState, engine: GameEngine) {
                     }
                 }
             }
-            items(state.oreHold.entries.toList()) { (ore, qty) ->
-                InventoryRow(ore.displayName, "${qty}u (${String.format("%.1f", ore.volumeM3 * qty)} m³)", formatCr(ore.basePrice * qty), Color(ore.colorHex))
-            }
-            items(state.moonHold.entries.toList()) { (moon, qty) ->
-                InventoryRow(moon.displayName, "Moon Ore • ${qty}u", formatCr(moon.basePrice * qty), Color(moon.colorHex))
-            }
-            items(state.lootHold.entries.toList()) { (loot, qty) ->
-                InventoryRow(loot.displayName, "Loot • ${qty}u", formatCr(loot.basePrice * qty), Color(loot.colorHex))
+            items(filtered, key = { it.key }) { row ->
+                TacticalGlassSurface(cornerRadius = 8.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (row.modCat != null) {
+                            ModuleVectorIcon(category = row.modCat, tint = row.color, modifier = Modifier.size(20.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(row.name, color = row.color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("${row.location} • x${row.qty}", color = XColors.TextMuted, fontSize = 10.sp)
+                        }
+                        Text(formatCr(row.totalValue), color = XColors.OrangeBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        if (row.vaultModuleId != null) {
+                            if (isDocked) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(XColors.Orange)
+                                        .clickable { engine.fitModuleFromVault(row.vaultModuleId) }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text("FIT", color = Color(0xFF0A0D14), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(XColors.RaisedDark)
+                                    .border(1.dp, XColors.BorderHover, RoundedCornerShape(6.dp))
+                                    .clickable { engine.sellVaultModule(row.vaultModuleId) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text("SELL", color = XColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                            if (row.qty > 1) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(XColors.RaisedDark)
+                                        .border(1.dp, XColors.Orange.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                        .clickable { engine.sellAllVaultModules(row.vaultModuleId) }
+                                        .padding(horizontal = 7.dp, vertical = 4.dp)
+                                ) {
+                                    Text("ALL", color = XColors.OrangeBright, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

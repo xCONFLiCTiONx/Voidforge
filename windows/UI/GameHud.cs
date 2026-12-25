@@ -2520,7 +2520,10 @@ public sealed class GameHud
             ImGui.BeginGroup();
             ImGui.Dummy(new Vector2(cardW, 5f * scale));
             ImGui.Indent(14f * scale);
-            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"[T{rec.Tier}] {rec.Name}   ->   Payout: {GameEngine.FormatCr(payout)}");
+            string outLabel = !string.IsNullOrEmpty(rec.OutputModuleId) && GameCatalog.ModuleById.TryGetValue(rec.OutputModuleId, out var outMod)
+                ? $"Outputs: {outMod.Name} (Vault • Value {GameEngine.FormatCr(outMod.Price)})"
+                : $"Payout: {GameEngine.FormatCr(payout)}";
+            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"[T{rec.Tier}] {rec.Name}   ->   {outLabel}");
             UiTextDisabled(rec.Description);
             string mats = string.Join(", ", rec.MineralCosts.Select(kv => $"{ResourceCatalog.Mineral(kv.Key).DisplayName} x{kv.Value:N0}"));
             UiTextDisabled($"Requires: {mats}");
@@ -3376,15 +3379,219 @@ public sealed class GameHud
         ImGui.End();
     }
 
+    private int _assetCategoryFilter; // 0=All, 1=Modules, 2=Ores, 3=Minerals, 4=Moon, 5=Loot, 6=Ships
+    private int _assetSortMode;       // 0=Value Desc, 1=Value Asc, 2=Name A-Z, 3=Qty Desc, 4=Category
+    private string _assetSearch = "";
+
+    private sealed record AssetRow(
+        string Key,
+        string Name,
+        string Category,
+        string Location,
+        int Qty,
+        long UnitValue,
+        long TotalValue,
+        Vector4 Color,
+        string? VaultModuleId = null,
+        ModuleCategory? ModCat = null
+    );
+
     private void DrawCargoOverlay(GameState s, int width, int height, float scale)
     {
-        BeginCenteredModal("SHIP CARGO HOLD & STATION HANGAR", width, height, 0.62f, 0.68f);
+        BeginCenteredModal("ASSETS & INVENTORY MANAGER", width, height, 0.84f, 0.82f);
         if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
+        ImGui.SameLine();
+        UiTextDisabled($"Ship Ore Hold: {s.OreHoldUsedM3():0.0} / {s.OreHoldCapacityM3():0.0} m3   |   Vault Modules: {s.OwnedModuleIds.Count}   |   Ships: {s.OwnedShipIds.Count}");
         ImGui.Separator();
-        UiText($"Ship Ore Hold: {s.OreHoldUsedM3():0.0} / {s.OreHoldCapacityM3():0.0} m3  (Est. {GameEngine.FormatCr(s.EstimateCargoValue())})");
-        foreach (var kv in s.OreHold.ToList()) UiBulletText($"{ResourceCatalog.Ore(kv.Key).DisplayName}: {kv.Value:N0}");
-        foreach (var kv in s.MoonHold.ToList()) UiBulletText($"{ResourceCatalog.MoonOre(kv.Key).DisplayName}: {kv.Value:N0}");
-        foreach (var kv in s.LootHold.ToList()) UiBulletText($"{ResourceCatalog.Loot(kv.Key).DisplayName}: {kv.Value:N0}");
+
+        // Category filter bar
+        string[] cats = { "ALL", "MODULES", "ORES", "MINERALS", "MOON ORES", "LOOT", "SHIPS" };
+        for (int i = 0; i < cats.Length; i++)
+        {
+            if (i > 0) ImGui.SameLine(0f, 6f * scale);
+            if (ArcadeToggleButton($"{cats[i]}##assetcat{i}", _assetCategoryFilter == i, new Vector4(0.95f, 0.50f, 0.13f, 1f), new Vector2(0f, 26f * scale)))
+                _assetCategoryFilter = i;
+        }
+
+        // Search + Sort bar
+        ImGui.SetNextItemWidth(240f * scale);
+        ImGui.InputTextWithHint("##AssetSearch", "Search assets by name...", ref _assetSearch, 64);
+        ImGui.SameLine();
+        UiTextDisabled("Sort:");
+        ImGui.SameLine();
+        string[] sorts = { "Value (High -> Low)", "Value (Low -> High)", "Name (A -> Z)", "Quantity (High -> Low)", "Category" };
+        ImGui.SetNextItemWidth(190f * scale);
+        if (ImGui.BeginCombo("##AssetSort", sorts[_assetSortMode]))
+        {
+            for (int i = 0; i < sorts.Length; i++)
+                if (ImGui.Selectable(sorts[i], _assetSortMode == i)) _assetSortMode = i;
+            ImGui.EndCombo();
+        }
+
+        // Gather all assets across Vault, Fitted, Ship Hold, Station Hangar, and Ships
+        var rows = new List<AssetRow>();
+
+        // 1. Vault Modules (sellable & fittable)
+        foreach (var g in s.OwnedModuleIds.GroupBy(id => id))
+        {
+            if (!GameCatalog.ModuleById.TryGetValue(g.Key, out var mod)) continue;
+            int qty = g.Count();
+            rows.Add(new AssetRow($"vault_{mod.Id}", mod.Name, "MODULES", "MODULE VAULT", qty, mod.Price, mod.Price * qty,
+                GetModuleAccentColor(mod.Category), mod.Id, mod.Category));
+        }
+
+        // 2. Fitted Modules on Active Ship
+        foreach (var g in s.Modules.GroupBy(m => m.ModuleId))
+        {
+            if (!GameCatalog.ModuleById.TryGetValue(g.Key, out var mod)) continue;
+            int qty = g.Count();
+            rows.Add(new AssetRow($"fit_{mod.Id}", mod.Name, "MODULES", "FITTED", qty, mod.Price, mod.Price * qty,
+                GetModuleAccentColor(mod.Category), null, mod.Category));
+        }
+
+        // 3. Raw Ores (Ship Hold + Station Hangar)
+        foreach (var kv in s.OreHold.Where(kv => kv.Value > 0))
+        {
+            var info = ResourceCatalog.Ore(kv.Key);
+            rows.Add(new AssetRow($"ship_ore_{kv.Key}", info.DisplayName, "ORES", "SHIP HOLD", kv.Value, info.BasePrice, info.BasePrice * kv.Value, HexToVec4(info.ColorHex)));
+        }
+        foreach (var kv in s.HangarOres.Where(kv => kv.Value > 0))
+        {
+            var info = ResourceCatalog.Ore(kv.Key);
+            rows.Add(new AssetRow($"hgr_ore_{kv.Key}", info.DisplayName, "ORES", "STATION HANGAR", kv.Value, info.BasePrice, info.BasePrice * kv.Value, HexToVec4(info.ColorHex)));
+        }
+
+        // 4. Refined Minerals (Station Hangar)
+        foreach (var kv in s.HangarMinerals.Where(kv => kv.Value > 0))
+        {
+            var info = ResourceCatalog.Mineral(kv.Key);
+            rows.Add(new AssetRow($"hgr_min_{kv.Key}", info.DisplayName, "MINERALS", "STATION HANGAR", kv.Value, info.BasePrice, info.BasePrice * kv.Value, HexToVec4(info.ColorHex)));
+        }
+
+        // 5. Moon Ores (Ship Hold + Station Hangar)
+        foreach (var kv in s.MoonHold.Where(kv => kv.Value > 0))
+        {
+            var info = ResourceCatalog.MoonOre(kv.Key);
+            rows.Add(new AssetRow($"ship_moon_{kv.Key}", info.DisplayName, "MOON ORES", "SHIP HOLD", kv.Value, info.BasePrice, info.BasePrice * kv.Value, HexToVec4(info.ColorHex)));
+        }
+        foreach (var kv in s.HangarMoonOres.Where(kv => kv.Value > 0))
+        {
+            var info = ResourceCatalog.MoonOre(kv.Key);
+            rows.Add(new AssetRow($"hgr_moon_{kv.Key}", info.DisplayName, "MOON ORES", "STATION HANGAR", kv.Value, info.BasePrice, info.BasePrice * kv.Value, HexToVec4(info.ColorHex)));
+        }
+
+        // 6. Loot (Ship Hold + Station Hangar)
+        foreach (var kv in s.LootHold.Where(kv => kv.Value > 0))
+        {
+            var info = ResourceCatalog.Loot(kv.Key);
+            rows.Add(new AssetRow($"ship_loot_{kv.Key}", info.DisplayName, "LOOT", "SHIP HOLD", kv.Value, info.BasePrice, info.BasePrice * kv.Value, HexToVec4(info.ColorHex)));
+        }
+        foreach (var kv in s.HangarLoot.Where(kv => kv.Value > 0))
+        {
+            var info = ResourceCatalog.Loot(kv.Key);
+            rows.Add(new AssetRow($"hgr_loot_{kv.Key}", info.DisplayName, "LOOT", "STATION HANGAR", kv.Value, info.BasePrice, info.BasePrice * kv.Value, HexToVec4(info.ColorHex)));
+        }
+
+        // 7. Owned Ships
+        foreach (var sid in s.OwnedShipIds)
+        {
+            if (!GameCatalog.ShipById.TryGetValue(sid, out var sh)) continue;
+            string loc = sid == s.ActiveShipId ? "ACTIVE SHIP" : "SHIP HANGAR";
+            rows.Add(new AssetRow($"ship_{sid}", $"{sh.Name} ({sh.ClassLabel})", "SHIPS", loc, 1, sh.Price, sh.Price, new Vector4(0.95f, 0.50f, 0.13f, 1f)));
+        }
+
+        // Filter
+        string filterCat = _assetCategoryFilter > 0 ? cats[_assetCategoryFilter] : "";
+        string q = _assetSearch.Trim();
+        var filtered = rows.Where(r =>
+            (string.IsNullOrEmpty(filterCat) || r.Category == filterCat) &&
+            (string.IsNullOrEmpty(q) || r.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || r.Location.Contains(q, StringComparison.OrdinalIgnoreCase))
+        ).ToList();
+
+        // Sort
+        filtered = _assetSortMode switch
+        {
+            1 => filtered.OrderBy(r => r.TotalValue).ThenBy(r => r.Name).ToList(),
+            2 => filtered.OrderBy(r => r.Name).ToList(),
+            3 => filtered.OrderByDescending(r => r.Qty).ThenByDescending(r => r.TotalValue).ToList(),
+            4 => filtered.OrderBy(r => r.Category).ThenByDescending(r => r.TotalValue).ToList(),
+            _ => filtered.OrderByDescending(r => r.TotalValue).ThenBy(r => r.Name).ToList()
+        };
+
+        long filteredValue = filtered.Sum(r => r.TotalValue);
+        ImGui.SameLine();
+        UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"Showing {filtered.Count} item(s)  •  Total Value: {GameEngine.FormatCr(filteredValue)}");
+        ImGui.Separator();
+
+        bool isDocked = s.FlightMode == FlightMode.Docked;
+        ImGui.BeginChild("##AssetRowsScroll", new Vector2(0, 0), ImGuiChildFlags.None);
+        if (filtered.Count == 0)
+        {
+            UiTextDisabled("No matching assets found.");
+        }
+        else if (ImGui.BeginTable("##AssetsTable", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp))
+        {
+            ImGui.TableSetupColumn("ITEM", ImGuiTableColumnFlags.WidthStretch, 2.4f);
+            ImGui.TableSetupColumn("LOCATION", ImGuiTableColumnFlags.WidthFixed, 125f * scale);
+            ImGui.TableSetupColumn("QTY", ImGuiTableColumnFlags.WidthFixed, 72f * scale);
+            ImGui.TableSetupColumn("VALUE", ImGuiTableColumnFlags.WidthFixed, 120f * scale);
+            ImGui.TableSetupColumn("ACTIONS", ImGuiTableColumnFlags.WidthFixed, 185f * scale);
+            ImGui.TableHeadersRow();
+
+            var dl = ImGui.GetWindowDrawList();
+            foreach (var r in filtered)
+            {
+                ImGui.TableNextRow();
+                ImGui.PushID(r.Key);
+
+                ImGui.TableSetColumnIndex(0);
+                if (r.ModCat.HasValue)
+                {
+                    var p = ImGui.GetCursorScreenPos();
+                    DrawModuleIcon(dl, new Vector2(p.X + 9f * scale, p.Y + 9f * scale), 7.5f * scale, r.ModCat.Value, r.Color, scale);
+                    ImGui.Dummy(new Vector2(20f * scale, 18f * scale));
+                    ImGui.SameLine(0f, 4f * scale);
+                }
+                UiTextColored(r.Color, r.Name);
+
+                ImGui.TableSetColumnIndex(1);
+                UiTextDisabled(r.Location);
+
+                ImGui.TableSetColumnIndex(2);
+                UiText($"{r.Qty:N0}");
+
+                ImGui.TableSetColumnIndex(3);
+                UiTextColored(new Vector4(0.98f, 0.72f, 0.25f, 1f), GameEngine.FormatCr(r.TotalValue));
+
+                ImGui.TableSetColumnIndex(4);
+                if (r.VaultModuleId != null)
+                {
+                    if (isDocked)
+                    {
+                        if (OrangeSmallButton("FIT##a"))
+                            _engine.FitModuleFromVault(r.VaultModuleId);
+                        ImGui.SameLine(0f, 4f * scale);
+                    }
+                    long sellPrice = Math.Max(1_000L, (long)Math.Round(r.UnitValue * 0.70));
+                    if (ImGui.SmallButton($"SELL ({GameEngine.FormatCr(sellPrice)})##a"))
+                        _engine.SellVaultModule(r.VaultModuleId);
+                    if (r.Qty > 1)
+                    {
+                        ImGui.SameLine(0f, 4f * scale);
+                        if (ImGui.SmallButton($"ALL##a"))
+                            _engine.SellAllVaultModules(r.VaultModuleId);
+                    }
+                }
+                else
+                {
+                    UiTextDisabled("—");
+                }
+
+                ImGui.PopID();
+            }
+            ImGui.EndTable();
+        }
+        ImGui.EndChild();
         ImGui.End();
     }
 

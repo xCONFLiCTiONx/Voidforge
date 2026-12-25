@@ -4337,6 +4337,21 @@ class GameEngine(private val saveManager: SaveStorage) {
         updateAndPersist { s ->
             val job = s.manufacturingJobs.firstOrNull { it.id == jobId && it.completed } ?: return@updateAndPersist s
             val recipe = ManufacturingCatalog.recipeById[job.recipeId] ?: return@updateAndPersist s
+            val modDef = recipe.outputModuleId?.let { GameCatalog.moduleById[it] }
+            if (modDef != null) {
+                val qty = job.quantity.coerceAtLeast(1)
+                val ownedMods = s.ownedModuleIds.toMutableList()
+                repeat(qty) { ownedMods.add(modDef.id) }
+                val value = modDef.price * qty
+                val msg = "Delivered ${qty}x ${modDef.name} to Module Vault!"
+                return@updateAndPersist s.copy(
+                    ownedModuleIds = ownedMods,
+                    manufacturingJobs = s.manufacturingJobs.filterNot { it.id == jobId },
+                    wealth = s.wealth.copy(lifetimeIndustryCr = s.wealth.lifetimeIndustryCr + value),
+                    statusToast = msg,
+                    logs = appendLog(s.logs, msg, 0xFF22C55E)
+                )
+            }
             val sovMarketBonus = if (s.conqueredSystems[s.currentSystemId]?.hasOutpost == true) 0.10 else 0.0
             val marketMult = s.currentSystem.marketPriceMultiplier + sovMarketBonus
             val payout = (recipe.baseSellPrice * job.quantity * marketMult * s.manufacturingValueMultiplier()).toLong()
@@ -4359,19 +4374,56 @@ class GameEngine(private val saveManager: SaveStorage) {
             val sovMarketBonus = if (s.conqueredSystems[s.currentSystemId]?.hasOutpost == true) 0.10 else 0.0
             val marketMult = s.currentSystem.marketPriceMultiplier + sovMarketBonus
             val skillMult = s.manufacturingValueMultiplier()
+            val ownedMods = s.ownedModuleIds.toMutableList()
+            var modulesDelivered = 0
             var totalPayout = 0L
+            var industryValue = 0L
             for (job in ready) {
                 val recipe = ManufacturingCatalog.recipeById[job.recipeId] ?: continue
-                totalPayout += (recipe.baseSellPrice * job.quantity * marketMult * skillMult).toLong()
+                val outModId = recipe.outputModuleId
+                val modDef = outModId?.let { GameCatalog.moduleById[it] }
+                if (modDef != null) {
+                    val qty = job.quantity.coerceAtLeast(1)
+                    repeat(qty) { ownedMods.add(modDef.id) }
+                    modulesDelivered += qty
+                    industryValue += modDef.price * qty
+                } else {
+                    val cr = (recipe.baseSellPrice * job.quantity * marketMult * skillMult).toLong()
+                    totalPayout += cr
+                    industryValue += cr
+                }
+            }
+            val msg = when {
+                modulesDelivered > 0 && totalPayout > 0L -> "Delivered $modulesDelivered module(s) to Vault + ${formatCr(totalPayout)}!"
+                modulesDelivered > 0 -> "Delivered $modulesDelivered crafted module(s) to your Module Vault!"
+                else -> "Delivered ${ready.size} completed manufacturing jobs for +${formatCr(totalPayout)}!"
             }
             s.copy(
                 credits = s.credits + totalPayout,
+                ownedModuleIds = ownedMods,
                 manufacturingJobs = s.manufacturingJobs.filterNot { it.completed },
                 wealth = s.wealth.copy(
-                    lifetimeIndustryCr = s.wealth.lifetimeIndustryCr + totalPayout,
+                    lifetimeIndustryCr = s.wealth.lifetimeIndustryCr + industryValue,
                     sessionEarnedCr = s.wealth.sessionEarnedCr + totalPayout
                 ),
-                logs = appendLog(s.logs, "Delivered ${ready.size} completed manufacturing jobs for +${formatCr(totalPayout)}!", 0xFF22C55E)
+                statusToast = msg,
+                logs = appendLog(s.logs, msg, 0xFF22C55E)
+            )
+        }
+    }
+
+    fun sellAllVaultModules(moduleId: String) {
+        updateAndPersist { s ->
+            val mod = GameCatalog.moduleById[moduleId] ?: return@updateAndPersist s
+            val count = s.ownedModuleIds.count { it == moduleId }
+            if (count <= 0) return@updateAndPersist s
+            val unitPayout = (mod.price * 0.70).toLong().coerceAtLeast(1_000L)
+            val total = unitPayout * count
+            s.copy(
+                credits = s.credits + total,
+                ownedModuleIds = s.ownedModuleIds.filterNot { it == moduleId },
+                wealth = s.wealth.copy(sessionEarnedCr = s.wealth.sessionEarnedCr + total),
+                statusToast = "Sold ${count}x ${mod.name} for ${formatCr(total)}"
             )
         }
     }
@@ -5053,7 +5105,7 @@ class GameEngine(private val saveManager: SaveStorage) {
 
     // ===================== LOCAL CHAT, NPC MINERS, GANK GANG & ALLIED HELP =====================
 
-    private val npcMinerNames = listOf(
+    private val npcMinerNames: List<String> get() = listOf(
         "Miner Korv (Sifter)",
         "Miner Lyra (Excavator)",
         "Miner Dax (Harvester)",
