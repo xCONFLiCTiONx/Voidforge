@@ -6501,7 +6501,7 @@ class GameEngine(private val saveManager: SaveStorage) {
         return spawnStationWarWave(s, entities, outLogs, spawnPolice = true, spawnGankers = true)
     }
 
-    private val subcapHullShapes = listOf(0, 1, 2, 3, 4, 6, 7)
+    private val subcapHullShapes: List<Int> get() = listOf(0, 1, 2, 3, 4, 6, 7)
 
     private fun pickUniqueHullShape(entities: List<SpaceEntity>, forPolice: Boolean): Int {
         val used = entities

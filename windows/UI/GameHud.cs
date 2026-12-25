@@ -5463,14 +5463,13 @@ public sealed class GameHud
                 _gjInputsLoaded = true;
             }
             UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"GAME JOLT TROPHIES (GAME #{TrophyCatalog.GameJoltGameId})");
-            UiTextDisabled("Sign in with your Game Jolt username & Game Token to sync trophies.");
-            ImGui.InputTextWithHint("GJ Username", "Game Jolt username", ref _gjUserInput, 128);
-            ImGui.InputTextWithHint("Game Token", "Game Jolt token", ref _gjTokenInput, 128, ImGuiInputTextFlags.Password);
-            ImGui.InputTextWithHint("API Key (local)", "optional if in gamejolt.key", ref _gjKeyInput, 128, ImGuiInputTextFlags.Password);
+            UiTextDisabled("Sign in with your Game Jolt username & profile Game Token.");
+            ImGui.InputTextWithHint("GJ Username", "Your Game Jolt username", ref _gjUserInput, 128);
+            ImGui.InputTextWithHint("Game Token", "Profile -> Game Token", ref _gjTokenInput, 128, ImGuiInputTextFlags.Password);
             UiTextColored(s.GameJoltConnected ? new Vector4(0.133f, 0.773f, 0.369f, 1f) : new Vector4(0.631f, 0.631f, 0.667f, 1f),
                 $"Game Jolt: {s.GameJoltStatusText}");
             if (OrangeSmallButton("SIGN IN"))
-                _engine.SignInGameJolt(_gjUserInput, _gjTokenInput, _gjKeyInput);
+                _engine.SignInGameJolt(_gjUserInput, _gjTokenInput, "");
             ImGui.SameLine();
             if (ImGui.SmallButton("SIGN OUT"))
                 _engine.SignOutGameJolt();

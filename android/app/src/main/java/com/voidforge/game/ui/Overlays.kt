@@ -4639,14 +4639,7 @@ private fun TrophiesOverlay(state: GameState, engine: GameEngine) {
                 OutlinedTextField(
                     value = gjToken,
                     onValueChange = { gjToken = it },
-                    label = { Text("Game Token", fontSize = 10.sp) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = gjKey,
-                    onValueChange = { gjKey = it },
-                    label = { Text("API Private Key (local)", fontSize = 10.sp) },
+                    label = { Text("Profile Game Token", fontSize = 10.sp) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
