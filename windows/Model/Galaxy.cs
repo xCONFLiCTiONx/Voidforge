@@ -116,7 +116,7 @@ public static class GalaxyMap
                 new MoonDef("amb_m2", "Amber V - Moon 1", MoonOreType.Sylvinite, 0.90f)
             },
             0.34f, 0.22f, 0.18f, 1.05, 2, 3.40f),
-        new("bastion_watch", "Bastion Watch", "Aurelia Core", 0.5, 0.33f, 0.74f,
+        new("bastion_watch", "Bastion Watch", "Aurelia Core", 0.4, 0.33f, 0.74f,
             new[] { "kestrel_dock", "amber_cross", "pyre_rift" },
             true, "Bastion Watch Outpost", 3,
             new[] {
@@ -125,8 +125,8 @@ public static class GalaxyMap
             },
             0.28f, 0.22f, 0.30f, 1.05, 2, 3.95f),
 
-        // === REGION 2: CINDER REACH (BORDER-SEC 0.4 - 0.1) ===
-        new("cinder_entry", "Cinder Entry", "Cinder Reach", 0.4, 0.47f, 0.24f,
+        // === REGION 2: CINDER REACH (BORDER-SEC 0.3 to VOID-SEC -0.2) ===
+        new("cinder_entry", "Cinder Entry", "Cinder Reach", 0.3, 0.47f, 0.24f,
             new[] { "foundry_nine", "amber_cross", "ash_basin", "rust_hollow" },
             true, "Cinder Freeport Outpost", 4,
             new[] {
@@ -134,7 +134,7 @@ public static class GalaxyMap
                 new MoonDef("cinder_m2", "Cinder IV - Moon 3", MoonOreType.Bitumenite, 1.2f)
             },
             0.44f, 0.20f, 0.14f, 1.08, 2, 4.45f),
-        new("rust_hollow", "Rust Hollow", "Cinder Reach", 0.3, 0.49f, 0.48f,
+        new("rust_hollow", "Rust Hollow", "Cinder Reach", 0.2, 0.49f, 0.48f,
             new[] { "amber_cross", "cinder_entry", "pyre_rift", "slag_spire" },
             true, "Rust Hollow Sanctuary", 4,
             new[] {
@@ -142,12 +142,12 @@ public static class GalaxyMap
                 new MoonDef("rust_m2", "Rust V - Moon 1", MoonOreType.Quartzite, 1.05f)
             },
             0.46f, 0.18f, 0.18f, 1.10, 1, 5.05f),
-        new("pyre_rift", "Pyre Rift", "Cinder Reach", 0.3, 0.46f, 0.74f,
+        new("pyre_rift", "Pyre Rift", "Cinder Reach", 0.1, 0.46f, 0.74f,
             new[] { "bastion_watch", "rust_hollow", "scarlet_vein" },
             true, "Pyre Rift Freeport Outpost", 5,
             new[] { new MoonDef("pyre_m1", "Pyre I - Moon 4", MoonOreType.Quartzite, 1.15f) },
             0.50f, 0.16f, 0.22f, 1.10, 1, 5.60f),
-        new("ash_basin", "Ash Basin", "Cinder Reach", 0.2, 0.58f, 0.18f,
+        new("ash_basin", "Ash Basin", "Cinder Reach", 0.0, 0.58f, 0.18f,
             new[] { "cinder_entry", "slag_spire", "obsidian_gate" },
             true, "Ash Basin Sanctuary", 5,
             new[] {
@@ -155,19 +155,19 @@ public static class GalaxyMap
                 new MoonDef("ash_m2", "Ash VI - Moon 2", MoonOreType.Bitumenite, 1.4f)
             },
             0.42f, 0.15f, 0.24f, 1.12, 1, 0.35f),
-        new("slag_spire", "Slag Spire", "Cinder Reach", 0.1, 0.60f, 0.46f,
+        new("slag_spire", "Slag Spire", "Cinder Reach", -0.1, 0.60f, 0.46f,
             new[] { "rust_hollow", "ash_basin", "scarlet_vein", "vanguard_zero" },
             true, "Slag Spire Bulwark", 5,
             new[] { new MoonDef("slag_m1", "Slag IV - Moon 1", MoonOreType.Quartzite, 1.4f) },
             0.48f, 0.14f, 0.20f, 1.14, 2, 0.90f),
-        new("scarlet_vein", "Scarlet Vein", "Cinder Reach", 0.1, 0.57f, 0.76f,
+        new("scarlet_vein", "Scarlet Vein", "Cinder Reach", -0.2, 0.57f, 0.76f,
             new[] { "pyre_rift", "slag_spire", "iron_shroud" },
             true, "Scarlet Vein Frontier Outpost", 5,
             new[] { new MoonDef("scarlet_m1", "Scarlet V - Moon 3", MoonOreType.Quartzite, 1.35f) },
             0.52f, 0.12f, 0.24f, 1.14, 1, 1.45f),
 
-        // === REGION 3: OBSIDIAN EXPANSE (VOID-SEC 0.0 to -0.5) ===
-        new("obsidian_gate", "Obsidian Gate", "Obsidian Expanse", 0.0, 0.70f, 0.20f,
+        // === REGION 3: OBSIDIAN EXPANSE (VOID-SEC -0.3 to -0.6) ===
+        new("obsidian_gate", "Obsidian Gate", "Obsidian Expanse", -0.3, 0.70f, 0.20f,
             new[] { "ash_basin", "vanguard_zero", "dusk_reach" },
             true, "Obsidian Gate Bulwark", 5,
             new[] {
@@ -175,7 +175,7 @@ public static class GalaxyMap
                 new MoonDef("obs_m2", "Obsidian V - Moon 2", MoonOreType.Sylvinite, 1.30f)
             },
             0.28f, 0.14f, 0.42f, 1.18, 2, 2.05f),
-        new("vanguard_zero", "Vanguard Zero", "Obsidian Expanse", -0.2, 0.72f, 0.46f,
+        new("vanguard_zero", "Vanguard Zero", "Obsidian Expanse", -0.4, 0.72f, 0.46f,
             new[] { "slag_spire", "obsidian_gate", "iron_shroud", "nyx_hollow", "dusk_reach" },
             true, "Vanguard Void Starforge", 6,
             new[] {
@@ -183,12 +183,12 @@ public static class GalaxyMap
                 new MoonDef("van_m2", "Vanguard VII - Moon 4", MoonOreType.Zeolite, 1.10f)
             },
             0.26f, 0.12f, 0.46f, 1.20, 3, 2.60f),
-        new("iron_shroud", "Iron Shroud", "Obsidian Expanse", -0.3, 0.69f, 0.75f,
+        new("iron_shroud", "Iron Shroud", "Obsidian Expanse", -0.4, 0.69f, 0.75f,
             new[] { "scarlet_vein", "vanguard_zero", "eclipse_basin" },
             true, "Iron Shroud Sanctuary", 6,
             new[] { new MoonDef("iron_m1", "Shroud IV - Moon 2", MoonOreType.Zeolite, 1.25f) },
             0.22f, 0.14f, 0.44f, 1.20, 1, 3.15f),
-        new("dusk_reach", "Dusk Reach", "Obsidian Expanse", -0.4, 0.81f, 0.24f,
+        new("dusk_reach", "Dusk Reach", "Obsidian Expanse", -0.5, 0.81f, 0.24f,
             new[] { "obsidian_gate", "vanguard_zero", "nyx_hollow", "kronos_deep" },
             true, "Dusk Reach Outpost", 6,
             new[] {

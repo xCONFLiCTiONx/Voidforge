@@ -1410,10 +1410,35 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
         return Offset(cx + normX * baseScale, cy + normY * baseScale)
     }
 
+    var hasAutoFocusedRegion by remember { mutableStateOf(false) }
+
+    val regionCentroids = remember {
+        listOf("Aurelia Core", "Cinder Reach", "Obsidian Expanse", "Abyssal Crown").associateWith { reg ->
+            val rSys = GalaxyMap.systems.filter { it.region == reg }
+            if (rSys.isNotEmpty()) {
+                Offset(rSys.map { it.mapX }.average().toFloat(), rSys.map { it.mapY }.average().toFloat())
+            } else Offset(0.55f, 0.48f)
+        }
+    }
+
+    fun focusRegion(regionName: String, w: Float, h: Float, targetZoom: Float = 1.75f) {
+        val rc = regionCentroids[regionName] ?: Offset(0.55f, 0.48f)
+        zoomScale = targetZoom
+        val baseScale = minOf(w, h) * 1.05f * targetZoom
+        panOffset = Offset(-(rc.x - 0.55f) * baseScale, -(rc.y - 0.48f) * baseScale)
+    }
+
+    LaunchedEffect(canvasSize, state.currentSystem.region) {
+        if (!hasAutoFocusedRegion && canvasSize.width > 10f && canvasSize.height > 10f) {
+            hasAutoFocusedRegion = true
+            focusRegion(state.currentSystem.region, canvasSize.width, canvasSize.height, 1.75f)
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         OverlayHeader(
-            title = "NEW SECTOR STAR MAP",
-            subtitle = "${GalaxyMap.systems.size} Systems • Safe Starports in Every System • Drag to Pan • Zoom / Pinch • Click Sector for Details",
+            title = "GALAXY STAR MAP — ${state.currentSystem.region.uppercase()}",
+            subtitle = "${GalaxyMap.systems.size} Systems / 4 Regions • Focused on Your Region • Drag to Pan • Pinch to Zoom",
             credits = state.credits,
             icon = Icons.Rounded.Public,
             onClose = { engine.setOverlay(ActiveOverlay.NONE) }
@@ -1476,38 +1501,44 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
                         drawLine(Color(0x1238BDF8), Offset(0f, h * gy / 5f), Offset(w, h * gy / 5f), 1f)
                     }
 
-                    // Regional blooms shifted & scaled with galaxy panning
-                    val aureliaP = regionPos(0.25f, 0.48f, w, h, panOffset, zoomScale)
-                    val cinderP = regionPos(0.52f, 0.48f, w, h, panOffset, zoomScale)
-                    val obsidianP = regionPos(0.76f, 0.48f, w, h, panOffset, zoomScale)
-                    val abyssalP = regionPos(0.93f, 0.45f, w, h, panOffset, zoomScale)
+                    // Regional blooms & territory boundaries scaled with galaxy panning
+                    val regionDefs = listOf(
+                        Triple("Aurelia Core", Color(0x3238BDF8), Color(0xFF38BDF8)),
+                        Triple("Cinder Reach", Color(0x2EFAAD3F), Color(0xFFFAAD3F)),
+                        Triple("Obsidian Expanse", Color(0x32A855F7), Color(0xFFA855F7)),
+                        Triple("Abyssal Crown", Color(0x36EF4444), Color(0xFFEF4444))
+                    )
+                    for ((regName, bloomCol, borderCol) in regionDefs) {
+                        val rc = regionCentroids[regName] ?: continue
+                        val rp = regionPos(rc.x, rc.y, w, h, panOffset, zoomScale)
+                        val rSys = GalaxyMap.systems.filter { it.region == regName }
+                        val maxDist = rSys.maxOfOrNull { rs ->
+                            val sp = mapNodePos(rs, w, h, panOffset, zoomScale)
+                            hypot(sp.x - rp.x, sp.y - rp.y)
+                        } ?: 60f
+                        val regRad = maxOf(maxDist + 42f * zoomScale.coerceIn(0.7f, 1.4f), 85f)
+                        val isMyRegion = regName == state.currentSystem.region
 
-                    val bloomRad = minOf(w, h) * 0.22f * zoomScale
-                    drawCircle(
-                        brush = Brush.radialGradient(listOf(Color(0x3238BDF8), Color.Transparent), center = aureliaP, radius = bloomRad),
-                        radius = bloomRad,
-                        center = aureliaP
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(listOf(Color(0x2EFAAD3F), Color.Transparent), center = cinderP, radius = bloomRad),
-                        radius = bloomRad,
-                        center = cinderP
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(listOf(Color(0x32A855F7), Color.Transparent), center = obsidianP, radius = bloomRad),
-                        radius = bloomRad,
-                        center = obsidianP
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(listOf(Color(0x36EF4444), Color.Transparent), center = abyssalP, radius = bloomRad),
-                        radius = bloomRad,
-                        center = abyssalP
-                    )
-
-                    drawContext.canvas.nativeCanvas.drawText("AURELIA CORE", aureliaP.x, (aureliaP.y - bloomRad * 0.85f).coerceAtLeast(30f), regionPaint)
-                    drawContext.canvas.nativeCanvas.drawText("CINDER REACH", cinderP.x, (cinderP.y - bloomRad * 0.85f).coerceAtLeast(30f), regionPaint)
-                    drawContext.canvas.nativeCanvas.drawText("OBSIDIAN EXPANSE", obsidianP.x, (obsidianP.y - bloomRad * 0.85f).coerceAtLeast(30f), regionPaint)
-                    drawContext.canvas.nativeCanvas.drawText("ABYSSAL CROWN", abyssalP.x, (abyssalP.y - bloomRad * 0.85f).coerceAtLeast(30f), regionPaint)
+                        drawCircle(
+                            brush = Brush.radialGradient(listOf(bloomCol, Color.Transparent), center = rp, radius = regRad * 1.15f),
+                            radius = regRad * 1.15f,
+                            center = rp
+                        )
+                        drawCircle(
+                            color = borderCol.copy(alpha = if (isMyRegion) 0.55f else 0.22f),
+                            radius = regRad,
+                            center = rp,
+                            style = Stroke(width = if (isMyRegion) 2.4f else 1.2f)
+                        )
+                        val titleY = (rp.y - regRad - 14f).coerceAtLeast(26f)
+                        regionPaint.color = if (isMyRegion) android.graphics.Color.WHITE else android.graphics.Color.argb(175, 250, 173, 63)
+                        regionPaint.textAlign = Paint.Align.CENTER
+                        drawContext.canvas.nativeCanvas.drawText(regName.uppercase(), rp.x, titleY, regionPaint)
+                        if (isMyRegion) {
+                            subPaint.color = android.graphics.Color.argb(235, 56, 189, 248)
+                            drawContext.canvas.nativeCanvas.drawText("[YOUR REGION]", rp.x, titleY + 15f, subPaint)
+                        }
+                    }
 
                     val previewRoute = if (selectedSys.id != state.currentSystemId) {
                         listOf(state.currentSystemId) + GalaxyMap.findRoute(state.currentSystemId, selectedSys.id)
@@ -1551,8 +1582,18 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
                         val isHome = state.homeCitadelSystemId == sys.id
                         val nodeRad = 7.5f * zoomScale.coerceIn(0.7f, 1.4f)
 
+                        // Miniature solar system orbital rings & orbiting moons/planets
+                        val orbits = (sys.moons.size + 1).coerceIn(2, 3)
+                        for (oi in 1..orbits) {
+                            val orbitR = nodeRad + (5.5f * oi) * zoomScale.coerceIn(0.75f, 1.45f)
+                            drawCircle(nodeCol.copy(alpha = 0.22f), radius = orbitR, center = pos, style = Stroke(1f))
+                            val angle = sys.sunAngleRad + oi * 2.1f + mapPulse * 6.283f / oi
+                            val bodyPos = Offset(pos.x + kotlin.math.cos(angle) * orbitR, pos.y + kotlin.math.sin(angle) * orbitR)
+                            drawCircle(Color(0xFFD8E2F0), radius = if (oi == 1) 2.0f else 1.5f, center = bodyPos)
+                        }
+
                         // Soft node ambient glow
-                        drawCircle(nodeCol.copy(alpha = 0.22f), radius = nodeRad * 1.8f, center = pos)
+                        drawCircle(nodeCol.copy(alpha = 0.24f), radius = nodeRad * 1.9f, center = pos)
                         if (isConquered) {
                             drawCircle(XColors.Orange.copy(alpha = 0.34f), radius = nodeRad * 2.8f, center = pos)
                         }
@@ -1594,15 +1635,12 @@ private fun StarMapOverlay(state: GameState, engine: GameEngine) {
                 ) {
                     MapControlButton(text = "+") { zoomScale = (zoomScale * 1.25f).coerceAtMost(3.5f) }
                     MapControlButton(text = "−") { zoomScale = (zoomScale / 1.25f).coerceAtLeast(0.5f) }
-                    MapControlButton(text = "Reset") { panOffset = Offset.Zero; zoomScale = 1.0f }
-                    MapControlButton(text = "Focus") {
+                    MapControlButton(text = "Region") {
                         val w = canvasSize.width.coerceAtLeast(1f)
                         val h = canvasSize.height.coerceAtLeast(1f)
-                        val baseScale = minOf(w, h) * 1.05f * zoomScale
-                        val normX = selectedSys.mapX - 0.55f
-                        val normY = selectedSys.mapY - 0.48f
-                        panOffset = Offset(-normX * baseScale, -normY * baseScale)
+                        focusRegion(state.currentSystem.region, w, h, 1.75f)
                     }
+                    MapControlButton(text = "All") { panOffset = Offset.Zero; zoomScale = 1.0f }
                 }
             }
 

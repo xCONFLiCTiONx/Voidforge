@@ -129,7 +129,7 @@ object GalaxyMap {
         ),
         StarSystemDef(
             id = "bastion_watch", name = "Bastion Watch", region = "Aurelia Core",
-            security = 0.5, mapX = 0.33f, mapY = 0.74f,
+            security = 0.4, mapX = 0.33f, mapY = 0.74f,
             connections = listOf("kestrel_dock", "amber_cross", "pyre_rift"),
             hasStation = true, stationName = "Bastion Watch Outpost",
             beltCount = 3, moons = listOf(
@@ -141,10 +141,10 @@ object GalaxyMap {
             citadelTier = 2, sunAngleRad = 3.95f
         ),
 
-        // === REGION 2: CINDER REACH (BORDER-SEC 0.4 - 0.1) ===
+        // === REGION 2: CINDER REACH (BORDER-SEC 0.3 to VOID-SEC -0.2) ===
         StarSystemDef(
             id = "cinder_entry", name = "Cinder Entry", region = "Cinder Reach",
-            security = 0.4, mapX = 0.47f, mapY = 0.24f,
+            security = 0.3, mapX = 0.47f, mapY = 0.24f,
             connections = listOf("foundry_nine", "amber_cross", "ash_basin", "rust_hollow"),
             hasStation = true, stationName = "Cinder Freeport Outpost",
             beltCount = 4, moons = listOf(
@@ -157,7 +157,7 @@ object GalaxyMap {
         ),
         StarSystemDef(
             id = "rust_hollow", name = "Rust Hollow", region = "Cinder Reach",
-            security = 0.3, mapX = 0.49f, mapY = 0.48f,
+            security = 0.2, mapX = 0.49f, mapY = 0.48f,
             connections = listOf("amber_cross", "cinder_entry", "pyre_rift", "slag_spire"),
             hasStation = true, stationName = "Rust Hollow Sanctuary",
             beltCount = 4, moons = listOf(
@@ -170,7 +170,7 @@ object GalaxyMap {
         ),
         StarSystemDef(
             id = "pyre_rift", name = "Pyre Rift", region = "Cinder Reach",
-            security = 0.3, mapX = 0.46f, mapY = 0.74f,
+            security = 0.1, mapX = 0.46f, mapY = 0.74f,
             connections = listOf("bastion_watch", "rust_hollow", "scarlet_vein"),
             hasStation = true, stationName = "Pyre Rift Freeport Outpost",
             beltCount = 5, moons = listOf(
@@ -182,7 +182,7 @@ object GalaxyMap {
         ),
         StarSystemDef(
             id = "ash_basin", name = "Ash Basin", region = "Cinder Reach",
-            security = 0.2, mapX = 0.58f, mapY = 0.18f,
+            security = 0.0, mapX = 0.58f, mapY = 0.18f,
             connections = listOf("cinder_entry", "slag_spire", "obsidian_gate"),
             hasStation = true, stationName = "Ash Basin Sanctuary",
             beltCount = 5, moons = listOf(
@@ -195,7 +195,7 @@ object GalaxyMap {
         ),
         StarSystemDef(
             id = "slag_spire", name = "Slag Spire", region = "Cinder Reach",
-            security = 0.1, mapX = 0.60f, mapY = 0.46f,
+            security = -0.1, mapX = 0.60f, mapY = 0.46f,
             connections = listOf("rust_hollow", "ash_basin", "scarlet_vein", "vanguard_zero"),
             hasStation = true, stationName = "Slag Spire Bulwark",
             beltCount = 5, moons = listOf(
@@ -207,7 +207,7 @@ object GalaxyMap {
         ),
         StarSystemDef(
             id = "scarlet_vein", name = "Scarlet Vein", region = "Cinder Reach",
-            security = 0.1, mapX = 0.57f, mapY = 0.76f,
+            security = -0.2, mapX = 0.57f, mapY = 0.76f,
             connections = listOf("pyre_rift", "slag_spire", "iron_shroud"),
             hasStation = true, stationName = "Scarlet Vein Frontier Outpost",
             beltCount = 5, moons = listOf(
@@ -218,10 +218,10 @@ object GalaxyMap {
             citadelTier = 1, sunAngleRad = 1.45f
         ),
 
-        // === REGION 3: OBSIDIAN EXPANSE (VOID-SEC 0.0 to -0.5) ===
+        // === REGION 3: OBSIDIAN EXPANSE (VOID-SEC -0.3 to -0.6) ===
         StarSystemDef(
             id = "obsidian_gate", name = "Obsidian Gate", region = "Obsidian Expanse",
-            security = 0.0, mapX = 0.70f, mapY = 0.20f,
+            security = -0.3, mapX = 0.70f, mapY = 0.20f,
             connections = listOf("ash_basin", "vanguard_zero", "dusk_reach"),
             hasStation = true, stationName = "Obsidian Gate Bulwark",
             beltCount = 5, moons = listOf(
@@ -234,7 +234,7 @@ object GalaxyMap {
         ),
         StarSystemDef(
             id = "vanguard_zero", name = "Vanguard Zero", region = "Obsidian Expanse",
-            security = -0.2, mapX = 0.72f, mapY = 0.46f,
+            security = -0.4, mapX = 0.72f, mapY = 0.46f,
             connections = listOf("slag_spire", "obsidian_gate", "iron_shroud", "nyx_hollow", "dusk_reach"),
             hasStation = true, stationName = "Vanguard Void Starforge",
             beltCount = 6, moons = listOf(
@@ -247,7 +247,7 @@ object GalaxyMap {
         ),
         StarSystemDef(
             id = "iron_shroud", name = "Iron Shroud", region = "Obsidian Expanse",
-            security = -0.3, mapX = 0.69f, mapY = 0.75f,
+            security = -0.4, mapX = 0.69f, mapY = 0.75f,
             connections = listOf("scarlet_vein", "vanguard_zero", "eclipse_basin"),
             hasStation = true, stationName = "Iron Shroud Sanctuary",
             beltCount = 6, moons = listOf(
@@ -259,7 +259,7 @@ object GalaxyMap {
         ),
         StarSystemDef(
             id = "dusk_reach", name = "Dusk Reach", region = "Obsidian Expanse",
-            security = -0.4, mapX = 0.81f, mapY = 0.24f,
+            security = -0.5, mapX = 0.81f, mapY = 0.24f,
             connections = listOf("obsidian_gate", "vanguard_zero", "nyx_hollow", "kronos_deep"),
             hasStation = true, stationName = "Dusk Reach Outpost",
             beltCount = 6, moons = listOf(
