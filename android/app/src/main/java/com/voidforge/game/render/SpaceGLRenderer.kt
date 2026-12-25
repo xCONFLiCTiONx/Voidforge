@@ -768,12 +768,13 @@ class SpaceGLRenderer(
                             else -> pirateFrigateMesh
                         }
                         val livery = abs((e.seed * 7f).toInt()) % 3
-                        val npcR = if (isDreadnought) 0.24f else when (livery) { 0 -> 0.26f; 1 -> 0.34f; else -> 0.22f }
-                        val npcG = if (isDreadnought) 0.22f else when (livery) { 0 -> 0.26f; 1 -> 0.20f; else -> 0.28f }
-                        val npcB = if (isDreadnought) 0.28f else when (livery) { 0 -> 0.32f; 1 -> 0.24f; else -> 0.34f }
-                        val accR = if (isDreadnought) 1.00f else when (livery) { 0 -> 1.00f; 1 -> 1.00f; else -> 0.86f }
-                        val accG = if (isDreadnought) 0.28f else when (livery) { 0 -> 0.18f; 1 -> 0.48f; else -> 0.22f }
-                        val accB = if (isDreadnought) 0.10f else when (livery) { 0 -> 0.20f; 1 -> 0.10f; else -> 0.92f }
+                        val gankPulse = if (e.isGanker) (0.65f + 0.35f * kotlin.math.sin(timeSec * 10f)) else 1f
+                        val npcR = if (e.isGanker) 0.42f else if (isDreadnought) 0.24f else when (livery) { 0 -> 0.26f; 1 -> 0.34f; else -> 0.22f }
+                        val npcG = if (e.isGanker) 0.05f else if (isDreadnought) 0.22f else when (livery) { 0 -> 0.26f; 1 -> 0.20f; else -> 0.28f }
+                        val npcB = if (e.isGanker) 0.06f else if (isDreadnought) 0.28f else when (livery) { 0 -> 0.32f; 1 -> 0.24f; else -> 0.34f }
+                        val accR = if (e.isGanker) 1.00f * gankPulse else if (isDreadnought) 1.00f else when (livery) { 0 -> 1.00f; 1 -> 1.00f; else -> 0.86f }
+                        val accG = if (e.isGanker) 0.08f else if (isDreadnought) 0.28f else when (livery) { 0 -> 0.18f; 1 -> 0.48f; else -> 0.22f }
+                        val accB = if (e.isGanker) 0.08f else if (isDreadnought) 0.10f else when (livery) { 0 -> 0.20f; 1 -> 0.10f; else -> 0.92f }
                         val pScale = if (isDreadnought) e.radius * 0.55f else e.radius * 0.72f
                         drawPbrMesh(
                             mesh = pMesh,
@@ -901,6 +902,40 @@ class SpaceGLRenderer(
                             nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
                             eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
                             matType = 3,
+                            timeSec = timeSec
+                        )
+                    }
+                    EntityType.NPC_MINER -> {
+                        val mMesh = shipMeshes[e.shipShapeId] ?: pirateFrigateMesh
+                        val mScale = e.radius * 0.65f
+                        drawPbrMesh(
+                            mesh = mMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = mScale, scaleY = mScale, scaleZ = mScale,
+                            rotY = e.headingYaw,
+                            sunX = sx, sunY = sy, sunZ = sz,
+                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            tintR = 0.34f, tintG = 0.36f, tintB = 0.40f,
+                            accentR = 0.95f, accentG = 0.72f, accentB = 0.22f,
+                            matType = 0,
+                            timeSec = timeSec
+                        )
+                    }
+                    EntityType.NPC_ALLY -> {
+                        val aMesh = shipMeshes[5] ?: pirateCruiserMesh
+                        val aScale = e.radius * 0.68f
+                        drawPbrMesh(
+                            mesh = aMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = aScale, scaleY = aScale, scaleZ = aScale,
+                            rotY = e.headingYaw,
+                            sunX = sx, sunY = sy, sunZ = sz,
+                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                            tintR = 0.22f, tintG = 0.34f, tintB = 0.40f,
+                            accentR = 0.20f, accentG = 0.96f, accentB = 0.62f,
+                            matType = 0,
                             timeSec = timeSec
                         )
                     }

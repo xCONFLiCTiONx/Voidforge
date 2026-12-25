@@ -24,6 +24,11 @@ public sealed class GameEngine
     private float _beltRatRespawnTimer = 140f;
     private float _passiveTickTimer;
     private float _syncDebounceTimer;
+    private int _npcProvocationLevel;
+    private float _ambientGankTimer = 50f;
+    private float _allyCleanupTimer;
+    private float _npcMinerBeamTimer;
+    private bool _minerUnderAttackRewardPending;
     private bool _dirty;
     private bool _syncDirty;
     private bool _initialSyncDone;
@@ -1815,6 +1820,99 @@ public sealed class GameEngine
             if (rat.EcmJammedTimer > 0f) rat.EcmJammedTimer = Math.Max(0f, rat.EcmJammedTimer - dt);
             if (rat.EcmImmunityTimer > 0f) rat.EcmImmunityTimer = Math.Max(0f, rat.EcmImmunityTimer - dt);
 
+            // Heavily tanked gankers regenerate shields/armor steadily
+            if (rat.IsGanker)
+            {
+                rat.Shield = Math.Min(rat.MaxShield, rat.Shield + rat.MaxShield * 0.012f * dt);
+                rat.Armor = Math.Min(rat.MaxArmor, rat.Armor + rat.MaxArmor * 0.008f * dt);
+                // Bubbler refreshes warp bubble if none nearby
+                if (rat.GankerRole == "BUBBLER")
+                {
+                    rat.BubbleCooldown -= dt;
+                    if (rat.BubbleCooldown <= 0f)
+                    {
+                        rat.BubbleCooldown = 18f;
+                        var tgtMiner = !string.IsNullOrEmpty(rat.NpcTargetEntityId)
+                            ? s.Entities.FirstOrDefault(e => e.Id == rat.NpcTargetEntityId && e.Type == EntityType.NpcMiner)
+                            : null;
+                        float bx = tgtMiner?.X ?? s.ShipX;
+                        float by = tgtMiner?.Y ?? s.ShipY;
+                        float bz = tgtMiner?.Z ?? s.ShipZ;
+                        bool hasBubble = s.Entities.Any(e => e.Type == EntityType.WarpBubble && Dist(bx, by, bz, e.X, e.Y, e.Z) < 16f);
+                        if (!hasBubble && Dist(rat.X, rat.Y, rat.Z, bx, by, bz) <= 32f)
+                        {
+                            s.Entities.Add(new SpaceEntity
+                            {
+                                Id = $"gank_bubble_{Guid.NewGuid():N}",
+                                Name = "Gank Interdiction Bubble",
+                                Type = EntityType.WarpBubble,
+                                X = bx, Y = by, Z = bz,
+                                Radius = 2.2f,
+                                BubbleRadius = 22f,
+                                Shield = 12_000f, MaxShield = 12_000f,
+                                Armor = 10_000f, MaxArmor = 10_000f,
+                                Hull = 10_000f, MaxHull = 10_000f,
+                                IsGanker = true
+                            });
+                        }
+                    }
+                }
+            }
+
+            // If ganker is currently attacking an NPC miner, steer & fire at that miner instead of the player
+            if (rat.IsGanker && !string.IsNullOrEmpty(rat.NpcTargetEntityId))
+            {
+                var targetMiner = s.Entities.FirstOrDefault(e => e.Id == rat.NpcTargetEntityId && e.Type == EntityType.NpcMiner);
+                if (targetMiner != null)
+                {
+                    float mdx = targetMiner.X - rat.X;
+                    float mdy = targetMiner.Y - rat.Y;
+                    float mdz = targetMiner.Z - rat.Z;
+                    float mdist = MathF.Sqrt(mdx * mdx + mdy * mdy + mdz * mdz);
+                    float orbitR = 7.5f;
+                    if (mdist > 0.1f)
+                    {
+                        float spd = (rat.SpeedMs / 55f) * dt;
+                        float tx = (mdist > orbitR + 2f) ? (mdx / mdist) : (-mdz / mdist);
+                        float tz = (mdist > orbitR + 2f) ? (mdz / mdist) : (mdx / mdist);
+                        rat.X += tx * spd;
+                        rat.Y += Math.Clamp(mdy, -1f, 1f) * spd * 0.4f;
+                        rat.Z += tz * spd;
+                        rat.HeadingYaw = MathF.Atan2(tx, tz);
+                    }
+                    rat.AiFireCooldown -= dt;
+                    if (rat.AiFireCooldown <= 0f && mdist <= rat.AttackRangeKm + 6f)
+                    {
+                        rat.AiFireCooldown = 1.6f;
+                        UpsertBeam(s, $"gank_m_{rat.Id}", rat.X, rat.Y, rat.Z, targetMiner.X, targetMiner.Y, targetMiner.Z,
+                            1.0f, 0.18f, 0.18f, 0.22f, false, 0.40f);
+                        float mDmg = rat.Dps * 0.55f;
+                        if (targetMiner.Shield > 0f) { float a = Math.Min(targetMiner.Shield, mDmg); targetMiner.Shield -= a; mDmg -= a; }
+                        if (mDmg > 0f && targetMiner.Armor > 0f) { float a = Math.Min(targetMiner.Armor, mDmg); targetMiner.Armor -= a; mDmg -= a; }
+                        if (mDmg > 0f) targetMiner.Hull = Math.Max(0f, targetMiner.Hull - mDmg);
+                        targetMiner.HitFlash = 0.8f;
+                        if (targetMiner.Hull <= 0f)
+                        {
+                            s.Explosions.Add(new ExplosionVfx { X = targetMiner.X, Y = targetMiner.Y, Z = targetMiner.Z, Radius = 4.5f, R = 1f, G = 0.45f, B = 0.15f, MaxAge = 1.4f });
+                            s.Entities.Remove(targetMiner);
+                            AppendLog($"[LOCAL] Vex \"Reaper\" Kane: Hahaha, {targetMiner.Name} popped! Easy fucking scraps!", 0xFFEF4444);
+                            _minerUnderAttackRewardPending = false;
+                            foreach (var g in allRats.Where(x => x.IsGanker && x.NpcTargetEntityId == targetMiner.Id))
+                                g.NpcTargetEntityId = "DESPAWN";
+                        }
+                    }
+                    continue;
+                }
+                else if (rat.NpcTargetEntityId == "DESPAWN")
+                {
+                    // Ambient gankers warp off after finishing a miner if player didn't engage
+                    rat.AiTimer += dt;
+                    if (rat.AiTimer > 18f)
+                        s.Entities.Remove(rat);
+                    continue;
+                }
+            }
+
             float dx = s.ShipX - rat.X;
             float dy = s.ShipY - rat.Y;
             float dz = s.ShipZ - rat.Z;
@@ -2064,13 +2162,22 @@ public sealed class GameEngine
                 }
                 else
                 {
-                    ApplyDamageToPlayer(s, dmg * Math.Clamp(enemyAcc, 0.55f, 1.12f), rat.WeaponDamageType, rat.ArmorPenetration);
+                    float finalDmg = dmg * Math.Clamp(enemyAcc, 0.55f, 1.12f);
+                    if (rat.IsGanker)
+                    {
+                        // Gankers chew through you slowly so you feel the bubble/scram and have time to call for help
+                        float playerTotalEhp = s.MaxShield + s.MaxArmor + s.MaxHull;
+                        finalDmg = Math.Min(finalDmg, Math.Max(35f, playerTotalEhp * 0.08f));
+                    }
+                    ApplyDamageToPlayer(s, finalDmg, rat.WeaponDamageType, rat.ArmorPenetration);
                     if (s.FlightMode == FlightMode.Docked) return;
                 }
             }
         }
 
         // Citadel Defense Sentry Turrets protect players near Citadels
+        TickNpcMinersAndAllies(s, dt);
+
         _sentryFireTimer += dt;
         if (_sentryFireTimer >= 1.2f)
         {
@@ -2250,10 +2357,24 @@ public sealed class GameEngine
             if (_rng.NextDouble() < 0.14)
                 AppendLog("WARNING: Sub-capital fire barely scratches Dreadnought armor! Capital Dreadnought required.", 0xFFEF4444);
         }
+        else if (rat.IsGanker && hitLabel != "ALLY" && s.ActiveShip.ShipClass is not (ShipClass.Battleship or ShipClass.Dreadnought))
+        {
+            dmg *= 0.14f; // Heavily tanked gank builds shrug off anything below late-game Battleship/Dreadnought
+            if (_rng.NextDouble() < 0.12)
+                AppendLog("WARNING: Ganker tank is too heavy! Only late-game Battleships or Dreadnoughts can break them!", 0xFFEF4444);
+        }
         else if (_rng.NextDouble() < 0.12)
         {
             isCrit = true;
             dmg *= 1.55f;
+        }
+
+        // If player attacks a ganker that was ganking an NPC miner, the whole gank squad switches aggro to the player
+        if (rat.IsGanker && hitLabel != "ALLY" && !string.IsNullOrEmpty(rat.NpcTargetEntityId))
+        {
+            foreach (var g in s.Entities.Where(e => e.Type == EntityType.PirateRat && e.IsGanker))
+                g.NpcTargetEntityId = null;
+            AppendLog("[LOCAL] Vex \"Reaper\" Kane: Trying to play hero? Fuck you! Boys, bubble and kill this asshole too!", 0xFFEF4444);
         }
 
         float remaining = dmg;
@@ -5220,6 +5341,7 @@ public sealed class GameEngine
                     float spawnZ = sys.Security >= 0.5 ? -24f : -20f;
                     list.Add(CreatePirateRat(sys, spawnX, 2f, spawnZ, 1, false));
                 }
+                AddOuterRimNpcMiners(list, r, site.Id);
                 break;
             }
 
@@ -5261,6 +5383,7 @@ public sealed class GameEngine
                     for (int i = 0; i < rats; i++)
                         list.Add(CreatePirateRat(sys, (i == 0 ? -18f : 18f), 3f, -22f, 1, false));
                 }
+                AddOuterRimNpcMiners(list, r, site.Id);
                 break;
             }
 
@@ -6006,6 +6129,390 @@ public sealed class GameEngine
             ShowToast($"SINGULARITY JUMP COMPLETE — Tethered outside {destSys.StationName}!");
             AppendLog($"Singularity Jump Portal collapsed outside {destSys.StationName} ({destSys.Name}). Dock to unload cargo!", 0xFFC084FC);
             _dirty = true;
+        }
+    }
+
+    // ===================== LOCAL CHAT, NPC MINERS, GANK GANG & ALLIED HELP =====================
+
+    private static readonly string[] NpcMinerNames =
+    {
+        "Miner Korv (Sifter)",
+        "Miner Lyra (Excavator)",
+        "Miner Dax (Harvester)",
+        "Miner Sera (Barge)",
+        "Miner Torin (Prospector)"
+    };
+
+    private static readonly string[] ProfanityAndTauntTokens =
+    {
+        "fuck", "fuk", "fk", "shit", "bitch", "asshole", "bastard", "dick", "cunt",
+        "stfu", "shut up", "suck", "idiot", "moron", "trash", "noob", "motherfucker",
+        "pussy", "kill you", "fight me", "come at me", "coward", "loser", "scum", "damn", "wtf"
+    };
+
+    private static readonly string[] HelpTokens =
+    {
+        "help", "sos", "mayday", "save me", "backup", "assist", "gank", "under attack",
+        "killing me", "dying", "police", "concord", "security", "send help", "need help", "im dying", "i'm dying"
+    };
+
+    private static void AddOuterRimNpcMiners(List<SpaceEntity> list, Random r, string siteId)
+    {
+        int minerCount = 3;
+        for (int i = 0; i < minerCount; i++)
+        {
+            // Place NPC miners out of the way on the outer edge of the ore/ice field (radius 42-48 km)
+            float angle = -MathF.PI * 0.65f + i * (MathF.PI * 0.65f) + ((float)r.NextDouble() - 0.5f) * 0.25f;
+            float rad = 42f + (float)r.NextDouble() * 6f;
+            list.Add(new SpaceEntity
+            {
+                Id = $"npc_miner_{siteId}_{i}",
+                Name = NpcMinerNames[i % NpcMinerNames.Length],
+                Type = EntityType.NpcMiner,
+                X = MathF.Cos(angle) * rad,
+                Y = ((float)r.NextDouble() - 0.5f) * 4f,
+                Z = MathF.Sin(angle) * rad - 8f,
+                Radius = 1.6f,
+                ShipShapeId = i % 2 == 0 ? 1 : 2,
+                Shield = 4_500f, MaxShield = 4_500f,
+                Armor = 3_800f, MaxArmor = 3_800f,
+                Hull = 3_200f, MaxHull = 3_200f,
+                SpeedMs = 95f,
+                HeadingYaw = angle + MathF.PI * 0.5f
+            });
+        }
+    }
+
+    private void SpawnGankSquad(GameState s, float cx, float cy, float cz, string? targetEntityId)
+    {
+        string gid = Guid.NewGuid().ToString("N")[..6];
+
+        // 1. Gank Tackler (Fast heavily-tanked warp scrammer)
+        s.Entities.Add(new SpaceEntity
+        {
+            Id = $"gank_tackler_{gid}",
+            Name = "Vex's Tackler",
+            Type = EntityType.PirateRat,
+            IsGanker = true,
+            GankerRole = "TACKLER",
+            Role = EnemyRole.Interceptor,
+            NpcTargetEntityId = targetEntityId,
+            X = cx + 9f, Y = cy + 1.5f, Z = cz - 7f,
+            Radius = 1.15f,
+            ShipShapeId = 3,
+            Shield = 18_000f, MaxShield = 18_000f,
+            Armor = 16_000f, MaxArmor = 16_000f,
+            Hull = 14_000f, MaxHull = 14_000f,
+            Dps = 75f,
+            AttackRangeKm = 26f,
+            SpeedMs = 340f,
+            ScramStrength = 8,
+            BountyCr = 120_000L,
+            WeaponDamageType = DamageType.Thermal,
+            ArmorPenetration = 0.22f
+        });
+
+        // 2. Gank Bubbler (Heavy tank interdictor cruiser that deploys warp bubbles)
+        s.Entities.Add(new SpaceEntity
+        {
+            Id = $"gank_bubbler_{gid}",
+            Name = "Vex's Bubbler",
+            Type = EntityType.PirateRat,
+            IsGanker = true,
+            GankerRole = "BUBBLER",
+            Role = EnemyRole.Ewar,
+            NpcTargetEntityId = targetEntityId,
+            X = cx - 10f, Y = cy - 1.2f, Z = cz - 8f,
+            Radius = 1.55f,
+            ShipShapeId = 4,
+            Shield = 26_000f, MaxShield = 26_000f,
+            Armor = 24_000f, MaxArmor = 24_000f,
+            Hull = 20_000f, MaxHull = 20_000f,
+            Dps = 95f,
+            AttackRangeKm = 28f,
+            SpeedMs = 230f,
+            ScramStrength = 3,
+            BountyCr = 180_000L,
+            BubbleCooldown = 14f,
+            WeaponDamageType = DamageType.EM,
+            ArmorPenetration = 0.25f
+        });
+
+        // 3. Gank Destroyer (Heavy tank DPS destroyer built for ganking)
+        s.Entities.Add(new SpaceEntity
+        {
+            Id = $"gank_destroyer_{gid}",
+            Name = "Vex's Destroyer",
+            Type = EntityType.PirateRat,
+            IsGanker = true,
+            GankerRole = "DESTROYER",
+            Role = EnemyRole.Brawler,
+            NpcTargetEntityId = targetEntityId,
+            X = cx + 2f, Y = cy + 2.2f, Z = cz + 11f,
+            Radius = 1.75f,
+            ShipShapeId = 5,
+            Shield = 32_000f, MaxShield = 32_000f,
+            Armor = 30_000f, MaxArmor = 30_000f,
+            Hull = 26_000f, MaxHull = 26_000f,
+            Dps = 165f,
+            AttackRangeKm = 30f,
+            SpeedMs = 200f,
+            ScramStrength = 2,
+            BountyCr = 250_000L,
+            WeaponDamageType = DamageType.Kinetic,
+            ArmorPenetration = 0.30f
+        });
+
+        // Deploy Warp Disruption Bubble immediately on the target
+        s.Entities.Add(new SpaceEntity
+        {
+            Id = $"gank_bubble_{gid}",
+            Name = "Gank Interdiction Bubble",
+            Type = EntityType.WarpBubble,
+            IsGanker = true,
+            X = cx, Y = cy, Z = cz,
+            Radius = 2.2f,
+            BubbleRadius = 22f,
+            Shield = 12_000f, MaxShield = 12_000f,
+            Armor = 10_000f, MaxArmor = 10_000f,
+            Hull = 10_000f, MaxHull = 10_000f
+        });
+    }
+
+    private void SpawnAlliedHelp(GameState s)
+    {
+        int existingAllies = s.Entities.Count(e => e.Type == EntityType.NpcAlly);
+        if (existingAllies >= 3) return;
+        string aid = Guid.NewGuid().ToString("N")[..5];
+        string[] names = { "Cmdr. Vance (Defense Fleet)", "Lt. Reyes (Heavy Response)", "Sgt. Kael (Interceptor Wing)" };
+        for (int i = 0; i < 3 - existingAllies; i++)
+        {
+            float ang = i * 2.1f + 0.5f;
+            s.Entities.Add(new SpaceEntity
+            {
+                Id = $"npc_ally_{aid}_{i}",
+                Name = names[i % names.Length],
+                Type = EntityType.NpcAlly,
+                X = s.ShipX + MathF.Cos(ang) * 14f,
+                Y = s.ShipY + 2f,
+                Z = s.ShipZ + MathF.Sin(ang) * 14f,
+                Radius = 1.9f,
+                ShipShapeId = 5,
+                Shield = 120_000f, MaxShield = 120_000f,
+                Armor = 100_000f, MaxArmor = 100_000f,
+                Hull = 90_000f, MaxHull = 90_000f,
+                Dps = 3_600f,
+                SpeedMs = 310f,
+                AttackRangeKm = 45f
+            });
+        }
+        _allyCleanupTimer = 0f;
+    }
+
+    private void TickNpcMinersAndAllies(GameState s, float dt)
+    {
+        if (s.FlightMode == FlightMode.Docked) return;
+
+        // 1. Subtle mining beams for outer-rim NPC miners
+        _npcMinerBeamTimer -= dt;
+        var miners = s.Entities.Where(e => e.Type == EntityType.NpcMiner).ToList();
+        if (_npcMinerBeamTimer <= 0f && miners.Count > 0)
+        {
+            _npcMinerBeamTimer = 1.5f;
+            var rocks = s.Entities.Where(e => e.Type == EntityType.Asteroid).ToList();
+            if (rocks.Count > 0)
+            {
+                foreach (var m in miners)
+                {
+                    var nearestRock = rocks.OrderBy(r => Dist(m.X, m.Y, m.Z, r.X, r.Y, r.Z)).FirstOrDefault();
+                    if (nearestRock != null && Dist(m.X, m.Y, m.Z, nearestRock.X, nearestRock.Y, nearestRock.Z) <= 32f)
+                    {
+                        UpsertBeam(s, $"npc_mine_{m.Id}", m.X, m.Y, m.Z, nearestRock.X, nearestRock.Y, nearestRock.Z,
+                            0.95f, 0.78f, 0.25f, 0.09f, true, 1.4f);
+                    }
+                }
+            }
+        }
+
+        // 2. Check if player saved an NPC miner from gankers
+        if (_minerUnderAttackRewardPending)
+        {
+            bool anyGankerLeft = s.Entities.Any(e => e.Type == EntityType.PirateRat && e.IsGanker);
+            if (!anyGankerLeft)
+            {
+                _minerUnderAttackRewardPending = false;
+                var survivor = miners.FirstOrDefault();
+                if (survivor != null)
+                {
+                    long reward = 250_000L;
+                    s.Credits += reward;
+                    s.Wealth.SessionEarnedCr += reward;
+                    AppendLog($"[LOCAL] {survivor.Name}: Holy shit, you actually wasted them! Thank you! Sending {reward:N0} Cr to your wallet!", 0xFF22C55E);
+                    ShowToast($"MINER SAVED! +{reward:N0} Cr");
+                    _dirty = true;
+                }
+            }
+        }
+
+        // 3. Periodic ambient ganking of outer-rim NPC miners
+        if (miners.Count > 0 && !s.Entities.Any(e => e.Type == EntityType.PirateRat && e.IsGanker))
+        {
+            _ambientGankTimer -= dt;
+            if (_ambientGankTimer <= 0f)
+            {
+                _ambientGankTimer = 85f + (float)_rng.NextDouble() * 45f;
+                var victim = miners[_rng.Next(miners.Count)];
+                victim.Shield = victim.MaxShield;
+                victim.Armor = victim.MaxArmor;
+                victim.Hull = victim.MaxHull;
+                SpawnGankSquad(s, victim.X, victim.Y, victim.Z, victim.Id);
+                _minerUnderAttackRewardPending = true;
+                AppendLog($"[LOCAL] Vex \"Reaper\" Kane: Drop the ore, {victim.Name}, or I will fucking destroy your ship and sell the scraps!", 0xFFEF4444);
+                AppendLog($"[LOCAL] {victim.Name}: MAYDAY! Anyone in local, please help me! Red gank squad just bubbled and scrammed me on the outer rim!", 0xFFFAAD3F);
+            }
+        }
+
+        // 4. Allied Response Ships hunt and destroy hostiles killing the player
+        var allies = s.Entities.Where(e => e.Type == EntityType.NpcAlly).ToList();
+        if (allies.Count > 0)
+        {
+            var hostiles = s.Entities.Where(e => e.Type == EntityType.PirateRat || (e.Type == EntityType.WarpBubble && e.IsGanker)).ToList();
+            if (hostiles.Count == 0)
+            {
+                _allyCleanupTimer += dt;
+                if (_allyCleanupTimer >= 6f)
+                {
+                    foreach (var a in allies) s.Entities.Remove(a);
+                    AppendLog("[LOCAL] Cmdr. Vance (Defense Fleet): Hostiles eliminated. Defense wing warping back to Starport. Fly safe!", 0xFF22C55E);
+                }
+            }
+            else
+            {
+                _allyCleanupTimer = 0f;
+                foreach (var ally in allies)
+                {
+                    var target = hostiles.OrderBy(h => Dist(ally.X, ally.Y, ally.Z, h.X, h.Y, h.Z)).First();
+                    float dx = target.X - ally.X;
+                    float dy = target.Y - ally.Y;
+                    float dz = target.Z - ally.Z;
+                    float dist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+                    if (dist > 10f)
+                    {
+                        float spd = (ally.SpeedMs / 50f) * dt;
+                        ally.X += (dx / dist) * spd;
+                        ally.Y += (dy / dist) * spd * 0.5f;
+                        ally.Z += (dz / dist) * spd;
+                        ally.HeadingYaw = MathF.Atan2(dx, dz);
+                    }
+                    ally.AiFireCooldown -= dt;
+                    if (ally.AiFireCooldown <= 0f && dist <= ally.AttackRangeKm)
+                    {
+                        ally.AiFireCooldown = 0.85f;
+                        UpsertBeam(s, $"ally_{ally.Id}", ally.X, ally.Y, ally.Z, target.X, target.Y, target.Z,
+                            0.18f, 0.95f, 0.62f, 0.26f, false, 0.42f);
+                        if (target.Type == EntityType.PirateRat)
+                        {
+                            ApplyDamageToRat(s, target, ally.Dps * 0.85f, DamageType.EM, 0.45f, "ALLY");
+                        }
+                        else
+                        {
+                            target.Hull = Math.Max(0f, target.Hull - ally.Dps * 0.85f);
+                            if (target.Hull <= 0f)
+                            {
+                                s.Explosions.Add(new ExplosionVfx { X = target.X, Y = target.Y, Z = target.Z, Radius = 5f, R = 0.85f, G = 0.25f, B = 0.95f, MaxAge = 1.0f });
+                                s.Entities.Remove(target);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    public void SendChatMessage(string rawText)
+    {
+        if (string.IsNullOrWhiteSpace(rawText)) return;
+        string text = rawText.Trim();
+        string lower = text.ToLowerInvariant();
+
+        lock (_lock)
+        {
+            var s = State;
+            AppendLog($"[LOCAL] You: {text}", 0xFF38BDF8);
+
+            // 1. Check if player is seeking help
+            bool askingForHelp = HelpTokens.Any(tok => lower.Contains(tok));
+            if (askingForHelp)
+            {
+                if (s.FlightMode == FlightMode.Docked)
+                {
+                    AppendLog("[LOCAL] Local Patrol: You're safe inside the Starport hangar, pilot.", 0xFF22C55E);
+                    return;
+                }
+                bool hasHostiles = s.Entities.Any(e => e.Type == EntityType.PirateRat);
+                if (hasHostiles)
+                {
+                    AppendLog("[LOCAL] Cmdr. Vance (Defense Fleet): Copy that! Heavy defense wing warping to your grid now—hold on!", 0xFF22C55E);
+                    SpawnAlliedHelp(s);
+                }
+                else
+                {
+                    AppendLog("[LOCAL] Local Patrol: Scanners show your grid is clear, pilot. Call again if hostiles drop on you.", 0xFF22C55E);
+                }
+                return;
+            }
+
+            // 2. Check if player is cussing / pushing NPCs
+            bool isProvoking = ProfanityAndTauntTokens.Any(tok => lower.Contains(tok));
+            if (isProvoking)
+            {
+                if (_npcProvocationLevel == 0)
+                {
+                    _npcProvocationLevel = 1;
+                    AppendLog("[LOCAL] Vex \"Reaper\" Kane: Shut the fuck up! Keep running your mouth and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444);
+                }
+                else
+                {
+                    _npcProvocationLevel = 0;
+                    if (s.FlightMode == FlightMode.Docked)
+                    {
+                        AppendLog("[LOCAL] Vex \"Reaper\" Kane: Talking shit from inside the station? Undock and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444);
+                    }
+                    else
+                    {
+                        AppendLog("[LOCAL] Vex \"Reaper\" Kane: That's it, motherfucker! Boys, bubble and warp-scram this bastard! I will fucking destroy your ship and sell the scraps!", 0xFFEF4444);
+                        SpawnGankSquad(s, s.ShipX, s.ShipY, s.ShipZ, targetEntityId: null);
+                        ShowToast("GANK SQUAD DROPPED ON YOU!");
+                    }
+                }
+                return;
+            }
+
+            // 3. Check if player is replying to a miner under attack
+            if (_minerUnderAttackRewardPending && (lower.Contains("omw") || lower.Contains("coming") || lower.Contains("on my way") || lower.Contains("got you") || lower.Contains("hold on")))
+            {
+                var victim = s.Entities.FirstOrDefault(e => e.Type == EntityType.NpcMiner);
+                string mName = victim?.Name ?? "Miner";
+                AppendLog($"[LOCAL] {mName}: Hurry! They've got me bubbled and scrammed—watch out, they're heavily tanked!", 0xFFFAAD3F);
+                return;
+            }
+
+            // 4. General local space chatter response from nearby NPC miner
+            var miner = s.Entities.FirstOrDefault(e => e.Type == EntityType.NpcMiner);
+            if (miner != null)
+            {
+                string[] replies =
+                {
+                    "o7 fly safe out there. Keep an eye on the outer rim for red gankers.",
+                    "Good ore out here today, just hoping Vex's gang doesn't drop on us.",
+                    "Copy that. Watch your overview—if red gankers show up, don't mess with them unless you're in a Battleship or Dreadnought!"
+                };
+                AppendLog($"[LOCAL] {miner.Name}: {replies[_rng.Next(replies.Length)]}", 0xFFA1A1AA);
+            }
+            else
+            {
+                AppendLog("[LOCAL] Local Relay: Signal received. Watch your six out in the belts, pilot.", 0xFFA1A1AA);
+            }
         }
     }
 }

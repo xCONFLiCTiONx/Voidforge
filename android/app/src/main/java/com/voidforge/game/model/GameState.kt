@@ -12,7 +12,9 @@ enum class EntityType {
     SENTRY_TURRET,
     WARP_BUBBLE,
     RIFT_EXIT,
-    LANDMARK
+    LANDMARK,
+    NPC_MINER,
+    NPC_ALLY
 }
 
 enum class EnemyRole {
@@ -101,6 +103,10 @@ data class SpaceEntity(
     val bubbleRadius: Float = 0f,
     val isDreadnought: Boolean = false,
     val isAlien: Boolean = false,
+    val isGanker: Boolean = false,
+    val gankerRole: String = "",
+    val npcTargetEntityId: String? = null,
+    val bubbleCooldown: Float = 0f,
     // Tactical NPC AI runtime state
     val role: EnemyRole = EnemyRole.BRAWLER,
     val weaponDamageType: DamageType = DamageType.THERMAL,
@@ -127,7 +133,7 @@ data class SpaceEntity(
     val repairCooldown: Float = 2.0f
 ) {
     val roleTag: String
-        get() = when (role) {
+        get() = if (gankerRole.isNotEmpty()) gankerRole else when (role) {
             EnemyRole.INTERCEPTOR -> "INT"
             EnemyRole.SKIRMISHER -> "SKR"
             EnemyRole.SNIPER -> "SNP"

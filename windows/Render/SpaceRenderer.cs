@@ -699,7 +699,9 @@ public sealed class SpaceRenderer : IDisposable
                           * Matrix4.CreateRotationY(yaw)
                           * Matrix4.CreateTranslation(pos);
                 int liveryVariant = Math.Abs((int)(e.Seed * 7f)) % 3;
-                var baseCol = e.IsDreadnought
+                var baseCol = e.IsGanker
+                    ? new Vector3(0.35f, 0.05f, 0.06f) // Blood-Red Ganker Hull
+                    : e.IsDreadnought
                     ? new Vector3(0.14f, 0.13f, 0.16f) // Matte Obsidian Dreadnought
                     : liveryVariant switch
                     {
@@ -707,16 +709,40 @@ public sealed class SpaceRenderer : IDisposable
                         1 => new Vector3(0.20f, 0.12f, 0.14f), // Dark Blood-Iron
                         _ => new Vector3(0.13f, 0.16f, 0.19f), // Stealth Charcoal
                     };
-                var glowCol = e.IsDreadnought
+                float gankPulse = e.IsGanker ? (0.65f + 0.35f * MathF.Sin(_time * 10f)) : 1f;
+                var glowCol = e.IsGanker
+                    ? new Vector3(1.00f * gankPulse, 0.08f, 0.08f) // Flashing Red Enemy Glow
+                    : e.IsDreadnought
                     ? new Vector3(1.00f, 0.28f, 0.10f) // Molten Crimson-Orange
                     : liveryVariant switch
                     {
                         0 => new Vector3(1.00f, 0.18f, 0.20f), // Crimson
-                        1 => new Vector3(1.00f, 0.48f, 0.10f), // Ember Orange
+                        1 => new Vector3(0.48f * 2f, 0.48f, 0.10f), // Ember Orange
                         _ => new Vector3(0.86f, 0.22f, 0.92f), // Dark Violet-Magenta
                     };
                 DrawPbr(_shipMeshes[shape], model, baseCol, glowCol,
                     0.82f, 0.30f, false, e.HitFlash, 1f, nebulaCol, sunDir);
+                break;
+            }
+
+            case EntityType.NpcMiner:
+            {
+                int shape = e.ShipShapeId == 2 ? 2 : 1;
+                var model = Matrix4.CreateScale(e.Radius * 0.65f)
+                          * Matrix4.CreateRotationY(e.HeadingYaw)
+                          * Matrix4.CreateTranslation(pos);
+                DrawPbr(_shipMeshes[shape], model, new Vector3(0.34f, 0.36f, 0.40f), new Vector3(0.95f, 0.72f, 0.22f),
+                    0.78f, 0.32f, false, e.HitFlash, 1f, nebulaCol, sunDir);
+                break;
+            }
+
+            case EntityType.NpcAlly:
+            {
+                var model = Matrix4.CreateScale(e.Radius * 0.68f)
+                          * Matrix4.CreateRotationY(e.HeadingYaw)
+                          * Matrix4.CreateTranslation(pos);
+                DrawPbr(_shipMeshes[5], model, new Vector3(0.22f, 0.34f, 0.40f), new Vector3(0.20f, 0.96f, 0.62f),
+                    0.85f, 0.28f, false, e.HitFlash, 1f, nebulaCol, sunDir);
                 break;
             }
 

@@ -43,6 +43,7 @@ public sealed class GameHud
     private bool _loginShowCloudSync;
     private string? _inspectedModuleId;
     private int _inspectedModuleSlotIndex = -1;
+    private string _chatInput = "";
     private Vector2 _inspectedModulePos;
     private bool _showAllModulesFilter;
 
@@ -820,6 +821,17 @@ public sealed class GameHud
                 var col = GetEntityColor(e);
 
                 var rowStart = ImGui.GetCursorScreenPos();
+                if (e.IsGanker)
+                {
+                    bool flashOn = ((int)(_hudTime * 5.0f) % 2) == 0;
+                    uint bgFlash = flashOn ? 0x581818EEu : 0x241010AAu; // ABGR flashing red
+                    ImGui.GetWindowDrawList().AddRectFilled(
+                        rowStart,
+                        new Vector2(rowStart.X + ImGui.GetContentRegionAvail().X, rowStart.Y + rowH),
+                        bgFlash,
+                        3f * scale);
+                    col = flashOn ? new Vector4(1.0f, 0.18f, 0.18f, 1f) : new Vector4(0.88f, 0.06f, 0.06f, 1f);
+                }
                 ImGui.PushStyleColor(ImGuiCol.Text, col);
                 if (ImGui.Selectable($"      {e.Name}{extra}  —  {d:0.0} km###{e.Id}", isSel, ImGuiSelectableFlags.None, new Vector2(0f, rowH)))
                     _engine.SelectEntity(e.Id);
@@ -1419,18 +1431,37 @@ public sealed class GameHud
         }
     }
 
-    private static void DrawCombatLog(GameState s, int height, float scale)
+    private void DrawCombatLog(GameState s, int height, float scale)
     {
-        float w = 430f * scale;
-        float h = 158f * scale;
+        float w = 445f * scale;
+        float h = 204f * scale;
         ImGui.SetNextWindowPos(new Vector2(14f * scale, height - h - 14f * scale), ImGuiCond.Always);
         ImGui.SetNextWindowSize(new Vector2(w, h), ImGuiCond.Always);
-        ImGui.SetNextWindowBgAlpha(0.74f);
+        ImGui.SetNextWindowBgAlpha(0.78f);
         ImGui.Begin("##CombatLog", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBringToFrontOnFocus);
-        foreach (var entry in s.Logs.Take(10).ToList())
+
+        float inputRowH = 28f * scale;
+        ImGui.BeginChild("##CombatLogScroll", new Vector2(0f, -(inputRowH + 4f * scale)), ImGuiChildFlags.None);
+        foreach (var entry in s.Logs.Take(18).Reverse().ToList())
         {
             var col = HexToVec4(entry.ColorHex);
             UiTextColoredWrapped(col, entry.Message);
+        }
+        if (ImGui.GetScrollY() >= ImGui.GetScrollMaxY() - 8f)
+            ImGui.SetScrollHereY(1.0f);
+        ImGui.EndChild();
+
+        ImGui.Separator();
+        float sendW = 58f * scale;
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - sendW - 6f * scale);
+        bool enterPressed = ImGui.InputTextWithHint("##LocalChatInput", "Type in Local Chat (ask for help, talk to pilots)...", ref _chatInput, 180, ImGuiInputTextFlags.EnterReturnsTrue);
+        ImGui.SameLine(0f, 6f * scale);
+        bool sendClicked = OrangeSmallButton("SEND##chat");
+        if ((enterPressed || sendClicked) && !string.IsNullOrWhiteSpace(_chatInput))
+        {
+            _engine.SendChatMessage(_chatInput);
+            _chatInput = "";
+            if (enterPressed) ImGui.SetKeyboardFocusHere(-1);
         }
         ImGui.End();
     }
@@ -4133,6 +4164,8 @@ public sealed class GameHud
         EntityType.Wreck        => new Vector4(0.86f, 0.58f, 0.28f, 1f),
         EntityType.MoonNode     => new Vector4(0.72f, 0.82f, 0.96f, 1f),
         EntityType.SentryTurret => new Vector4(0.32f, 0.90f, 0.56f, 1f),
+        EntityType.NpcMiner     => new Vector4(0.96f, 0.80f, 0.34f, 1f),
+        EntityType.NpcAlly      => new Vector4(0.22f, 0.96f, 0.64f, 1f),
         EntityType.WarpBubble   => new Vector4(0.96f, 0.28f, 0.42f, 1f),
         EntityType.Asteroid     => e.OreType.HasValue
             ? new Vector4(

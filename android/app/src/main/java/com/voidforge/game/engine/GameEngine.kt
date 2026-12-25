@@ -35,6 +35,11 @@ class GameEngine(private val saveManager: SaveStorage) {
     private var sentryFireTimer = 0f
     private var ratBeamTimer = 0f
     private var ratBeamSlot = 0
+    private var npcProvocationLevel = 0
+    private var ambientGankTimer = 50f
+    private var allyCleanupTimer = 0f
+    private var npcMinerBeamTimer = 0f
+    private var minerUnderAttackRewardPending = false
     private var lastUiPublishNs = 0L
     private val syncMutex = Mutex()
     private var pendingSyncJob: Job? = null
@@ -1707,6 +1712,23 @@ class GameEngine(private val saveManager: SaveStorage) {
                 }
             }
 
+            // Outer-rim NPC miners, ambient gankers, and Allied Defense Response
+            val chatTickLogs = tickNpcMinersAndAllies(entities, beams, explosions, lockedIds, dt, shipX, shipY, shipZ)
+            for ((msg, col) in chatTickLogs) {
+                logs = appendLog(logs, msg, col)
+            }
+            if (minerUnderAttackRewardPending && entities.none { it.type == EntityType.PIRATE_RAT && it.isGanker }) {
+                minerUnderAttackRewardPending = false
+                val survivor = entities.firstOrNull { it.type == EntityType.NPC_MINER }
+                if (survivor != null) {
+                    val reward = 250_000L
+                    credits += reward
+                    wealth = wealth.copy(sessionEarnedCr = wealth.sessionEarnedCr + reward)
+                    logs = appendLog(logs, "[LOCAL] ${survivor.name}: Holy shit, you actually wasted them! Thank you! Sending ${formatCr(reward)} to your wallet!", 0xFF22C55E)
+                    hasUnsavedProgress = true
+                }
+            }
+
             // Tactical Pirate Rats AI: Intercept (0), Flank (1), AttackRun (2), Evade (3), Kite (4)
             var shipDestroyed = false
             var scramTotal = 0
@@ -2144,9 +2166,18 @@ class GameEngine(private val saveManager: SaveStorage) {
         val idx = entities.indexOfFirst { it.id == ratId }
         if (idx < 0) return null
         val rat = entities[idx]
-        val baseDmg = if (rat.isDreadnought && liveState.activeShip.shipClass != ShipClass.DREADNOUGHT) {
-            dmg * 0.06f
-        } else dmg
+        val baseDmg = when {
+            rat.isDreadnought && liveState.activeShip.shipClass != ShipClass.DREADNOUGHT -> dmg * 0.06f
+            rat.isGanker && hitLabel != "ALLY" && liveState.activeShip.shipClass != ShipClass.BATTLESHIP && liveState.activeShip.shipClass != ShipClass.DREADNOUGHT -> dmg * 0.14f
+            else -> dmg
+        }
+        if (rat.isGanker && hitLabel != "ALLY" && !rat.npcTargetEntityId.isNullOrEmpty()) {
+            for (gi in entities.indices) {
+                if (entities[gi].type == EntityType.PIRATE_RAT && entities[gi].isGanker) {
+                    entities[gi] = entities[gi].copy(npcTargetEntityId = null)
+                }
+            }
+        }
         val isCrit = !rat.isDreadnought && Random.nextFloat() < 0.12f
         val effectiveDmg = if (isCrit) baseDmg * 1.55f else baseDmg
 
@@ -4553,6 +4584,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     val sz = if (sys.security >= 0.5) -15f else -12f
                     list.add(createPirateRat("belt_rat_${site.id}_$r", tier, sx, sz, rng))
                 }
+                addOuterRimNpcMiners(list, rng, site.id)
             }
             WarpSiteType.ICE_FIELD -> {
                 val iceType = when {
@@ -4589,6 +4621,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                         list.add(createPirateRat("ice_rat_${site.id}_$r", tier, -9f + r * 6f, -12f, rng))
                     }
                 }
+                addOuterRimNpcMiners(list, rng, site.id)
             }
             WarpSiteType.COMBAT_ANOMALY -> {
                 list.add(
@@ -4925,6 +4958,328 @@ class GameEngine(private val saveManager: SaveStorage) {
     }
 
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t.coerceIn(0f, 1f)
+
+    // ===================== LOCAL CHAT, NPC MINERS, GANK GANG & ALLIED HELP =====================
+
+    private val npcMinerNames = listOf(
+        "Miner Korv (Sifter)",
+        "Miner Lyra (Excavator)",
+        "Miner Dax (Harvester)",
+        "Miner Sera (Barge)",
+        "Miner Torin (Prospector)"
+    )
+
+    private val profanityTokens = listOf(
+        "fuck", "fuk", "fk", "shit", "bitch", "asshole", "bastard", "dick", "cunt",
+        "stfu", "shut up", "suck", "idiot", "moron", "trash", "noob", "motherfucker",
+        "pussy", "kill you", "fight me", "come at me", "coward", "loser", "scum", "damn", "wtf"
+    )
+
+    private val helpTokens = listOf(
+        "help", "sos", "mayday", "save me", "backup", "assist", "gank", "under attack",
+        "killing me", "dying", "police", "concord", "security", "send help", "need help", "im dying", "i'm dying"
+    )
+
+    private fun addOuterRimNpcMiners(list: MutableList<SpaceEntity>, rng: Random, siteId: String) {
+        for (i in 0 until 3) {
+            val angle = -(PI * 0.65).toFloat() + i * (PI * 0.65).toFloat() + (rng.nextFloat() - 0.5f) * 0.25f
+            val rad = 42f + rng.nextFloat() * 6f
+            list.add(
+                SpaceEntity(
+                    id = "npc_miner_${siteId}_$i",
+                    name = npcMinerNames[i % npcMinerNames.size],
+                    type = EntityType.NPC_MINER,
+                    x = cos(angle) * rad,
+                    y = (rng.nextFloat() - 0.5f) * 4f,
+                    z = sin(angle) * rad - 8f,
+                    radius = 1.6f,
+                    shipShapeId = if (i % 2 == 0) 1 else 2,
+                    shield = 4_500f, maxShield = 4_500f,
+                    armor = 3_800f, maxArmor = 3_800f,
+                    hull = 3_200f, maxHull = 3_200f,
+                    speedMs = 95f,
+                    headingYaw = angle + (PI * 0.5).toFloat()
+                )
+            )
+        }
+    }
+
+    private fun spawnGankSquad(entities: MutableList<SpaceEntity>, cx: Float, cy: Float, cz: Float, targetEntityId: String?) {
+        val gid = System.currentTimeMillis().toString().takeLast(6)
+        entities.add(
+            SpaceEntity(
+                id = "gank_tackler_$gid",
+                name = "Vex's Tackler",
+                type = EntityType.PIRATE_RAT,
+                isGanker = true,
+                gankerRole = "TACKLER",
+                role = EnemyRole.INTERCEPTOR,
+                npcTargetEntityId = targetEntityId,
+                x = cx + 9f, y = cy + 1.5f, z = cz - 7f,
+                radius = 1.15f, shipShapeId = 3,
+                shield = 18_000f, maxShield = 18_000f,
+                armor = 16_000f, maxArmor = 16_000f,
+                hull = 14_000f, maxHull = 14_000f,
+                dps = 75f, attackRangeKm = 26f, speedMs = 340f,
+                scramStrength = 8, bountyCr = 120_000L,
+                weaponDamageType = DamageType.THERMAL, armorPenetration = 0.22f
+            )
+        )
+        entities.add(
+            SpaceEntity(
+                id = "gank_bubbler_$gid",
+                name = "Vex's Bubbler",
+                type = EntityType.PIRATE_RAT,
+                isGanker = true,
+                gankerRole = "BUBBLER",
+                role = EnemyRole.EWAR,
+                npcTargetEntityId = targetEntityId,
+                x = cx - 10f, y = cy - 1.2f, z = cz - 8f,
+                radius = 1.55f, shipShapeId = 4,
+                shield = 26_000f, maxShield = 26_000f,
+                armor = 24_000f, maxArmor = 24_000f,
+                hull = 20_000f, maxHull = 20_000f,
+                dps = 95f, attackRangeKm = 28f, speedMs = 230f,
+                scramStrength = 3, bountyCr = 180_000L,
+                bubbleCooldown = 14f,
+                weaponDamageType = DamageType.EM, armorPenetration = 0.25f
+            )
+        )
+        entities.add(
+            SpaceEntity(
+                id = "gank_destroyer_$gid",
+                name = "Vex's Destroyer",
+                type = EntityType.PIRATE_RAT,
+                isGanker = true,
+                gankerRole = "DESTROYER",
+                role = EnemyRole.BRAWLER,
+                npcTargetEntityId = targetEntityId,
+                x = cx + 2f, y = cy + 2.2f, z = cz + 11f,
+                radius = 1.75f, shipShapeId = 5,
+                shield = 32_000f, maxShield = 32_000f,
+                armor = 30_000f, maxArmor = 30_000f,
+                hull = 26_000f, maxHull = 26_000f,
+                dps = 165f, attackRangeKm = 30f, speedMs = 200f,
+                scramStrength = 2, bountyCr = 250_000L,
+                weaponDamageType = DamageType.KINETIC, armorPenetration = 0.30f
+            )
+        )
+        entities.add(
+            SpaceEntity(
+                id = "gank_bubble_$gid",
+                name = "Gank Interdiction Bubble",
+                type = EntityType.WARP_BUBBLE,
+                isGanker = true,
+                x = cx, y = cy, z = cz,
+                radius = 2.2f, bubbleRadius = 22f,
+                shield = 12_000f, maxShield = 12_000f,
+                armor = 10_000f, maxArmor = 10_000f,
+                hull = 10_000f, maxHull = 10_000f
+            )
+        )
+    }
+
+    private fun spawnAlliedHelp(entities: MutableList<SpaceEntity>, sx: Float, sy: Float, sz: Float) {
+        val existing = entities.count { it.type == EntityType.NPC_ALLY }
+        if (existing >= 3) return
+        val aid = System.currentTimeMillis().toString().takeLast(5)
+        val names = listOf("Cmdr. Vance (Defense Fleet)", "Lt. Reyes (Heavy Response)", "Sgt. Kael (Interceptor Wing)")
+        for (i in 0 until (3 - existing)) {
+            val ang = i * 2.1f + 0.5f
+            entities.add(
+                SpaceEntity(
+                    id = "npc_ally_${aid}_$i",
+                    name = names[i % names.size],
+                    type = EntityType.NPC_ALLY,
+                    x = sx + cos(ang) * 14f,
+                    y = sy + 2f,
+                    z = sz + sin(ang) * 14f,
+                    radius = 1.9f, shipShapeId = 5,
+                    shield = 120_000f, maxShield = 120_000f,
+                    armor = 100_000f, maxArmor = 100_000f,
+                    hull = 90_000f, maxHull = 90_000f,
+                    dps = 3_600f, speedMs = 310f, attackRangeKm = 45f
+                )
+            )
+        }
+        allyCleanupTimer = 0f
+    }
+
+    private fun tickNpcMinersAndAllies(
+        entities: MutableList<SpaceEntity>,
+        beams: MutableList<ActiveBeamVfx>,
+        explosions: MutableList<ExplosionVfx>,
+        lockedIds: MutableList<String>,
+        dt: Float,
+        shipX: Float,
+        shipY: Float,
+        shipZ: Float
+    ): List<Pair<String, Long>> {
+        val outLogs = mutableListOf<Pair<String, Long>>()
+
+        // 1. Subtle mining beams for outer-rim NPC miners
+        npcMinerBeamTimer -= dt
+        val miners = entities.filter { it.type == EntityType.NPC_MINER }
+        if (npcMinerBeamTimer <= 0f && miners.isNotEmpty()) {
+            npcMinerBeamTimer = 1.5f
+            val rocks = entities.filter { it.type == EntityType.ASTEROID }
+            if (rocks.isNotEmpty()) {
+                for (m in miners) {
+                    val rock = rocks.minByOrNull { dist3d(m.x, m.y, m.z, it.x, it.y, it.z) }
+                    if (rock != null && dist3d(m.x, m.y, m.z, rock.x, rock.y, rock.z) <= 32f) {
+                        beams.add(
+                            ActiveBeamVfx(
+                                id = "npc_mine_${m.id}",
+                                fromX = m.x, fromY = m.y, fromZ = m.z,
+                                toX = rock.x, toY = rock.y, toZ = rock.z,
+                                r = 0.95f, g = 0.78f, b = 0.25f, width = 1.0f, isMining = true, ttl = 1.4f
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. Heavily tanked ganker regen
+        for (i in entities.indices) {
+            val e = entities[i]
+            if (e.type == EntityType.PIRATE_RAT && e.isGanker) {
+                entities[i] = e.copy(
+                    shield = min(e.maxShield, e.shield + e.maxShield * 0.012f * dt),
+                    armor = min(e.maxArmor, e.armor + e.maxArmor * 0.008f * dt)
+                )
+            }
+        }
+
+        // 3. Periodic ambient ganking of outer-rim NPC miners
+        if (miners.isNotEmpty() && entities.none { it.type == EntityType.PIRATE_RAT && it.isGanker }) {
+            ambientGankTimer -= dt
+            if (ambientGankTimer <= 0f) {
+                ambientGankTimer = 85f + Random.nextFloat() * 45f
+                val victim = miners[Random.nextInt(miners.size)]
+                spawnGankSquad(entities, victim.x, victim.y, victim.z, victim.id)
+                minerUnderAttackRewardPending = true
+                outLogs.add("[LOCAL] Vex \"Reaper\" Kane: Drop the ore, ${victim.name}, or I will fucking destroy your ship and sell the scraps!" to 0xFFEF4444)
+                outLogs.add("[LOCAL] ${victim.name}: MAYDAY! Anyone in local, please help me! Red gank squad just bubbled and scrammed me on the outer rim!" to 0xFFFAAD3F)
+            }
+        }
+
+        // 4. Allied Response Ships hunt and destroy hostiles killing the player
+        val allyIndices = entities.indices.filter { entities[it].type == EntityType.NPC_ALLY }
+        if (allyIndices.isNotEmpty()) {
+            val hostiles = entities.filter { it.type == EntityType.PIRATE_RAT || (it.type == EntityType.WARP_BUBBLE && it.isGanker) }
+            if (hostiles.isEmpty()) {
+                allyCleanupTimer += dt
+                if (allyCleanupTimer >= 6f) {
+                    entities.removeAll { it.type == EntityType.NPC_ALLY }
+                    outLogs.add("[LOCAL] Cmdr. Vance (Defense Fleet): Hostiles eliminated. Defense wing warping back to Starport. Fly safe!" to 0xFF22C55E)
+                }
+            } else {
+                allyCleanupTimer = 0f
+                for (ai in allyIndices) {
+                    if (ai >= entities.size) continue
+                    val ally = entities[ai]
+                    val target = hostiles.minByOrNull { dist3d(ally.x, ally.y, ally.z, it.x, it.y, it.z) } ?: continue
+                    val dx = target.x - ally.x
+                    val dy = target.y - ally.y
+                    val dz = target.z - ally.z
+                    val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
+                    var nx = ally.x; var ny = ally.y; var nz = ally.z; var nyaw = ally.headingYaw
+                    if (dist > 10f) {
+                        val spd = (ally.speedMs / 50f) * dt
+                        nx += (dx / dist) * spd
+                        ny += (dy / dist) * spd * 0.5f
+                        nz += (dz / dist) * spd
+                        nyaw = atan2(dx, dz)
+                    }
+                    var cd = ally.aiFireCooldown - dt
+                    if (cd <= 0f && dist <= ally.attackRangeKm) {
+                        cd = 0.85f
+                        beams.add(
+                            ActiveBeamVfx(
+                                id = "ally_${ally.id}_${tickCounter}",
+                                fromX = nx, fromY = ny, fromZ = nz,
+                                toX = target.x, toY = target.y, toZ = target.z,
+                                r = 0.18f, g = 0.95f, b = 0.62f, width = 2.4f, isMining = false, ttl = 0.40f
+                            )
+                        )
+                        if (target.type == EntityType.PIRATE_RAT) {
+                            applyDamageToRat(entities, target.id, ally.dps * 0.85f, explosions, lockedIds, damageType = DamageType.EM, armorPen = 0.45f, hitLabel = "ALLY")
+                        } else {
+                            val tidx = entities.indexOfFirst { it.id == target.id }
+                            if (tidx >= 0) {
+                                val nh = (entities[tidx].hull - ally.dps * 0.85f).coerceAtLeast(0f)
+                                if (nh <= 0f) {
+                                    explosions.add(ExplosionVfx(target.x, target.y, target.z, 5f, 0.85f, 0.25f, 0.95f, 0f, 1.0f))
+                                    entities.removeAt(tidx)
+                                } else {
+                                    entities[tidx] = entities[tidx].copy(hull = nh)
+                                }
+                            }
+                        }
+                    }
+                    val curIdx = entities.indexOfFirst { it.id == ally.id }
+                    if (curIdx >= 0) {
+                        entities[curIdx] = entities[curIdx].copy(x = nx, y = ny, z = nz, headingYaw = nyaw, aiFireCooldown = cd)
+                    }
+                }
+            }
+        }
+        return outLogs
+    }
+
+    fun sendChatMessage(rawText: String) {
+        val text = rawText.trim()
+        if (text.isEmpty()) return
+        val lower = text.lowercase()
+        updateAction { s ->
+            var logs = appendLog(s.logs, "[LOCAL] You: $text", 0xFF38BDF8)
+            val entities = s.entities.toMutableList()
+            var toast = s.toastMessage
+
+            if (helpTokens.any { lower.contains(it) }) {
+                if (s.flightMode == FlightMode.DOCKED) {
+                    logs = appendLog(logs, "[LOCAL] Local Patrol: You're safe inside the Starport hangar, pilot.", 0xFF22C55E)
+                } else if (entities.any { it.type == EntityType.PIRATE_RAT }) {
+                    logs = appendLog(logs, "[LOCAL] Cmdr. Vance (Defense Fleet): Copy that! Heavy defense wing warping to your grid now—hold on!", 0xFF22C55E)
+                    spawnAlliedHelp(entities, s.shipX, s.shipY, s.shipZ)
+                } else {
+                    logs = appendLog(logs, "[LOCAL] Local Patrol: Scanners show your grid is clear, pilot. Call again if hostiles drop on you.", 0xFF22C55E)
+                }
+            } else if (profanityTokens.any { lower.contains(it) }) {
+                if (npcProvocationLevel == 0) {
+                    npcProvocationLevel = 1
+                    logs = appendLog(logs, "[LOCAL] Vex \"Reaper\" Kane: Shut the fuck up! Keep running your mouth and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444)
+                } else {
+                    npcProvocationLevel = 0
+                    if (s.flightMode == FlightMode.DOCKED) {
+                        logs = appendLog(logs, "[LOCAL] Vex \"Reaper\" Kane: Talking shit from inside the station? Undock and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444)
+                    } else {
+                        logs = appendLog(logs, "[LOCAL] Vex \"Reaper\" Kane: That's it, motherfucker! Boys, bubble and warp-scram this bastard! I will fucking destroy your ship and sell the scraps!", 0xFFEF4444)
+                        spawnGankSquad(entities, s.shipX, s.shipY, s.shipZ, null)
+                        toast = "GANK SQUAD DROPPED ON YOU!"
+                    }
+                }
+            } else if (minerUnderAttackRewardPending && (lower.contains("omw") || lower.contains("coming") || lower.contains("on my way") || lower.contains("got you") || lower.contains("hold on"))) {
+                val victim = entities.firstOrNull { it.type == EntityType.NPC_MINER }
+                logs = appendLog(logs, "[LOCAL] ${victim?.name ?: "Miner"}: Hurry! They've got me bubbled and scrammed—watch out, they're heavily tanked!", 0xFFFAAD3F)
+            } else {
+                val miner = entities.firstOrNull { it.type == EntityType.NPC_MINER }
+                if (miner != null) {
+                    val replies = listOf(
+                        "o7 fly safe out there. Keep an eye on the outer rim for red gankers.",
+                        "Good ore out here today, just hoping Vex's gang doesn't drop on us.",
+                        "Copy that. Watch your overview—if red gankers show up, don't mess with them unless you're in a Battleship or Dreadnought!"
+                    )
+                    logs = appendLog(logs, "[LOCAL] ${miner.name}: ${replies[Random.nextInt(replies.size)]}", 0xFFA1A1AA)
+                } else {
+                    logs = appendLog(logs, "[LOCAL] Local Relay: Signal received. Watch your six out in the belts, pilot.", 0xFFA1A1AA)
+                }
+            }
+
+            s.copy(logs = logs, entities = entities, toastMessage = toast)
+        }
+    }
 }
 
 fun formatCr(amount: Long): String {

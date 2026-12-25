@@ -17,7 +17,9 @@ public enum EntityType
     SentryTurret,
     WarpBubble,
     RiftExit,
-    Landmark
+    Landmark,
+    NpcMiner,
+    NpcAlly
 }
 
 public enum EnemyRole
@@ -151,6 +153,10 @@ public sealed class SpaceEntity
     public float HitFlash { get; set; }
     public bool IsDreadnought { get; set; }
     public bool IsAlien { get; set; }
+    public bool IsGanker { get; set; }
+    public string GankerRole { get; set; } = ""; // "TACKLER", "BUBBLER", "DESTROYER"
+    public string? NpcTargetEntityId { get; set; }
+    public float BubbleCooldown { get; set; }
 
     // Tactical NPC AI runtime state (not persisted)
     public EnemyRole Role { get; set; } = EnemyRole.Brawler;
@@ -177,7 +183,7 @@ public sealed class SpaceEntity
     public float EwarCooldown { get; set; } = 3.0f;
     public float RepairCooldown { get; set; } = 2.0f;
 
-    public string RoleTag => Role switch
+    public string RoleTag => !string.IsNullOrEmpty(GankerRole) ? GankerRole : Role switch
     {
         EnemyRole.Interceptor => "INT",
         EnemyRole.Skirmisher => "SKR",

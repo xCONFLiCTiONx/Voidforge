@@ -874,7 +874,7 @@ fun SpaceHud(
                                         )
                                     }
                                 }
-                                state.logs.take(2).forEach { entry ->
+                                state.logs.take(4).forEach { entry ->
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -889,8 +889,67 @@ fun SpaceHud(
                                             text = entry.message,
                                             color = Color(entry.colorHex),
                                             fontSize = 7.5.sp,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                var chatDraft by remember { mutableStateOf("") }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    androidx.compose.foundation.text.BasicTextField(
+                                        value = chatDraft,
+                                        onValueChange = { chatDraft = it },
+                                        singleLine = true,
+                                        textStyle = androidx.compose.ui.text.TextStyle(
+                                            color = XColors.TextPrimary,
+                                            fontSize = 9.sp
+                                        ),
+                                        cursorBrush = androidx.compose.ui.graphics.SolidColor(XColors.Orange),
+                                        decorationBox = { inner ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(5.dp))
+                                                    .background(Color(0xCC121214))
+                                                    .border(1.dp, Color(0x4452525B), RoundedCornerShape(5.dp))
+                                                    .padding(horizontal = 6.dp, vertical = 3.5.dp)
+                                            ) {
+                                                if (chatDraft.isEmpty()) {
+                                                    Text(
+                                                        "Local chat (type help or talk)...",
+                                                        color = XColors.TextMuted,
+                                                        fontSize = 8.5.sp,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                                inner()
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(XColors.Orange)
+                                            .clickable {
+                                                if (chatDraft.isNotBlank()) {
+                                                    engine.sendChatMessage(chatDraft)
+                                                    chatDraft = ""
+                                                }
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 3.5.dp)
+                                    ) {
+                                        Text(
+                                            "SEND",
+                                            color = Color.White,
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.Bold
                                         )
                                     }
                                 }
@@ -1785,18 +1844,25 @@ private fun OverviewEntityRow(
         EntityType.WARP_BUBBLE -> XColors.BubblePink to Icons.Rounded.BlurCircular
         EntityType.RIFT_EXIT -> XColors.Purple to Icons.Rounded.Cyclone
         EntityType.LANDMARK -> XColors.Cyan to Icons.Rounded.TripOrigin
+        EntityType.NPC_MINER -> XColors.OrangeBright to Icons.Rounded.PrecisionManufacturing
+        EntityType.NPC_ALLY -> XColors.Green to Icons.Rounded.Shield
     }
+    val gankFlashOn = entity.isGanker && ((System.currentTimeMillis() / 220L) % 2L == 0L)
+    val rowBg = when {
+        entity.isGanker && gankFlashOn -> Color(0x88DC2626)
+        entity.isGanker -> Color(0x44991B1B)
+        isSelected -> XColors.OrangeTint.copy(alpha = 0.90f)
+        else -> Color(0x8A151B28)
+    }
+    val effectiveDotColor = if (entity.isGanker) (if (gankFlashOn) Color(0xFFFF2222) else Color(0xFFCC1111)) else dotColor
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(7.dp))
-            .background(
-                if (isSelected) XColors.OrangeTint.copy(alpha = 0.90f)
-                else Color(0x8A151B28)
-            )
+            .background(rowBg)
             .border(
                 width = 1.dp,
-                color = if (isLocked) XColors.Orange else if (isSelected) XColors.Orange.copy(alpha = 0.55f) else Color(0x16FFFFFF),
+                color = if (entity.isGanker) Color(0xCCFF2222) else if (isLocked) XColors.Orange else if (isSelected) XColors.Orange.copy(alpha = 0.55f) else Color(0x16FFFFFF),
                 shape = RoundedCornerShape(7.dp)
             )
             .clickable { onClick() }
@@ -1810,9 +1876,9 @@ private fun OverviewEntityRow(
                 .width(2.5.dp)
                 .height(20.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(dotColor)
+                .background(effectiveDotColor)
         )
-        Icon(icon, contentDescription = null, tint = dotColor, modifier = Modifier.size(13.dp))
+        Icon(icon, contentDescription = null, tint = effectiveDotColor, modifier = Modifier.size(13.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             val rolePrefix = if (entity.type == EntityType.PIRATE_RAT && entity.roleTag.isNotEmpty()) "[${entity.roleTag}] " else ""
             val ewarSuffix = buildString {
@@ -1822,7 +1888,7 @@ private fun OverviewEntityRow(
             }
             Text(
                 text = "$rolePrefix${entity.name}$ewarSuffix",
-                color = XColors.TextPrimary,
+                color = if (entity.isGanker) effectiveDotColor else XColors.TextPrimary,
                 fontSize = 9.5.sp,
                 fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
                 maxLines = 1,
