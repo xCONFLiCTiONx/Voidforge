@@ -399,3 +399,188 @@ internal fun ModuleVectorIcon(
         }
     }
 }
+
+@Composable
+internal fun ShipVectorIcon(
+    shipId: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val c = Offset(size.width * 0.5f, size.height * 0.5f)
+        val r = minOf(size.width, size.height) * 0.42f
+        val sw = maxOf(1.5f, size.minDimension * 0.045f)
+        val hullFill = Color(0xFF232835)
+        val panelFill = Color(0xFF363E52)
+        val cockpit = Color(0xFF38D9F5)
+        val engine = Color(0xFFF98F29)
+        val cryoGlow = Color(0xFF73ECFF)
+
+        drawRoundRect(
+            color = Color(0xD90F121A),
+            topLeft = Offset.Zero,
+            size = size,
+            cornerRadius = CornerRadius(size.minDimension * 0.16f, size.minDimension * 0.16f)
+        )
+        drawRoundRect(
+            color = accent.copy(alpha = 0.45f),
+            topLeft = Offset.Zero,
+            size = size,
+            cornerRadius = CornerRadius(size.minDimension * 0.16f, size.minDimension * 0.16f),
+            style = Stroke(width = 1.2f)
+        )
+
+        fun pt(x: Float, y: Float) = Offset(c.x + x * r, c.y + y * r)
+        fun rect(x1: Float, y1: Float, x2: Float, y2: Float, fill: Color, stroke: Color? = null) {
+            val tl = pt(x1, y1)
+            val sz = Size((x2 - x1) * r, (y2 - y1) * r)
+            drawRoundRect(fill, topLeft = tl, size = sz, cornerRadius = CornerRadius(2.5f, 2.5f))
+            if (stroke != null) {
+                drawRoundRect(stroke, topLeft = tl, size = sz, cornerRadius = CornerRadius(2.5f, 2.5f), style = Stroke(width = sw))
+            }
+        }
+        fun poly(pts: List<Offset>, fill: Color, stroke: Color? = null) {
+            val p = Path().apply {
+                moveTo(pts.first().x, pts.first().y)
+                for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
+                close()
+            }
+            drawPath(p, fill)
+            if (stroke != null) drawPath(p, stroke, style = Stroke(width = sw))
+        }
+
+        when (shipId) {
+            "barge_frostbite" -> {
+                rect(-0.78f, -0.88f, -0.34f, 0.72f, hullFill, accent)
+                rect(0.34f, -0.88f, 0.78f, 0.72f, hullFill, accent)
+                rect(-0.36f, -0.18f, 0.36f, 0.62f, panelFill, accent)
+                rect(-0.66f, -0.45f, -0.46f, 0.35f, cryoGlow)
+                rect(0.46f, -0.45f, 0.66f, 0.35f, cryoGlow)
+                drawCircle(cockpit, radius = r * 0.16f, center = pt(0f, 0.15f))
+                rect(-0.62f, 0.72f, -0.48f, 0.88f, cryoGlow)
+                rect(0.48f, 0.72f, 0.62f, 0.88f, cryoGlow)
+            }
+            "corvette_drifter" -> {
+                poly(listOf(pt(0f, -0.92f), pt(0.68f, 0.65f), pt(-0.68f, 0.65f)), hullFill, accent)
+                poly(listOf(pt(0f, -0.45f), pt(0.22f, 0.15f), pt(-0.22f, 0.15f)), cockpit)
+                rect(-0.18f, 0.65f, 0.18f, 0.85f, engine)
+            }
+            "miner_prospector" -> {
+                rect(-0.56f, -0.82f, -0.22f, 0.12f, hullFill, accent)
+                rect(0.22f, -0.82f, 0.56f, 0.12f, hullFill, accent)
+                rect(-0.62f, 0.05f, 0.62f, 0.72f, panelFill, accent)
+                rect(-0.22f, 0.20f, 0.22f, 0.45f, cockpit)
+                rect(-0.42f, 0.72f, -0.18f, 0.88f, engine)
+                rect(0.18f, 0.72f, 0.42f, 0.88f, engine)
+            }
+            "combat_viper" -> {
+                poly(listOf(pt(0f, -0.96f), pt(0.90f, 0.58f), pt(0.24f, 0.35f), pt(0f, 0.80f), pt(-0.24f, 0.35f), pt(-0.90f, 0.58f)), hullFill, accent)
+                poly(listOf(pt(0f, -0.45f), pt(0.14f, 0.05f), pt(-0.14f, 0.05f)), cockpit)
+                rect(-0.22f, 0.66f, -0.06f, 0.88f, engine)
+                rect(0.06f, 0.66f, 0.22f, 0.88f, engine)
+            }
+            "explorer_specter" -> {
+                poly(listOf(pt(0f, -0.88f), pt(0.94f, 0.45f), pt(0f, 0.05f), pt(-0.94f, 0.45f)), hullFill, accent)
+                drawCircle(cockpit, radius = r * 0.16f, center = pt(0f, -0.32f))
+                drawCircle(cryoGlow, radius = r * 0.34f, center = pt(0f, -0.32f), style = Stroke(width = 1.2f))
+                rect(-0.14f, 0.10f, 0.14f, 0.32f, cryoGlow)
+            }
+            "miner_harvester" -> {
+                rect(-0.74f, -0.78f, -0.44f, 0.55f, hullFill, accent)
+                rect(0.44f, -0.78f, 0.74f, 0.55f, hullFill, accent)
+                rect(-0.18f, -0.88f, 0.18f, 0.70f, panelFill, accent)
+                rect(-0.68f, 0.15f, 0.68f, 0.72f, hullFill, accent)
+                rect(-0.14f, 0.22f, 0.14f, 0.48f, cockpit)
+                rect(-0.55f, 0.72f, -0.30f, 0.88f, engine)
+                rect(0.30f, 0.72f, 0.55f, 0.88f, engine)
+            }
+            "combat_talon" -> {
+                poly(listOf(pt(0f, -0.82f), pt(0.84f, 0.35f), pt(0.46f, 0.76f), pt(-0.46f, 0.76f), pt(-0.84f, 0.35f)), hullFill, accent)
+                drawLine(accent, pt(-0.48f, -0.94f), pt(-0.48f, -0.20f), strokeWidth = sw * 1.1f)
+                drawLine(accent, pt(0.48f, -0.94f), pt(0.48f, -0.20f), strokeWidth = sw * 1.1f)
+                drawLine(accent, pt(-0.22f, -0.98f), pt(-0.22f, -0.40f), strokeWidth = sw)
+                drawLine(accent, pt(0.22f, -0.98f), pt(0.22f, -0.40f), strokeWidth = sw)
+                rect(-0.16f, -0.10f, 0.16f, 0.25f, cockpit)
+                rect(-0.36f, 0.76f, -0.12f, 0.90f, engine)
+                rect(0.12f, 0.76f, 0.36f, 0.90f, engine)
+            }
+            "hauler_mammoth" -> {
+                rect(-0.30f, -0.90f, 0.30f, 0.80f, panelFill, accent)
+                rect(-0.74f, -0.58f, -0.32f, -0.20f, hullFill, accent)
+                rect(0.32f, -0.58f, 0.74f, -0.20f, hullFill, accent)
+                rect(-0.74f, -0.10f, -0.32f, 0.28f, hullFill, accent)
+                rect(0.32f, -0.10f, 0.74f, 0.28f, hullFill, accent)
+                rect(-0.18f, -0.82f, 0.18f, -0.62f, cockpit)
+                rect(-0.28f, 0.80f, 0.28f, 0.94f, engine)
+            }
+            "barge_excavator" -> {
+                rect(-0.76f, -0.86f, -0.32f, 0.72f, hullFill, accent)
+                rect(0.32f, -0.86f, 0.76f, 0.72f, hullFill, accent)
+                rect(-0.34f, -0.20f, 0.34f, 0.66f, panelFill, accent)
+                rect(-0.18f, 0.05f, 0.18f, 0.35f, cockpit)
+                rect(-0.62f, 0.72f, -0.42f, 0.90f, engine)
+                rect(0.42f, 0.72f, 0.62f, 0.90f, engine)
+            }
+            "combat_valkyrie" -> {
+                poly(listOf(pt(0f, -0.96f), pt(0.24f, -0.20f), pt(0.92f, 0.35f), pt(0.28f, 0.55f), pt(0.32f, 0.76f), pt(-0.32f, 0.76f), pt(-0.28f, 0.55f), pt(-0.92f, 0.35f), pt(-0.24f, -0.20f)), hullFill, accent)
+                rect(-0.10f, -0.40f, 0.10f, -0.05f, cockpit)
+                rect(-0.26f, 0.76f, -0.10f, 0.92f, engine)
+                rect(-0.06f, 0.76f, 0.06f, 0.94f, engine)
+                rect(0.10f, 0.76f, 0.26f, 0.92f, engine)
+            }
+            "barge_vanguard" -> {
+                rect(-0.84f, -0.82f, -0.46f, 0.74f, hullFill, accent)
+                rect(0.46f, -0.82f, 0.84f, 0.74f, hullFill, accent)
+                rect(-0.22f, -0.90f, 0.22f, 0.74f, panelFill, accent)
+                rect(-0.55f, 0.05f, 0.55f, 0.68f, hullFill, accent)
+                rect(-0.14f, 0.15f, 0.14f, 0.45f, cockpit)
+                rect(-0.72f, 0.74f, -0.54f, 0.90f, engine)
+                rect(-0.10f, 0.74f, 0.10f, 0.90f, engine)
+                rect(0.54f, 0.74f, 0.72f, 0.90f, engine)
+            }
+            "combat_bastion" -> {
+                poly(listOf(pt(0f, -0.96f), pt(0.92f, 0.10f), pt(0.54f, 0.80f), pt(-0.54f, 0.80f), pt(-0.92f, 0.10f)), hullFill, accent)
+                rect(-0.26f, -0.52f, 0.26f, 0.68f, panelFill)
+                rect(-0.16f, -0.25f, 0.16f, 0.10f, cockpit)
+                rect(-0.40f, 0.80f, -0.14f, 0.94f, engine)
+                rect(0.14f, 0.80f, 0.40f, 0.94f, engine)
+            }
+            "exhumer_sovereign" -> {
+                rect(-0.88f, -0.78f, -0.56f, 0.72f, hullFill, accent)
+                rect(0.56f, -0.78f, 0.88f, 0.72f, hullFill, accent)
+                rect(-0.42f, -0.92f, -0.12f, 0.72f, panelFill, accent)
+                rect(0.12f, -0.92f, 0.42f, 0.72f, panelFill, accent)
+                rect(-0.76f, -0.05f, 0.76f, 0.72f, hullFill, accent)
+                rect(-0.22f, 0.15f, 0.22f, 0.45f, cockpit)
+                rect(-0.74f, 0.72f, -0.52f, 0.92f, engine)
+                rect(-0.20f, 0.72f, 0.20f, 0.92f, engine)
+                rect(0.52f, 0.72f, 0.74f, 0.92f, engine)
+            }
+            "combat_leviathan" -> {
+                poly(listOf(pt(0f, -0.98f), pt(0.88f, 0.38f), pt(0.56f, 0.84f), pt(-0.56f, 0.84f), pt(-0.88f, 0.38f)), hullFill, accent)
+                poly(listOf(pt(0f, -0.68f), pt(0.42f, 0.40f), pt(0.30f, 0.74f), pt(-0.30f, 0.74f), pt(-0.42f, 0.40f)), panelFill)
+                drawLine(accent, pt(0f, -0.90f), pt(0f, 0.75f), strokeWidth = sw * 0.8f)
+                rect(-0.18f, 0.05f, 0.18f, 0.32f, cockpit)
+                rect(-0.48f, 0.84f, -0.30f, 0.96f, engine)
+                rect(-0.20f, 0.84f, -0.04f, 0.96f, engine)
+                rect(0.04f, 0.84f, 0.20f, 0.96f, engine)
+                rect(0.30f, 0.84f, 0.48f, 0.96f, engine)
+            }
+            "dread_sovereign" -> {
+                rect(-0.58f, -0.96f, -0.14f, 0.82f, hullFill, accent)
+                rect(0.14f, -0.96f, 0.58f, 0.82f, hullFill, accent)
+                rect(-0.92f, -0.25f, 0.92f, 0.65f, panelFill, accent)
+                rect(-0.07f, -0.98f, 0.07f, 0.35f, engine)
+                rect(-0.22f, 0.20f, 0.22f, 0.48f, cockpit)
+                rect(-0.74f, 0.65f, -0.56f, 0.92f, engine)
+                rect(-0.42f, 0.82f, -0.22f, 0.96f, engine)
+                rect(0.22f, 0.82f, 0.42f, 0.96f, engine)
+                rect(0.56f, 0.65f, 0.74f, 0.92f, engine)
+            }
+            else -> {
+                poly(listOf(pt(0f, -0.92f), pt(0.82f, 0.72f), pt(-0.82f, 0.72f)), hullFill, accent)
+                drawCircle(cockpit, radius = r * 0.16f, center = pt(0f, -0.15f))
+            }
+        }
+    }
+}

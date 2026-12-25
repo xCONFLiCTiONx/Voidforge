@@ -7642,73 +7642,120 @@ public sealed class GameEngine
         "negotiate", "price", "knock off", "cut me", "trade", "best you can do", "too much", "expensive"
     };
 
-    public void EnsureDockTradeOffers(bool forceRefresh = false)
+    public void EnsureDockTradeOffers(bool forceRefresh = false, string? filterShipId = null)
     {
         lock (_lock)
         {
-            EnsureDockTradeOffersInternal(State, forceRefresh);
+            EnsureDockTradeOffersInternal(State, forceRefresh, filterShipId);
         }
     }
 
-    private void EnsureDockTradeOffersInternal(GameState s, bool forceRefresh)
+    private void EnsureDockTradeOffersInternal(GameState s, bool forceRefresh, string? filterShipId = null)
     {
+        string targetShipId = string.IsNullOrEmpty(filterShipId) ? s.ActiveShipId : filterShipId;
+        if (!GameCatalog.ShipById.TryGetValue(targetShipId, out var shipDef))
+        {
+            targetShipId = s.ActiveShipId;
+            shipDef = s.ActiveShip;
+        }
+
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         bool expired = (now - s.DockTradeLastRefreshMs) > 15 * 60 * 1000L;
-        if (!forceRefresh && s.DockTradeOffers.Count > 0 && s.DockTradeSystemId == s.CurrentSystemId && !expired)
+        if (!forceRefresh && s.DockTradeOffers.Count > 0 && s.DockTradeSystemId == s.CurrentSystemId && s.DockTradeShipId == targetShipId && !expired)
             return;
 
         s.DockTradeOffers.Clear();
         s.DockTradeSystemId = s.CurrentSystemId;
+        s.DockTradeShipId = targetShipId;
         s.DockTradeLastRefreshMs = now;
 
-        var shipPool = GameCatalog.Ships
-            .Where(sh => sh.Id != "corvette_drifter")
-            .OrderBy(_ => _rng.Next())
-            .Take(3)
-            .ToList();
-
-        var modPool = GameCatalog.Modules
-            .OrderBy(_ => _rng.Next())
-            .Take(4)
-            .ToList();
-
-        int idx = 0;
-        foreach (var sh in shipPool)
+        // Gather all distinct base modules on the target ship (fitted modules if current ship, else ship's default loadout)
+        var baseModuleIds = new List<string>();
+        if (targetShipId == s.ActiveShipId && s.Modules.Count > 0)
         {
-            double variance = 0.94 + _rng.NextDouble() * 0.14;
-            long basePrice = Math.Max(10_000L, (long)(sh.Price * variance));
-            s.DockTradeOffers.Add(new NpcTradeOffer
+            foreach (var fm in s.Modules)
             {
-                Id = $"offer_ship_{idx++}_{_rng.Next(1000, 9999)}",
-                TraderName = DockTraderNames[_rng.Next(DockTraderNames.Length)],
-                TraderRole = DockTraderRoles[_rng.Next(DockTraderRoles.Length)],
-                IsShip = true,
-                ItemId = sh.Id,
-                BasePrice = basePrice,
-                DiscountPct = _rng.Next(0, 6),
-                TradeInBonusPct = 0,
-                BarterAttemptsLeft = 3,
-                BarterLocked = false,
-                Sold = false
-            });
+                string bId = GameCatalog.GetBaseModuleId(fm.ModuleId);
+                if (!baseModuleIds.Contains(bId) && GameCatalog.ModuleById.ContainsKey(bId))
+                    baseModuleIds.Add(bId);
+            }
+        }
+        if (baseModuleIds.Count == 0)
+        {
+            foreach (var dm in shipDef.DefaultModules)
+            {
+                string bId = GameCatalog.GetBaseModuleId(dm);
+                if (!baseModuleIds.Contains(bId) && GameCatalog.ModuleById.ContainsKey(bId))
+                    baseModuleIds.Add(bId);
+            }
         }
 
-        foreach (var mod in modPool)
+        int idx = 0;
+        foreach (var baseId in baseModuleIds)
         {
-            double variance = 0.92 + _rng.NextDouble() * 0.16;
-            long basePrice = Math.Max(1_000L, (long)(mod.Price * variance));
+            var baseMod = GameCatalog.ModuleById[baseId];
+            string koId = GameCatalog.GetBlackMarketVariantId(baseId, BlackMarketTier.Knockoff);
+            string bmId = GameCatalog.GetBlackMarketVariantId(baseId, BlackMarketTier.Blackmarket);
+            var bmMod = GameCatalog.ModuleById[bmId];
+            string origin = GameCatalog.GetBlackMarketOrigin(baseId);
+
+            // 1. Cheap Knockoff: 45% - 60% off store price, weaker stats
             s.DockTradeOffers.Add(new NpcTradeOffer
             {
-                Id = $"offer_mod_{idx++}_{_rng.Next(1000, 9999)}",
+                Id = $"bm_ko_{idx++}_{_rng.Next(1000, 9999)}",
                 TraderName = DockTraderNames[_rng.Next(DockTraderNames.Length)],
-                TraderRole = DockTraderRoles[_rng.Next(DockTraderRoles.Length)],
+                TraderRole = "Scrap-Yard Fence",
                 IsShip = false,
-                ItemId = mod.Id,
-                BasePrice = basePrice,
-                DiscountPct = _rng.Next(0, 6),
+                ItemId = koId,
+                BaseModuleId = baseId,
+                ShipId = targetShipId,
+                Tier = BlackMarketTier.Knockoff,
+                OriginTag = "Cheap Knockoff (-20% output, +15% cap)",
+                BasePrice = Math.Max(1_000L, baseMod.Price),
+                DiscountPct = _rng.Next(45, 61),
                 TradeInBonusPct = 0,
-                BarterAttemptsLeft = 3,
-                BarterLocked = false,
+                BarterAttemptsLeft = 0,
+                BarterLocked = true,
+                Sold = false
+            });
+
+            // 2. Normal (Store-Grade Surplus): 15% - 30% off store price, identical stats
+            s.DockTradeOffers.Add(new NpcTradeOffer
+            {
+                Id = $"bm_nm_{idx++}_{_rng.Next(1000, 9999)}",
+                TraderName = DockTraderNames[_rng.Next(DockTraderNames.Length)],
+                TraderRole = "Surplus Broker",
+                IsShip = false,
+                ItemId = baseId,
+                BaseModuleId = baseId,
+                ShipId = targetShipId,
+                Tier = BlackMarketTier.Normal,
+                OriginTag = "Store-Grade Surplus (100% standard stats)",
+                BasePrice = Math.Max(1_000L, baseMod.Price),
+                DiscountPct = _rng.Next(15, 31),
+                TradeInBonusPct = 0,
+                BarterAttemptsLeft = 0,
+                BarterLocked = true,
+                Sold = false
+            });
+
+            // 3. Blackmarket (Modded Store / NPC Industry Modified): 15% - 25% off blackmarket value, +30% output
+            s.DockTradeOffers.Add(new NpcTradeOffer
+            {
+                Id = $"bm_md_{idx++}_{_rng.Next(1000, 9999)}",
+                TraderName = DockTraderNames[_rng.Next(DockTraderNames.Length)],
+                TraderRole = "Syndicate Arms Dealer",
+                IsShip = false,
+                ItemId = bmId,
+                BaseModuleId = baseId,
+                ShipId = targetShipId,
+                Tier = BlackMarketTier.Blackmarket,
+                OriginTag = $"{origin} (+30% output, -12% cycle)",
+                BasePrice = Math.Max(1_500L, bmMod.Price),
+                DiscountPct = _rng.Next(15, 26),
+                TradeInBonusPct = 0,
+                BarterAttemptsLeft = 0,
+                BarterLocked = true,
                 Sold = false
             });
         }

@@ -17,6 +17,8 @@ enum class ShipClass(val label: String) {
 
 enum class ModuleSlotType { HIGH, MID, LOW }
 
+enum class BlackMarketTier { KNOCKOFF, NORMAL, BLACKMARKET }
+
 enum class DamageType {
     EM,
     THERMAL,
@@ -311,7 +313,76 @@ object GameCatalog {
         )
     )
 
-    val moduleById: Map<String, ModuleDef> = modules.associateBy { it.id }
+    private val blackMarketOrigins = listOf(
+        "Syndicate-Modded Store Spec",
+        "Outer-Rim NPC Industry Mod",
+        "Cartel Overclocked Prototype",
+        "Rogue Foundry Modified Spec"
+    )
+
+    fun getBaseModuleId(id: String): String = when {
+        id.startsWith("bm_ko_") -> id.removePrefix("bm_ko_")
+        id.startsWith("bm_mod_") -> id.removePrefix("bm_mod_")
+        else -> id
+    }
+
+    fun getBlackMarketTier(id: String): BlackMarketTier = when {
+        id.startsWith("bm_ko_") -> BlackMarketTier.KNOCKOFF
+        id.startsWith("bm_mod_") -> BlackMarketTier.BLACKMARKET
+        else -> BlackMarketTier.NORMAL
+    }
+
+    fun getBlackMarketVariantId(baseId: String, tier: BlackMarketTier): String {
+        val clean = getBaseModuleId(baseId)
+        return when (tier) {
+            BlackMarketTier.KNOCKOFF -> "bm_ko_$clean"
+            BlackMarketTier.BLACKMARKET -> "bm_mod_$clean"
+            BlackMarketTier.NORMAL -> clean
+        }
+    }
+
+    fun getBlackMarketOrigin(baseId: String): String {
+        var h = 0
+        for (c in baseId) h = (h * 31 + c.code) and 0x7FFFFFFF
+        return blackMarketOrigins[h % blackMarketOrigins.size]
+    }
+
+    val moduleById: Map<String, ModuleDef> = buildMap {
+        for (m in modules) {
+            put(m.id, m)
+            val koId = "bm_ko_${m.id}"
+            put(
+                koId,
+                m.copy(
+                    id = koId,
+                    name = "${m.name} [Knockoff]",
+                    shortName = "${m.shortName}-K",
+                    price = maxOf(500L, (m.price * 0.45).toLong()),
+                    cycleSeconds = if (m.cycleSeconds > 0f) m.cycleSeconds * 1.12f else 0f,
+                    capCost = if (m.capCost > 0f) m.capCost * 1.15f else 0f,
+                    rangeKm = if (m.rangeKm > 0f) m.rangeKm * 0.90f else 0f,
+                    powerValue = m.powerValue * 0.80f,
+                    description = "[Cheap Knockoff] Unlicensed replica (-20% output, +15% cap, slower cycle). ${m.description}"
+                )
+            )
+            val bmId = "bm_mod_${m.id}"
+            val origin = getBlackMarketOrigin(m.id)
+            put(
+                bmId,
+                m.copy(
+                    id = bmId,
+                    name = "${m.name} [Blackmarket]",
+                    shortName = "${m.shortName}*",
+                    price = maxOf(1_000L, (m.price * 1.35).toLong()),
+                    cycleSeconds = if (m.cycleSeconds > 0f) m.cycleSeconds * 0.88f else 0f,
+                    capCost = if (m.capCost > 0f) m.capCost * 0.90f else 0f,
+                    rangeKm = if (m.rangeKm > 0f) m.rangeKm * 1.15f else 0f,
+                    powerValue = m.powerValue * 1.30f,
+                    description = "[Blackmarket • $origin] Illicitly modified (+30% output, -12% cycle, -10% cap). ${m.description}"
+                )
+            )
+        }
+    }
 
     val ships: List<ShipDef> = listOf(
         ShipDef(

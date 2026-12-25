@@ -829,8 +829,13 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
+                                    ShipVectorIcon(
+                                        shipId = ship.id,
+                                        accent = if (active) XColors.Orange else if (owned) XColors.Green else XColors.Cyan,
+                                        modifier = Modifier.size(46.dp)
+                                    )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Text(ship.name, color = XColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
@@ -1023,18 +1028,18 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
 
 @Composable
 private fun DockTradeTabContent(state: GameState, engine: GameEngine) {
-    LaunchedEffect(state.currentSystemId) {
-        engine.ensureDockTradeOffers(false)
-    }
     var subTab by remember { mutableIntStateOf(0) }
-    var barterText by remember { mutableStateOf("") }
-    var tradeInShipId by remember { mutableStateOf<String?>(null) }
-    var tradeInModuleId by remember { mutableStateOf<String?>(null) }
+    var filterShipId by remember { mutableStateOf<String?>(null) }
+    var showShipMenu by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.currentSystemId, filterShipId) {
+        engine.ensureDockTradeOffers(false, filterShipId)
+    }
 
     Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TacticalSegmentedTabBar(
             tabs = listOf(
-                "NPC TRADE & BARTER",
+                "BLACKMARKET MODULES",
                 "LEASING (${state.leasedShips.size})",
                 "FOREMEN (${state.hiredForemen.size})"
             ),
@@ -1044,86 +1049,120 @@ private fun DockTradeTabContent(state: GameState, engine: GameEngine) {
 
         when (subTab) {
             0 -> {
+                val activeFilterId = filterShipId ?: state.activeShipId
+                val filterShip = GameCatalog.shipById[activeFilterId] ?: state.activeShip
+                val isCurrentShip = filterShipId == null || filterShipId == state.activeShipId
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("DOCKED NPC TRADERS — BARTER IN CHAT FOR DISCOUNTS", color = XColors.OrangeBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    OutlinedButton(onClick = { engine.ensureDockTradeOffers(true) }) {
+                    Text("BLACKMARKET MODULES — DISCOUNTED SHIP GEAR", color = Color(0xFFC084FC), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    OutlinedButton(onClick = { engine.ensureDockTradeOffers(true, filterShipId) }) {
                         Text("REFRESH", fontSize = 10.sp)
                     }
                 }
 
-                // Quick Barter Chat bar
+                // Ship Filter Row: Current Ship button + Full Ship List Dropdown
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedTextField(
-                        value = barterText,
-                        onValueChange = { barterText = it },
-                        placeholder = { Text("Type 'discount', 'barter', or 'buy <item>'...", fontSize = 11.sp) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
                     Button(
-                        onClick = { engine.sendQuickHaggleChat() },
-                        colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange)
-                    ) {
-                        Text("HAGGLE", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                    }
-                    OutlinedButton(
                         onClick = {
-                            if (barterText.isNotBlank()) {
-                                engine.sendChatMessage(barterText)
-                                barterText = ""
+                            filterShipId = null
+                            engine.ensureDockTradeOffers(true, null)
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isCurrentShip) XColors.Orange else XColors.CardDark,
+                            contentColor = if (isCurrentShip) Color.Black else XColors.TextPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text("CURRENT SHIP", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    Box(modifier = Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { showShipMenu = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("SHIP: ${filterShip.name} (${filterShip.shipClass.label})", fontSize = 10.sp, maxLines = 1)
+                        }
+                        DropdownMenu(
+                            expanded = showShipMenu,
+                            onDismissRequest = { showShipMenu = false }
+                        ) {
+                            GameCatalog.ships.forEach { sh ->
+                                val badge = when {
+                                    sh.id == state.activeShipId -> " ★ ACTIVE"
+                                    sh.id in state.ownedShipIds -> " [OWNED]"
+                                    else -> ""
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("${sh.name} (${sh.shipClass.label})$badge", fontSize = 11.sp) },
+                                    onClick = {
+                                        showShipMenu = false
+                                        filterShipId = if (sh.id == state.activeShipId) null else sh.id
+                                        engine.ensureDockTradeOffers(true, filterShipId)
+                                    }
+                                )
                             }
                         }
-                    ) {
-                        Text("SEND", fontSize = 10.sp)
                     }
                 }
 
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                    items(state.dockTradeOffers) { offer ->
-                        val itemName = if (offer.isShip) GameCatalog.shipById[offer.itemId]?.name ?: offer.itemId
-                        else GameCatalog.moduleById[offer.itemId]?.name ?: offer.itemId
-                        val selected = state.selectedTradeOfferId == offer.id
-                        TacticalGlassSurface(cornerRadius = 8.dp, accentColor = if (selected) XColors.Orange else XColors.Cyan) {
-                            Column(modifier = Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(
-                                        "${if (offer.isShip) "[SHIP]" else "[MOD]"} $itemName",
-                                        color = if (offer.isShip) XColors.OrangeBright else XColors.Cyan,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
-                                    )
-                                    Text(
-                                        if (offer.sold) "SOLD" else "${formatCr(offer.finalPrice)}${if (offer.discountPct > 0) " (-${offer.discountPct}%)" else ""}",
-                                        color = if (offer.sold) XColors.TextMuted else XColors.Green,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp
-                                    )
-                                }
-                                Text("${offer.traderName} — ${offer.traderRole}", color = XColors.TextMuted, fontSize = 10.sp)
-                                if (!offer.sold) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        if (!offer.barterLocked && offer.barterAttemptsLeft > 0) {
-                                            OutlinedButton(onClick = { engine.barterWithTrader(offer.id) }) {
-                                                Text("HAGGLE (${offer.barterAttemptsLeft})", fontSize = 10.sp)
-                                            }
+                val grouped = state.dockTradeOffers
+                    .filter { !it.isShip }
+                    .groupBy { it.baseModuleId.ifEmpty { GameCatalog.getBaseModuleId(it.itemId) } }
+
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                    grouped.forEach { (baseId, offers) ->
+                        val baseMod = GameCatalog.moduleById[baseId]
+                        item(key = "hdr_$baseId") {
+                            Text(
+                                "${baseMod?.name ?: baseId} [${baseMod?.slot?.name ?: "MOD"}] • Store: ${formatCr(baseMod?.price ?: 0L)}",
+                                color = XColors.TextPrimary,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                        items(offers.sortedBy { it.tier.ordinal }, key = { it.id }) { offer ->
+                            val tierColor = when (offer.tier) {
+                                BlackMarketTier.KNOCKOFF -> Color(0xFFF59E0B)
+                                BlackMarketTier.BLACKMARKET -> Color(0xFFC084FC)
+                                BlackMarketTier.NORMAL -> XColors.Cyan
+                            }
+                            val tierLabel = when (offer.tier) {
+                                BlackMarketTier.KNOCKOFF -> "CHEAP KNOCKOFF"
+                                BlackMarketTier.BLACKMARKET -> "BLACKMARKET MOD"
+                                BlackMarketTier.NORMAL -> "NORMAL (SURPLUS)"
+                            }
+                            TacticalGlassSurface(cornerRadius = 8.dp, accentColor = tierColor) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(9.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(tierLabel, color = tierColor, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                                            Text("-${offer.discountPct}%", color = XColors.Green, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                                         }
+                                        Text(offer.originTag.ifEmpty { offer.traderRole }, color = XColors.TextMuted, fontSize = 9.5.sp)
+                                        Text("Seller: ${offer.traderName}", color = XColors.TextSubtle, fontSize = 9.sp)
+                                    }
+                                    if (offer.sold) {
+                                        Text("PURCHASED", color = XColors.TextMuted, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                    } else {
                                         Button(
-                                            onClick = {
-                                                engine.buyOrTradeNpcOffer(offer.id, tradeInShipId, tradeInModuleId)
-                                                tradeInShipId = null
-                                                tradeInModuleId = null
-                                            },
-                                            colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange)
+                                            onClick = { engine.buyOrTradeNpcOffer(offer.id, null, null) },
+                                            colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                         ) {
-                                            Text("BUY / TRADE", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                            Text("BUY ${formatCr(offer.finalPrice)}", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                                         }
                                     }
                                 }

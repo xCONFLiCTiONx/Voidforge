@@ -46,9 +46,7 @@ public sealed class GameHud
     private int _inspectedModuleSlotIndex = -1;
     private string _chatInput = "";
     private int _tradeSubTab;
-    private string _tradeBarterInput = "";
-    private string? _tradeInShipId;
-    private string? _tradeInModuleId;
+    private string? _tradeFilterShipId; // null = current active ship
     private int _frostbiteTexId;
     private int _frostbiteTexW;
     private int _frostbiteTexH;
@@ -2054,12 +2052,12 @@ public sealed class GameHud
 
     private void DrawDockTradeTab(GameState s, float scale)
     {
-        _engine.EnsureDockTradeOffers(false);
+        _engine.EnsureDockTradeOffers(false, _tradeFilterShipId);
 
-        // Sub-tab selector: NPC TRADE & BARTER | SHIP LEASING | MINING FOREMEN
+        // Sub-tab selector: BLACKMARKET MODULES | SHIP LEASING | MINING FOREMEN
         string[] subLabels =
         {
-            "NPC TRADE & BARTER",
+            "BLACKMARKET MODULES",
             $"SHIP LEASING ({s.LeasedShips.Count})",
             $"MINING FOREMEN ({s.HiredForemen.Count})"
         };
@@ -2090,190 +2088,129 @@ public sealed class GameHud
 
     private void DrawNpcTradeAndBarterSubTab(GameState s, float scale)
     {
-        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "DOCKED NPC TRADERS — BUY, TRADE-IN OR BARTER IN CHAT FOR DISCOUNTS");
-        ImGui.SameLine();
-        if (ImGui.SmallButton("REFRESH FLOOR##trref"))
-            _engine.EnsureDockTradeOffers(true);
+        string activeFilterId = string.IsNullOrEmpty(_tradeFilterShipId) ? s.ActiveShipId : _tradeFilterShipId;
+        var filterShip = GameCatalog.ShipById.GetValueOrDefault(activeFilterId) ?? s.ActiveShip;
 
-        float availW = ImGui.GetContentRegionAvail().X;
-        float leftW = availW * 0.60f;
-        float rightW = availW - leftW - 10f * scale;
-        float panelH = MathF.Max(260f * scale, ImGui.GetContentRegionAvail().Y - 6f * scale);
+        UiTextColored(new Vector4(0.78f, 0.52f, 0.98f, 1f), "BLACKMARKET MODULES — DISCOUNTED NPC SHIP GEAR (KNOCKOFF / NORMAL / MODDED)");
 
-        // LEFT: NPC Offers list
-        ImGui.BeginChild("##TradeOffersList", new Vector2(leftW, panelH), ImGuiChildFlags.Borders);
-        foreach (var offer in s.DockTradeOffers)
+        // Ship Filter Bar: Current Ship quick button + Full Ship Catalog Dropdown + Refresh
+        bool isCurrentShip = string.IsNullOrEmpty(_tradeFilterShipId) || _tradeFilterShipId == s.ActiveShipId;
+        if (isCurrentShip)
         {
-            string itemName = offer.IsShip
-                ? (GameCatalog.ShipById.TryGetValue(offer.ItemId, out var sh) ? sh.Name : offer.ItemId)
-                : (GameCatalog.ModuleById.TryGetValue(offer.ItemId, out var mod) ? mod.Name : offer.ItemId);
-            string tag = offer.IsShip ? "[SHIP]" : "[MOD]";
-            bool selected = s.SelectedTradeOfferId == offer.Id;
-
-            if (selected)
-                ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(0.18f, 0.12f, 0.08f, 0.92f));
-            else
-                ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(0.10f, 0.11f, 0.14f, 0.90f));
-
-            ImGui.BeginChild($"##OfferCard_{offer.Id}", new Vector2(0, 74f * scale), ImGuiChildFlags.Borders);
-            UiTextColored(offer.IsShip ? new Vector4(0.98f, 0.68f, 0.25f, 1f) : new Vector4(0.22f, 0.74f, 0.97f, 1f),
-                $"{tag} {itemName}");
-            ImGui.SameLine();
-            UiTextDisabled($"  — {offer.TraderName} ({offer.TraderRole})");
-
-            if (offer.Sold)
-            {
-                UiTextDisabled("SOLD");
-            }
-            else
-            {
-                UiTextColored(new Vector4(0.20f, 0.92f, 0.50f, 1f), $"{GameEngine.FormatCr(offer.FinalPrice)} CR");
-                if (offer.DiscountPct > 0)
-                {
-                    ImGui.SameLine();
-                    UiTextColored(new Vector4(0.98f, 0.78f, 0.20f, 1f), $"  (-{offer.DiscountPct}% BARTERED)");
-                }
-                if (offer.TradeInBonusPct > 0)
-                {
-                    ImGui.SameLine();
-                    UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"  (+{offer.TradeInBonusPct}% Trade-In)");
-                }
-
-                if (ImGui.SmallButton($"SELECT##sel_{offer.Id}"))
-                    _engine.SelectTradeOffer(offer.Id);
-                ImGui.SameLine();
-                if (!offer.BarterLocked && offer.BarterAttemptsLeft > 0)
-                {
-                    if (OrangeSmallButton($"BARTER ({offer.BarterAttemptsLeft})##bar_{offer.Id}"))
-                        _engine.BarterWithTrader(offer.Id);
-                    ImGui.SameLine();
-                }
-                if (ImGui.SmallButton($"BUY CASH##buy_{offer.Id}"))
-                    _engine.BuyOrTradeNpcOffer(offer.Id, null, null);
-            }
-
-            ImGui.EndChild();
-            ImGui.PopStyleColor();
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.95f, 0.50f, 0.13f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.05f, 0.05f, 0.07f, 1f));
         }
-        ImGui.EndChild();
+        if (ImGui.SmallButton($"CURRENT SHIP ({s.ActiveShip.Name})##bm_cur"))
+        {
+            _tradeFilterShipId = null;
+            _engine.EnsureDockTradeOffers(true, null);
+        }
+        if (isCurrentShip) ImGui.PopStyleColor(2);
 
         ImGui.SameLine();
-
-        // RIGHT: Trade-In & Docked Barter Chat
-        ImGui.BeginChild("##TradeDetailAndChat", new Vector2(rightW, panelH), ImGuiChildFlags.Borders);
-        var activeOffer = s.DockTradeOffers.FirstOrDefault(o => o.Id == s.SelectedTradeOfferId && !o.Sold)
-                          ?? s.DockTradeOffers.FirstOrDefault(o => !o.Sold);
-
-        if (activeOffer != null)
+        ImGui.SetNextItemWidth(260f * scale);
+        string comboPreview = $"{filterShip.Name} [{filterShip.ClassLabel}]";
+        if (ImGui.BeginCombo("##BmShipFilter", comboPreview))
         {
-            string itemName = activeOffer.IsShip
-                ? (GameCatalog.ShipById.TryGetValue(activeOffer.ItemId, out var sh) ? sh.Name : activeOffer.ItemId)
-                : (GameCatalog.ModuleById.TryGetValue(activeOffer.ItemId, out var mod) ? mod.Name : activeOffer.ItemId);
-
-            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"DEAL WITH {activeOffer.TraderName.ToUpperInvariant()}");
-            ImGui.TextUnformatted($"Item: {itemName}");
-            UiTextColored(new Vector4(0.20f, 0.92f, 0.50f, 1f),
-                $"Price: {GameEngine.FormatCr(activeOffer.FinalPrice)} CR ({activeOffer.DiscountPct}% off)");
-
-            ImGui.Spacing();
-            UiTextDisabled("OPTIONAL TRADE-IN (Ship or Vault Module):");
-
-            // Trade-in ship selector
-            var eligibleShips = s.OwnedShipIds
-                .Where(id => id != s.ActiveShipId && !s.LeasedShips.ContainsKey(id) && !(id == "corvette_drifter" && s.OwnedShipIds.Count <= 1))
-                .ToList();
-            if (_tradeInShipId != null && !eligibleShips.Contains(_tradeInShipId)) _tradeInShipId = null;
-
-            string shipPreview = _tradeInShipId != null && GameCatalog.ShipById.TryGetValue(_tradeInShipId, out var ts)
-                ? $"{ts.Name} (+{GameEngine.FormatCr(_engine.GetTradeInValue(true, _tradeInShipId, activeOffer.TradeInBonusPct))} CR)"
-                : "None (No ship trade-in)";
-            ImGui.SetNextItemWidth(-1);
-            if (ImGui.BeginCombo("##TradeInShip", shipPreview))
+            foreach (var sh in GameCatalog.Ships)
             {
-                if (ImGui.Selectable("None (No ship trade-in)", _tradeInShipId == null)) _tradeInShipId = null;
-                foreach (var sid in eligibleShips)
+                bool owned = s.OwnedShipIds.Contains(sh.Id);
+                bool active = sh.Id == s.ActiveShipId;
+                string badge = active ? " ★ ACTIVE" : owned ? " [OWNED]" : "";
+                bool sel = sh.Id == activeFilterId;
+                if (ImGui.Selectable($"{sh.Name} ({sh.ClassLabel}){badge}##bms_{sh.Id}", sel))
                 {
-                    var shDef = GameCatalog.ShipById[sid];
-                    long val = _engine.GetTradeInValue(true, sid, activeOffer.TradeInBonusPct);
-                    if (ImGui.Selectable($"{shDef.Name} (+{GameEngine.FormatCr(val)} CR)##tis_{sid}", _tradeInShipId == sid))
-                    {
-                        _tradeInShipId = sid;
-                        _tradeInModuleId = null;
-                    }
+                    _tradeFilterShipId = sh.Id == s.ActiveShipId ? null : sh.Id;
+                    _engine.EnsureDockTradeOffers(true, _tradeFilterShipId);
                 }
-                ImGui.EndCombo();
             }
+            ImGui.EndCombo();
+        }
 
-            // Trade-in module selector
-            var vaultMods = s.OwnedModuleIds.Distinct().ToList();
-            if (_tradeInModuleId != null && !s.OwnedModuleIds.Contains(_tradeInModuleId)) _tradeInModuleId = null;
+        ImGui.SameLine();
+        if (ImGui.SmallButton("REFRESH STOCK##trref"))
+            _engine.EnsureDockTradeOffers(true, _tradeFilterShipId);
 
-            string modPreview = _tradeInModuleId != null && GameCatalog.ModuleById.TryGetValue(_tradeInModuleId, out var tm)
-                ? $"{tm.Name} (+{GameEngine.FormatCr(_engine.GetTradeInValue(false, _tradeInModuleId, activeOffer.TradeInBonusPct))} CR)"
-                : "None (No module trade-in)";
-            ImGui.SetNextItemWidth(-1);
-            if (ImGui.BeginCombo("##TradeInMod", modPreview))
-            {
-                if (ImGui.Selectable("None (No module trade-in)", _tradeInModuleId == null)) _tradeInModuleId = null;
-                foreach (var mid in vaultMods)
-                {
-                    if (!GameCatalog.ModuleById.TryGetValue(mid, out var md)) continue;
-                    long val = _engine.GetTradeInValue(false, mid, activeOffer.TradeInBonusPct);
-                    if (ImGui.Selectable($"{md.Name} (+{GameEngine.FormatCr(val)} CR)##tim_{mid}", _tradeInModuleId == mid))
-                    {
-                        _tradeInModuleId = mid;
-                        _tradeInShipId = null;
-                    }
-                }
-                ImGui.EndCombo();
-            }
+        ImGui.Spacing();
 
-            long tradeCredit = _tradeInShipId != null
-                ? _engine.GetTradeInValue(true, _tradeInShipId, activeOffer.TradeInBonusPct)
-                : _tradeInModuleId != null
-                    ? _engine.GetTradeInValue(false, _tradeInModuleId, activeOffer.TradeInBonusPct)
-                    : 0L;
-            long netCost = activeOffer.FinalPrice - tradeCredit;
-            UiTextColored(netCost <= s.Credits ? new Vector4(0.20f, 0.92f, 0.50f, 1f) : new Vector4(0.96f, 0.32f, 0.32f, 1f),
-                netCost >= 0 ? $"Net Cost: {GameEngine.FormatCr(netCost)} CR" : $"You Receive: +{GameEngine.FormatCr(-netCost)} CR");
+        float panelH = MathF.Max(260f * scale, ImGui.GetContentRegionAvail().Y - 6f * scale);
+        ImGui.BeginChild("##BlackMarketList", new Vector2(0, panelH), ImGuiChildFlags.Borders);
 
-            if (OrangeSmallButton("COMPLETE TRADE / BUY##exec_tr"))
-            {
-                _engine.BuyOrTradeNpcOffer(activeOffer.Id, _tradeInShipId, _tradeInModuleId);
-                _tradeInShipId = null;
-                _tradeInModuleId = null;
-            }
+        var grouped = s.DockTradeOffers
+            .Where(o => !o.IsShip)
+            .GroupBy(o => string.IsNullOrEmpty(o.BaseModuleId) ? GameCatalog.GetBaseModuleId(o.ItemId) : o.BaseModuleId)
+            .ToList();
+
+        if (grouped.Count == 0)
+        {
+            UiTextDisabled("No blackmarket modules available for this hull. Click REFRESH STOCK.");
         }
         else
         {
-            UiTextDisabled("All offers sold. Click REFRESH FLOOR.");
-        }
+            foreach (var grp in grouped)
+            {
+                var baseMod = GameCatalog.ModuleById.GetValueOrDefault(grp.Key);
+                string headerName = baseMod != null ? $"{baseMod.Name}  [{baseMod.Slot} Slot]" : grp.Key;
+                UiTextColored(new Vector4(0.95f, 0.95f, 0.96f, 1f), headerName);
+                if (baseMod != null)
+                {
+                    ImGui.SameLine();
+                    UiTextDisabled($"  (Store: {GameEngine.FormatCr(baseMod.Price)} CR)");
+                }
 
-        ImGui.Spacing();
-        ImGui.Separator();
-        UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), "DOCK BARTER CHAT");
-        UiTextDisabled("Type 'discount', 'barter', 'lower price', or 'buy <item>'");
+                if (ImGui.BeginTable($"##BmRow_{grp.Key}", 3, ImGuiTableFlags.SizingStretchSame))
+                {
+                    ImGui.TableNextRow();
+                    var ordered = grp.OrderBy(o => (int)o.Tier).ToList();
+                    for (int t = 0; t < ordered.Count && t < 3; t++)
+                    {
+                        var offer = ordered[t];
+                        ImGui.TableSetColumnIndex(t);
 
-        float chatBoxH = MathF.Max(80f * scale, ImGui.GetContentRegionAvail().Y - 34f * scale);
-        ImGui.BeginChild("##DockBarterChatLog", new Vector2(0, chatBoxH), ImGuiChildFlags.Borders);
-        var recentTradeLogs = s.Logs.Where(l => l.Message.StartsWith("[DOCK TRADE]") || l.Message.StartsWith("[LOCAL]")).TakeLast(12);
-        foreach (var entry in recentTradeLogs)
-        {
-            ImGui.TextWrapped(entry.Message);
-        }
-        ImGui.EndChild();
+                        Vector4 tierCol = offer.Tier switch
+                        {
+                            BlackMarketTier.Knockoff => new Vector4(0.96f, 0.62f, 0.14f, 1f),
+                            BlackMarketTier.Blackmarket => new Vector4(0.76f, 0.52f, 0.99f, 1f),
+                            _ => new Vector4(0.22f, 0.74f, 0.97f, 1f)
+                        };
+                        string tierLabel = offer.Tier switch
+                        {
+                            BlackMarketTier.Knockoff => "CHEAP KNOCKOFF",
+                            BlackMarketTier.Blackmarket => "BLACKMARKET MOD",
+                            _ => "NORMAL (SURPLUS)"
+                        };
 
-        ImGui.SetNextItemWidth(MathF.Max(80f * scale, ImGui.GetContentRegionAvail().X - 138f * scale));
-        bool enterBarter = ImGui.InputTextWithHint("##TradeBarterChatInput", "Haggle for a discount...", ref _tradeBarterInput, 140, ImGuiInputTextFlags.EnterReturnsTrue);
-        ImGui.SameLine();
-        if (OrangeSmallButton("HAGGLE##trhaggle"))
-            _engine.SendQuickHaggleChat();
-        ImGui.SameLine();
-        bool sendBarter = ImGui.SmallButton("SEND##trchat");
-        if ((enterBarter || sendBarter) && !string.IsNullOrWhiteSpace(_tradeBarterInput))
-        {
-            _engine.SendChatMessage(_tradeBarterInput);
-            _tradeBarterInput = "";
+                        ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(0.10f, 0.11f, 0.14f, 0.94f));
+                        ImGui.BeginChild($"##BmCard_{offer.Id}", new Vector2(0, 92f * scale), ImGuiChildFlags.Borders);
+
+                        UiTextColored(tierCol, tierLabel);
+                        ImGui.SameLine();
+                        UiTextColored(new Vector4(0.20f, 0.92f, 0.50f, 1f), $"-{offer.DiscountPct}%");
+
+                        UiTextDisabled(string.IsNullOrEmpty(offer.OriginTag) ? offer.TraderRole : offer.OriginTag);
+                        UiTextDisabled($"Seller: {offer.TraderName}");
+
+                        if (offer.Sold)
+                        {
+                            UiTextDisabled("PURCHASED (IN VAULT)");
+                        }
+                        else
+                        {
+                            bool canAfford = s.Credits >= offer.FinalPrice;
+                            UiTextColored(canAfford ? new Vector4(0.20f, 0.92f, 0.50f, 1f) : new Vector4(0.96f, 0.35f, 0.35f, 1f),
+                                $"{GameEngine.FormatCr(offer.FinalPrice)} CR");
+                            ImGui.SameLine();
+                            if (OrangeSmallButton($"BUY##buy_{offer.Id}"))
+                                _engine.BuyOrTradeNpcOffer(offer.Id, null, null);
+                        }
+
+                        ImGui.EndChild();
+                        ImGui.PopStyleColor();
+                    }
+                    ImGui.EndTable();
+                }
+                ImGui.Spacing();
+            }
         }
 
         ImGui.EndChild();
@@ -2441,7 +2378,7 @@ public sealed class GameHud
             float pulse = 0.55f + 0.35f * MathF.Sin(_hudTime * 2.2f);
             dl.AddCircle(shipCenter, ringR * 1.15f, ImGui.ColorConvertFloat4ToU32(new Vector4(0.22f, 0.74f, 0.97f, 0.14f)), 48, 1.2f * scale);
             dl.AddCircle(shipCenter, ringR * 0.78f, ImGui.ColorConvertFloat4ToU32(new Vector4(0.95f, 0.50f, 0.13f, 0.18f * pulse)), 40, 1.4f * scale);
-            DrawShipWireframe(dl, shipCenter, ringR * 0.72f, ship.ShipClass, ImGui.ColorConvertFloat4ToU32(new Vector4(0.95f, 0.60f, 0.22f, 0.42f)), scale);
+            DrawShipIcon(dl, shipCenter, ringR * 0.72f, ship, ImGui.ColorConvertFloat4ToU32(new Vector4(0.95f, 0.60f, 0.22f, 0.42f)), scale);
 
             dl.AddRect(pMin, pMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.22f, 0.48f, 0.68f, 0.45f)), 10f * scale, ImDrawFlags.None, 1.3f * scale);
             DrawArcadeCornerTicks(dl, pMin, pMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.22f, 0.74f, 0.97f, 0.85f)), 12f * scale, 2f * scale);
@@ -2855,41 +2792,246 @@ public sealed class GameHud
         fg.AddText(new Vector2(m.X - lblSz.X * 0.5f, gMax.Y - 17f * scale), ImGui.ColorConvertFloat4ToU32(new Vector4(1f, 1f, 1f, 1f)), mod.ShortName);
     }
 
-    private static void DrawShipWireframe(ImDrawListPtr dl, Vector2 c, float r, ShipClass shipClass, uint col, float scale)
+    private static void DrawShipIcon(ImDrawListPtr dl, Vector2 c, float r, ShipDef ship, uint col, float scale)
     {
-        float th = MathF.Max(1.6f, 2.0f * scale);
-        switch (shipClass)
+        float th = MathF.Max(1.4f, 1.8f * scale);
+        uint hullFill = ImGui.ColorConvertFloat4ToU32(new Vector4(0.14f, 0.16f, 0.21f, 0.95f));
+        uint panelFill = ImGui.ColorConvertFloat4ToU32(new Vector4(0.22f, 0.25f, 0.32f, 0.95f));
+        uint cockpit = ImGui.ColorConvertFloat4ToU32(new Vector4(0.22f, 0.85f, 0.98f, 0.95f));
+        uint engine = ImGui.ColorConvertFloat4ToU32(new Vector4(0.98f, 0.56f, 0.16f, 0.95f));
+        uint cryoGlow = ImGui.ColorConvertFloat4ToU32(new Vector4(0.45f, 0.92f, 1.0f, 0.95f));
+
+        // Subtle icon badge background
+        dl.AddRectFilled(new Vector2(c.X - r * 1.15f, c.Y - r * 1.15f), new Vector2(c.X + r * 1.15f, c.Y + r * 1.15f),
+            ImGui.ColorConvertFloat4ToU32(new Vector4(0.06f, 0.07f, 0.10f, 0.85f)), 6f * scale);
+        dl.AddRect(new Vector2(c.X - r * 1.15f, c.Y - r * 1.15f), new Vector2(c.X + r * 1.15f, c.Y + r * 1.15f),
+            ImGui.ColorConvertFloat4ToU32(new Vector4(0.30f, 0.34f, 0.42f, 0.45f)), 6f * scale, ImDrawFlags.None, 1f);
+
+        Vector2 P(float x, float y) => new Vector2(c.X + x * r, c.Y + y * r);
+
+        switch (ship.Id)
         {
-            case ShipClass.MiningBarge:
-            case ShipClass.Exhumer:
-            case ShipClass.Hauler:
-                // Twin-boom industrial hull
-                dl.AddRect(new Vector2(c.X - r * 0.72f, c.Y - r * 0.85f), new Vector2(c.X - r * 0.28f, c.Y + r * 0.75f), col, 4f, ImDrawFlags.None, th);
-                dl.AddRect(new Vector2(c.X + r * 0.28f, c.Y - r * 0.85f), new Vector2(c.X + r * 0.72f, c.Y + r * 0.75f), col, 4f, ImDrawFlags.None, th);
-                dl.AddRect(new Vector2(c.X - r * 0.30f, c.Y - r * 0.25f), new Vector2(c.X + r * 0.30f, c.Y + r * 0.55f), col, 3f, ImDrawFlags.None, th);
+            case "barge_frostbite":
+                // Twin-prong cryo-barge with icy cyan cryo tanks
+                dl.AddRectFilled(P(-0.78f, -0.88f), P(-0.34f, 0.72f), hullFill, 3f);
+                dl.AddRectFilled(P(0.34f, -0.88f), P(0.78f, 0.72f), hullFill, 3f);
+                dl.AddRectFilled(P(-0.36f, -0.18f), P(0.36f, 0.62f), panelFill, 3f);
+                dl.AddRect(P(-0.78f, -0.88f), P(-0.34f, 0.72f), col, 3f, ImDrawFlags.None, th);
+                dl.AddRect(P(0.34f, -0.88f), P(0.78f, 0.72f), col, 3f, ImDrawFlags.None, th);
+                dl.AddRect(P(-0.36f, -0.18f), P(0.36f, 0.62f), col, 3f, ImDrawFlags.None, th);
+                dl.AddRectFilled(P(-0.66f, -0.45f), P(-0.46f, 0.35f), cryoGlow, 2f);
+                dl.AddRectFilled(P(0.46f, -0.45f), P(0.66f, 0.35f), cryoGlow, 2f);
+                dl.AddCircleFilled(P(0f, 0.15f), r * 0.16f, cockpit);
+                dl.AddRectFilled(P(-0.62f, 0.72f), P(-0.48f, 0.88f), cryoGlow);
+                dl.AddRectFilled(P(0.48f, 0.72f), P(0.62f, 0.88f), cryoGlow);
                 break;
-            case ShipClass.Battleship:
-            case ShipClass.Dreadnought:
-                // Heavy capital wedge
-                dl.AddQuad(
-                    new Vector2(c.X, c.Y - r),
-                    new Vector2(c.X + r * 0.88f, c.Y + r * 0.35f),
-                    new Vector2(c.X + r * 0.52f, c.Y + r * 0.90f),
-                    new Vector2(c.X - r * 0.52f, c.Y + r * 0.90f), col, th);
-                dl.AddLine(new Vector2(c.X, c.Y - r), new Vector2(c.X - r * 0.88f, c.Y + r * 0.35f), col, th);
-                dl.AddLine(new Vector2(c.X - r * 0.88f, c.Y + r * 0.35f), new Vector2(c.X - r * 0.52f, c.Y + r * 0.90f), col, th);
-                dl.AddLine(new Vector2(c.X, c.Y - r * 0.7f), new Vector2(c.X, c.Y + r * 0.7f), col, th * 0.8f);
+
+            case "corvette_drifter":
+                // Compact dart scout
+                dl.AddTriangleFilled(P(0f, -0.92f), P(0.68f, 0.65f), P(-0.68f, 0.65f), hullFill);
+                dl.AddTriangle(P(0f, -0.92f), P(0.68f, 0.65f), P(-0.68f, 0.65f), col, th);
+                dl.AddTriangleFilled(P(0f, -0.45f), P(0.22f, 0.15f), P(-0.22f, 0.15f), cockpit);
+                dl.AddRectFilled(P(-0.18f, 0.65f), P(0.18f, 0.85f), engine);
                 break;
+
+            case "miner_prospector":
+                // Forked mining frigate (Sifter)
+                dl.AddRectFilled(P(-0.56f, -0.82f), P(-0.22f, 0.12f), hullFill, 2f);
+                dl.AddRectFilled(P(0.22f, -0.82f), P(0.56f, 0.12f), hullFill, 2f);
+                dl.AddRectFilled(P(-0.62f, 0.05f), P(0.62f, 0.72f), panelFill, 4f);
+                dl.AddRect(P(-0.56f, -0.82f), P(-0.22f, 0.12f), col, 2f, ImDrawFlags.None, th);
+                dl.AddRect(P(0.22f, -0.82f), P(0.56f, 0.12f), col, 2f, ImDrawFlags.None, th);
+                dl.AddRect(P(-0.62f, 0.05f), P(0.62f, 0.72f), col, 4f, ImDrawFlags.None, th);
+                dl.AddRectFilled(P(-0.22f, 0.20f), P(0.22f, 0.45f), cockpit, 2f);
+                dl.AddRectFilled(P(-0.42f, 0.72f), P(-0.18f, 0.88f), engine);
+                dl.AddRectFilled(P(0.18f, 0.72f), P(0.42f, 0.88f), engine);
+                break;
+
+            case "combat_viper":
+                // Sleek swept-wing interceptor
+                dl.AddTriangleFilled(P(0f, -0.96f), P(0.90f, 0.58f), P(0f, 0.25f), hullFill);
+                dl.AddTriangleFilled(P(0f, -0.96f), P(-0.90f, 0.58f), P(0f, 0.25f), hullFill);
+                dl.AddQuadFilled(P(0f, -0.96f), P(0.26f, 0.65f), P(0f, 0.80f), P(-0.26f, 0.65f), panelFill);
+                dl.AddLine(P(0f, -0.96f), P(0.90f, 0.58f), col, th);
+                dl.AddLine(P(0f, -0.96f), P(-0.90f, 0.58f), col, th);
+                dl.AddLine(P(0.90f, 0.58f), P(0.24f, 0.35f), col, th);
+                dl.AddLine(P(-0.90f, 0.58f), P(-0.24f, 0.35f), col, th);
+                dl.AddTriangleFilled(P(0f, -0.45f), P(0.14f, 0.05f), P(-0.14f, 0.05f), cockpit);
+                dl.AddRectFilled(P(-0.22f, 0.66f), P(-0.06f, 0.88f), engine);
+                dl.AddRectFilled(P(0.06f, 0.66f), P(0.22f, 0.88f), engine);
+                break;
+
+            case "explorer_specter":
+                // Stealth crescent / chevron covert frigate
+                dl.AddTriangleFilled(P(0f, -0.88f), P(0.94f, 0.45f), P(0f, 0.05f), hullFill);
+                dl.AddTriangleFilled(P(0f, -0.88f), P(-0.94f, 0.45f), P(0f, 0.05f), hullFill);
+                dl.AddLine(P(0f, -0.88f), P(0.94f, 0.45f), col, th);
+                dl.AddLine(P(0f, -0.88f), P(-0.94f, 0.45f), col, th);
+                dl.AddLine(P(0.94f, 0.45f), P(0f, 0.05f), col, th);
+                dl.AddLine(P(-0.94f, 0.45f), P(0f, 0.05f), col, th);
+                dl.AddCircleFilled(P(0f, -0.32f), r * 0.16f, cockpit);
+                dl.AddCircle(P(0f, -0.32f), r * 0.34f, cryoGlow, 12, 1.1f);
+                dl.AddRectFilled(P(-0.14f, 0.10f), P(0.14f, 0.32f), cryoGlow);
+                break;
+
+            case "miner_harvester":
+                // Tri-prong heavy mining frigate
+                dl.AddRectFilled(P(-0.74f, -0.78f), P(-0.44f, 0.55f), hullFill, 2f);
+                dl.AddRectFilled(P(0.44f, -0.78f), P(0.74f, 0.55f), hullFill, 2f);
+                dl.AddRectFilled(P(-0.18f, -0.88f), P(0.18f, 0.70f), panelFill, 2f);
+                dl.AddRectFilled(P(-0.68f, 0.15f), P(0.68f, 0.72f), hullFill, 3f);
+                dl.AddRect(P(-0.74f, -0.78f), P(-0.44f, 0.55f), col, 2f, ImDrawFlags.None, th);
+                dl.AddRect(P(0.44f, -0.78f), P(0.74f, 0.55f), col, 2f, ImDrawFlags.None, th);
+                dl.AddRect(P(-0.18f, -0.88f), P(0.18f, 0.70f), col, 2f, ImDrawFlags.None, th);
+                dl.AddRectFilled(P(-0.14f, 0.22f), P(0.14f, 0.48f), cockpit);
+                dl.AddRectFilled(P(-0.55f, 0.72f), P(-0.30f, 0.88f), engine);
+                dl.AddRectFilled(P(0.30f, 0.72f), P(0.55f, 0.88f), engine);
+                break;
+
+            case "combat_talon":
+                // Twin-boom gunship destroyer with 4 forward barrels
+                dl.AddQuadFilled(P(0f, -0.82f), P(0.84f, 0.35f), P(0.46f, 0.76f), P(-0.46f, 0.76f), hullFill);
+                dl.AddTriangleFilled(P(0f, -0.82f), P(-0.84f, 0.35f), P(-0.46f, 0.76f), hullFill);
+                dl.AddLine(P(-0.48f, -0.94f), P(-0.48f, -0.20f), col, th * 1.1f);
+                dl.AddLine(P(0.48f, -0.94f), P(0.48f, -0.20f), col, th * 1.1f);
+                dl.AddLine(P(-0.22f, -0.98f), P(-0.22f, -0.40f), col, th);
+                dl.AddLine(P(0.22f, -0.98f), P(0.22f, -0.40f), col, th);
+                dl.AddQuad(P(0f, -0.82f), P(0.84f, 0.35f), P(0.46f, 0.76f), P(-0.46f, 0.76f), col, th);
+                dl.AddLine(P(0f, -0.82f), P(-0.84f, 0.35f), col, th);
+                dl.AddLine(P(-0.84f, 0.35f), P(-0.46f, 0.76f), col, th);
+                dl.AddRectFilled(P(-0.16f, -0.10f), P(0.16f, 0.25f), cockpit, 2f);
+                dl.AddRectFilled(P(-0.36f, 0.76f), P(-0.12f, 0.90f), engine);
+                dl.AddRectFilled(P(0.12f, 0.76f), P(0.36f, 0.90f), engine);
+                break;
+
+            case "hauler_mammoth":
+                // Long heavy industrial freighter with modular cargo pods
+                dl.AddRectFilled(P(-0.30f, -0.90f), P(0.30f, 0.80f), panelFill, 3f);
+                dl.AddRectFilled(P(-0.74f, -0.58f), P(-0.32f, -0.20f), hullFill, 2f);
+                dl.AddRectFilled(P(0.32f, -0.58f), P(0.74f, -0.20f), hullFill, 2f);
+                dl.AddRectFilled(P(-0.74f, -0.10f), P(-0.32f, 0.28f), hullFill, 2f);
+                dl.AddRectFilled(P(0.32f, -0.10f), P(0.74f, 0.28f), hullFill, 2f);
+                dl.AddRect(P(-0.30f, -0.90f), P(0.30f, 0.80f), col, 3f, ImDrawFlags.None, th);
+                dl.AddRect(P(-0.74f, -0.58f), P(-0.32f, -0.20f), col, 2f, ImDrawFlags.None, th * 0.9f);
+                dl.AddRect(P(0.32f, -0.58f), P(0.74f, -0.20f), col, 2f, ImDrawFlags.None, th * 0.9f);
+                dl.AddRect(P(-0.74f, -0.10f), P(-0.32f, 0.28f), col, 2f, ImDrawFlags.None, th * 0.9f);
+                dl.AddRect(P(0.32f, -0.10f), P(0.74f, 0.28f), col, 2f, ImDrawFlags.None, th * 0.9f);
+                dl.AddRectFilled(P(-0.18f, -0.82f), P(0.18f, -0.62f), cockpit);
+                dl.AddRectFilled(P(-0.28f, 0.80f), P(0.28f, 0.94f), engine);
+                break;
+
+            case "barge_excavator":
+                // Heavy armored twin-boom mining barge
+                dl.AddRectFilled(P(-0.76f, -0.86f), P(-0.32f, 0.72f), hullFill, 3f);
+                dl.AddRectFilled(P(0.32f, -0.86f), P(0.76f, 0.72f), hullFill, 3f);
+                dl.AddRectFilled(P(-0.34f, -0.20f), P(0.34f, 0.66f), panelFill, 3f);
+                dl.AddRect(P(-0.76f, -0.86f), P(-0.32f, 0.72f), col, 3f, ImDrawFlags.None, th);
+                dl.AddRect(P(0.32f, -0.86f), P(0.76f, 0.72f), col, 3f, ImDrawFlags.None, th);
+                dl.AddRect(P(-0.34f, -0.20f), P(0.34f, 0.66f), col, 3f, ImDrawFlags.None, th);
+                dl.AddRectFilled(P(-0.18f, 0.05f), P(0.18f, 0.35f), cockpit, 2f);
+                dl.AddRectFilled(P(-0.62f, 0.72f), P(-0.42f, 0.90f), engine);
+                dl.AddRectFilled(P(0.42f, 0.72f), P(0.62f, 0.90f), engine);
+                break;
+
+            case "combat_valkyrie":
+                // Sleek elongated cruiser (Corsair)
+                dl.AddTriangleFilled(P(0f, -0.96f), P(0.32f, 0.76f), P(-0.32f, 0.76f), panelFill);
+                dl.AddTriangleFilled(P(0f, -0.35f), P(0.92f, 0.35f), P(0.25f, 0.55f), hullFill);
+                dl.AddTriangleFilled(P(0f, -0.35f), P(-0.92f, 0.35f), P(-0.25f, 0.55f), hullFill);
+                dl.AddTriangle(P(0f, -0.96f), P(0.32f, 0.76f), P(-0.32f, 0.76f), col, th);
+                dl.AddLine(P(0.20f, -0.20f), P(0.92f, 0.35f), col, th);
+                dl.AddLine(P(0.92f, 0.35f), P(0.28f, 0.55f), col, th);
+                dl.AddLine(P(-0.20f, -0.20f), P(-0.92f, 0.35f), col, th);
+                dl.AddLine(P(-0.92f, 0.35f), P(-0.28f, 0.55f), col, th);
+                dl.AddRectFilled(P(-0.10f, -0.40f), P(0.10f, -0.05f), cockpit);
+                dl.AddRectFilled(P(-0.26f, 0.76f), P(-0.10f, 0.92f), engine);
+                dl.AddRectFilled(P(-0.06f, 0.76f), P(0.06f, 0.94f), engine);
+                dl.AddRectFilled(P(0.10f, 0.76f), P(0.26f, 0.92f), engine);
+                break;
+
+            case "barge_vanguard":
+                // Wide tri-boom armored void-barge
+                dl.AddRectFilled(P(-0.84f, -0.82f), P(-0.46f, 0.74f), hullFill, 3f);
+                dl.AddRectFilled(P(0.46f, -0.82f), P(0.84f, 0.74f), hullFill, 3f);
+                dl.AddRectFilled(P(-0.22f, -0.90f), P(0.22f, 0.74f), panelFill, 3f);
+                dl.AddRectFilled(P(-0.55f, 0.05f), P(0.55f, 0.68f), hullFill, 3f);
+                dl.AddRect(P(-0.84f, -0.82f), P(-0.46f, 0.74f), col, 3f, ImDrawFlags.None, th);
+                dl.AddRect(P(0.46f, -0.82f), P(0.84f, 0.74f), col, 3f, ImDrawFlags.None, th);
+                dl.AddRect(P(-0.22f, -0.90f), P(0.22f, 0.74f), col, 3f, ImDrawFlags.None, th);
+                dl.AddRectFilled(P(-0.14f, 0.15f), P(0.14f, 0.45f), cockpit);
+                dl.AddRectFilled(P(-0.72f, 0.74f), P(-0.54f, 0.90f), engine);
+                dl.AddRectFilled(P(-0.10f, 0.74f), P(0.10f, 0.90f), engine);
+                dl.AddRectFilled(P(0.54f, 0.74f), P(0.72f, 0.90f), engine);
+                break;
+
+            case "combat_bastion":
+                // Broad-shouldered battlecruiser
+                dl.AddQuadFilled(P(0f, -0.96f), P(0.92f, 0.10f), P(0.54f, 0.80f), P(-0.54f, 0.80f), hullFill);
+                dl.AddTriangleFilled(P(0f, -0.96f), P(-0.92f, 0.10f), P(-0.54f, 0.80f), hullFill);
+                dl.AddRectFilled(P(-0.26f, -0.52f), P(0.26f, 0.68f), panelFill, 3f);
+                dl.AddQuad(P(0f, -0.96f), P(0.92f, 0.10f), P(0.54f, 0.80f), P(-0.54f, 0.80f), col, th);
+                dl.AddLine(P(0f, -0.96f), P(-0.92f, 0.10f), col, th);
+                dl.AddLine(P(-0.92f, 0.10f), P(-0.54f, 0.80f), col, th);
+                dl.AddRectFilled(P(-0.16f, -0.25f), P(0.16f, 0.10f), cockpit, 2f);
+                dl.AddRectFilled(P(-0.40f, 0.80f), P(-0.14f, 0.94f), engine);
+                dl.AddRectFilled(P(0.14f, 0.80f), P(0.40f, 0.94f), engine);
+                break;
+
+            case "exhumer_sovereign":
+                // Quad-boom fortress exhumer
+                dl.AddRectFilled(P(-0.88f, -0.78f), P(-0.56f, 0.72f), hullFill, 2f);
+                dl.AddRectFilled(P(0.56f, -0.78f), P(0.88f, 0.72f), hullFill, 2f);
+                dl.AddRectFilled(P(-0.42f, -0.92f), P(-0.12f, 0.72f), panelFill, 2f);
+                dl.AddRectFilled(P(0.12f, -0.92f), P(0.42f, 0.72f), panelFill, 2f);
+                dl.AddRectFilled(P(-0.76f, -0.05f), P(0.76f, 0.72f), hullFill, 3f);
+                dl.AddRect(P(-0.88f, -0.78f), P(-0.56f, 0.72f), col, 2f, ImDrawFlags.None, th);
+                dl.AddRect(P(0.56f, -0.78f), P(0.88f, 0.72f), col, 2f, ImDrawFlags.None, th);
+                dl.AddRect(P(-0.42f, -0.92f), P(-0.12f, 0.72f), col, 2f, ImDrawFlags.None, th);
+                dl.AddRect(P(0.12f, -0.92f), P(0.42f, 0.72f), col, 2f, ImDrawFlags.None, th);
+                dl.AddRectFilled(P(-0.22f, 0.15f), P(0.22f, 0.45f), cockpit, 2f);
+                dl.AddRectFilled(P(-0.74f, 0.72f), P(-0.52f, 0.92f), engine);
+                dl.AddRectFilled(P(-0.20f, 0.72f), P(0.20f, 0.92f), engine);
+                dl.AddRectFilled(P(0.52f, 0.72f), P(0.74f, 0.92f), engine);
+                break;
+
+            case "combat_leviathan":
+                // Towering wedge flagship battleship (Colossus)
+                dl.AddQuadFilled(P(0f, -0.98f), P(0.88f, 0.38f), P(0.56f, 0.84f), P(-0.56f, 0.84f), hullFill);
+                dl.AddTriangleFilled(P(0f, -0.98f), P(-0.88f, 0.38f), P(-0.56f, 0.84f), hullFill);
+                dl.AddQuadFilled(P(0f, -0.68f), P(0.42f, 0.40f), P(0.30f, 0.74f), P(-0.30f, 0.74f), panelFill);
+                dl.AddTriangleFilled(P(0f, -0.68f), P(-0.42f, 0.40f), P(-0.30f, 0.74f), panelFill);
+                dl.AddQuad(P(0f, -0.98f), P(0.88f, 0.38f), P(0.56f, 0.84f), P(-0.56f, 0.84f), col, th);
+                dl.AddLine(P(0f, -0.98f), P(-0.88f, 0.38f), col, th);
+                dl.AddLine(P(-0.88f, 0.38f), P(-0.56f, 0.84f), col, th);
+                dl.AddLine(P(0f, -0.90f), P(0f, 0.75f), col, th * 0.8f);
+                dl.AddRectFilled(P(-0.18f, 0.05f), P(0.18f, 0.32f), cockpit, 2f);
+                dl.AddRectFilled(P(-0.48f, 0.84f), P(-0.30f, 0.96f), engine);
+                dl.AddRectFilled(P(-0.20f, 0.84f), P(-0.04f, 0.96f), engine);
+                dl.AddRectFilled(P(0.04f, 0.84f), P(0.20f, 0.96f), engine);
+                dl.AddRectFilled(P(0.30f, 0.84f), P(0.48f, 0.96f), engine);
+                break;
+
+            case "dread_sovereign":
+                // Colossal capital dreadnought with split spinal siege lance
+                dl.AddRectFilled(P(-0.58f, -0.96f), P(-0.14f, 0.82f), hullFill, 2f);
+                dl.AddRectFilled(P(0.14f, -0.96f), P(0.58f, 0.82f), hullFill, 2f);
+                dl.AddRectFilled(P(-0.92f, -0.25f), P(0.92f, 0.65f), panelFill, 4f);
+                dl.AddRect(P(-0.92f, -0.25f), P(0.92f, 0.65f), col, 4f, ImDrawFlags.None, th);
+                dl.AddRect(P(-0.58f, -0.96f), P(-0.14f, 0.82f), col, 2f, ImDrawFlags.None, th);
+                dl.AddRect(P(0.14f, -0.96f), P(0.58f, 0.82f), col, 2f, ImDrawFlags.None, th);
+                // Spinal siege lance glow down the center
+                dl.AddRectFilled(P(-0.07f, -0.98f), P(0.07f, 0.35f), engine);
+                dl.AddRectFilled(P(-0.22f, 0.20f), P(0.22f, 0.48f), cockpit, 2f);
+                dl.AddRectFilled(P(-0.74f, 0.65f), P(-0.56f, 0.92f), engine);
+                dl.AddRectFilled(P(-0.42f, 0.82f), P(-0.22f, 0.96f), engine);
+                dl.AddRectFilled(P(0.22f, 0.82f), P(0.42f, 0.96f), engine);
+                dl.AddRectFilled(P(0.56f, 0.65f), P(0.74f, 0.92f), engine);
+                break;
+
             default:
-                // Sleek swept-wing starfighter / cruiser
-                dl.AddTriangle(
-                    new Vector2(c.X, c.Y - r),
-                    new Vector2(c.X + r * 0.85f, c.Y + r * 0.75f),
-                    new Vector2(c.X - r * 0.85f, c.Y + r * 0.75f), col, th);
-                dl.AddTriangle(
-                    new Vector2(c.X, c.Y - r * 0.55f),
-                    new Vector2(c.X + r * 0.35f, c.Y + r * 0.50f),
-                    new Vector2(c.X - r * 0.35f, c.Y + r * 0.50f), col, th * 0.8f);
+                dl.AddTriangleFilled(P(0f, -0.92f), P(0.82f, 0.72f), P(-0.82f, 0.72f), hullFill);
+                dl.AddTriangle(P(0f, -0.92f), P(0.82f, 0.72f), P(-0.82f, 0.72f), col, th);
+                dl.AddCircleFilled(P(0f, -0.15f), r * 0.16f, cockpit);
                 break;
         }
     }
@@ -2956,7 +3098,7 @@ public sealed class GameHud
             var pMax = new Vector2(pMin.X + cardW, ImGui.GetItemRectMax().Y);
             dl.AddRect(pMin, pMax, ImGui.ColorConvertFloat4ToU32(new Vector4(accent.X, accent.Y, accent.Z, 0.40f)), 8f * scale);
             dl.AddRectFilled(pMin, new Vector2(pMin.X + 4f * scale, pMax.Y), ImGui.ColorConvertFloat4ToU32(accent), 3f * scale);
-            DrawShipWireframe(dl, new Vector2(pMin.X + 34f * scale, (pMin.Y + pMax.Y) * 0.5f), 19f * scale, ship.ShipClass, ImGui.ColorConvertFloat4ToU32(accent), scale);
+            DrawShipIcon(dl, new Vector2(pMin.X + 34f * scale, (pMin.Y + pMax.Y) * 0.5f), 22f * scale, ship, ImGui.ColorConvertFloat4ToU32(accent), scale);
             ImGui.Spacing();
         }
         ImGui.EndChild();
@@ -3753,40 +3895,135 @@ public sealed class GameHud
 
     private void DrawSkillsOverlay(GameState s, int width, int height, float scale)
     {
-        BeginCenteredModal($"NEURAL SKILL TRAINING ({s.ActiveTrainings.Count}/{s.MaxConcurrentSkillTrainings()} SLOTS)", width, height, 0.72f, 0.78f);
+        BeginCenteredModal($"NEURAL SKILL TRAINING ({s.ActiveTrainings.Count}/{s.MaxConcurrentSkillTrainings()} SLOTS)", width, height, 0.90f, 0.86f);
         if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
+        ImGui.SameLine();
+        UiTextDisabled($"  |  Active Slots: {s.ActiveTrainings.Count}/{s.MaxConcurrentSkillTrainings()}  |  All 19 Neural Skills organized by discipline (hover any skill for full details)");
         ImGui.Separator();
+
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        ImGui.BeginChild("##SkillsList");
-        foreach (var sk in ResourceCatalog.Skills)
+
+        var col0 = new[]
         {
-            int lvl = s.SkillLevels.GetValueOrDefault(sk.Type, 0);
-            var tr = s.ActiveTrainings.FirstOrDefault(t => t.Skill == sk.Type);
-            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{sk.DisplayName}  Lv.{lvl}/5  [{sk.Category}]");
-            ImGui.SameLine();
-            if (tr != null)
+            SkillType.Mining, SkillType.MoonHarvesting, SkillType.OreCompression,
+            SkillType.Reprocessing, SkillType.StripMining, SkillType.Manufacturing
+        };
+        var col1 = new[]
+        {
+            SkillType.FrigatePiloting, SkillType.IndustrialPiloting, SkillType.CruiserPiloting,
+            SkillType.BattleshipPiloting, SkillType.CapitalPiloting, SkillType.Sovereignty
+        };
+        var col2 = new[]
+        {
+            SkillType.Gunnery, SkillType.DroneOps, SkillType.ShieldOps,
+            SkillType.ArmorOps, SkillType.NeuralMultitasking, SkillType.Capacitor,
+            SkillType.Exploration
+        };
+
+        var columns = new (string Header, Vector4 Color, SkillType[] Skills)[]
+        {
+            ("INDUSTRY & HARVESTING", new Vector4(0.98f, 0.68f, 0.25f, 1f), col0),
+            ("PILOTING & CONQUEST", new Vector4(0.22f, 0.74f, 0.97f, 1f), col1),
+            ("COMBAT, DEFENSE & TECH", new Vector4(0.75f, 0.52f, 0.98f, 1f), col2)
+        };
+
+        if (ImGui.BeginTable("##SkillsNoScrollGrid", 3, ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.PadOuterX))
+        {
+            ImGui.TableNextRow();
+            for (int c = 0; c < 3; c++)
             {
-                long rem = Math.Max(0, (tr.EndsAtMs - now) / 1000L);
-                UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"TRAINING Lv.{tr.TargetLevel} ({GameEngine.FormatDuration(rem)})");
-                ImGui.SameLine();
-                if (ImGui.SmallButton($"CANCEL##{sk.Type}")) _engine.CancelSkillTraining(sk.Type);
-            }
-            else if (lvl < 5)
-            {
-                long dur = sk.BaseTrainSeconds * lvl * lvl;
-                if (OrangeSmallButton($"TRAIN Lv.{lvl + 1} ({GameEngine.FormatDuration(dur)})##{sk.Type}"))
+                ImGui.TableSetColumnIndex(c);
+                var (header, colAccent, skillList) = columns[c];
+                UiTextColored(colAccent, header);
+                ImGui.Separator();
+
+                var dl = ImGui.GetWindowDrawList();
+                foreach (var st in skillList)
                 {
-                    _engine.StartSkillTraining(sk.Type);
+                    if (!ResourceCatalog.SkillByType.TryGetValue(st, out var sk)) continue;
+                    int lvl = s.SkillLevels.GetValueOrDefault(sk.Type, 0);
+                    var tr = s.ActiveTrainings.FirstOrDefault(t => t.Skill == sk.Type);
+
+                    var pMin = ImGui.GetCursorScreenPos();
+                    float cardW = ImGui.GetContentRegionAvail().X;
+                    var accent = tr != null
+                        ? new Vector4(0.22f, 0.74f, 0.97f, 1f)
+                        : lvl >= 5
+                            ? new Vector4(0.20f, 0.88f, 0.48f, 1f)
+                            : colAccent;
+
+                    ImGui.BeginGroup();
+                    ImGui.Dummy(new Vector2(cardW, 3f * scale));
+                    ImGui.Indent(8f * scale);
+
+                    // Line 1: Name + Level
+                    UiTextColored(accent, sk.DisplayName);
+                    ImGui.SameLine();
+                    UiTextDisabled($"Lv.{lvl}/5");
+
+                    // Line 2: Bonus + Action button
+                    if (tr != null)
+                    {
+                        long rem = Math.Max(0, (tr.EndsAtMs - now) / 1000L);
+                        UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"Lv.{tr.TargetLevel} ({GameEngine.FormatDuration(rem)})");
+                        ImGui.SameLine();
+                        if (ImGui.SmallButton($"CANCEL##{sk.Type}")) _engine.CancelSkillTraining(sk.Type);
+                    }
+                    else if (lvl < 5)
+                    {
+                        long dur = sk.BaseTrainSeconds * lvl * lvl;
+                        if (OrangeSmallButton($"TRAIN Lv.{lvl + 1} ({GameEngine.FormatDuration(dur)})##{sk.Type}"))
+                            _engine.StartSkillTraining(sk.Type);
+                        ImGui.SameLine();
+                        UiTextDisabled(sk.BonusPerLevel);
+                    }
+                    else
+                    {
+                        UiTextColored(new Vector4(0.20f, 0.88f, 0.48f, 1f), "MAXED");
+                        ImGui.SameLine();
+                        UiTextDisabled(sk.BonusPerLevel);
+                    }
+
+                    ImGui.Unindent(8f * scale);
+                    ImGui.Dummy(new Vector2(cardW, 3f * scale));
+                    ImGui.EndGroup();
+
+                    var pMax = new Vector2(pMin.X + cardW, ImGui.GetItemRectMax().Y);
+                    dl.AddRect(pMin, pMax, ImGui.ColorConvertFloat4ToU32(new Vector4(accent.X, accent.Y, accent.Z, 0.35f)), 5f * scale);
+                    dl.AddRectFilled(pMin, new Vector2(pMin.X + 3f * scale, pMax.Y), ImGui.ColorConvertFloat4ToU32(accent), 2f * scale);
+
+                    // Draw 5 mini level pips in top-right of card
+                    float pipW = 8f * scale;
+                    float pipH = 4f * scale;
+                    float pipGap = 3f * scale;
+                    float totalPipW = 5 * pipW + 4 * pipGap;
+                    float pipX0 = pMax.X - totalPipW - 8f * scale;
+                    float pipY = pMin.Y + 7f * scale;
+                    for (int p = 0; p < 5; p++)
+                    {
+                        uint pipCol = p < lvl
+                            ? ImGui.ColorConvertFloat4ToU32(accent)
+                            : (tr != null && p == lvl)
+                                ? ImGui.ColorConvertFloat4ToU32(new Vector4(0.22f, 0.74f, 0.97f, 0.65f))
+                                : ImGui.ColorConvertFloat4ToU32(new Vector4(0.25f, 0.25f, 0.30f, 0.85f));
+                        dl.AddRectFilled(new Vector2(pipX0 + p * (pipW + pipGap), pipY),
+                            new Vector2(pipX0 + p * (pipW + pipGap) + pipW, pipY + pipH), pipCol, 1.5f);
+                    }
+
+                    if (ImGui.IsItemHovered())
+                    {
+                        ImGui.BeginTooltip();
+                        UiTextColored(accent, $"{sk.DisplayName} [{sk.Category}] — Lv.{lvl}/5");
+                        ImGui.TextUnformatted(sk.Description);
+                        UiTextColored(new Vector4(0.20f, 0.88f, 0.48f, 1f), $"Bonus: {sk.BonusPerLevel}");
+                        ImGui.EndTooltip();
+                    }
+
+                    ImGui.Dummy(new Vector2(0, 3f * scale));
                 }
             }
-            else
-            {
-                UiTextColored(new Vector4(0.20f, 0.85f, 0.45f, 1f), "MAXED");
-            }
-            UiTextDisabled($"{sk.Description} ({sk.BonusPerLevel})");
-            ImGui.Separator();
+            ImGui.EndTable();
         }
-        ImGui.EndChild();
         ImGui.End();
     }
 

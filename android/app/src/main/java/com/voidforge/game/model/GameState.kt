@@ -322,6 +322,10 @@ data class NpcTradeOffer(
     val traderRole: String = "",
     val isShip: Boolean = false,
     val itemId: String = "",
+    val baseModuleId: String = "",
+    val shipId: String = "",
+    val tier: BlackMarketTier = BlackMarketTier.NORMAL,
+    val originTag: String = "",
     val basePrice: Long = 0L,
     val discountPct: Int = 0,
     val tradeInBonusPct: Int = 0,
@@ -330,7 +334,7 @@ data class NpcTradeOffer(
     val sold: Boolean = false
 ) {
     val finalPrice: Long
-        get() = maxOf(1L, (basePrice * (1.0 - discountPct.coerceIn(0, 40) / 100.0)).toLong())
+        get() = maxOf(1L, (basePrice * (1.0 - discountPct.coerceIn(0, 65) / 100.0)).toLong())
 }
 
 data class ShipLeaseState(
@@ -574,6 +578,7 @@ data class GameState(
     val logs: List<CombatLogEntry> = emptyList(),
     val dockTradeOffers: List<NpcTradeOffer> = emptyList(),
     val dockTradeSystemId: String = "",
+    val dockTradeShipId: String = "",
     val dockTradeLastRefreshMs: Long = 0L,
     val selectedTradeOfferId: String? = null,
     val leasedShips: Map<String, ShipLeaseState> = emptyMap(),

@@ -442,6 +442,10 @@ public sealed class NpcTradeOffer
     public string TraderRole { get; set; } = "";
     public bool IsShip { get; set; }
     public string ItemId { get; set; } = "";
+    public string BaseModuleId { get; set; } = "";
+    public string ShipId { get; set; } = "";
+    public BlackMarketTier Tier { get; set; } = BlackMarketTier.Normal;
+    public string OriginTag { get; set; } = "";
     public long BasePrice { get; set; }
     public int DiscountPct { get; set; }
     public int TradeInBonusPct { get; set; }
@@ -449,7 +453,7 @@ public sealed class NpcTradeOffer
     public bool BarterLocked { get; set; }
     public bool Sold { get; set; }
 
-    public long FinalPrice => Math.Max(1L, (long)(BasePrice * (1.0 - Math.Clamp(DiscountPct, 0, 40) / 100.0)));
+    public long FinalPrice => Math.Max(1L, (long)(BasePrice * (1.0 - Math.Clamp(DiscountPct, 0, 65) / 100.0)));
 }
 
 public sealed class ShipLeaseState
@@ -666,6 +670,7 @@ public sealed class GameState
     // Dock Trade, Ship Leasing & Mining Foremen
     public List<NpcTradeOffer> DockTradeOffers { get; set; } = new();
     public string DockTradeSystemId { get; set; } = "";
+    public string DockTradeShipId { get; set; } = "";
     public long DockTradeLastRefreshMs { get; set; }
     public string? SelectedTradeOfferId { get; set; }
     public Dictionary<string, ShipLeaseState> LeasedShips { get; set; } = new();

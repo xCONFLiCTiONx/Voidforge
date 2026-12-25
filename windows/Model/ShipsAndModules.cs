@@ -21,6 +21,8 @@ public enum ShipClass
 
 public enum ModuleSlotType { High, Mid, Low }
 
+public enum BlackMarketTier { Knockoff, Normal, Blackmarket }
+
 public enum DamageType
 {
     EM,
@@ -292,8 +294,90 @@ public static class GameCatalog
             "Cruiser+ Siege Core: Completely stops ship (0 m/s, warp locked) and diverts engine power to +65% Weapon DPS, +85% Shield Boost & +2.5%/s shield regen."),
     };
 
-    public static readonly IReadOnlyDictionary<string, ModuleDef> ModuleById =
-        Modules.ToDictionary(m => m.Id);
+    private static readonly string[] BlackMarketOrigins =
+    {
+        "Syndicate-Modded Store Spec",
+        "Outer-Rim NPC Industry Mod",
+        "Cartel Overclocked Prototype",
+        "Rogue Foundry Modified Spec"
+    };
+
+    public static string GetBaseModuleId(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return id;
+        if (id.StartsWith("bm_ko_")) return id["bm_ko_".Length..];
+        if (id.StartsWith("bm_mod_")) return id["bm_mod_".Length..];
+        return id;
+    }
+
+    public static BlackMarketTier GetBlackMarketTier(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return BlackMarketTier.Normal;
+        if (id.StartsWith("bm_ko_")) return BlackMarketTier.Knockoff;
+        if (id.StartsWith("bm_mod_")) return BlackMarketTier.Blackmarket;
+        return BlackMarketTier.Normal;
+    }
+
+    public static string GetBlackMarketVariantId(string baseId, BlackMarketTier tier)
+    {
+        string clean = GetBaseModuleId(baseId);
+        return tier switch
+        {
+            BlackMarketTier.Knockoff => "bm_ko_" + clean,
+            BlackMarketTier.Blackmarket => "bm_mod_" + clean,
+            _ => clean
+        };
+    }
+
+    public static string GetBlackMarketOrigin(string baseId)
+    {
+        int h = 0;
+        foreach (char c in baseId) h = (h * 31 + c) & 0x7FFFFFFF;
+        return BlackMarketOrigins[h % BlackMarketOrigins.Length];
+    }
+
+    private static IReadOnlyDictionary<string, ModuleDef> BuildModuleCatalog()
+    {
+        var dict = new Dictionary<string, ModuleDef>();
+        foreach (var m in Modules)
+        {
+            dict[m.Id] = m;
+
+            // Tier 1: Cheap Knockoff (-20% output, +15% cap, +12% cycle, -10% range)
+            string koId = "bm_ko_" + m.Id;
+            dict[koId] = m with
+            {
+                Id = koId,
+                Name = $"{m.Name} [Knockoff]",
+                ShortName = $"{m.ShortName}-K",
+                Price = Math.Max(500L, (long)(m.Price * 0.45)),
+                CycleSeconds = m.CycleSeconds > 0f ? m.CycleSeconds * 1.12f : 0f,
+                CapCost = m.CapCost > 0f ? m.CapCost * 1.15f : 0f,
+                RangeKm = m.RangeKm > 0f ? m.RangeKm * 0.90f : 0f,
+                PowerValue = m.PowerValue * 0.80f,
+                Description = $"[Cheap Knockoff] Unlicensed replica (-20% output, +15% cap, slower cycle). {m.Description}"
+            };
+
+            // Tier 3: Blackmarket Modded (+30% output, -10% cap, -12% cycle, +15% range)
+            string bmId = "bm_mod_" + m.Id;
+            string origin = GetBlackMarketOrigin(m.Id);
+            dict[bmId] = m with
+            {
+                Id = bmId,
+                Name = $"{m.Name} [Blackmarket]",
+                ShortName = $"{m.ShortName}*",
+                Price = Math.Max(1_000L, (long)(m.Price * 1.35)),
+                CycleSeconds = m.CycleSeconds > 0f ? m.CycleSeconds * 0.88f : 0f,
+                CapCost = m.CapCost > 0f ? m.CapCost * 0.90f : 0f,
+                RangeKm = m.RangeKm > 0f ? m.RangeKm * 1.15f : 0f,
+                PowerValue = m.PowerValue * 1.30f,
+                Description = $"[Blackmarket • {origin}] Illicitly modified (+30% output, -12% cycle, -10% cap). {m.Description}"
+            };
+        }
+        return dict;
+    }
+
+    public static readonly IReadOnlyDictionary<string, ModuleDef> ModuleById = BuildModuleCatalog();
 
     public static readonly IReadOnlyList<ShipDef> Ships = new List<ShipDef>
     {

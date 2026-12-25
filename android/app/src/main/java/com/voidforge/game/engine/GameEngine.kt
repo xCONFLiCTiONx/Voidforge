@@ -6426,54 +6426,107 @@ class GameEngine(private val saveManager: SaveStorage) {
         "negotiate", "price", "knock off", "cut me", "trade", "best you can do", "too much", "expensive"
     )
 
-    fun ensureDockTradeOffers(forceRefresh: Boolean = false) {
-        updateAndPersist { s -> ensureDockTradeOffersInternal(s, forceRefresh) }
+    fun ensureDockTradeOffers(forceRefresh: Boolean = false, filterShipId: String? = null) {
+        updateAndPersist { s -> ensureDockTradeOffersInternal(s, forceRefresh, filterShipId) }
     }
 
-    private fun ensureDockTradeOffersInternal(s: GameState, forceRefresh: Boolean): GameState {
+    private fun ensureDockTradeOffersInternal(s: GameState, forceRefresh: Boolean, filterShipId: String? = null): GameState {
+        val targetShipId = if (filterShipId.isNullOrEmpty()) s.activeShipId else filterShipId
+        val shipDef = GameCatalog.shipById[targetShipId] ?: s.activeShip
+        val resolvedShipId = shipDef.id
+
         val now = System.currentTimeMillis()
         val expired = (now - s.dockTradeLastRefreshMs) > 15 * 60 * 1000L
-        if (!forceRefresh && s.dockTradeOffers.isNotEmpty() && s.dockTradeSystemId == s.currentSystemId && !expired) {
+        if (!forceRefresh && s.dockTradeOffers.isNotEmpty() && s.dockTradeSystemId == s.currentSystemId && s.dockTradeShipId == resolvedShipId && !expired) {
             return s
         }
+
+        val baseModuleIds = mutableListOf<String>()
+        if (resolvedShipId == s.activeShipId && s.modules.isNotEmpty()) {
+            for (fm in s.modules) {
+                val bId = GameCatalog.getBaseModuleId(fm.moduleId)
+                if (bId !in baseModuleIds && GameCatalog.moduleById.containsKey(bId)) {
+                    baseModuleIds.add(bId)
+                }
+            }
+        }
+        if (baseModuleIds.isEmpty()) {
+            for (dm in shipDef.defaultModules) {
+                val bId = GameCatalog.getBaseModuleId(dm)
+                if (bId !in baseModuleIds && GameCatalog.moduleById.containsKey(bId)) {
+                    baseModuleIds.add(bId)
+                }
+            }
+        }
+
         val offers = mutableListOf<NpcTradeOffer>()
-        val shipPool = GameCatalog.ships.filter { it.id != "corvette_drifter" }.shuffled().take(3)
-        val modPool = GameCatalog.modules.shuffled().take(4)
         var idx = 0
-        for (sh in shipPool) {
-            val variance = 0.94 + Random.nextDouble() * 0.14
-            val basePrice = maxOf(10_000L, (sh.price * variance).toLong())
+        for (baseId in baseModuleIds) {
+            val baseMod = GameCatalog.moduleById[baseId] ?: continue
+            val koId = GameCatalog.getBlackMarketVariantId(baseId, BlackMarketTier.KNOCKOFF)
+            val bmId = GameCatalog.getBlackMarketVariantId(baseId, BlackMarketTier.BLACKMARKET)
+            val bmMod = GameCatalog.moduleById[bmId] ?: continue
+            val origin = GameCatalog.getBlackMarketOrigin(baseId)
+
+            // 1. Cheap Knockoff: 45% - 60% off store price
             offers.add(
                 NpcTradeOffer(
-                    id = "offer_ship_${idx++}_${Random.nextInt(1000, 9999)}",
+                    id = "bm_ko_${idx++}_${Random.nextInt(1000, 9999)}",
                     traderName = dockTraderNames[Random.nextInt(dockTraderNames.size)],
-                    traderRole = dockTraderRoles[Random.nextInt(dockTraderRoles.size)],
-                    isShip = true,
-                    itemId = sh.id,
-                    basePrice = basePrice,
-                    discountPct = Random.nextInt(0, 6),
+                    traderRole = "Scrap-Yard Fence",
+                    isShip = false,
+                    itemId = koId,
+                    baseModuleId = baseId,
+                    shipId = resolvedShipId,
+                    tier = BlackMarketTier.KNOCKOFF,
+                    originTag = "Cheap Knockoff (-20% output, +15% cap)",
+                    basePrice = maxOf(1_000L, baseMod.price),
+                    discountPct = Random.nextInt(45, 61),
                     tradeInBonusPct = 0,
-                    barterAttemptsLeft = 3,
-                    barterLocked = false,
+                    barterAttemptsLeft = 0,
+                    barterLocked = true,
                     sold = false
                 )
             )
-        }
-        for (mod in modPool) {
-            val variance = 0.92 + Random.nextDouble() * 0.16
-            val basePrice = maxOf(1_000L, (mod.price * variance).toLong())
+
+            // 2. Normal (Store-Grade Surplus): 15% - 30% off store price
             offers.add(
                 NpcTradeOffer(
-                    id = "offer_mod_${idx++}_${Random.nextInt(1000, 9999)}",
+                    id = "bm_nm_${idx++}_${Random.nextInt(1000, 9999)}",
                     traderName = dockTraderNames[Random.nextInt(dockTraderNames.size)],
-                    traderRole = dockTraderRoles[Random.nextInt(dockTraderRoles.size)],
+                    traderRole = "Surplus Broker",
                     isShip = false,
-                    itemId = mod.id,
-                    basePrice = basePrice,
-                    discountPct = Random.nextInt(0, 6),
+                    itemId = baseId,
+                    baseModuleId = baseId,
+                    shipId = resolvedShipId,
+                    tier = BlackMarketTier.NORMAL,
+                    originTag = "Store-Grade Surplus (100% standard stats)",
+                    basePrice = maxOf(1_000L, baseMod.price),
+                    discountPct = Random.nextInt(15, 31),
                     tradeInBonusPct = 0,
-                    barterAttemptsLeft = 3,
-                    barterLocked = false,
+                    barterAttemptsLeft = 0,
+                    barterLocked = true,
+                    sold = false
+                )
+            )
+
+            // 3. Blackmarket (Modded Store / NPC Industry Modified): 15% - 25% off blackmarket value
+            offers.add(
+                NpcTradeOffer(
+                    id = "bm_md_${idx++}_${Random.nextInt(1000, 9999)}",
+                    traderName = dockTraderNames[Random.nextInt(dockTraderNames.size)],
+                    traderRole = "Syndicate Arms Dealer",
+                    isShip = false,
+                    itemId = bmId,
+                    baseModuleId = baseId,
+                    shipId = resolvedShipId,
+                    tier = BlackMarketTier.BLACKMARKET,
+                    originTag = "$origin (+30% output, -12% cycle)",
+                    basePrice = maxOf(1_500L, bmMod.price),
+                    discountPct = Random.nextInt(15, 26),
+                    tradeInBonusPct = 0,
+                    barterAttemptsLeft = 0,
+                    barterLocked = true,
                     sold = false
                 )
             )
@@ -6481,6 +6534,7 @@ class GameEngine(private val saveManager: SaveStorage) {
         return s.copy(
             dockTradeOffers = offers,
             dockTradeSystemId = s.currentSystemId,
+            dockTradeShipId = resolvedShipId,
             dockTradeLastRefreshMs = now,
             selectedTradeOfferId = offers.firstOrNull()?.id
         )
