@@ -858,6 +858,16 @@ public class GalaxyAndEconomyTest
     }
 
     [Fact]
+    public void UpdateChecker_ComparesSemanticVersionsCorrectly()
+    {
+        Assert.True(UpdateChecker.IsNewerVersion("v1.0.14", "1.0.5"));
+        Assert.True(UpdateChecker.IsNewerVersion("1.1.0", "1.0.13"));
+        Assert.True(UpdateChecker.IsNewerVersion("2.0.0-beta", "1.9.9"));
+        Assert.False(UpdateChecker.IsNewerVersion("v1.0.5", "1.0.5"));
+        Assert.False(UpdateChecker.IsNewerVersion("1.0.4", "1.0.5"));
+    }
+
+    [Fact]
     public void Frostbite_GiftedOnNewGame_DockedInHangar_AtTopOfCatalog_AndIceFieldInHeliosPrime()
     {
         Assert.Equal("barge_frostbite", GameCatalog.Ships[0].Id);

@@ -61,6 +61,8 @@ public sealed class GameHud
     private int _customSellQty = 1;
     private bool _openCustomSellPopup;
 
+    private readonly UpdateChecker _updater = new();
+
     public event Action? ToggleFullscreenRequested;
     public event Action? ExitRequested;
     public event Action<float>? ZoomRequested;
@@ -3552,6 +3554,38 @@ public sealed class GameHud
         {
             _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
             _engine.ForceDownloadFromServer();
+        }
+
+        ImGui.Separator();
+        var upd = _updater.Status;
+        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"GAME UPDATES (GITHUB RELEASES — v{upd.CurrentVersion})");
+        UiTextWrapped(upd.StatusText);
+        if (upd.IsChecking || upd.IsDownloading)
+        {
+            UiTextColored(new Vector4(0.30f, 0.85f, 1.0f, 1f), upd.IsDownloading ? "Downloading & preparing update..." : "Checking GitHub...");
+        }
+        else
+        {
+            if (ImGui.SmallButton("CHECK FOR UPDATES"))
+            {
+                _ = _updater.CheckForUpdateAsync(silent: false);
+            }
+            if (upd.UpdateAvailable)
+            {
+                ImGui.SameLine();
+                if (OrangeButton($"INSTALL v{upd.LatestVersion} (SAVES & CLOSES)"))
+                {
+                    bool hasSrv = !string.IsNullOrWhiteSpace(s.Settings.SyncServerUrl);
+                    _ = _updater.DownloadAndInstallAsync(
+                        saveAndSyncBeforeExit: () =>
+                        {
+                            _engine.SaveNow();
+                            if (hasSrv) _engine.PushSyncOnExit();
+                        },
+                        requestExit: () => ExitRequested?.Invoke()
+                    );
+                }
+            }
         }
 
         ImGui.Separator();

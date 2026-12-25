@@ -321,84 +321,69 @@ fun SpaceHud(
 
             }
 
-            // === LEFT-SIDE VERTICAL TAB RAIL (context-aware: Docked vs Undocked) ===
+            // === LEFT-SIDE 2-COLUMN TAB RAIL (context-aware: Docked vs Undocked) ===
             val isDockedRail = state.flightMode == FlightMode.DOCKED
+            val railItems: List<@Composable () -> Unit> = if (isDockedRail) {
+                listOf(
+                    { NeoComItem(Icons.Rounded.Store, "PORT", XColors.Orange) { engine.setOverlay(ActiveOverlay.STATION) } },
+                    { NeoComItem(Icons.Rounded.RocketLaunch, "UNDOCK", XColors.Green) { engine.undock() } },
+                    {
+                        NeoComItem(
+                            icon = Icons.Rounded.School,
+                            label = if (state.activeTrainings.isNotEmpty()) "SKL ${state.activeTrainings.size}" else "SKILLS",
+                            accent = if (state.activeTrainings.isNotEmpty()) XColors.Green else XColors.TextPrimary,
+                            showDot = state.activeTrainings.isNotEmpty()
+                        ) { engine.setOverlay(ActiveOverlay.SKILLS) }
+                    },
+                    { NeoComItem(Icons.Rounded.Landscape, "MINE", XColors.Cyan) { engine.setOverlay(ActiveOverlay.MINING_GUIDE) } },
+                    { NeoComItem(Icons.Rounded.Brightness3, "MOONS", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.MOONS) } },
+                    { NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) { engine.setOverlay(ActiveOverlay.CONQUEST) } },
+                    { NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) { engine.setOverlay(ActiveOverlay.WEALTH) } },
+                    { NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) { engine.setOverlay(ActiveOverlay.STAR_MAP) } },
+                    { NeoComItem(Icons.Rounded.Settings, "SET", XColors.TextMuted) { engine.setOverlay(ActiveOverlay.SETTINGS) } }
+                )
+            } else {
+                listOf(
+                    { NeoComItem(Icons.Rounded.Store, "DOCK", XColors.Orange) { engine.dockAtCurrentStation() } },
+                    { NeoComItem(Icons.Rounded.Radar, "SCAN", XColors.Cyan) { engine.triggerSystemScan() } },
+                    { NeoComItem(Icons.Rounded.Inventory2, "CARGO", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.CARGO) } },
+                    { NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) { engine.setOverlay(ActiveOverlay.STAR_MAP) } },
+                    { NeoComItem(Icons.Rounded.Landscape, "MINE", XColors.Cyan) { engine.setOverlay(ActiveOverlay.MINING_GUIDE) } },
+                    {
+                        NeoComItem(
+                            icon = Icons.Rounded.School,
+                            label = if (state.activeTrainings.isNotEmpty()) "SKL ${state.activeTrainings.size}" else "SKILLS",
+                            accent = if (state.activeTrainings.isNotEmpty()) XColors.Green else XColors.TextPrimary,
+                            showDot = state.activeTrainings.isNotEmpty()
+                        ) { engine.setOverlay(ActiveOverlay.SKILLS) }
+                    },
+                    { NeoComItem(Icons.Rounded.Brightness3, "MOONS", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.MOONS) } },
+                    { NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) { engine.setOverlay(ActiveOverlay.CONQUEST) } },
+                    { NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) { engine.setOverlay(ActiveOverlay.WEALTH) } },
+                    { NeoComItem(Icons.Rounded.Settings, "SET", XColors.TextMuted) { engine.setOverlay(ActiveOverlay.SETTINGS) } }
+                )
+            }
             TacticalGlassSurface(
                 cornerRadius = 10.dp,
                 topGlowAlpha = 0.32f,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .padding(start = 2.dp)
+                    .padding(start = 2.dp, top = 84.dp, bottom = 92.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .padding(4.dp)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalAlignment = Alignment.Start
                 ) {
-                    if (isDockedRail) {
-                        NeoComItem(Icons.Rounded.Store, "PORT", XColors.Orange) {
-                            engine.setOverlay(ActiveOverlay.STATION)
+                    railItems.chunked(2).forEach { pair ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            pair.forEach { item -> item() }
                         }
-                        NeoComItem(Icons.Rounded.RocketLaunch, "UNDOCK", XColors.Green) {
-                            engine.undock()
-                        }
-                        NeoComItem(
-                            icon = Icons.Rounded.School,
-                            label = if (state.activeTrainings.isNotEmpty()) "SKL ${state.activeTrainings.size}" else "SKILLS",
-                            accent = if (state.activeTrainings.isNotEmpty()) XColors.Green else XColors.TextPrimary,
-                            showDot = state.activeTrainings.isNotEmpty()
-                        ) { engine.setOverlay(ActiveOverlay.SKILLS) }
-                        NeoComItem(Icons.Rounded.Landscape, "MINE", XColors.Cyan) {
-                            engine.setOverlay(ActiveOverlay.MINING_GUIDE)
-                        }
-                        NeoComItem(Icons.Rounded.Brightness3, "MOONS", XColors.OrangeBright) {
-                            engine.setOverlay(ActiveOverlay.MOONS)
-                        }
-                        NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) {
-                            engine.setOverlay(ActiveOverlay.CONQUEST)
-                        }
-                        NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) {
-                            engine.setOverlay(ActiveOverlay.WEALTH)
-                        }
-                        NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) {
-                            engine.setOverlay(ActiveOverlay.STAR_MAP)
-                        }
-                    } else {
-                        NeoComItem(Icons.Rounded.Store, "DOCK", XColors.Orange) {
-                            engine.dockAtCurrentStation()
-                        }
-                        NeoComItem(Icons.Rounded.Radar, "SCAN", XColors.Cyan) {
-                            engine.triggerSystemScan()
-                        }
-                        NeoComItem(Icons.Rounded.Inventory2, "CARGO", XColors.OrangeBright) {
-                            engine.setOverlay(ActiveOverlay.CARGO)
-                        }
-                        NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) {
-                            engine.setOverlay(ActiveOverlay.STAR_MAP)
-                        }
-                        NeoComItem(Icons.Rounded.Landscape, "MINE", XColors.Cyan) {
-                            engine.setOverlay(ActiveOverlay.MINING_GUIDE)
-                        }
-                        NeoComItem(
-                            icon = Icons.Rounded.School,
-                            label = if (state.activeTrainings.isNotEmpty()) "SKL ${state.activeTrainings.size}" else "SKILLS",
-                            accent = if (state.activeTrainings.isNotEmpty()) XColors.Green else XColors.TextPrimary,
-                            showDot = state.activeTrainings.isNotEmpty()
-                        ) { engine.setOverlay(ActiveOverlay.SKILLS) }
-                        NeoComItem(Icons.Rounded.Brightness3, "MOONS", XColors.OrangeBright) {
-                            engine.setOverlay(ActiveOverlay.MOONS)
-                        }
-                        NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) {
-                            engine.setOverlay(ActiveOverlay.CONQUEST)
-                        }
-                        NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) {
-                            engine.setOverlay(ActiveOverlay.WEALTH)
-                        }
-                    }
-                    NeoComItem(Icons.Rounded.Settings, "SET", XColors.TextMuted) {
-                        engine.setOverlay(ActiveOverlay.SETTINGS)
                     }
                 }
             }
