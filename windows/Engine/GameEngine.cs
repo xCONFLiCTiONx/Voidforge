@@ -2514,23 +2514,44 @@ public sealed class GameEngine
                         s.AnomalyWaveNumber++;
                         var site = s.WarpSites.FirstOrDefault(w => w.Id == s.CurrentSiteId);
                         int siteTier = site?.DifficultyTier ?? 2;
-                        int wTier = Math.Max(1, Math.Min(5, siteTier + (s.AnomalyWaveNumber - 2)));
+                        int wTier = s.CurrentSystem.Security >= 0.7 ? 1 : Math.Max(1, Math.Min(5, siteTier + (s.AnomalyWaveNumber - 2)));
                         bool isFinal = s.AnomalyWaveNumber == s.AnomalyMaxWaves;
-                        var waveRoles = isFinal
-                            ? new List<EnemyRole> { EnemyRole.Commander, EnemyRole.Logistics, EnemyRole.Ewar, EnemyRole.Sniper, EnemyRole.Brawler, EnemyRole.Interceptor }
-                            : new List<EnemyRole> { EnemyRole.Brawler, EnemyRole.Skirmisher, EnemyRole.Interceptor, EnemyRole.Ewar, EnemyRole.Logistics };
-                        if (isFinal && siteTier >= 3)
+                        List<EnemyRole> waveRoles;
+                        if (s.CurrentSystem.Security >= 0.7)
                         {
-                            waveRoles.Add(EnemyRole.Sniper);
-                            waveRoles.Add(EnemyRole.Interceptor);
+                            // Core-Sec (+0.7 to +1.0): Beginner-friendly 2-ship waves for starter combat frigates
+                            waveRoles = isFinal
+                                ? new List<EnemyRole> { EnemyRole.Commander, EnemyRole.Interceptor }
+                                : new List<EnemyRole> { EnemyRole.Skirmisher, EnemyRole.Brawler };
+                        }
+                        else if (s.CurrentSystem.Security > 0.0)
+                        {
+                            // Border-Sec (+0.1 to +0.6): Moderate 3-4 ship waves
+                            waveRoles = isFinal
+                                ? new List<EnemyRole> { EnemyRole.Commander, EnemyRole.Brawler, EnemyRole.Sniper, EnemyRole.Interceptor }
+                                : new List<EnemyRole> { EnemyRole.Brawler, EnemyRole.Skirmisher, EnemyRole.Interceptor };
+                        }
+                        else
+                        {
+                            // Void-Sec (0.0 and below): Full coordinated fleet waves
+                            waveRoles = isFinal
+                                ? new List<EnemyRole> { EnemyRole.Commander, EnemyRole.Logistics, EnemyRole.Ewar, EnemyRole.Sniper, EnemyRole.Brawler, EnemyRole.Interceptor }
+                                : new List<EnemyRole> { EnemyRole.Brawler, EnemyRole.Skirmisher, EnemyRole.Interceptor, EnemyRole.Ewar, EnemyRole.Logistics };
+                            if (isFinal && siteTier >= 3)
+                            {
+                                waveRoles.Add(EnemyRole.Sniper);
+                                waveRoles.Add(EnemyRole.Interceptor);
+                            }
                         }
                         for (int wi = 0; wi < waveRoles.Count; wi++)
                         {
                             float a = (wi / (float)waveRoles.Count) * MathF.PI * 2f + (float)_rng.NextDouble() * 0.35f;
                             float spawnDist = waveRoles[wi] is EnemyRole.Sniper or EnemyRole.Ewar or EnemyRole.Logistics ? 27f : 20f;
-                            s.Entities.Add(CreatePirateRatWithRole(s.CurrentSystem,
+                            var waveRat = CreatePirateRatWithRole(s.CurrentSystem,
                                 MathF.Cos(a) * spawnDist, ((float)_rng.NextDouble() - 0.5f) * 3f, MathF.Sin(a) * spawnDist - 12f,
-                                wTier, waveRoles[wi]));
+                                wTier, waveRoles[wi]);
+                            if (s.CurrentSystem.Security >= 0.7) { waveRat.Dps *= 0.52f; waveRat.Shield *= 0.65f; waveRat.MaxShield *= 0.65f; waveRat.Armor *= 0.65f; waveRat.MaxArmor *= 0.65f; waveRat.Hull *= 0.65f; waveRat.MaxHull *= 0.65f; }
+                            s.Entities.Add(waveRat);
                         }
                         string msg = isFinal
                             ? $"FINAL WAVE ({s.AnomalyWaveNumber}/{s.AnomalyMaxWaves}) — COORDINATED FLEET & COMMANDER ON GRID!"
@@ -5398,16 +5419,20 @@ public sealed class GameEngine
                     X = 0f, Y = 0f, Z = -12f,
                     Radius = 3.2f
                 });
-                // Wave 1 of 3: Initial coordinated vanguard wing
-                var wave1Roles = new List<EnemyRole> { EnemyRole.Interceptor, EnemyRole.Skirmisher, EnemyRole.Brawler };
-                if (site.DifficultyTier >= 2) wave1Roles.Add(EnemyRole.Sniper);
-                if (site.DifficultyTier >= 3) wave1Roles.Add(EnemyRole.Ewar);
+                // Wave 1 of 3: Scale ship count by system security (Core-Sec +0.7..+1.0 is beginner-friendly)
+                var wave1Roles = sys.Security >= 0.7
+                    ? new List<EnemyRole> { EnemyRole.Interceptor, EnemyRole.Skirmisher }
+                    : new List<EnemyRole> { EnemyRole.Interceptor, EnemyRole.Skirmisher, EnemyRole.Brawler };
+                if (sys.Security < 0.7 && site.DifficultyTier >= 2) wave1Roles.Add(EnemyRole.Sniper);
+                if (sys.Security <= 0.0 && site.DifficultyTier >= 3) wave1Roles.Add(EnemyRole.Ewar);
                 for (int i = 0; i < wave1Roles.Count; i++)
                 {
                     float a = (i / (float)wave1Roles.Count) * MathF.PI * 2f;
-                    int tier = Math.Max(1, site.DifficultyTier - 1);
+                    int tier = sys.Security >= 0.7 ? 1 : Math.Max(1, site.DifficultyTier - 1);
                     float dist = wave1Roles[i] is EnemyRole.Sniper or EnemyRole.Ewar ? 24f : 18f;
-                    list.Add(CreatePirateRatWithRole(sys, MathF.Cos(a) * dist, ((float)r.NextDouble() - 0.5f) * 3f, MathF.Sin(a) * dist - 12f, tier, wave1Roles[i]));
+                    var rat = CreatePirateRatWithRole(sys, MathF.Cos(a) * dist, ((float)r.NextDouble() - 0.5f) * 3f, MathF.Sin(a) * dist - 12f, tier, wave1Roles[i]);
+                    if (sys.Security >= 0.7) { rat.Dps *= 0.52f; rat.Shield *= 0.65f; rat.MaxShield *= 0.65f; rat.Armor *= 0.65f; rat.MaxArmor *= 0.65f; rat.Hull *= 0.65f; rat.MaxHull *= 0.65f; }
+                    list.Add(rat);
                 }
                 break;
             }

@@ -1338,23 +1338,43 @@ class GameEngine(private val saveManager: SaveStorage) {
                                                     if (remainingRats <= 1 && s.anomalyWaveNumber < s.anomalyMaxWaves) {
                                                         val nextWave = s.anomalyWaveNumber + 1
                                                         val isFinal = nextWave == s.anomalyMaxWaves
-                                                        val waveRoles = if (isFinal) {
-                                                            mutableListOf(EnemyRole.COMMANDER, EnemyRole.LOGISTICS, EnemyRole.EWAR, EnemyRole.SNIPER, EnemyRole.BRAWLER, EnemyRole.INTERCEPTOR)
-                                                        } else {
-                                                            mutableListOf(EnemyRole.BRAWLER, EnemyRole.SKIRMISHER, EnemyRole.INTERCEPTOR, EnemyRole.EWAR, EnemyRole.LOGISTICS)
-                                                        }
-                                                        if (isFinal && siteTier >= 3) {
-                                                            waveRoles.add(EnemyRole.SNIPER)
-                                                            waveRoles.add(EnemyRole.INTERCEPTOR)
+                                                        val sysSec = s.currentSystem.security
+                                                        val waveRoles = when {
+                                                            sysSec >= 0.7 -> if (isFinal) {
+                                                                mutableListOf(EnemyRole.COMMANDER, EnemyRole.INTERCEPTOR)
+                                                            } else {
+                                                                mutableListOf(EnemyRole.SKIRMISHER, EnemyRole.BRAWLER)
+                                                            }
+                                                            sysSec > 0.0 -> if (isFinal) {
+                                                                mutableListOf(EnemyRole.COMMANDER, EnemyRole.BRAWLER, EnemyRole.SNIPER, EnemyRole.INTERCEPTOR)
+                                                            } else {
+                                                                mutableListOf(EnemyRole.BRAWLER, EnemyRole.SKIRMISHER, EnemyRole.INTERCEPTOR)
+                                                            }
+                                                            else -> {
+                                                                val wr = if (isFinal) {
+                                                                    mutableListOf(EnemyRole.COMMANDER, EnemyRole.LOGISTICS, EnemyRole.EWAR, EnemyRole.SNIPER, EnemyRole.BRAWLER, EnemyRole.INTERCEPTOR)
+                                                                } else {
+                                                                    mutableListOf(EnemyRole.BRAWLER, EnemyRole.SKIRMISHER, EnemyRole.INTERCEPTOR, EnemyRole.EWAR, EnemyRole.LOGISTICS)
+                                                                }
+                                                                if (isFinal && siteTier >= 3) {
+                                                                    wr.add(EnemyRole.SNIPER)
+                                                                    wr.add(EnemyRole.INTERCEPTOR)
+                                                                }
+                                                                wr
+                                                            }
                                                         }
                                                         val rng = Random
                                                         for (wi in waveRoles.indices) {
                                                             val angle = (wi.toFloat() / waveRoles.size) * (PI * 2f).toFloat() + rng.nextFloat() * 0.35f
-                                                            val wTier = (siteTier + (nextWave - 2)).coerceIn(1, 5)
+                                                            val wTier = if (sysSec >= 0.7) 1 else (siteTier + (nextWave - 2)).coerceIn(1, 5)
                                                             val spawnDist = if (waveRoles[wi] == EnemyRole.SNIPER || waveRoles[wi] == EnemyRole.EWAR || waveRoles[wi] == EnemyRole.LOGISTICS) 25f else 19f
                                                             val isApex = isFinal && wi == 0 && s.currentSystemId == "apex_throne"
                                                             val role = if (isApex) EnemyRole.DREADNOUGHT else waveRoles[wi]
-                                                            entities.add(createPirateRat("rat_${s.currentSiteId}_w${nextWave}_$wi", wTier, cos(angle) * spawnDist, sin(angle) * spawnDist - 12f, rng, isApexBoss = isApex, roleOverride = role))
+                                                            var rat = createPirateRat("rat_${s.currentSiteId}_w${nextWave}_$wi", wTier, cos(angle) * spawnDist, sin(angle) * spawnDist - 12f, rng, isApexBoss = isApex, roleOverride = role)
+                                                            if (sysSec >= 0.7) {
+                                                                rat = rat.copy(dps = rat.dps * 0.52f, shield = rat.shield * 0.65f, maxShield = rat.maxShield * 0.65f, armor = rat.armor * 0.65f, maxArmor = rat.maxArmor * 0.65f, hull = rat.hull * 0.65f, maxHull = rat.maxHull * 0.65f)
+                                                            }
+                                                            entities.add(rat)
                                                         }
                                                         val waveMsg = if (isFinal) "FINAL WAVE ($nextWave/${s.anomalyMaxWaves}) — COORDINATED FLEET & COMMANDER ON GRID!" else "WAVE $nextWave/${s.anomalyMaxWaves} — EWAR & LOGISTICS WING WARPING IN!"
                                                         logs = appendLog(logs, waveMsg, 0xFFFAAD3F)
@@ -4632,14 +4652,22 @@ class GameEngine(private val saveManager: SaveStorage) {
                         x = 0f, y = 0f, z = -12f, radius = 3.2f
                     )
                 )
-                val wave1Roles = mutableListOf(EnemyRole.INTERCEPTOR, EnemyRole.SKIRMISHER, EnemyRole.BRAWLER)
-                if (site.difficultyTier >= 2) wave1Roles.add(EnemyRole.SNIPER)
-                if (site.difficultyTier >= 3) wave1Roles.add(EnemyRole.EWAR)
+                val wave1Roles = if (sys.security >= 0.7) {
+                    mutableListOf(EnemyRole.INTERCEPTOR, EnemyRole.SKIRMISHER)
+                } else {
+                    mutableListOf(EnemyRole.INTERCEPTOR, EnemyRole.SKIRMISHER, EnemyRole.BRAWLER)
+                }
+                if (sys.security < 0.7 && site.difficultyTier >= 2) wave1Roles.add(EnemyRole.SNIPER)
+                if (sys.security <= 0.0 && site.difficultyTier >= 3) wave1Roles.add(EnemyRole.EWAR)
                 for (i in wave1Roles.indices) {
                     val angle = (i.toFloat() / wave1Roles.size) * (PI * 2f).toFloat()
                     val dist = if (wave1Roles[i] == EnemyRole.SNIPER || wave1Roles[i] == EnemyRole.EWAR) 22f else 16f
-                    val ratTier = (site.difficultyTier - 1).coerceAtLeast(1).coerceAtMost(5)
-                    list.add(createPirateRat("rat_${site.id}_w1_$i", ratTier, cos(angle) * dist, sin(angle) * dist - 12f, rng, roleOverride = wave1Roles[i]))
+                    val ratTier = if (sys.security >= 0.7) 1 else (site.difficultyTier - 1).coerceAtLeast(1).coerceAtMost(5)
+                    var rat = createPirateRat("rat_${site.id}_w1_$i", ratTier, cos(angle) * dist, sin(angle) * dist - 12f, rng, roleOverride = wave1Roles[i])
+                    if (sys.security >= 0.7) {
+                        rat = rat.copy(dps = rat.dps * 0.52f, shield = rat.shield * 0.65f, maxShield = rat.maxShield * 0.65f, armor = rat.armor * 0.65f, maxArmor = rat.maxArmor * 0.65f, hull = rat.hull * 0.65f, maxHull = rat.maxHull * 0.65f)
+                    }
+                    list.add(rat)
                 }
             }
             WarpSiteType.MOON -> {
@@ -5105,6 +5133,11 @@ class GameEngine(private val saveManager: SaveStorage) {
         allyCleanupTimer = 0f
     }
 
+    private fun dist3d(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float): Float {
+        val dx = ax - bx; val dy = ay - by; val dz = az - bz
+        return sqrt(dx * dx + dy * dy + dz * dz)
+    }
+
     private fun tickNpcMinersAndAllies(
         entities: MutableList<SpaceEntity>,
         beams: MutableList<ActiveBeamVfx>,
@@ -5235,7 +5268,6 @@ class GameEngine(private val saveManager: SaveStorage) {
         updateAction { s ->
             var logs = appendLog(s.logs, "[LOCAL] You: $text", 0xFF38BDF8)
             val entities = s.entities.toMutableList()
-            var toast = s.toastMessage
 
             if (helpTokens.any { lower.contains(it) }) {
                 if (s.flightMode == FlightMode.DOCKED) {
@@ -5257,7 +5289,6 @@ class GameEngine(private val saveManager: SaveStorage) {
                     } else {
                         logs = appendLog(logs, "[LOCAL] Vex \"Reaper\" Kane: That's it, motherfucker! Boys, bubble and warp-scram this bastard! I will fucking destroy your ship and sell the scraps!", 0xFFEF4444)
                         spawnGankSquad(entities, s.shipX, s.shipY, s.shipZ, null)
-                        toast = "GANK SQUAD DROPPED ON YOU!"
                     }
                 }
             } else if (minerUnderAttackRewardPending && (lower.contains("omw") || lower.contains("coming") || lower.contains("on my way") || lower.contains("got you") || lower.contains("hold on"))) {
@@ -5277,7 +5308,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 }
             }
 
-            s.copy(logs = logs, entities = entities, toastMessage = toast)
+            s.copy(logs = logs, entities = entities)
         }
     }
 }
