@@ -80,6 +80,7 @@ public enum ActiveOverlay
     Wealth,
     Cargo,
     MiningGuide,
+    Contracts,
     Settings,
     Victory
 }
@@ -88,7 +89,10 @@ public enum ContractType
 {
     BountyHunt,
     MiningQuota,
-    RelicRecovery
+    RelicRecovery,
+    RefiningOrder,
+    MarketDelivery,
+    SystemSurvey
 }
 
 public sealed class AgentContract
@@ -97,9 +101,13 @@ public sealed class AgentContract
     public string Title { get; set; } = "";
     public string Description { get; set; } = "";
     public ContractType Type { get; set; }
+    public int Tier { get; set; } = 1; // 1 = Standard, 2 = Priority, 3 = Elite
     public int TargetAmount { get; set; } = 1;
     public int CurrentAmount { get; set; }
     public long RewardCr { get; set; }
+    public MineralType? BonusMineral { get; set; }
+    public int BonusMineralQty { get; set; }
+    public int SkillBoostSeconds { get; set; }
     public float StandingGain { get; set; } = 0.25f;
     public bool Accepted { get; set; }
     public bool Completed => CurrentAmount >= TargetAmount;
@@ -630,7 +638,20 @@ public sealed class GameState
     public Dictionary<string, ConqueredSystemState> ConqueredSystems { get; set; } = new();
     public List<AgentContract> Contracts { get; set; } = new();
     public int CompletedContractsCount { get; set; }
+    public int ContractStreak { get; set; }
     public float AgentStanding { get; set; }
+
+    public string AgentRankTitle => AgentStanding switch
+    {
+        >= 12.0f => "Void Legend",
+        >= 7.5f => "Syndicate Ace",
+        >= 4.5f => "Vanguard",
+        >= 2.0f => "Operative",
+        >= 0.75f => "Contractor",
+        _ => "Freelancer"
+    };
+
+    public double ContractStreakMultiplier => 1.0 + Math.Min(10, ContractStreak) * 0.10;
 
     // Dock Trade, Ship Leasing & Mining Foremen
     public List<NpcTradeOffer> DockTradeOffers { get; set; } = new();

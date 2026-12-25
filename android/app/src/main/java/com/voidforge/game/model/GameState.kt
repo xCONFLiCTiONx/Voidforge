@@ -396,8 +396,36 @@ enum class ActiveOverlay {
     WEALTH,
     CARGO,
     MINING_GUIDE,
+    CONTRACTS,
     SETTINGS,
     VICTORY
+}
+
+enum class ContractType {
+    BOUNTY_HUNT,
+    MINING_QUOTA,
+    RELIC_RECOVERY,
+    REFINING_ORDER,
+    MARKET_DELIVERY,
+    SYSTEM_SURVEY
+}
+
+data class AgentContract(
+    val id: String = "",
+    val title: String = "",
+    val description: String = "",
+    val type: ContractType = ContractType.MINING_QUOTA,
+    val tier: Int = 1,
+    val targetAmount: Int = 1,
+    val currentAmount: Int = 0,
+    val rewardCr: Long = 0L,
+    val bonusMineral: MineralType? = null,
+    val bonusMineralQty: Int = 0,
+    val skillBoostSeconds: Int = 0,
+    val standingGain: Float = 0.25f,
+    val accepted: Boolean = false
+) {
+    val completed: Boolean get() = currentAmount >= targetAmount
 }
 
 data class GameState(
@@ -510,6 +538,10 @@ data class GameState(
     val discoveredSiteIds: Set<String> = emptySet(),
     val moonExtractors: Map<String, MoonExtractorState> = emptyMap(),
     val conqueredSystems: Map<String, ConqueredSystemState> = emptyMap(),
+    val contracts: List<AgentContract> = emptyList(),
+    val completedContractsCount: Int = 0,
+    val contractStreak: Int = 0,
+    val agentStanding: Float = 0f,
 
     // Offline / AFK Field Persistence
     val afkMiningActive: Boolean = false,
@@ -655,6 +687,19 @@ data class GameState(
         val lootVal = lootHold.entries.sumOf { (l, q) -> (l.basePrice * q * mult).toLong() }
         return oreVal + moonVal + lootVal
     }
+
+    val agentRankTitle: String
+        get() = when {
+            agentStanding >= 12.0f -> "Void Legend"
+            agentStanding >= 7.5f -> "Syndicate Ace"
+            agentStanding >= 4.5f -> "Vanguard"
+            agentStanding >= 2.0f -> "Operative"
+            agentStanding >= 0.75f -> "Contractor"
+            else -> "Freelancer"
+        }
+
+    val contractStreakMultiplier: Double
+        get() = 1.0 + minOf(10, contractStreak) * 0.10
 
     fun estimateHangarValue(): Long {
         val oreVal = hangarOres.entries.sumOf { (o, q) -> o.basePrice * q }

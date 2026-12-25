@@ -1506,9 +1506,9 @@ public sealed class GameEngine
                 float dRock = Dist(s.ShipX, s.ShipY, s.ShipZ, rock.X, rock.Y, rock.Z) - rock.Radius;
                 if (dRock > def.RangeKm + 1.0f)
                 {
-                    // Mining autopilot: select and approach the active laser's asteroid,
-                    // regardless of whether the player manually selected it.
-                    if (s.FlightMode is not (FlightMode.Warping or FlightMode.Jumping or FlightMode.Aligning) &&
+                    // Mining autopilot: only auto-approach when idle or already approaching,
+                    // never hijack manual flight (MoveToPoint, ManualForward, Orbit, KeepAtRange).
+                    if (s.FlightMode is FlightMode.Idle or FlightMode.Approach &&
                         s.PendingInteractEntityId == null)
                     {
                         s.SelectedEntityId = rock.Id;
@@ -3099,6 +3099,7 @@ public sealed class GameEngine
             var s = State;
             if (s.FlightMode == FlightMode.Docked || s.ScanWaveProgress >= 0f) return;
             s.ScanWaveProgress = 0.01f;
+            AdvanceContracts(s, ContractType.SystemSurvey, 1);
         }
     }
 
@@ -4384,6 +4385,7 @@ public sealed class GameEngine
                 batches += kv.Value;
             }
             s.HangarOres.Clear();
+            AdvanceContracts(s, ContractType.RefiningOrder, batches);
             AppendLog($"Refined {batches:N0} units of ore at {eff * 100:0}% efficiency.", 0xFFFAAD3F);
             ShowToast($"Refined {batches:N0} ore into minerals!");
             _dirty = true;
@@ -4416,6 +4418,7 @@ public sealed class GameEngine
             s.Credits += payout;
             s.Wealth.LifetimeMiningCr += payout;
             s.Wealth.SessionEarnedCr += payout;
+            AdvanceContracts(s, ContractType.MarketDelivery, (int)Math.Min(int.MaxValue, Math.Max(1L, payout / 1_000L)));
 
             AppendLog($"Sold {toSell:N0}x {info.DisplayName} at {mult:0.00}x for {FormatCr(payout)}.", 0xFF22C55E);
             ShowToast($"Sold {toSell:N0}x {info.DisplayName} for {FormatCr(payout)}!");
@@ -4444,6 +4447,7 @@ public sealed class GameEngine
             s.Credits += payout;
             s.Wealth.LifetimeMiningCr += payout;
             s.Wealth.SessionEarnedCr += payout;
+            AdvanceContracts(s, ContractType.MarketDelivery, (int)Math.Min(int.MaxValue, Math.Max(1L, payout / 1_000L)));
 
             AppendLog($"Sold {toSell:N0}x {info.DisplayName} at {mult:0.00}x for {FormatCr(payout)}.", 0xFF22C55E);
             ShowToast($"Sold {toSell:N0}x {info.DisplayName} for {FormatCr(payout)}!");
@@ -4630,6 +4634,7 @@ public sealed class GameEngine
             s.HangarMinerals.Clear();
             s.HangarMoonOres.Clear();
             s.HangarLoot.Clear();
+            AdvanceContracts(s, ContractType.MarketDelivery, (int)Math.Min(int.MaxValue, Math.Max(1L, total / 1_000L)));
 
             AppendLog($"Sold hangar inventory at {mult:0.00}x regional rate for {FormatCr(total)}.", 0xFF22C55E);
             ShowToast($"Sold all for {FormatCr(total)}!");
@@ -4948,52 +4953,160 @@ public sealed class GameEngine
 
     // ===================== AGENT CONTRACTS (SOLO EVE MISSIONS) =====================
 
+    private int RollContractTier(GameState s, int salt)
+    {
+        int maxTier = s.AgentStanding >= 4.0f || s.CompletedContractsCount >= 8 ? 3
+                    : s.AgentStanding >= 1.2f || s.CompletedContractsCount >= 3 ? 2
+                    : 1;
+        if (s.CurrentSystem.Security <= 0.15) maxTier = Math.Max(maxTier, 2);
+        int roll = Math.Abs(HashCode.Combine(s.CompletedContractsCount, s.Contracts.Count, salt, Environment.TickCount / 1000)) % 100;
+        if (maxTier >= 3 && roll < 35) return 3;
+        if (maxTier >= 2 && roll < 70) return 2;
+        return 1;
+    }
+
+    private static (MineralType Mineral, int Qty) PickContractBonusMineral(int tier, double sec)
+    {
+        if (tier >= 3 || sec <= 0.1)
+            return (MineralType.Xenonite, tier >= 3 ? 45 : 25);
+        if (tier == 2 || sec <= 0.45)
+            return (MineralType.Aetherium, tier == 2 ? 80 : 45);
+        return (MineralType.Cryolite, 140);
+    }
+
     private void EnsureContractsPopulated(GameState s)
     {
-        if (s.Contracts.Count >= 3) return;
-        double secMult = Math.Max(1.0, 2.2 - s.CurrentSystem.Security) * s.CurrentSystem.MarketPriceMultiplier;
-        double standMult = 1.0 + Math.Min(2.0, s.AgentStanding * 0.15);
+        if (s.Contracts.Count >= 6) return;
+        double secMult = Math.Max(1.0, 2.3 - s.CurrentSystem.Security) * s.CurrentSystem.MarketPriceMultiplier;
+        double standMult = 1.0 + Math.Min(3.0, s.AgentStanding * 0.20);
+        double shipScale = Math.Clamp(Math.Sqrt(Math.Max(1.0, s.ActiveShip.Price / 150_000.0)), 1.0, 12.0);
+        double baseMult = secMult * standMult * shipScale;
 
         if (!s.Contracts.Any(c => c.Type == ContractType.MiningQuota))
         {
-            int targetM3 = (int)(120 * Math.Max(1.0, s.OreHoldCapacityM3() / 400.0));
-            targetM3 = Math.Clamp(targetM3, 120, 25_000);
+            int tier = RollContractTier(s, 11);
+            double tierMult = tier == 3 ? 2.4 : (tier == 2 ? 1.55 : 1.0);
+            int targetM3 = (int)(140 * tier * Math.Max(1.0, s.OreHoldCapacityM3() / 380.0));
+            targetM3 = Math.Clamp(targetM3, 140, 40_000);
+            var (min, qty) = PickContractBonusMineral(tier, s.CurrentSystem.Security);
             s.Contracts.Add(new AgentContract
             {
                 Id = $"cnt_mine_{Guid.NewGuid():N}"[..14],
-                Title = "Ore Extraction Quota",
+                Title = tier == 3 ? "Elite Strip-Mining Charter" : (tier == 2 ? "Priority Ore Extraction" : "Ore Extraction Quota"),
                 Description = $"Mine {targetM3:N0} m3 of asteroid ore in any belt.",
                 Type = ContractType.MiningQuota,
+                Tier = tier,
                 TargetAmount = targetM3,
-                RewardCr = (long)(28_000 * secMult * standMult * Math.Sqrt(targetM3 / 120.0)),
-                StandingGain = 0.25f
+                RewardCr = (long)(85_000 * baseMult * tierMult * Math.Sqrt(targetM3 / 140.0)),
+                BonusMineral = min,
+                BonusMineralQty = qty * tier,
+                SkillBoostSeconds = tier == 3 ? 90 : (tier == 2 ? 45 : 20),
+                StandingGain = 0.25f * tier
             });
         }
         if (!s.Contracts.Any(c => c.Type == ContractType.BountyHunt))
         {
-            int kills = s.CurrentSystem.Security >= 0.5 ? 3 : (s.CurrentSystem.Security >= 0.1 ? 5 : 8);
+            int tier = RollContractTier(s, 23);
+            double tierMult = tier == 3 ? 2.5 : (tier == 2 ? 1.6 : 1.0);
+            int baseKills = s.CurrentSystem.Security >= 0.5 ? 3 : (s.CurrentSystem.Security >= 0.1 ? 5 : 7);
+            int kills = baseKills + (tier - 1) * 2;
+            var (min, qty) = PickContractBonusMineral(tier, s.CurrentSystem.Security);
             s.Contracts.Add(new AgentContract
             {
                 Id = $"cnt_hunt_{Guid.NewGuid():N}"[..14],
-                Title = "Pirate Patrol Clearance",
+                Title = tier == 3 ? "Black-Ops Pirate Purge" : (tier == 2 ? "Syndicate Bounty Sweep" : "Pirate Patrol Clearance"),
                 Description = $"Destroy {kills} hostile pirate ships in belts or anomalies.",
                 Type = ContractType.BountyHunt,
+                Tier = tier,
                 TargetAmount = kills,
-                RewardCr = (long)(45_000 * kills * secMult * standMult),
-                StandingGain = 0.35f
+                RewardCr = (long)(95_000 * kills * baseMult * tierMult),
+                BonusMineral = min,
+                BonusMineralQty = (int)(qty * tier * 1.2),
+                SkillBoostSeconds = tier == 3 ? 105 : (tier == 2 ? 50 : 25),
+                StandingGain = 0.35f * tier
             });
         }
         if (!s.Contracts.Any(c => c.Type == ContractType.RelicRecovery))
         {
+            int tier = RollContractTier(s, 37);
+            double tierMult = tier == 3 ? 2.6 : (tier == 2 ? 1.65 : 1.0);
+            int caches = tier == 3 ? 4 : (tier == 2 ? 3 : 2);
+            var (min, qty) = PickContractBonusMineral(tier, s.CurrentSystem.Security);
             s.Contracts.Add(new AgentContract
             {
                 Id = $"cnt_relic_{Guid.NewGuid():N}"[..14],
-                Title = "Deep Space Relic Sweep",
-                Description = "Scan a system [S], warp to an Ancient Relic Vault, and crack 2 caches.",
+                Title = tier == 3 ? "Precursor Vault Expedition" : (tier == 2 ? "Priority Relic Recovery" : "Deep Space Relic Sweep"),
+                Description = $"Scan a system [S], warp to an Ancient Relic Vault, and crack {caches} caches.",
                 Type = ContractType.RelicRecovery,
-                TargetAmount = 2,
-                RewardCr = (long)(95_000 * secMult * standMult),
-                StandingGain = 0.40f
+                Tier = tier,
+                TargetAmount = caches,
+                RewardCr = (long)(220_000 * baseMult * tierMult),
+                BonusMineral = MineralType.Astralite,
+                BonusMineralQty = 35 * tier,
+                SkillBoostSeconds = tier == 3 ? 120 : (tier == 2 ? 60 : 30),
+                StandingGain = 0.40f * tier
+            });
+        }
+        if (!s.Contracts.Any(c => c.Type == ContractType.RefiningOrder))
+        {
+            int tier = RollContractTier(s, 51);
+            double tierMult = tier == 3 ? 2.3 : (tier == 2 ? 1.5 : 1.0);
+            int targetUnits = Math.Clamp((int)(350 * tier * Math.Max(1.0, s.OreHoldCapacityM3() / 500.0)), 350, 30_000);
+            var (min, qty) = PickContractBonusMineral(tier, s.CurrentSystem.Security);
+            s.Contracts.Add(new AgentContract
+            {
+                Id = $"cnt_ref_{Guid.NewGuid():N}"[..14],
+                Title = tier == 3 ? "Foundry Bulk Reprocessing" : (tier == 2 ? "Priority Refining Contract" : "Industrial Refining Order"),
+                Description = $"Refine {targetUnits:N0} units of raw ore at any Starport Refinery.",
+                Type = ContractType.RefiningOrder,
+                Tier = tier,
+                TargetAmount = targetUnits,
+                RewardCr = (long)(90_000 * baseMult * tierMult),
+                BonusMineral = min,
+                BonusMineralQty = qty * tier,
+                SkillBoostSeconds = tier == 3 ? 75 : (tier == 2 ? 40 : 20),
+                StandingGain = 0.25f * tier
+            });
+        }
+        if (!s.Contracts.Any(c => c.Type == ContractType.MarketDelivery))
+        {
+            int tier = RollContractTier(s, 67);
+            double tierMult = tier == 3 ? 2.4 : (tier == 2 ? 1.55 : 1.0);
+            int targetKCr = Math.Clamp((int)(75 * tier * shipScale), 75, 25_000);
+            var (min, qty) = PickContractBonusMineral(tier, s.CurrentSystem.Security);
+            s.Contracts.Add(new AgentContract
+            {
+                Id = $"cnt_mkt_{Guid.NewGuid():N}"[..14],
+                Title = tier == 3 ? "Syndicate Trade Manifesto" : (tier == 2 ? "Regional Market Delivery" : "Commodity Trade Run"),
+                Description = $"Sell {targetKCr:N0}k Cr of ore, minerals, or loot at Starport markets.",
+                Type = ContractType.MarketDelivery,
+                Tier = tier,
+                TargetAmount = targetKCr,
+                RewardCr = (long)(110_000 * baseMult * tierMult),
+                BonusMineral = min,
+                BonusMineralQty = qty * tier,
+                SkillBoostSeconds = tier == 3 ? 80 : (tier == 2 ? 45 : 20),
+                StandingGain = 0.30f * tier
+            });
+        }
+        if (!s.Contracts.Any(c => c.Type == ContractType.SystemSurvey))
+        {
+            int tier = RollContractTier(s, 83);
+            double tierMult = tier == 3 ? 2.2 : (tier == 2 ? 1.5 : 1.0);
+            int scans = tier == 3 ? 5 : (tier == 2 ? 3 : 2);
+            s.Contracts.Add(new AgentContract
+            {
+                Id = $"cnt_scn_{Guid.NewGuid():N}"[..14],
+                Title = tier == 3 ? "Deep-Space Cartography Sweep" : (tier == 2 ? "Sector Recon Survey" : "Frontier System Survey"),
+                Description = $"Trigger {scans} deep-space system scans [S] while undocked.",
+                Type = ContractType.SystemSurvey,
+                Tier = tier,
+                TargetAmount = scans,
+                RewardCr = (long)(75_000 * baseMult * tierMult),
+                BonusMineral = MineralType.Nebulite,
+                BonusMineralQty = 60 * tier,
+                SkillBoostSeconds = tier == 3 ? 60 : (tier == 2 ? 35 : 15),
+                StandingGain = 0.20f * tier
             });
         }
     }
@@ -5007,8 +5120,8 @@ public sealed class GameEngine
             c.CurrentAmount = Math.Min(c.TargetAmount, c.CurrentAmount + amount);
             if (c.Completed)
             {
-                AppendLog($"Contract complete: {c.Title}! Claim {FormatCr(c.RewardCr)} at any Starport.", 0xFF22C55E);
-                ShowToast($"Contract complete: {c.Title}!");
+                AppendLog($"Contract complete: {c.Title}! Open CONTRACTS in the sidebar to claim {FormatCr(c.RewardCr)}.", 0xFF22C55E);
+                ShowToast($"Contract complete: {c.Title} — Ready to claim!");
             }
         }
     }
@@ -5020,9 +5133,41 @@ public sealed class GameEngine
             var c = State.Contracts.FirstOrDefault(x => x.Id == contractId);
             if (c == null || c.Accepted) return;
             c.Accepted = true;
-            AppendLog($"Accepted Agent Contract: {c.Title} ({FormatCr(c.RewardCr)} reward).", 0xFF38BDF8);
+            AppendLog($"Accepted Tier {c.Tier} Contract: {c.Title} ({FormatCr(c.RewardCr)} + bonuses).", 0xFF38BDF8);
             ShowToast($"Contract accepted: {c.Title}");
             _dirty = true;
+        }
+    }
+
+    public void AbandonContract(string contractId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            var c = s.Contracts.FirstOrDefault(x => x.Id == contractId && x.Accepted && !x.Completed);
+            if (c == null) return;
+            s.Contracts.Remove(c);
+            s.ContractStreak = 0;
+            AppendLog($"Abandoned contract: {c.Title} (contract streak reset).", 0xFFEF4444);
+            ShowToast($"Contract abandoned: {c.Title}");
+            EnsureContractsPopulated(s);
+            _dirty = true;
+        }
+    }
+
+    public void RefreshContractBoard()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            int removed = s.Contracts.RemoveAll(c => !c.Accepted);
+            EnsureContractsPopulated(s);
+            if (removed > 0)
+            {
+                AppendLog($"Refreshed {removed} open agent contracts on the board.", 0xFF38BDF8);
+                ShowToast("Contract board refreshed!");
+                _dirty = true;
+            }
         }
     }
 
@@ -5033,14 +5178,31 @@ public sealed class GameEngine
             var s = State;
             var c = s.Contracts.FirstOrDefault(x => x.Id == contractId && x.Accepted && x.Completed);
             if (c == null) return;
-            long reward = (long)(c.RewardCr * s.IncomeMultiplier);
+            double streakMult = s.ContractStreakMultiplier;
+            long reward = (long)(c.RewardCr * s.IncomeMultiplier * streakMult);
             s.Credits += reward;
             s.Wealth.SessionEarnedCr += reward;
             s.AgentStanding += c.StandingGain;
             s.CompletedContractsCount++;
+            s.ContractStreak++;
+
+            string bonusNote = "";
+            if (c.BonusMineral.HasValue && c.BonusMineralQty > 0)
+            {
+                s.HangarMinerals[c.BonusMineral.Value] = s.HangarMinerals.GetValueOrDefault(c.BonusMineral.Value, 0) + c.BonusMineralQty;
+                bonusNote += $" +{c.BonusMineralQty:N0} {ResourceCatalog.Mineral(c.BonusMineral.Value).DisplayName}";
+            }
+            if (c.SkillBoostSeconds > 0 && s.ActiveTrainings.Count > 0)
+            {
+                long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                foreach (var tr in s.ActiveTrainings)
+                    tr.EndsAtMs = Math.Max(nowMs, tr.EndsAtMs - c.SkillBoostSeconds * 1000L);
+                bonusNote += $" -{c.SkillBoostSeconds}s skill time";
+            }
+
             s.Contracts.Remove(c);
-            AppendLog($"Contract paid: +{FormatCr(reward)} (+{c.StandingGain:0.00} Agent Standing).", 0xFF22C55E);
-            ShowToast($"Contract reward: +{FormatCr(reward)}!");
+            AppendLog($"Contract paid: +{FormatCr(reward)} (Streak x{streakMult:0.0}){bonusNote} (+{c.StandingGain:0.00} Standing).", 0xFF22C55E);
+            ShowToast($"Contract claimed: +{FormatCr(reward)}!{bonusNote}");
             EnsureContractsPopulated(s);
             _dirty = true;
         }

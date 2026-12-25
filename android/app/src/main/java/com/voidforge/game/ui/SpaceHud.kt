@@ -326,10 +326,20 @@ fun SpaceHud(
 
                 // === LEFT-SIDE 2-COLUMN TAB RAIL (bounded strictly between top status and bottom chat/log) ===
                 val isDockedRail = state.flightMode == FlightMode.DOCKED
+                val readyContracts = state.contracts.count { it.accepted && it.completed }
+                val contractsRailItem: @Composable () -> Unit = {
+                    NeoComItem(
+                        icon = Icons.Rounded.Assignment,
+                        label = if (readyContracts > 0) "CNT $readyContracts" else "CONTRACTS",
+                        accent = if (readyContracts > 0) XColors.Green else XColors.Purple,
+                        showDot = readyContracts > 0
+                    ) { engine.setOverlay(ActiveOverlay.CONTRACTS) }
+                }
                 val railItems: List<@Composable () -> Unit> = if (isDockedRail) {
                     listOf(
                         { NeoComItem(Icons.Rounded.Store, "PORT", XColors.Orange) { engine.setOverlay(ActiveOverlay.STATION) } },
                         { NeoComItem(Icons.Rounded.RocketLaunch, "UNDOCK", XColors.Green) { engine.undock() } },
+                        contractsRailItem,
                         {
                             NeoComItem(
                                 icon = Icons.Rounded.School,
@@ -350,6 +360,7 @@ fun SpaceHud(
                         { NeoComItem(Icons.Rounded.Store, "DOCK", XColors.Orange) { engine.dockAtCurrentStation() } },
                         { NeoComItem(Icons.Rounded.Radar, "SCAN", XColors.Cyan) { engine.triggerSystemScan() } },
                         { NeoComItem(Icons.Rounded.Inventory2, "CARGO", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.CARGO) } },
+                        contractsRailItem,
                         { NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) { engine.setOverlay(ActiveOverlay.STAR_MAP) } },
                         { NeoComItem(Icons.Rounded.Landscape, "MINE", XColors.Cyan) { engine.setOverlay(ActiveOverlay.MINING_GUIDE) } },
                         {

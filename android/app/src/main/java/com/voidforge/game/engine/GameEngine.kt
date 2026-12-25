@@ -2651,8 +2651,10 @@ class GameEngine(private val saveManager: SaveStorage) {
     fun triggerSystemScan() {
         updateAction { s ->
             if (s.flightMode == FlightMode.DOCKED || s.flightMode == FlightMode.WARPING || s.flightMode == FlightMode.JUMPING || s.scanWaveProgress >= 0f) return@updateAction s
-            s.copy(
-                scanWaveProgress = 0.01f
+            advanceContracts(
+                s.copy(scanWaveProgress = 0.01f),
+                ContractType.SYSTEM_SURVEY,
+                1
             )
         }
     }
@@ -3341,10 +3343,15 @@ class GameEngine(private val saveManager: SaveStorage) {
                     }
                 }
             }
-            s.copy(
-                hangarOres = emptyMap(),
-                hangarMinerals = nextMinerals,
-                logs = appendLog(s.logs, "Refined all ore at ${(eff * 100).toInt()}% Starport efficiency!", 0xFF22C55E)
+            val totalUnits = s.hangarOres.values.sum()
+            advanceContracts(
+                s.copy(
+                    hangarOres = emptyMap(),
+                    hangarMinerals = nextMinerals,
+                    logs = appendLog(s.logs, "Refined all ore at ${(eff * 100).toInt()}% Starport efficiency!", 0xFF22C55E)
+                ),
+                ContractType.REFINING_ORDER,
+                totalUnits
             )
         }
     }
@@ -3547,20 +3554,24 @@ class GameEngine(private val saveManager: SaveStorage) {
             val lootCr = s.hangarLoot.entries.filter { it.value > 0 }.sumOf { (l, q) -> calculateSellPayout(l.basePrice, q, mult) }
             val total = oreCr + minCr + moonCr + lootCr
             if (total <= 0L) return@updateAndPersist s
-            s.copy(
-                credits = s.credits + total,
-                hangarOres = emptyMap(),
-                hangarMinerals = emptyMap(),
-                hangarMoonOres = emptyMap(),
-                hangarLoot = emptyMap(),
-                wealth = s.wealth.copy(
-                    lifetimeMiningCr = s.wealth.lifetimeMiningCr + oreCr + minCr,
-                    lifetimeMoonCr = s.wealth.lifetimeMoonCr + moonCr,
-                    lifetimeStashCr = s.wealth.lifetimeStashCr + lootCr,
-                    sessionEarnedCr = s.wealth.sessionEarnedCr + total
+            advanceContracts(
+                s.copy(
+                    credits = s.credits + total,
+                    hangarOres = emptyMap(),
+                    hangarMinerals = emptyMap(),
+                    hangarMoonOres = emptyMap(),
+                    hangarLoot = emptyMap(),
+                    wealth = s.wealth.copy(
+                        lifetimeMiningCr = s.wealth.lifetimeMiningCr + oreCr + minCr,
+                        lifetimeMoonCr = s.wealth.lifetimeMoonCr + moonCr,
+                        lifetimeStashCr = s.wealth.lifetimeStashCr + lootCr,
+                        sessionEarnedCr = s.wealth.sessionEarnedCr + total
+                    ),
+                    statusToast = "Sold all Hangar items for ${formatCr(total)}!",
+                    logs = appendLog(s.logs, "Sold Hangar stock for +${formatCr(total)} (${(mult * 100).toInt()}% regional rate)!", 0xFF22C55E)
                 ),
-                statusToast = "Sold all Hangar items for ${formatCr(total)}!",
-                logs = appendLog(s.logs, "Sold Hangar stock for +${formatCr(total)} (${(mult * 100).toInt()}% regional rate)!", 0xFF22C55E)
+                ContractType.MARKET_DELIVERY,
+                maxOf(1, (total / 1_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
             )
         }
     }
@@ -4478,6 +4489,254 @@ class GameEngine(private val saveManager: SaveStorage) {
         }
     }
 
+    // === AGENT CONTRACTS ===
+
+    private fun rollContractTier(s: GameState, salt: Int): Int {
+        var maxTier = when {
+            s.agentStanding >= 4.0f || s.completedContractsCount >= 8 -> 3
+            s.agentStanding >= 1.2f || s.completedContractsCount >= 3 -> 2
+            else -> 1
+        }
+        if (s.currentSystem.security <= 0.15) maxTier = maxOf(maxTier, 2)
+        val roll = kotlin.math.abs((s.completedContractsCount * 31 + s.contracts.size * 17 + salt + (System.currentTimeMillis() / 1000L).toInt())) % 100
+        return when {
+            maxTier >= 3 && roll < 35 -> 3
+            maxTier >= 2 && roll < 70 -> 2
+            else -> 1
+        }
+    }
+
+    private fun pickContractBonusMineral(tier: Int, sec: Double): Pair<MineralType, Int> {
+        if (tier >= 3 || sec <= 0.1) return MineralType.XENONITE to (if (tier >= 3) 45 else 25)
+        if (tier == 2 || sec <= 0.45) return MineralType.AETHERIUM to (if (tier == 2) 80 else 45)
+        return MineralType.CRYOLITE to 140
+    }
+
+    fun ensureContractsPopulated(s: GameState): GameState {
+        if (s.contracts.size >= 6) return s
+        val list = s.contracts.toMutableList()
+        val secMult = maxOf(1.0, 2.3 - s.currentSystem.security) * s.currentSystem.marketPriceMultiplier
+        val standMult = 1.0 + minOf(3.0, s.agentStanding * 0.20)
+        val shipScale = kotlin.math.sqrt(maxOf(1.0, s.activeShip.price / 150_000.0)).coerceIn(1.0, 12.0)
+        val baseMult = secMult * standMult * shipScale
+
+        if (list.none { it.type == ContractType.MINING_QUOTA }) {
+            val tier = rollContractTier(s, 11)
+            val tierMult = if (tier == 3) 2.4 else if (tier == 2) 1.55 else 1.0
+            val targetM3 = (140 * tier * maxOf(1.0, s.oreHoldCapacityM3() / 380.0)).toInt().coerceIn(140, 40_000)
+            val (min, qty) = pickContractBonusMineral(tier, s.currentSystem.security)
+            list += AgentContract(
+                id = "cnt_mine_${System.nanoTime().toString(16).takeLast(6)}",
+                title = if (tier == 3) "Elite Strip-Mining Charter" else if (tier == 2) "Priority Ore Extraction" else "Ore Extraction Quota",
+                description = "Mine %,d m3 of asteroid ore in any belt.".format(targetM3),
+                type = ContractType.MINING_QUOTA,
+                tier = tier,
+                targetAmount = targetM3,
+                rewardCr = (85_000 * baseMult * tierMult * kotlin.math.sqrt(targetM3 / 140.0)).toLong(),
+                bonusMineral = min,
+                bonusMineralQty = qty * tier,
+                skillBoostSeconds = if (tier == 3) 90 else if (tier == 2) 45 else 20,
+                standingGain = 0.25f * tier
+            )
+        }
+        if (list.none { it.type == ContractType.BOUNTY_HUNT }) {
+            val tier = rollContractTier(s, 23)
+            val tierMult = if (tier == 3) 2.5 else if (tier == 2) 1.6 else 1.0
+            val baseKills = if (s.currentSystem.security >= 0.5) 3 else if (s.currentSystem.security >= 0.1) 5 else 7
+            val kills = baseKills + (tier - 1) * 2
+            val (min, qty) = pickContractBonusMineral(tier, s.currentSystem.security)
+            list += AgentContract(
+                id = "cnt_hunt_${System.nanoTime().toString(16).takeLast(6)}",
+                title = if (tier == 3) "Black-Ops Pirate Purge" else if (tier == 2) "Syndicate Bounty Sweep" else "Pirate Patrol Clearance",
+                description = "Destroy $kills hostile pirate ships in belts or anomalies.",
+                type = ContractType.BOUNTY_HUNT,
+                tier = tier,
+                targetAmount = kills,
+                rewardCr = (95_000 * kills * baseMult * tierMult).toLong(),
+                bonusMineral = min,
+                bonusMineralQty = (qty * tier * 1.2).toInt(),
+                skillBoostSeconds = if (tier == 3) 105 else if (tier == 2) 50 else 25,
+                standingGain = 0.35f * tier
+            )
+        }
+        if (list.none { it.type == ContractType.RELIC_RECOVERY }) {
+            val tier = rollContractTier(s, 37)
+            val tierMult = if (tier == 3) 2.6 else if (tier == 2) 1.65 else 1.0
+            val caches = if (tier == 3) 4 else if (tier == 2) 3 else 2
+            list += AgentContract(
+                id = "cnt_relic_${System.nanoTime().toString(16).takeLast(6)}",
+                title = if (tier == 3) "Precursor Vault Expedition" else if (tier == 2) "Priority Relic Recovery" else "Deep Space Relic Sweep",
+                description = "Scan a system, warp to an Ancient Relic Vault, and crack $caches caches.",
+                type = ContractType.RELIC_RECOVERY,
+                tier = tier,
+                targetAmount = caches,
+                rewardCr = (220_000 * baseMult * tierMult).toLong(),
+                bonusMineral = MineralType.ASTRALITE,
+                bonusMineralQty = 35 * tier,
+                skillBoostSeconds = if (tier == 3) 120 else if (tier == 2) 60 else 30,
+                standingGain = 0.40f * tier
+            )
+        }
+        if (list.none { it.type == ContractType.REFINING_ORDER }) {
+            val tier = rollContractTier(s, 51)
+            val tierMult = if (tier == 3) 2.3 else if (tier == 2) 1.5 else 1.0
+            val targetUnits = (350 * tier * maxOf(1.0, s.oreHoldCapacityM3() / 500.0)).toInt().coerceIn(350, 30_000)
+            val (min, qty) = pickContractBonusMineral(tier, s.currentSystem.security)
+            list += AgentContract(
+                id = "cnt_ref_${System.nanoTime().toString(16).takeLast(6)}",
+                title = if (tier == 3) "Foundry Bulk Reprocessing" else if (tier == 2) "Priority Refining Contract" else "Industrial Refining Order",
+                description = "Refine %,d units of raw ore at any Starport Refinery.".format(targetUnits),
+                type = ContractType.REFINING_ORDER,
+                tier = tier,
+                targetAmount = targetUnits,
+                rewardCr = (90_000 * baseMult * tierMult).toLong(),
+                bonusMineral = min,
+                bonusMineralQty = qty * tier,
+                skillBoostSeconds = if (tier == 3) 75 else if (tier == 2) 40 else 20,
+                standingGain = 0.25f * tier
+            )
+        }
+        if (list.none { it.type == ContractType.MARKET_DELIVERY }) {
+            val tier = rollContractTier(s, 67)
+            val tierMult = if (tier == 3) 2.4 else if (tier == 2) 1.55 else 1.0
+            val targetKCr = (75 * tier * shipScale).toInt().coerceIn(75, 25_000)
+            val (min, qty) = pickContractBonusMineral(tier, s.currentSystem.security)
+            list += AgentContract(
+                id = "cnt_mkt_${System.nanoTime().toString(16).takeLast(6)}",
+                title = if (tier == 3) "Syndicate Trade Manifesto" else if (tier == 2) "Regional Market Delivery" else "Commodity Trade Run",
+                description = "Sell %,dk Cr of ore, minerals, or loot at Starport markets.".format(targetKCr),
+                type = ContractType.MARKET_DELIVERY,
+                tier = tier,
+                targetAmount = targetKCr,
+                rewardCr = (110_000 * baseMult * tierMult).toLong(),
+                bonusMineral = min,
+                bonusMineralQty = qty * tier,
+                skillBoostSeconds = if (tier == 3) 80 else if (tier == 2) 45 else 20,
+                standingGain = 0.30f * tier
+            )
+        }
+        if (list.none { it.type == ContractType.SYSTEM_SURVEY }) {
+            val tier = rollContractTier(s, 83)
+            val tierMult = if (tier == 3) 2.2 else if (tier == 2) 1.5 else 1.0
+            val scans = if (tier == 3) 5 else if (tier == 2) 3 else 2
+            list += AgentContract(
+                id = "cnt_scn_${System.nanoTime().toString(16).takeLast(6)}",
+                title = if (tier == 3) "Deep-Space Cartography Sweep" else if (tier == 2) "Sector Recon Survey" else "Frontier System Survey",
+                description = "Trigger $scans deep-space system scans while undocked.",
+                type = ContractType.SYSTEM_SURVEY,
+                tier = tier,
+                targetAmount = scans,
+                rewardCr = (75_000 * baseMult * tierMult).toLong(),
+                bonusMineral = MineralType.NEBULITE,
+                bonusMineralQty = 60 * tier,
+                skillBoostSeconds = if (tier == 3) 60 else if (tier == 2) 35 else 15,
+                standingGain = 0.20f * tier
+            )
+        }
+        return s.copy(contracts = list)
+    }
+
+    private fun advanceContracts(s: GameState, type: ContractType, amount: Int): GameState {
+        if (amount <= 0 || s.contracts.isEmpty()) return s
+        var anyCompleted: AgentContract? = null
+        val updated = s.contracts.map { c ->
+            if (!c.accepted || c.type != type || c.completed) c
+            else {
+                val nextAmt = minOf(c.targetAmount, c.currentAmount + amount)
+                val nextC = c.copy(currentAmount = nextAmt)
+                if (nextC.completed) anyCompleted = nextC
+                nextC
+            }
+        }
+        val completed = anyCompleted
+        return if (completed != null) {
+            s.copy(
+                contracts = updated,
+                statusToast = "Contract complete: ${completed.title} — Claim in CONTRACTS!",
+                logs = appendLog(s.logs, "Contract complete: ${completed.title}! Open CONTRACTS in the sidebar to claim.", 0xFF22C55E)
+            )
+        } else {
+            s.copy(contracts = updated)
+        }
+    }
+
+    fun acceptContract(contractId: String) {
+        updateAndPersist { raw ->
+            val s = ensureContractsPopulated(raw)
+            val c = s.contracts.firstOrNull { it.id == contractId && !it.accepted } ?: return@updateAndPersist s
+            val updated = s.contracts.map { if (it.id == contractId) it.copy(accepted = true) else it }
+            s.copy(
+                contracts = updated,
+                statusToast = "Contract accepted: ${c.title}",
+                logs = appendLog(s.logs, "Accepted Tier ${c.tier} Contract: ${c.title} (${formatCr(c.rewardCr)} + bonuses).", 0xFF38BDF8)
+            )
+        }
+    }
+
+    fun abandonContract(contractId: String) {
+        updateAndPersist { s ->
+            val c = s.contracts.firstOrNull { it.id == contractId && it.accepted && !it.completed } ?: return@updateAndPersist s
+            ensureContractsPopulated(
+                s.copy(
+                    contracts = s.contracts.filterNot { it.id == contractId },
+                    contractStreak = 0,
+                    statusToast = "Contract abandoned: ${c.title}",
+                    logs = appendLog(s.logs, "Abandoned contract: ${c.title} (contract streak reset).", 0xFFEF4444)
+                )
+            )
+        }
+    }
+
+    fun refreshContractBoard() {
+        updateAndPersist { s ->
+            val kept = s.contracts.filter { it.accepted }
+            ensureContractsPopulated(
+                s.copy(
+                    contracts = kept,
+                    statusToast = "Contract board refreshed!",
+                    logs = appendLog(s.logs, "Refreshed open agent contracts on the board.", 0xFF38BDF8)
+                )
+            )
+        }
+    }
+
+    fun claimContractReward(contractId: String) {
+        updateAndPersist { s ->
+            val c = s.contracts.firstOrNull { it.id == contractId && it.accepted && it.completed } ?: return@updateAndPersist s
+            val streakMult = s.contractStreakMultiplier
+            val reward = (c.rewardCr * s.incomeMultiplier * streakMult).toLong()
+            val nextMinerals = s.hangarMinerals.toMutableMap()
+            var bonusNote = ""
+            if (c.bonusMineral != null && c.bonusMineralQty > 0) {
+                nextMinerals[c.bonusMineral] = (nextMinerals[c.bonusMineral] ?: 0) + c.bonusMineralQty
+                bonusNote += " +${c.bonusMineralQty} ${c.bonusMineral.displayName}"
+            }
+            val nextTrainings = if (c.skillBoostSeconds > 0 && s.activeTrainings.isNotEmpty()) {
+                bonusNote += " -${c.skillBoostSeconds}s skill time"
+                s.activeTrainings.map { it.copy(endsAtMs = maxOf(System.currentTimeMillis(), it.endsAtMs - c.skillBoostSeconds * 1000L)) }
+            } else s.activeTrainings
+
+            ensureContractsPopulated(
+                s.copy(
+                    credits = s.credits + reward,
+                    hangarMinerals = nextMinerals,
+                    activeTrainings = nextTrainings,
+                    agentStanding = s.agentStanding + c.standingGain,
+                    completedContractsCount = s.completedContractsCount + 1,
+                    contractStreak = s.contractStreak + 1,
+                    contracts = s.contracts.filterNot { it.id == contractId },
+                    wealth = s.wealth.copy(sessionEarnedCr = s.wealth.sessionEarnedCr + reward),
+                    statusToast = "Contract claimed: +${formatCr(reward)}!$bonusNote",
+                    logs = appendLog(
+                        s.logs,
+                        "Contract paid: +${formatCr(reward)} (Streak x${"%.1f".format(streakMult)})$bonusNote (+${"%.2f".format(c.standingGain)} Standing).",
+                        0xFF22C55E
+                    )
+                )
+            )
+        }
+    }
+
     // === SKILLS & SETTINGS ===
 
     fun startSkillTraining(skill: SkillType) {
@@ -4524,7 +4783,10 @@ class GameEngine(private val saveManager: SaveStorage) {
     }
 
     fun setOverlay(overlay: ActiveOverlay) {
-        updateAction { it.copy(activeOverlay = overlay) }
+        updateAction { s ->
+            val base = if (overlay == ActiveOverlay.CONTRACTS) ensureContractsPopulated(s) else s
+            base.copy(activeOverlay = overlay)
+        }
     }
 
     fun updateSettings(transform: (GameSettings) -> GameSettings) {

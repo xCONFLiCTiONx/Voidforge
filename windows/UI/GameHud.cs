@@ -168,6 +168,7 @@ public sealed class GameHud
             case ActiveOverlay.Cargo:       DrawCargoOverlay(s, width, height, scale); break;
             case ActiveOverlay.Wealth:      DrawWealthOverlay(s, width, height, scale); break;
             case ActiveOverlay.MiningGuide: DrawMiningGuideOverlay(s, width, height, scale); break;
+            case ActiveOverlay.Contracts:   DrawContractsOverlay(s, width, height, scale); break;
             case ActiveOverlay.Settings:    DrawSettingsOverlay(s, width, height, scale); break;
             case ActiveOverlay.Victory:  DrawVictoryOverlay(s, width, height, scale); break;
         }
@@ -496,14 +497,17 @@ public sealed class GameHud
         }
 
         // Show active contract tracker pill if any contract is accepted
-        var activeContract = s.Contracts.FirstOrDefault(c => c.Accepted);
+        int readyCnt = s.Contracts.Count(c => c.Accepted && c.Completed);
+        int activeCnt = s.Contracts.Count(c => c.Accepted);
+        var activeContract = s.Contracts.FirstOrDefault(c => c.Accepted && c.Completed) ?? s.Contracts.FirstOrDefault(c => c.Accepted);
         if (activeContract != null)
         {
             ImGui.Separator();
             var cCol = activeContract.Completed ? new Vector4(0.133f, 0.773f, 0.369f, 1f) : new Vector4(0.98f, 0.68f, 0.25f, 1f);
+            string extra = activeCnt > 1 ? $" (+{activeCnt - 1} more)" : "";
             string status = activeContract.Completed
-                ? $"CONTRACT READY: {activeContract.Title} (Claim at Starport)"
-                : $"CONTRACT: {activeContract.Title} ({activeContract.CurrentAmount:N0}/{activeContract.TargetAmount:N0})";
+                ? $"CONTRACT READY ({readyCnt}): {activeContract.Title} — Claim in CONTRACTS"
+                : $"CONTRACT: {activeContract.Title} ({activeContract.CurrentAmount:N0}/{activeContract.TargetAmount:N0}){extra}";
             UiTextColored(cCol, status);
         }
 
@@ -548,6 +552,28 @@ public sealed class GameHud
             if (active) ImGui.PopStyleColor(3);
         }
 
+        int readyContracts = s.Contracts.Count(c => c.Accepted && c.Completed);
+        void ContractsRailTab()
+        {
+            bool active = s.ActiveOverlay == ActiveOverlay.Contracts;
+            string lbl = readyContracts > 0 ? $"CONTRACTS ({readyContracts})" : "CONTRACTS";
+            if (active)
+            {
+                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
+            }
+            else if (readyContracts > 0)
+            {
+                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.08f, 0.34f, 0.18f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.13f, 0.52f, 0.28f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.94f, 0.99f, 0.95f, 1f));
+            }
+            if (ImGui.Button(lbl, btnSize))
+                _engine.SetOverlay(active ? ActiveOverlay.None : ActiveOverlay.Contracts);
+            if (active || readyContracts > 0) ImGui.PopStyleColor(3);
+        }
+
         if (docked)
         {
             // Docked mode: Station Services & Undock first, then empire/planning tabs
@@ -565,6 +591,7 @@ public sealed class GameHud
             ImGui.PopStyleColor(2);
 
             ImGui.Separator();
+            ContractsRailTab();
             RailTab("SKILLS", ActiveOverlay.Skills);
             RailTab("MINING", ActiveOverlay.MiningGuide);
             RailTab("MOONS", ActiveOverlay.Moons);
@@ -588,6 +615,7 @@ public sealed class GameHud
 
             RailTab("CARGO", ActiveOverlay.Cargo);
             ImGui.Separator();
+            ContractsRailTab();
             RailTab("MAP", ActiveOverlay.StarMap);
             RailTab("MINING", ActiveOverlay.MiningGuide);
             RailTab("SKILLS", ActiveOverlay.Skills);
@@ -2952,32 +2980,79 @@ public sealed class GameHud
         ImGui.EndChild();
     }
 
+    private void DrawContractsOverlay(GameState s, int width, int height, float scale)
+    {
+        BeginCenteredModal("AGENT CONTRACTS BOARD", width, height, 0.76f, 0.80f);
+        if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
+        ImGui.Separator();
+        DrawArcadeContractsTab(s, scale);
+        ImGui.End();
+    }
+
     private void DrawArcadeContractsTab(GameState s, float scale)
     {
+        double streakMult = s.ContractStreakMultiplier;
+        int streakPct = (int)Math.Round((streakMult - 1.0) * 100.0);
         UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f),
-            $"AGENT STANDING: {s.AgentStanding:0.00}   |   COMPLETED CONTRACTS: {s.CompletedContractsCount}");
+            $"RANK: {s.AgentRankTitle.ToUpperInvariant()}   |   STANDING: {s.AgentStanding:0.00}   |   COMPLETED: {s.CompletedContractsCount}");
+        ImGui.SameLine();
+        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f),
+            $"   |   STREAK: {s.ContractStreak} (+{streakPct}% Cr)");
+        ImGui.SameLine();
+        if (ImGui.SmallButton("REFRESH OPEN BOARD")) { _engine.RefreshContractBoard(); }
+        UiTextColored(new Vector4(0.65f, 0.68f, 0.74f, 1f),
+            "Accept & claim contracts anytime from the sidebar. Higher standing & streaks unlock Tier II/III payouts, bonus minerals, and skill training boosts.");
         ImGui.Separator();
         ImGui.BeginChild("##ContractsList");
         var dl = ImGui.GetWindowDrawList();
-        foreach (var c in s.Contracts.ToList())
+        var ordered = s.Contracts
+            .OrderByDescending(c => c.Accepted && c.Completed)
+            .ThenByDescending(c => c.Accepted)
+            .ThenByDescending(c => c.Tier)
+            .ToList();
+        foreach (var c in ordered)
         {
             var pMin = ImGui.GetCursorScreenPos();
             float cardW = ImGui.GetContentRegionAvail().X;
-            var accent = c.Completed ? new Vector4(0.20f, 0.90f, 0.48f, 1f) : new Vector4(0.76f, 0.52f, 1.0f, 1f);
+            var accent = c.Completed
+                ? new Vector4(0.20f, 0.90f, 0.48f, 1f)
+                : c.Tier >= 3
+                    ? new Vector4(0.98f, 0.74f, 0.22f, 1f)
+                    : c.Tier == 2
+                        ? new Vector4(0.76f, 0.52f, 1.0f, 1f)
+                        : new Vector4(0.22f, 0.74f, 0.97f, 1f);
+            string tierTag = c.Tier >= 3 ? "TIER III ELITE" : (c.Tier == 2 ? "TIER II PRIORITY" : "TIER I STANDARD");
+            long effectiveCr = (long)(c.RewardCr * s.IncomeMultiplier * streakMult);
 
             ImGui.BeginGroup();
             ImGui.Dummy(new Vector2(cardW, 5f * scale));
             ImGui.Indent(14f * scale);
-            UiTextColored(accent, $"[{c.Type}] {c.Title}   —   Reward: {GameEngine.FormatCr(c.RewardCr)} (+{c.StandingGain:0.00} Standing)");
+            UiTextColored(accent, $"[{tierTag}]  {c.Title}  ({c.Type})");
             UiTextWrapped(c.Description);
+
+            string bonusText = $"Reward: {GameEngine.FormatCr(effectiveCr)}";
+            if (c.BonusMineral.HasValue && c.BonusMineralQty > 0)
+                bonusText += $"   +   {c.BonusMineralQty:N0} {ResourceCatalog.Mineral(c.BonusMineral.Value).DisplayName}";
+            if (c.SkillBoostSeconds > 0)
+                bonusText += $"   +   -{c.SkillBoostSeconds}s Skill Time";
+            bonusText += $"   +   {c.StandingGain:0.00} Standing";
+            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), bonusText);
+
             if (c.Accepted)
             {
                 float pct = Math.Clamp(c.CurrentAmount / (float)Math.Max(1, c.TargetAmount), 0f, 1f);
-                ImGui.ProgressBar(pct, new Vector2(300f * scale, 15f * scale), $"{c.CurrentAmount:N0} / {c.TargetAmount:N0}");
+                string progLabel = c.Type == ContractType.MarketDelivery
+                    ? $"{c.CurrentAmount:N0}k / {c.TargetAmount:N0}k Cr"
+                    : $"{c.CurrentAmount:N0} / {c.TargetAmount:N0}";
+                ImGui.ProgressBar(pct, new Vector2(300f * scale, 16f * scale), progLabel);
+                ImGui.SameLine();
                 if (c.Completed)
                 {
-                    ImGui.SameLine();
                     if (OrangeSmallButton($"CLAIM REWARD##{c.Id}")) { _engine.ClaimContractReward(c.Id); }
+                }
+                else
+                {
+                    if (ImGui.SmallButton($"ABANDON##{c.Id}")) { _engine.AbandonContract(c.Id); }
                 }
             }
             else
@@ -2989,7 +3064,7 @@ public sealed class GameHud
             ImGui.EndGroup();
 
             var pMax = new Vector2(pMin.X + cardW, ImGui.GetItemRectMax().Y);
-            dl.AddRect(pMin, pMax, ImGui.ColorConvertFloat4ToU32(new Vector4(accent.X, accent.Y, accent.Z, 0.40f)), 7f * scale);
+            dl.AddRect(pMin, pMax, ImGui.ColorConvertFloat4ToU32(new Vector4(accent.X, accent.Y, accent.Z, 0.42f)), 7f * scale);
             dl.AddRectFilled(pMin, new Vector2(pMin.X + 4f * scale, pMax.Y), ImGui.ColorConvertFloat4ToU32(accent), 3f * scale);
             ImGui.Spacing();
         }

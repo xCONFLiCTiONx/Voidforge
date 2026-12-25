@@ -170,6 +170,7 @@ fun OverlayHost(state: GameState, engine: GameEngine) {
                 ActiveOverlay.WEALTH -> WealthOverlay(state, engine)
                 ActiveOverlay.CARGO -> CargoOverlay(state, engine)
                 ActiveOverlay.MINING_GUIDE -> MiningGuideOverlay(state, engine)
+                ActiveOverlay.CONTRACTS -> ContractsOverlay(state, engine)
                 ActiveOverlay.SETTINGS -> SettingsOverlay(state, engine)
                 ActiveOverlay.VICTORY -> VictoryOverlay(state, engine)
                 else -> {}
@@ -3732,6 +3733,172 @@ private fun ShipLayoutTab(state: GameState, engine: GameEngine) {
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ContractsOverlay(state: GameState, engine: GameEngine) {
+    val streakMult = state.contractStreakMultiplier
+    val streakPct = ((streakMult - 1.0) * 100.0).toInt()
+    val ordered = state.contracts.sortedWith(
+        compareByDescending<AgentContract> { it.accepted && it.completed }
+            .thenByDescending { it.accepted }
+            .thenByDescending { it.tier }
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OverlayHeader(
+            title = "AGENT CONTRACTS",
+            subtitle = "Rank: ${state.agentRankTitle}  •  Standing: ${"%.2f".format(state.agentStanding)}  •  Streak: ${state.contractStreak} (+$streakPct% Cr)",
+            onClose = { engine.setOverlay(ActiveOverlay.NONE) }
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Completed: ${state.completedContractsCount}  •  Higher standing & streaks unlock Tier II/III payouts, bonus minerals & skill boosts.",
+                color = XColors.TextMuted,
+                fontSize = 10.sp,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(
+                onClick = { engine.refreshContractBoard() },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.height(28.dp),
+                shape = RoundedCornerShape(6.dp)
+            ) {
+                Text("REFRESH BOARD", color = XColors.Cyan, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(ordered, key = { it.id }) { c ->
+                val accent = when {
+                    c.completed -> XColors.Green
+                    c.tier >= 3 -> XColors.OrangeBright
+                    c.tier == 2 -> XColors.Purple
+                    else -> XColors.Cyan
+                }
+                val tierTag = when {
+                    c.tier >= 3 -> "TIER III ELITE"
+                    c.tier == 2 -> "TIER II PRIORITY"
+                    else -> "TIER I STANDARD"
+                }
+                val effectiveCr = (c.rewardCr * state.incomeMultiplier * streakMult).toLong()
+                val bonusParts = buildList {
+                    add(engine.formatCr(effectiveCr))
+                    if (c.bonusMineral != null && c.bonusMineralQty > 0) {
+                        add("+${c.bonusMineralQty} ${c.bonusMineral.displayName}")
+                    }
+                    if (c.skillBoostSeconds > 0) {
+                        add("-${c.skillBoostSeconds}s Skill")
+                    }
+                    add("+${"%.2f".format(c.standingGain)} Standing")
+                }.joinToString("  •  ")
+
+                Surface(
+                    color = XColors.BgCard,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "[$tierTag]  ${c.title}",
+                                color = accent,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                c.type.name.replace('_', ' '),
+                                color = XColors.TextSubtle,
+                                fontSize = 9.5.sp
+                            )
+                        }
+                        Text(c.description, color = XColors.TextPrimary, fontSize = 11.sp)
+                        Text(bonusParts, color = XColors.OrangeBright, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+
+                        if (c.accepted) {
+                            val pct = (c.currentAmount.toFloat() / maxOf(1, c.targetAmount).toFloat()).coerceIn(0f, 1f)
+                            val progLabel = if (c.type == ContractType.MARKET_DELIVERY) {
+                                "${c.currentAmount}k / ${c.targetAmount}k Cr"
+                            } else {
+                                "${c.currentAmount} / ${c.targetAmount}"
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    LinearProgressIndicator(
+                                        progress = { pct },
+                                        color = accent,
+                                        trackColor = XColors.BgDark,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(7.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                    )
+                                    Text(progLabel, color = XColors.TextMuted, fontSize = 9.5.sp)
+                                }
+                                if (c.completed) {
+                                    Button(
+                                        onClick = { engine.claimContractReward(c.id) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = XColors.Green, contentColor = XColors.BgDark),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(30.dp),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text("CLAIM REWARD", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { engine.abandonContract(c.id) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(28.dp),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text("ABANDON", color = XColors.Red, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        } else {
+                            Button(
+                                onClick = { engine.acceptContract(c.id) },
+                                colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = XColors.BgDark),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.height(30.dp),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text("ACCEPT CONTRACT", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                             }
                         }
                     }

@@ -128,6 +128,7 @@ public sealed class SaveManager
         public Dictionary<string, ConqueredSystemState> ConqueredSystems { get; set; } = new();
         public List<AgentContract> Contracts { get; set; } = new();
         public int CompletedContractsCount { get; set; }
+        public int ContractStreak { get; set; }
         public float AgentStanding { get; set; }
         public List<NpcTradeOffer> DockTradeOffers { get; set; } = new();
         public string DockTradeSystemId { get; set; } = "";
@@ -302,6 +303,7 @@ public sealed class SaveManager
             ConqueredSystems = payload.ConqueredSystems ?? new(),
             Contracts = payload.Contracts ?? new(),
             CompletedContractsCount = payload.CompletedContractsCount,
+            ContractStreak = payload.ContractStreak,
             AgentStanding = payload.AgentStanding,
             DockTradeOffers = payload.DockTradeOffers ?? new(),
             DockTradeSystemId = payload.DockTradeSystemId ?? "",
@@ -379,6 +381,7 @@ public sealed class SaveManager
                 ConqueredSystems = new Dictionary<string, ConqueredSystemState>(s.ConqueredSystems),
                 Contracts = new List<AgentContract>(s.Contracts),
                 CompletedContractsCount = s.CompletedContractsCount,
+                ContractStreak = s.ContractStreak,
                 AgentStanding = s.AgentStanding,
                 DockTradeOffers = new List<NpcTradeOffer>(s.DockTradeOffers),
                 DockTradeSystemId = s.DockTradeSystemId,
@@ -878,6 +881,7 @@ public sealed class SaveManager
             DiscoveredSiteIds = a.DiscoveredSiteIds.Union(b.DiscoveredSiteIds).ToHashSet(),
             Contracts = primary.Contracts.Count > 0 ? primary.Contracts : a.Contracts,
             CompletedContractsCount = Math.Max(a.CompletedContractsCount, b.CompletedContractsCount),
+            ContractStreak = Math.Max(a.ContractStreak, b.ContractStreak),
             AgentStanding = Math.Max(a.AgentStanding, b.AgentStanding),
             DockTradeOffers = primary.DockTradeOffers.Count > 0 ? primary.DockTradeOffers : a.DockTradeOffers,
             DockTradeSystemId = !string.IsNullOrEmpty(primary.DockTradeSystemId) ? primary.DockTradeSystemId : a.DockTradeSystemId,
