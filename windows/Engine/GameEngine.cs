@@ -997,6 +997,7 @@ public sealed class GameEngine
                     Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z) <= e.BubbleRadius);
                 s.WarpScrambleStrength = s.Entities
                     .Where(e => e.Type == EntityType.PirateRat && e.ScramStrength > 0 &&
+                                !(e.IsGanker && !string.IsNullOrEmpty(e.NpcTargetEntityId)) &&
                                 Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z) <= e.AttackRangeKm + 4f)
                     .Sum(e => e.ScramStrength);
             }
@@ -1905,9 +1906,19 @@ public sealed class GameEngine
                             s.Explosions.Add(new ExplosionVfx { X = targetMiner.X, Y = targetMiner.Y, Z = targetMiner.Z, Radius = 4.5f, R = 1f, G = 0.45f, B = 0.15f, MaxAge = 1.4f });
                             s.Entities.Remove(targetMiner);
                             AppendLog($"[LOCAL] Vex \"Reaper\" Kane: Hahaha, {targetMiner.Name} popped! Easy fucking scraps!", 0xFFEF4444);
-                            _minerUnderAttackRewardPending = false;
-                            foreach (var g in allRats.Where(x => x.IsGanker && x.NpcTargetEntityId == targetMiner.Id))
-                                g.NpcTargetEntityId = "DESPAWN";
+                            var nextMiner = s.Entities.FirstOrDefault(e => e.Type == EntityType.NpcMiner);
+                            if (nextMiner != null)
+                            {
+                                foreach (var g in allRats.Where(x => x.IsGanker && x.NpcTargetEntityId == targetMiner.Id))
+                                    g.NpcTargetEntityId = nextMiner.Id;
+                                AppendLog($"[LOCAL] {nextMiner.Name}: OH SHIT! They're coming for me next! Someone help!", 0xFFFAAD3F);
+                            }
+                            else
+                            {
+                                _minerUnderAttackRewardPending = false;
+                                foreach (var g in allRats.Where(x => x.IsGanker && x.NpcTargetEntityId == targetMiner.Id))
+                                    g.NpcTargetEntityId = "DESPAWN";
+                            }
                         }
                     }
                     continue;

@@ -5241,16 +5241,22 @@ class GameEngine(private val saveManager: SaveStorage) {
             }
         }
 
-        // 2. Heavily tanked ganker regen
-        for (i in entities.indices) {
-            val e = entities[i]
-            if (e.type == EntityType.PIRATE_RAT && e.isGanker) {
-                entities[i] = e.copy(
-                    shield = min(e.maxShield, e.shield + e.maxShield * 0.012f * dt),
-                    armor = min(e.maxArmor, e.armor + e.maxArmor * 0.008f * dt)
-                )
+            // 2. Heavily tanked ganker regen & ensure ambient gankers stay on NPC miners first
+            val anyMiner = miners.firstOrNull()
+            for (i in entities.indices) {
+                val e = entities[i]
+                if (e.type == EntityType.PIRATE_RAT && e.isGanker) {
+                    var nextTarget = e.npcTargetEntityId
+                    if (!nextTarget.isNullOrEmpty() && nextTarget != "DESPAWN" && entities.none { it.id == nextTarget && it.type == EntityType.NPC_MINER }) {
+                        nextTarget = anyMiner?.id ?: "DESPAWN"
+                    }
+                    entities[i] = e.copy(
+                        npcTargetEntityId = nextTarget,
+                        shield = min(e.maxShield, e.shield + e.maxShield * 0.012f * dt),
+                        armor = min(e.maxArmor, e.armor + e.maxArmor * 0.008f * dt)
+                    )
+                }
             }
-        }
 
         // 3. Periodic ambient ganking of outer-rim NPC miners
         if (miners.isNotEmpty() && entities.none { it.type == EntityType.PIRATE_RAT && it.isGanker }) {
