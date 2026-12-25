@@ -2271,7 +2271,7 @@ public sealed class GameHud
             UiTextColored(accent, $"{ship.Name.ToUpperInvariant()}  [{ship.ClassLabel}]  {(active ? "★ ACTIVE" : owned ? "OWNED" : "")}");
             UiTextWrapped(ship.Description);
             UiTextDisabled($"Shield {ship.MaxShield:N0} | Armor {ship.MaxArmor:N0} | Hold {ship.OreHoldM3:N0} m3 | Warp {ship.WarpSpeedAu:0.1} AU/s | Slots H:{ship.HighSlots} M:{ship.MidSlots} L:{ship.LowSlots} | Drones: {ship.DroneBandwidth}");
-            if (ship.MineralBuildCost.Count > 0)
+            if (!owned && ship.MineralBuildCost.Count > 0)
             {
                 long minVal = ship.MineralBuildValue();
                 bool canBuild = ship.MineralBuildCost.All(kv => s.HangarMinerals.GetValueOrDefault(kv.Key, 0) >= kv.Value);
@@ -2294,7 +2294,7 @@ public sealed class GameHud
             else if (!owned)
             {
                 if (OrangeSmallButton($"BUY ({GameEngine.FormatCr(ship.Price)})##{ship.Id}")) { _engine.BuyShip(ship.Id); }
-                if (ship.MineralBuildCost.Count > 0)
+                if (!owned && ship.MineralBuildCost.Count > 0)
                 {
                     bool canBuild = ship.MineralBuildCost.All(kv => s.HangarMinerals.GetValueOrDefault(kv.Key, 0) >= kv.Value);
                     ImGui.SameLine();
@@ -3465,7 +3465,7 @@ public sealed class GameHud
             _syncBuffersInit = true;
         }
 
-        BeginCenteredModal("VOIDFORGE — PC GRAPHICS & CLOUD SYNC SETTINGS", width, height, 0.78f, 0.80f);
+        BeginCenteredModal("VOIDFORGE — PC GRAPHICS & CLOUD SYNC SETTINGS", width, height, 0.78f, 0.62f);
         if (ImGui.Button("CLOSE")) { _syncBuffersInit = false; _engine.SetOverlay(ActiveOverlay.None); }
         ImGui.SameLine();
 
@@ -3519,10 +3519,10 @@ public sealed class GameHud
         {
             ImGui.TableNextRow();
             ImGui.TableSetColumnIndex(0);
-            ImGui.PushItemWidth(210f * scale);
+            ImGui.PushItemWidth(-190f * scale);
 
             UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "DISPLAY & GRAPHICS (4K / OPENGL 4.6)");
-            if (OrangeSmallButton(s.Settings.Fullscreen ? "SWITCH TO WINDOWED [F11]" : "SWITCH TO TRUE FULLSCREEN [F11]"))
+            if (OrangeButton(s.Settings.Fullscreen ? "SWITCH TO WINDOWED [F11]" : "SWITCH TO TRUE FULLSCREEN [F11]"))
                 ToggleFullscreenRequested?.Invoke();
             ImGui.SameLine();
             bool adaptive = s.Settings.AdaptivePerformance;
@@ -3580,7 +3580,7 @@ public sealed class GameHud
 
             // ── RIGHT COLUMN: CLOUD SYNC, UPDATES & PROFILE ──
             ImGui.TableSetColumnIndex(1);
-            ImGui.PushItemWidth(220f * scale);
+            ImGui.PushItemWidth(-155f * scale);
 
             UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), "XSERVER CLOUD SAVE SYNC");
             UiTextDisabled("Sync credits, ships, cargo, skills & sectors with PC/Android.");
