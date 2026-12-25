@@ -132,10 +132,11 @@ fun SpaceHud(
                         )
                     }
                 }
-            // === TOP-LEFT: SCULPTED TELEMETRY POD, STATUS PILL & 2x3 NEOCOM POD ===
+            // === LEFT COLUMN: TELEMETRY POD + STATUS PILL + 2-COLUMN NEOCOM RAIL + CHAT/LOG (NEVER OVERLAPS) ===
             Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
+                    .fillMaxHeight()
                     .widthIn(max = 226.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
@@ -323,70 +324,215 @@ fun SpaceHud(
                     }
                 }
 
-            }
-
-            // === LEFT-SIDE 2-COLUMN TAB RAIL (context-aware: Docked vs Undocked) ===
-            val isDockedRail = state.flightMode == FlightMode.DOCKED
-            val railItems: List<@Composable () -> Unit> = if (isDockedRail) {
-                listOf(
-                    { NeoComItem(Icons.Rounded.Store, "PORT", XColors.Orange) { engine.setOverlay(ActiveOverlay.STATION) } },
-                    { NeoComItem(Icons.Rounded.RocketLaunch, "UNDOCK", XColors.Green) { engine.undock() } },
-                    {
-                        NeoComItem(
-                            icon = Icons.Rounded.School,
-                            label = if (state.activeTrainings.isNotEmpty()) "SKL ${state.activeTrainings.size}" else "SKILLS",
-                            accent = if (state.activeTrainings.isNotEmpty()) XColors.Green else XColors.TextPrimary,
-                            showDot = state.activeTrainings.isNotEmpty()
-                        ) { engine.setOverlay(ActiveOverlay.SKILLS) }
-                    },
-                    { NeoComItem(Icons.Rounded.Landscape, "MINE", XColors.Cyan) { engine.setOverlay(ActiveOverlay.MINING_GUIDE) } },
-                    { NeoComItem(Icons.Rounded.Brightness3, "MOONS", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.MOONS) } },
-                    { NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) { engine.setOverlay(ActiveOverlay.CONQUEST) } },
-                    { NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) { engine.setOverlay(ActiveOverlay.WEALTH) } },
-                    { NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) { engine.setOverlay(ActiveOverlay.STAR_MAP) } },
-                    { NeoComItem(Icons.Rounded.Settings, "SET", XColors.TextMuted) { engine.setOverlay(ActiveOverlay.SETTINGS) } }
-                )
-            } else {
-                listOf(
-                    { NeoComItem(Icons.Rounded.Store, "DOCK", XColors.Orange) { engine.dockAtCurrentStation() } },
-                    { NeoComItem(Icons.Rounded.Radar, "SCAN", XColors.Cyan) { engine.triggerSystemScan() } },
-                    { NeoComItem(Icons.Rounded.Inventory2, "CARGO", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.CARGO) } },
-                    { NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) { engine.setOverlay(ActiveOverlay.STAR_MAP) } },
-                    { NeoComItem(Icons.Rounded.Landscape, "MINE", XColors.Cyan) { engine.setOverlay(ActiveOverlay.MINING_GUIDE) } },
-                    {
-                        NeoComItem(
-                            icon = Icons.Rounded.School,
-                            label = if (state.activeTrainings.isNotEmpty()) "SKL ${state.activeTrainings.size}" else "SKILLS",
-                            accent = if (state.activeTrainings.isNotEmpty()) XColors.Green else XColors.TextPrimary,
-                            showDot = state.activeTrainings.isNotEmpty()
-                        ) { engine.setOverlay(ActiveOverlay.SKILLS) }
-                    },
-                    { NeoComItem(Icons.Rounded.Brightness3, "MOONS", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.MOONS) } },
-                    { NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) { engine.setOverlay(ActiveOverlay.CONQUEST) } },
-                    { NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) { engine.setOverlay(ActiveOverlay.WEALTH) } },
-                    { NeoComItem(Icons.Rounded.Settings, "SET", XColors.TextMuted) { engine.setOverlay(ActiveOverlay.SETTINGS) } }
-                )
-            }
-            TacticalGlassSurface(
-                cornerRadius = 10.dp,
-                topGlowAlpha = 0.32f,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 2.dp, top = 84.dp, bottom = 92.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .padding(4.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                    horizontalAlignment = Alignment.Start
+                // === LEFT-SIDE 2-COLUMN TAB RAIL (bounded strictly between top status and bottom chat/log) ===
+                val isDockedRail = state.flightMode == FlightMode.DOCKED
+                val railItems: List<@Composable () -> Unit> = if (isDockedRail) {
+                    listOf(
+                        { NeoComItem(Icons.Rounded.Store, "PORT", XColors.Orange) { engine.setOverlay(ActiveOverlay.STATION) } },
+                        { NeoComItem(Icons.Rounded.RocketLaunch, "UNDOCK", XColors.Green) { engine.undock() } },
+                        {
+                            NeoComItem(
+                                icon = Icons.Rounded.School,
+                                label = if (state.activeTrainings.isNotEmpty()) "SKL ${state.activeTrainings.size}" else "SKILLS",
+                                accent = if (state.activeTrainings.isNotEmpty()) XColors.Green else XColors.TextPrimary,
+                                showDot = state.activeTrainings.isNotEmpty()
+                            ) { engine.setOverlay(ActiveOverlay.SKILLS) }
+                        },
+                        { NeoComItem(Icons.Rounded.Landscape, "MINE", XColors.Cyan) { engine.setOverlay(ActiveOverlay.MINING_GUIDE) } },
+                        { NeoComItem(Icons.Rounded.Brightness3, "MOONS", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.MOONS) } },
+                        { NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) { engine.setOverlay(ActiveOverlay.CONQUEST) } },
+                        { NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) { engine.setOverlay(ActiveOverlay.WEALTH) } },
+                        { NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) { engine.setOverlay(ActiveOverlay.STAR_MAP) } },
+                        { NeoComItem(Icons.Rounded.Settings, "SET", XColors.TextMuted) { engine.setOverlay(ActiveOverlay.SETTINGS) } }
+                    )
+                } else {
+                    listOf(
+                        { NeoComItem(Icons.Rounded.Store, "DOCK", XColors.Orange) { engine.dockAtCurrentStation() } },
+                        { NeoComItem(Icons.Rounded.Radar, "SCAN", XColors.Cyan) { engine.triggerSystemScan() } },
+                        { NeoComItem(Icons.Rounded.Inventory2, "CARGO", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.CARGO) } },
+                        { NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) { engine.setOverlay(ActiveOverlay.STAR_MAP) } },
+                        { NeoComItem(Icons.Rounded.Landscape, "MINE", XColors.Cyan) { engine.setOverlay(ActiveOverlay.MINING_GUIDE) } },
+                        {
+                            NeoComItem(
+                                icon = Icons.Rounded.School,
+                                label = if (state.activeTrainings.isNotEmpty()) "SKL ${state.activeTrainings.size}" else "SKILLS",
+                                accent = if (state.activeTrainings.isNotEmpty()) XColors.Green else XColors.TextPrimary,
+                                showDot = state.activeTrainings.isNotEmpty()
+                            ) { engine.setOverlay(ActiveOverlay.SKILLS) }
+                        },
+                        { NeoComItem(Icons.Rounded.Brightness3, "MOONS", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.MOONS) } },
+                        { NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) { engine.setOverlay(ActiveOverlay.CONQUEST) } },
+                        { NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) { engine.setOverlay(ActiveOverlay.WEALTH) } },
+                        { NeoComItem(Icons.Rounded.Settings, "SET", XColors.TextMuted) { engine.setOverlay(ActiveOverlay.SETTINGS) } }
+                    )
+                }
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart
                 ) {
-                    railItems.chunked(2).forEach { pair ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    TacticalGlassSurface(
+                        cornerRadius = 10.dp,
+                        topGlowAlpha = 0.32f,
+                        modifier = Modifier.padding(start = 2.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .padding(4.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            horizontalAlignment = Alignment.Start
                         ) {
-                            pair.forEach { item -> item() }
+                            railItems.chunked(2).forEach { pair ->
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    pair.forEach { item -> item() }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // === BOTTOM-LEFT: COMPACT CHAT & EVENT LOG ===
+                TacticalGlassSurface(
+                    cornerRadius = 8.dp,
+                    topGlowAlpha = 0.25f,
+                    modifier = Modifier.widthIn(max = 222.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.5.dp)
+                    ) {
+                        val hasTrainableSkill = SkillType.entries.any { (state.skillLevels[it] ?: 1) < 5 }
+                        if (state.activeTrainings.isEmpty() && hasTrainableSkill) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.clickable { engine.setOverlay(ActiveOverlay.SKILLS) }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(4.dp)
+                                        .clip(CircleShape)
+                                        .background(XColors.OrangeBright)
+                                )
+                                Text(
+                                    text = "No skills training — tap to queue SKILLS",
+                                    color = XColors.OrangeBright,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        state.logs.take(3).forEach { entry ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(4.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(entry.colorHex))
+                                )
+                                Text(
+                                    text = entry.message,
+                                    color = Color(entry.colorHex),
+                                    fontSize = 7.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        var chatDraft by remember { mutableStateOf("") }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            androidx.compose.foundation.text.BasicTextField(
+                                value = chatDraft,
+                                onValueChange = { chatDraft = it },
+                                singleLine = true,
+                                textStyle = androidx.compose.ui.text.TextStyle(
+                                    color = XColors.TextPrimary,
+                                    fontSize = 9.sp
+                                ),
+                                cursorBrush = androidx.compose.ui.graphics.SolidColor(XColors.Orange),
+                                decorationBox = { inner ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(Color(0xCC121214))
+                                            .border(1.dp, Color(0x4452525B), RoundedCornerShape(5.dp))
+                                            .padding(horizontal = 6.dp, vertical = 3.5.dp)
+                                    ) {
+                                        if (chatDraft.isEmpty()) {
+                                            Text(
+                                                "Local chat (type help or talk)...",
+                                                color = XColors.TextMuted,
+                                                fontSize = 8.5.sp,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(Color(0xFF222227))
+                                    .clickable { engine.sendChatMessage("o7") }
+                                    .padding(horizontal = 6.dp, vertical = 3.5.dp)
+                            ) {
+                                Text(
+                                    "o7",
+                                    color = XColors.Cyan,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(Color(0xFF331417))
+                                    .clickable { engine.sendChatMessage("Help!") }
+                                    .padding(horizontal = 6.dp, vertical = 3.5.dp)
+                            ) {
+                                Text(
+                                    "Help!",
+                                    color = XColors.Red,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(XColors.Orange)
+                                    .clickable {
+                                        if (chatDraft.isNotBlank()) {
+                                            engine.sendChatMessage(chatDraft)
+                                            chatDraft = ""
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 3.5.dp)
+                            ) {
+                                Text(
+                                    "SEND",
+                                    color = Color.White,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -850,7 +996,7 @@ fun SpaceHud(
                 }
             }
 
-            // === BOTTOM BAR: LEFT LOG/CARGO + CENTER SHIP CONSOLE + RIGHT MODULE RACK (HUGGING SHIP CONSOLE) ===
+            // === BOTTOM BAR: CENTER SHIP CONSOLE + RIGHT MODULE RACK (HUGGING SHIP CONSOLE) ===
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -858,153 +1004,7 @@ fun SpaceHud(
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.BottomStart
-                ) {
-                    Column(
-                        modifier = Modifier.widthIn(max = 222.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        TacticalGlassSurface(cornerRadius = 8.dp, topGlowAlpha = 0.25f) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp),
-                                verticalArrangement = Arrangement.spacedBy(1.5.dp)
-                            ) {
-                                val hasTrainableSkill = SkillType.entries.any { (state.skillLevels[it] ?: 1) < 5 }
-                                if (state.activeTrainings.isEmpty() && hasTrainableSkill) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        modifier = Modifier.clickable { engine.setOverlay(ActiveOverlay.SKILLS) }
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(4.dp)
-                                                .clip(CircleShape)
-                                                .background(XColors.OrangeBright)
-                                        )
-                                        Text(
-                                            text = "No skills training — tap to queue SKILLS",
-                                            color = XColors.OrangeBright,
-                                            fontSize = 8.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                state.logs.take(4).forEach { entry ->
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(4.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(entry.colorHex))
-                                        )
-                                        Text(
-                                            text = entry.message,
-                                            color = Color(entry.colorHex),
-                                            fontSize = 7.5.sp,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                var chatDraft by remember { mutableStateOf("") }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    androidx.compose.foundation.text.BasicTextField(
-                                        value = chatDraft,
-                                        onValueChange = { chatDraft = it },
-                                        singleLine = true,
-                                        textStyle = androidx.compose.ui.text.TextStyle(
-                                            color = XColors.TextPrimary,
-                                            fontSize = 9.sp
-                                        ),
-                                        cursorBrush = androidx.compose.ui.graphics.SolidColor(XColors.Orange),
-                                        decorationBox = { inner ->
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(5.dp))
-                                                    .background(Color(0xCC121214))
-                                                    .border(1.dp, Color(0x4452525B), RoundedCornerShape(5.dp))
-                                                    .padding(horizontal = 6.dp, vertical = 3.5.dp)
-                                            ) {
-                                                if (chatDraft.isEmpty()) {
-                                                    Text(
-                                                        "Local chat (type help or talk)...",
-                                                        color = XColors.TextMuted,
-                                                        fontSize = 8.5.sp,
-                                                        maxLines = 1
-                                                    )
-                                                }
-                                                inner()
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(Color(0xFF222227))
-                                            .clickable { engine.sendChatMessage("o7") }
-                                            .padding(horizontal = 6.dp, vertical = 3.5.dp)
-                                    ) {
-                                        Text(
-                                            "o7",
-                                            color = XColors.Cyan,
-                                            fontSize = 8.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(Color(0xFF331417))
-                                            .clickable { engine.sendChatMessage("Help!") }
-                                            .padding(horizontal = 6.dp, vertical = 3.5.dp)
-                                    ) {
-                                        Text(
-                                            "Help!",
-                                            color = XColors.Red,
-                                            fontSize = 8.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(XColors.Orange)
-                                            .clickable {
-                                                if (chatDraft.isNotBlank()) {
-                                                    engine.sendChatMessage(chatDraft)
-                                                    chatDraft = ""
-                                                }
-                                            }
-                                            .padding(horizontal = 8.dp, vertical = 3.5.dp)
-                                    ) {
-                                        Text(
-                                            "SEND",
-                                            color = Color.White,
-                                            fontSize = 8.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                Spacer(modifier = Modifier.weight(1f))
 
                 // Center: Sculpted Radial Ship Console
                 ShipStatusWheel(

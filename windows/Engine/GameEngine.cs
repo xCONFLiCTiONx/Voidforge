@@ -1548,12 +1548,16 @@ public sealed class GameEngine
             {
                 case ModuleCategory.MiningLaser:
                 case ModuleCategory.StripMiner:
+                case ModuleCategory.IceHarvesting:
                 {
                     var rock = ResolveTarget(s, m, EntityType.Asteroid);
                     if (rock == null || rock.OreType == null) break;
                     var oreInfo = ResourceCatalog.Ore(rock.OreType.Value);
                     float sk = def.Category == ModuleCategory.StripMiner ? stripSkill : miningSkill;
-                    double m3Yield = def.PowerValue * sk * (1f + s.ActiveShip.MiningBonusPct / 100f) * mluBonus;
+                    // Cryo Harvesters can still mine regular ore, but at reduced yield (55%) compared to Ice
+                    bool isIceOre = rock.OreType.Value.ToString().StartsWith("Ice", StringComparison.OrdinalIgnoreCase);
+                    double cryoOrePenalty = (def.Category == ModuleCategory.IceHarvesting && !isIceOre) ? 0.55 : 1.0;
+                    double m3Yield = def.PowerValue * sk * (1f + s.ActiveShip.MiningBonusPct / 100f) * mluBonus * cryoOrePenalty;
                     double freeM3 = Math.Max(0.0, s.OreHoldCapacityM3() - s.OreHoldUsedM3());
                     if (freeM3 < oreInfo.VolumeM3)
                     {
@@ -3033,9 +3037,9 @@ public sealed class GameEngine
                 return;
             }
 
-            if (def.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.Turret or ModuleCategory.Missile)
+            if (def.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.IceHarvesting or ModuleCategory.Turret or ModuleCategory.Missile)
             {
-                bool isMining = def.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner;
+                bool isMining = def.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.IceHarvesting;
                 m.TargetEntityId = null;
                 var target = isMining
                     ? ResolveTarget(s, m, EntityType.Asteroid)

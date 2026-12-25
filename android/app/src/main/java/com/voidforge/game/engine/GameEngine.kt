@@ -1234,7 +1234,9 @@ class GameEngine(private val saveManager: SaveStorage) {
                                 }
                                 val shipBonus = 1f + s.activeShip.miningBonusPct / 100f
                                 val skMult = if (def.category == ModuleCategory.STRIP_MINER) stripSkillMult else miningSkillMult
-                                val yieldM3 = def.powerValue * shipBonus * skMult * passiveMiningMult
+                                // Cryo Harvesters can still mine regular ore, but at reduced yield (55%) compared to Ice
+                                val cryoOrePenalty = if (def.category == ModuleCategory.ICE_HARVESTING && !rock.oreType.isIce) 0.55f else 1f
+                                val yieldM3 = def.powerValue * shipBonus * skMult * passiveMiningMult * cryoOrePenalty
                                 val maxByHold = (freeM3 / rock.oreType.volumeM3).toInt()
                                 val minedUnits = (yieldM3 / rock.oreType.volumeM3).toInt()
                                     .coerceAtLeast(1)
@@ -2506,7 +2508,7 @@ class GameEngine(private val saveManager: SaveStorage) {
 
             if (turningOn) {
                 when (def.category) {
-                    ModuleCategory.MINING_LASER, ModuleCategory.STRIP_MINER -> {
+                    ModuleCategory.MINING_LASER, ModuleCategory.STRIP_MINER, ModuleCategory.ICE_HARVESTING -> {
                         val rock = s.entities.firstOrNull { it.id == selected && it.type == EntityType.ASTEROID }
                             ?: s.entities.firstOrNull { it.id in locked && it.type == EntityType.ASTEROID }
                             ?: s.entities.filter { it.type == EntityType.ASTEROID }.minByOrNull { hypot(it.x - s.shipX, it.z - s.shipZ) }
