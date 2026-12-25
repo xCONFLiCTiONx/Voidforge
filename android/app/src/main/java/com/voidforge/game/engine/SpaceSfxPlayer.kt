@@ -2,8 +2,10 @@ package com.voidforge.game.engine
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.SoundPool
+import android.media.ToneGenerator
 import android.os.SystemClock
 import com.voidforge.game.model.EntityType
 import com.voidforge.game.model.FlightMode
@@ -29,6 +31,9 @@ class SpaceSfxPlayer(private val context: Context) {
     private var prevFlightMode = FlightMode.DOCKED
     private var prevSiteId: String? = null
     private var prevMissileCount = 0
+    private var lastSeenChatMsg: String? = null
+    private var lastChatPingMs = 0L
+    private val chatToneGen: ToneGenerator? = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 65) }.getOrNull()
     private var lastMissileMs = 0L
     private var lastExplosionMs = 0L
     private var lastShipSpawnMs = 0L
@@ -240,6 +245,17 @@ class SpaceSfxPlayer(private val context: Context) {
             lastMissileMs = nowMs
         }
         prevMissileCount = state.missiles.size
+
+        // 6. Incoming Local Chat notification tone (ONLY for [LOCAL] chat messages)
+        val latestChat = state.logs.firstOrNull { it.message.startsWith("[LOCAL]") }?.message
+        if (latestChat != null && latestChat != lastSeenChatMsg) {
+            val hadPrev = lastSeenChatMsg != null
+            lastSeenChatMsg = latestChat
+            if (hadPrev && !latestChat.startsWith("[LOCAL] You:") && nowMs - lastChatPingMs >= 250L) {
+                runCatching { chatToneGen?.startTone(ToneGenerator.TONE_PROP_BEEP2, 140) }
+                lastChatPingMs = nowMs
+            }
+        }
     }
 
     private fun syncSeenShips(state: GameState) {

@@ -451,7 +451,7 @@ fun SpaceHud(
                                 )
                             }
                         }
-                        state.logs.take(3).forEach { entry ->
+                        state.logs.filter { it.message.startsWith("[LOCAL]") }.take(3).forEach { entry ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)

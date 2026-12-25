@@ -1770,7 +1770,7 @@ public sealed class GameHud
 
         float inputRowH = 28f * scale;
         ImGui.BeginChild("##CombatLogScroll", new Vector2(0f, -(inputRowH + 4f * scale)), ImGuiChildFlags.None);
-        foreach (var entry in s.Logs.Take(18).Reverse().ToList())
+        foreach (var entry in s.Logs.Where(e => e.Message.StartsWith("[LOCAL]", StringComparison.Ordinal)).Take(18).Reverse().ToList())
         {
             var col = HexToVec4(entry.ColorHex);
             UiTextColoredWrapped(col, entry.Message);

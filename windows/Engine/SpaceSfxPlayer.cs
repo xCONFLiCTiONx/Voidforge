@@ -39,6 +39,8 @@ public sealed class SpaceSfxPlayer : IDisposable
     private long _lastShipSpawnMs;
     private int _prevNpcWarpInCounter;
     private int _prevNpcWarpOutCounter;
+    private string? _lastSeenChatMsg;
+    private long _lastChatPingMs;
 
     public SpaceSfxPlayer()
     {
@@ -60,6 +62,7 @@ public sealed class SpaceSfxPlayer : IDisposable
                 if (File.Exists(path))
                     _clips[name] = LoadClipSamples(path);
             }
+            _clips["sfx_chat_ping"] = BuildChatPingSamples();
 
             if (_clips.Count > 0)
             {
@@ -81,6 +84,23 @@ public sealed class SpaceSfxPlayer : IDisposable
         {
             Dispose();
         }
+    }
+
+    private static float[] BuildChatPingSamples()
+    {
+        // Crisp 180ms dual-tone notification chime (880 Hz -> 1320 Hz, stereo)
+        int frames = (int)(SampleRate * 0.18f);
+        var buf = new float[frames * Channels];
+        for (int i = 0; i < frames; i++)
+        {
+            float t = i / (float)SampleRate;
+            float env = MathF.Min(1f, t / 0.008f) * MathF.Exp(-t * 16f);
+            float f = t < 0.065f ? 880f : 1320f;
+            float s = (MathF.Sin(2f * MathF.PI * f * t) * 0.65f + MathF.Sin(2f * MathF.PI * f * 2f * t) * 0.15f) * env * 0.45f;
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = s;
+        }
+        return buf;
     }
 
     private static float[] LoadClipSamples(string path)
@@ -228,6 +248,28 @@ public sealed class SpaceSfxPlayer : IDisposable
             {
                 PlayOneShotLocked("sfx_missile", _volume * 0.70f);
                 _lastMissileMs = nowMs;
+            }
+
+            // 6. Incoming Local Chat notification tone (ONLY for [LOCAL] chat messages, never spam logs)
+            string? latestChat = null;
+            for (int i = 0; i < s.Logs.Count; i++)
+            {
+                var msg = s.Logs[i].Message;
+                if (msg.StartsWith("[LOCAL]", StringComparison.Ordinal))
+                {
+                    latestChat = msg;
+                    break;
+                }
+            }
+            if (latestChat != null && latestChat != _lastSeenChatMsg)
+            {
+                bool hadPrev = _lastSeenChatMsg != null;
+                _lastSeenChatMsg = latestChat;
+                if (hadPrev && !latestChat.StartsWith("[LOCAL] You:", StringComparison.Ordinal) && nowMs - _lastChatPingMs >= 250)
+                {
+                    PlayOneShotLocked("sfx_chat_ping", MathF.Max(0.22f, _volume * 1.35f));
+                    _lastChatPingMs = nowMs;
+                }
             }
             _prevMissileCount = s.Missiles.Count;
         }

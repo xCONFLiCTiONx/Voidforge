@@ -2377,7 +2377,15 @@ public sealed class GameEngine
                         float dist = 24f + (float)_rng.NextDouble() * 10f;
                         var rat = CreatePirateRat(s.CurrentSystem, MathF.Cos(angle) * dist, ((float)_rng.NextDouble() - 0.5f) * 4f, MathF.Sin(angle) * dist, 1, false);
                         s.Entities.Add(rat);
-                        AppendLog($"Hostile signature detected: {rat.Name} warped into belt!", 0xFFEF4444);
+                        var caller = s.Entities.FirstOrDefault(e => e.Type is EntityType.NpcMiner or EntityType.NpcAlly)?.Name ?? "Local Patrol";
+                        string[] callouts =
+                        {
+                            $"CONTACT! Hostile {rat.Name} just landed on grid — weapons hot!",
+                            $"HEADS UP! {rat.Name} just dropped out of warp right on top of us!",
+                            $"RED ON GRID! {rat.Name} just landed in the belt — watch your shields!",
+                            $"INCOMING! {rat.Name} warped in on grid! Engage or align out!"
+                        };
+                        AppendLog($"[LOCAL] {caller}: {callouts[_rng.Next(callouts.Length)]}", 0xFFEF4444);
                     }
                 }
             }

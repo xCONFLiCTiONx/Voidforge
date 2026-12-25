@@ -1797,7 +1797,14 @@ class GameEngine(private val saveManager: SaveStorage) {
                             val newRat = createPirateRat("belt_wave_${now}_$k", tier, shipX + cos(ang) * dist, shipZ + sin(ang) * dist, Random(now + k))
                             entities.add(newRat)
                             spawnWormholeVfx(explosions, newRat.x, newRat.y, newRat.z, isHostile = true, scale = newRat.radius * 3.8f)
-                            logs = appendLog(logs, "Belt Pirate warped in: ${newRat.name}! Drones engaging.", 0xFFFAAD3F)
+                            val caller = entities.firstOrNull { it.type == EntityType.NPC_MINER || it.type == EntityType.NPC_ALLY }?.name ?: "Local Patrol"
+                            val callouts = listOf(
+                                "CONTACT! Hostile ${newRat.name} just landed on grid — weapons hot!",
+                                "HEADS UP! ${newRat.name} just dropped out of warp right on top of us!",
+                                "RED ON GRID! ${newRat.name} just landed in the belt — watch your shields!",
+                                "INCOMING! ${newRat.name} warped in on grid! Engage or align out!"
+                            )
+                            logs = appendLog(logs, "[LOCAL] $caller: ${callouts[Random.nextInt(callouts.size)]}", 0xFFEF4444)
                         }
                     }
                 }
