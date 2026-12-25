@@ -1281,152 +1281,325 @@ public sealed class GameHud
 
     private static Vector4 GetModuleAccentColor(ModuleCategory cat) => cat switch
     {
-        ModuleCategory.MiningLaser    => new Vector4(0.20f, 0.90f, 0.70f, 1f),
-        ModuleCategory.StripMiner     => new Vector4(0.98f, 0.56f, 0.14f, 1f),
-        ModuleCategory.Turret         => new Vector4(0.96f, 0.30f, 0.26f, 1f),
-        ModuleCategory.Missile        => new Vector4(0.98f, 0.44f, 0.18f, 1f),
-        ModuleCategory.ShieldBooster  => new Vector4(0.24f, 0.78f, 1.00f, 1f),
-        ModuleCategory.Afterburner    => new Vector4(0.98f, 0.64f, 0.20f, 1f),
-        ModuleCategory.Microwarpdrive => new Vector4(0.30f, 0.84f, 1.00f, 1f),
-        ModuleCategory.CapBattery     => new Vector4(0.98f, 0.80f, 0.24f, 1f),
-        ModuleCategory.StashAnalyzer  => new Vector4(0.76f, 0.48f, 1.00f, 1f),
+        ModuleCategory.MiningLaser     => new Vector4(0.20f, 0.90f, 0.70f, 1f),
+        ModuleCategory.StripMiner      => new Vector4(0.98f, 0.56f, 0.14f, 1f),
+        ModuleCategory.IceHarvesting   => new Vector4(0.40f, 0.88f, 1.00f, 1f),
+        ModuleCategory.Turret          => new Vector4(0.96f, 0.30f, 0.26f, 1f),
+        ModuleCategory.Missile         => new Vector4(0.98f, 0.44f, 0.18f, 1f),
+        ModuleCategory.ShieldBooster   => new Vector4(0.24f, 0.78f, 1.00f, 1f),
+        ModuleCategory.ArmorRepairer   => new Vector4(0.20f, 0.86f, 0.46f, 1f),
+        ModuleCategory.Afterburner     => new Vector4(0.98f, 0.64f, 0.20f, 1f),
+        ModuleCategory.Microwarpdrive  => new Vector4(0.30f, 0.84f, 1.00f, 1f),
+        ModuleCategory.CapBattery      => new Vector4(0.98f, 0.80f, 0.24f, 1f),
+        ModuleCategory.StashAnalyzer   => new Vector4(0.76f, 0.48f, 1.00f, 1f),
+        ModuleCategory.MiningUpgrade   => new Vector4(0.94f, 0.66f, 0.24f, 1f),
+        ModuleCategory.WeaponUpgrade   => new Vector4(0.94f, 0.36f, 0.30f, 1f),
+        ModuleCategory.WarpStabilizer  => new Vector4(0.32f, 0.82f, 0.86f, 1f),
+        ModuleCategory.BastionCore     => new Vector4(1.00f, 0.62f, 0.18f, 1f),
         ModuleCategory.SectorClaimLink => new Vector4(0.98f, 0.72f, 0.22f, 1f),
-        ModuleCategory.ArmorRepairer  => new Vector4(0.20f, 0.86f, 0.46f, 1f),
-        ModuleCategory.MiningUpgrade  => new Vector4(0.94f, 0.66f, 0.24f, 1f),
-        ModuleCategory.WeaponUpgrade  => new Vector4(0.94f, 0.36f, 0.30f, 1f),
-        ModuleCategory.WarpStabilizer => new Vector4(0.32f, 0.82f, 0.86f, 1f),
-        ModuleCategory.RiftDrive      => new Vector4(0.18f, 0.96f, 0.62f, 1f),
-        _                             => new Vector4(0.85f, 0.85f, 0.90f, 1f)
+        ModuleCategory.AutoLoot        => new Vector4(0.22f, 0.85f, 0.96f, 1f),
+        ModuleCategory.RiftDrive       => new Vector4(0.18f, 0.96f, 0.62f, 1f),
+        ModuleCategory.JumpPortalDrive => new Vector4(0.85f, 0.36f, 1.00f, 1f),
+        ModuleCategory.TargetPainter   => new Vector4(1.00f, 0.36f, 0.66f, 1f),
+        ModuleCategory.SensorDisruptor => new Vector4(1.00f, 0.42f, 0.29f, 1f),
+        ModuleCategory.EcmJammer       => new Vector4(0.72f, 0.42f, 1.00f, 1f),
+        ModuleCategory.EccmArray       => new Vector4(0.30f, 0.90f, 0.78f, 1f),
+        _                              => new Vector4(0.85f, 0.85f, 0.90f, 1f)
     };
 
     private static void DrawModuleIcon(ImDrawListPtr dl, Vector2 c, float r, ModuleCategory cat, Vector4 colVec, float scale)
     {
         uint col = ImGui.ColorConvertFloat4ToU32(colVec);
-        uint dim = ImGui.ColorConvertFloat4ToU32(new Vector4(colVec.X, colVec.Y, colVec.Z, 0.42f));
+        uint dim = ImGui.ColorConvertFloat4ToU32(new Vector4(colVec.X, colVec.Y, colVec.Z, 0.35f));
         float t = MathF.Max(1.5f, 1.6f * scale);
 
         switch (cat)
         {
             case ModuleCategory.MiningLaser:
-                // Emitter head (bottom-left) firing a focused beam into a faceted ore crystal (top-right)
-                dl.AddRectFilled(new Vector2(c.X - r * 0.9f, c.Y + r * 0.35f), new Vector2(c.X - r * 0.35f, c.Y + r * 0.85f), col, 1.5f);
-                dl.AddLine(new Vector2(c.X - r * 0.4f, c.Y + r * 0.4f), new Vector2(c.X + r * 0.35f, c.Y - r * 0.35f), col, t * 1.25f);
-                dl.AddNgonFilled(new Vector2(c.X + r * 0.50f, c.Y - r * 0.45f), r * 0.42f, col, 6);
+                // Classic pickaxe: diagonal handle + curved twin-point head
+                dl.AddLine(new Vector2(c.X - r * 0.72f, c.Y + r * 0.72f), new Vector2(c.X + r * 0.38f, c.Y - r * 0.38f), col, t * 1.45f);
+                dl.AddLine(new Vector2(c.X - r * 0.22f, c.Y - r * 0.78f), new Vector2(c.X + r * 0.42f, c.Y - r * 0.42f), col, t * 1.65f);
+                dl.AddLine(new Vector2(c.X + r * 0.42f, c.Y - r * 0.42f), new Vector2(c.X + r * 0.78f, c.Y + r * 0.22f), col, t * 1.65f);
+                dl.AddCircleFilled(new Vector2(c.X + r * 0.34f, c.Y - r * 0.34f), r * 0.16f, col, 8);
                 break;
 
             case ModuleCategory.StripMiner:
-                // Heavy dual extractor prongs + wide plasma beam + crystal core
-                dl.AddLine(new Vector2(c.X - r * 0.85f, c.Y + r * 0.75f), new Vector2(c.X - r * 0.25f, c.Y + r * 0.15f), col, t * 1.4f);
-                dl.AddLine(new Vector2(c.X - r * 0.45f, c.Y + r * 0.90f), new Vector2(c.X + r * 0.05f, c.Y + r * 0.40f), col, t * 1.4f);
-                dl.AddLine(new Vector2(c.X - r * 0.25f, c.Y + r * 0.25f), new Vector2(c.X + r * 0.42f, c.Y - r * 0.42f), dim, t * 2.6f);
-                dl.AddLine(new Vector2(c.X - r * 0.25f, c.Y + r * 0.25f), new Vector2(c.X + r * 0.42f, c.Y - r * 0.42f), col, t);
-                dl.AddNgonFilled(new Vector2(c.X + r * 0.52f, c.Y - r * 0.48f), r * 0.45f, col, 6);
+                // Heavy industrial drill / auger pointing down-right
+                dl.AddRectFilled(new Vector2(c.X - r * 0.85f, c.Y - r * 0.42f), new Vector2(c.X - r * 0.22f, c.Y + r * 0.42f), col, 2f);
+                dl.AddTriangleFilled(
+                    new Vector2(c.X - r * 0.18f, c.Y - r * 0.38f),
+                    new Vector2(c.X - r * 0.18f, c.Y + r * 0.38f),
+                    new Vector2(c.X + r * 0.90f, c.Y), dim);
+                dl.AddTriangle(
+                    new Vector2(c.X - r * 0.18f, c.Y - r * 0.38f),
+                    new Vector2(c.X - r * 0.18f, c.Y + r * 0.38f),
+                    new Vector2(c.X + r * 0.90f, c.Y), col, t * 1.15f);
+                // Auger spiral flutes
+                dl.AddLine(new Vector2(c.X + r * 0.04f, c.Y - r * 0.28f), new Vector2(c.X + r * 0.18f, c.Y + r * 0.24f), col, t * 1.1f);
+                dl.AddLine(new Vector2(c.X + r * 0.34f, c.Y - r * 0.18f), new Vector2(c.X + r * 0.46f, c.Y + r * 0.15f), col, t * 1.1f);
+                break;
+
+            case ModuleCategory.IceHarvesting:
+                // 6-pointed snowflake
+                for (int i = 0; i < 3; i++)
+                {
+                    float a = i * MathF.PI / 3f;
+                    float dx = MathF.Cos(a) * r * 0.86f;
+                    float dy = MathF.Sin(a) * r * 0.86f;
+                    dl.AddLine(new Vector2(c.X - dx, c.Y - dy), new Vector2(c.X + dx, c.Y + dy), col, t * 1.1f);
+                }
+                for (int i = 0; i < 6; i++)
+                {
+                    float a = i * MathF.PI / 3f;
+                    var tip = new Vector2(c.X + MathF.Cos(a) * r * 0.56f, c.Y + MathF.Sin(a) * r * 0.56f);
+                    float a1 = a + 0.65f, a2 = a - 0.65f;
+                    dl.AddLine(tip, new Vector2(tip.X + MathF.Cos(a1) * r * 0.28f, tip.Y + MathF.Sin(a1) * r * 0.28f), col, t * 0.95f);
+                    dl.AddLine(tip, new Vector2(tip.X + MathF.Cos(a2) * r * 0.28f, tip.Y + MathF.Sin(a2) * r * 0.28f), col, t * 0.95f);
+                }
+                dl.AddCircleFilled(c, r * 0.16f, col, 8);
                 break;
 
             case ModuleCategory.Turret:
-                // Twin-barrel turret mount angled up-right + muzzle flash
-                dl.AddCircleFilled(new Vector2(c.X - r * 0.35f, c.Y + r * 0.35f), r * 0.42f, col, 14);
-                dl.AddLine(new Vector2(c.X - r * 0.28f, c.Y + r * 0.12f), new Vector2(c.X + r * 0.65f, c.Y - r * 0.78f), col, t * 1.3f);
-                dl.AddLine(new Vector2(c.X - r * 0.05f, c.Y + r * 0.38f), new Vector2(c.X + r * 0.85f, c.Y - r * 0.52f), col, t * 1.3f);
-                dl.AddCircleFilled(new Vector2(c.X + r * 0.82f, c.Y - r * 0.76f), r * 0.18f, col, 8);
+                // Crisp weapon crosshair reticle + center dot
+                dl.AddCircle(c, r * 0.66f, col, 20, t * 1.25f);
+                dl.AddLine(new Vector2(c.X - r * 0.96f, c.Y), new Vector2(c.X - r * 0.36f, c.Y), col, t * 1.25f);
+                dl.AddLine(new Vector2(c.X + r * 0.36f, c.Y), new Vector2(c.X + r * 0.96f, c.Y), col, t * 1.25f);
+                dl.AddLine(new Vector2(c.X, c.Y - r * 0.96f), new Vector2(c.X, c.Y - r * 0.36f), col, t * 1.25f);
+                dl.AddLine(new Vector2(c.X, c.Y + r * 0.36f), new Vector2(c.X, c.Y + r * 0.96f), col, t * 1.25f);
+                dl.AddCircleFilled(c, r * 0.18f, col, 10);
                 break;
 
             case ModuleCategory.Missile:
-                // Angled warhead silhouette with swept tail fins
-                dl.AddLine(new Vector2(c.X - r * 0.65f, c.Y + r * 0.65f), new Vector2(c.X + r * 0.55f, c.Y - r * 0.55f), col, t * 2.1f);
+                // Bold angled rocket / missile with nosecone, fins, and exhaust
+                dl.AddLine(new Vector2(c.X - r * 0.48f, c.Y + r * 0.48f), new Vector2(c.X + r * 0.44f, c.Y - r * 0.44f), col, t * 2.4f);
                 dl.AddTriangleFilled(
-                    new Vector2(c.X + r * 0.85f, c.Y - r * 0.85f),
-                    new Vector2(c.X + r * 0.25f, c.Y - r * 0.62f),
-                    new Vector2(c.X + r * 0.62f, c.Y - r * 0.25f), col);
-                dl.AddLine(new Vector2(c.X - r * 0.55f, c.Y + r * 0.55f), new Vector2(c.X - r * 0.88f, c.Y + r * 0.22f), col, t * 1.2f);
-                dl.AddLine(new Vector2(c.X - r * 0.55f, c.Y + r * 0.55f), new Vector2(c.X - r * 0.22f, c.Y + r * 0.88f), col, t * 1.2f);
+                    new Vector2(c.X + r * 0.86f, c.Y - r * 0.86f),
+                    new Vector2(c.X + r * 0.18f, c.Y - r * 0.56f),
+                    new Vector2(c.X + r * 0.56f, c.Y - r * 0.18f), col);
+                // Swept tail fins
+                dl.AddTriangleFilled(
+                    new Vector2(c.X - r * 0.25f, c.Y + r * 0.25f),
+                    new Vector2(c.X - r * 0.82f, c.Y + r * 0.12f),
+                    new Vector2(c.X - r * 0.52f, c.Y + r * 0.52f), col);
+                dl.AddTriangleFilled(
+                    new Vector2(c.X - r * 0.25f, c.Y + r * 0.25f),
+                    new Vector2(c.X - r * 0.12f, c.Y + r * 0.82f),
+                    new Vector2(c.X - r * 0.52f, c.Y + r * 0.52f), col);
+                // Exhaust spark
+                dl.AddLine(new Vector2(c.X - r * 0.62f, c.Y + r * 0.62f), new Vector2(c.X - r * 0.88f, c.Y + r * 0.88f), dim, t * 1.6f);
                 break;
 
             case ModuleCategory.ShieldBooster:
-                // Hexagonal energy shield ring + upward boost chevron
-                dl.AddNgon(c, r * 0.92f, col, 6, t * 1.2f);
-                dl.AddNgonFilled(c, r * 0.62f, dim, 6);
-                dl.AddLine(new Vector2(c.X - r * 0.35f, c.Y + r * 0.12f), new Vector2(c.X, c.Y - r * 0.28f), col, t * 1.3f);
-                dl.AddLine(new Vector2(c.X, c.Y - r * 0.28f), new Vector2(c.X + r * 0.35f, c.Y + r * 0.12f), col, t * 1.3f);
-                break;
-
-            case ModuleCategory.Afterburner:
-                // Thruster nozzle + bright exhaust cone
-                dl.AddRectFilled(new Vector2(c.X - r * 0.82f, c.Y - r * 0.36f), new Vector2(c.X - r * 0.22f, c.Y + r * 0.36f), col, 2f);
-                dl.AddTriangleFilled(
-                    new Vector2(c.X - r * 0.20f, c.Y - r * 0.32f),
-                    new Vector2(c.X - r * 0.20f, c.Y + r * 0.32f),
-                    new Vector2(c.X + r * 0.92f, c.Y), col);
-                break;
-
-            case ModuleCategory.Microwarpdrive:
-                // Twin overdrive warp rings + high-energy thrust arrow
-                dl.AddEllipse(new Vector2(c.X - r * 0.28f, c.Y), new Vector2(r * 0.28f, r * 0.76f), col, 0f, 16, t * 1.2f);
-                dl.AddEllipse(new Vector2(c.X + r * 0.15f, c.Y), new Vector2(r * 0.24f, r * 0.62f), col, 0f, 16, t * 1.2f);
-                dl.AddLine(new Vector2(c.X - r * 0.78f, c.Y), new Vector2(c.X + r * 0.88f, c.Y), col, t * 1.5f);
-                dl.AddTriangleFilled(
-                    new Vector2(c.X + r * 0.96f, c.Y),
-                    new Vector2(c.X + r * 0.52f, c.Y - r * 0.28f),
-                    new Vector2(c.X + r * 0.52f, c.Y + r * 0.28f), col);
-                break;
-
-            case ModuleCategory.CapBattery:
-                // High-voltage capacitor bolt
-                dl.AddLine(new Vector2(c.X + r * 0.18f, c.Y - r * 0.90f), new Vector2(c.X - r * 0.42f, c.Y + r * 0.05f), col, t * 1.5f);
-                dl.AddLine(new Vector2(c.X - r * 0.42f, c.Y + r * 0.05f), new Vector2(c.X + r * 0.38f, c.Y - r * 0.05f), col, t * 1.5f);
-                dl.AddLine(new Vector2(c.X + r * 0.38f, c.Y - r * 0.05f), new Vector2(c.X - r * 0.18f, c.Y + r * 0.90f), col, t * 1.5f);
-                break;
-
-            case ModuleCategory.StashAnalyzer:
-                // Decryption radar rings + core diamond
-                dl.AddCircle(c, r * 0.88f, dim, 18, t);
-                dl.AddCircle(c, r * 0.52f, col, 16, t);
+                // Classic heraldic shield silhouette + bold '+' boost symbol
                 dl.AddQuadFilled(
-                    new Vector2(c.X, c.Y - r * 0.28f), new Vector2(c.X + r * 0.28f, c.Y),
-                    new Vector2(c.X, c.Y + r * 0.28f), new Vector2(c.X - r * 0.28f, c.Y), col);
-                break;
-
-            case ModuleCategory.SectorClaimLink:
-                // Sovereignty broadcast spire + signal arcs
-                dl.AddLine(new Vector2(c.X, c.Y + r * 0.85f), new Vector2(c.X, c.Y - r * 0.45f), col, t * 1.4f);
-                dl.AddCircleFilled(new Vector2(c.X, c.Y - r * 0.52f), r * 0.22f, col, 10);
-                dl.AddCircle(new Vector2(c.X, c.Y - r * 0.52f), r * 0.56f, col, 16, t);
-                dl.AddLine(new Vector2(c.X - r * 0.45f, c.Y + r * 0.85f), new Vector2(c.X + r * 0.45f, c.Y + r * 0.85f), col, t * 1.3f);
+                    new Vector2(c.X - r * 0.72f, c.Y - r * 0.72f),
+                    new Vector2(c.X + r * 0.72f, c.Y - r * 0.72f),
+                    new Vector2(c.X + r * 0.66f, c.Y + r * 0.15f),
+                    new Vector2(c.X - r * 0.66f, c.Y + r * 0.15f), dim);
+                dl.AddTriangleFilled(
+                    new Vector2(c.X - r * 0.66f, c.Y + r * 0.15f),
+                    new Vector2(c.X + r * 0.66f, c.Y + r * 0.15f),
+                    new Vector2(c.X, c.Y + r * 0.88f), dim);
+                dl.AddLine(new Vector2(c.X - r * 0.72f, c.Y - r * 0.72f), new Vector2(c.X + r * 0.72f, c.Y - r * 0.72f), col, t * 1.25f);
+                dl.AddLine(new Vector2(c.X + r * 0.72f, c.Y - r * 0.72f), new Vector2(c.X + r * 0.66f, c.Y + r * 0.15f), col, t * 1.25f);
+                dl.AddLine(new Vector2(c.X + r * 0.66f, c.Y + r * 0.15f), new Vector2(c.X, c.Y + r * 0.88f), col, t * 1.25f);
+                dl.AddLine(new Vector2(c.X, c.Y + r * 0.88f), new Vector2(c.X - r * 0.66f, c.Y + r * 0.15f), col, t * 1.25f);
+                dl.AddLine(new Vector2(c.X - r * 0.66f, c.Y + r * 0.15f), new Vector2(c.X - r * 0.72f, c.Y - r * 0.72f), col, t * 1.25f);
+                // '+' inside shield
+                dl.AddLine(new Vector2(c.X, c.Y - r * 0.38f), new Vector2(c.X, c.Y + r * 0.34f), col, t * 1.5f);
+                dl.AddLine(new Vector2(c.X - r * 0.36f, c.Y - r * 0.02f), new Vector2(c.X + r * 0.36f, c.Y - r * 0.02f), col, t * 1.5f);
                 break;
 
             case ModuleCategory.ArmorRepairer:
-                // Heavy armor shield crest + crisp repair cross
-                dl.AddRect(new Vector2(c.X - r * 0.78f, c.Y - r * 0.78f), new Vector2(c.X + r * 0.78f, c.Y + r * 0.78f), dim, 3f, ImDrawFlags.None, t * 1.2f);
-                dl.AddLine(new Vector2(c.X, c.Y - r * 0.52f), new Vector2(c.X, c.Y + r * 0.52f), col, t * 1.8f);
-                dl.AddLine(new Vector2(c.X - r * 0.52f, c.Y), new Vector2(c.X + r * 0.52f, c.Y), col, t * 1.8f);
+                // Diagonal repair wrench (spanner)
+                dl.AddLine(new Vector2(c.X - r * 0.62f, c.Y + r * 0.62f), new Vector2(c.X + r * 0.32f, c.Y - r * 0.32f), col, t * 1.9f);
+                // Open C-jaw at top-right
+                dl.AddCircle(new Vector2(c.X + r * 0.44f, c.Y - r * 0.44f), r * 0.34f, col, 14, t * 1.4f);
+                dl.AddCircleFilled(new Vector2(c.X + r * 0.62f, c.Y - r * 0.62f), r * 0.18f, 0xFF0D0D11, 10);
+                // Ring handle end at bottom-left
+                dl.AddCircleFilled(new Vector2(c.X - r * 0.64f, c.Y + r * 0.64f), r * 0.20f, col, 10);
+                break;
+
+            case ModuleCategory.Afterburner:
+                // Classic flame / thruster plume
+                dl.AddTriangleFilled(
+                    new Vector2(c.X, c.Y - r * 0.92f),
+                    new Vector2(c.X - r * 0.62f, c.Y + r * 0.28f),
+                    new Vector2(c.X + r * 0.62f, c.Y + r * 0.28f), col);
+                dl.AddCircleFilled(new Vector2(c.X, c.Y + r * 0.28f), r * 0.56f, col, 16);
+                // Inner bright/cutout flame core
+                dl.AddTriangleFilled(
+                    new Vector2(c.X, c.Y - r * 0.25f),
+                    new Vector2(c.X - r * 0.28f, c.Y + r * 0.42f),
+                    new Vector2(c.X + r * 0.28f, c.Y + r * 0.42f), 0xFF0D0D11);
+                break;
+
+            case ModuleCategory.Microwarpdrive:
+                // High-speed double forward chevrons (>>) + speed lines
+                dl.AddLine(new Vector2(c.X - r * 0.78f, c.Y - r * 0.56f), new Vector2(c.X - r * 0.12f, c.Y), col, t * 1.6f);
+                dl.AddLine(new Vector2(c.X - r * 0.12f, c.Y), new Vector2(c.X - r * 0.78f, c.Y + r * 0.56f), col, t * 1.6f);
+                dl.AddLine(new Vector2(c.X + r * 0.08f, c.Y - r * 0.56f), new Vector2(c.X + r * 0.76f, c.Y), col, t * 1.6f);
+                dl.AddLine(new Vector2(c.X + r * 0.76f, c.Y), new Vector2(c.X + r * 0.08f, c.Y + r * 0.56f), col, t * 1.6f);
+                dl.AddLine(new Vector2(c.X - r * 0.90f, c.Y), new Vector2(c.X - r * 0.36f, c.Y), dim, t * 1.1f);
+                break;
+
+            case ModuleCategory.CapBattery:
+                // Battery silhouette with top terminal + lightning bolt
+                dl.AddRectFilled(new Vector2(c.X - r * 0.26f, c.Y - r * 0.92f), new Vector2(c.X + r * 0.26f, c.Y - r * 0.70f), col, 1f);
+                dl.AddRectFilled(new Vector2(c.X - r * 0.58f, c.Y - r * 0.70f), new Vector2(c.X + r * 0.58f, c.Y + r * 0.85f), dim, 2.5f);
+                dl.AddRect(new Vector2(c.X - r * 0.58f, c.Y - r * 0.70f), new Vector2(c.X + r * 0.58f, c.Y + r * 0.85f), col, 2.5f, ImDrawFlags.None, t * 1.25f);
+                // Lightning bolt inside battery
+                dl.AddLine(new Vector2(c.X + r * 0.12f, c.Y - r * 0.44f), new Vector2(c.X - r * 0.22f, c.Y + r * 0.06f), col, t * 1.4f);
+                dl.AddLine(new Vector2(c.X - r * 0.22f, c.Y + r * 0.06f), new Vector2(c.X + r * 0.22f, c.Y + r * 0.06f), col, t * 1.4f);
+                dl.AddLine(new Vector2(c.X + r * 0.22f, c.Y + r * 0.06f), new Vector2(c.X - r * 0.12f, c.Y + r * 0.56f), col, t * 1.4f);
+                break;
+
+            case ModuleCategory.StashAnalyzer:
+                // Magnifying glass (scan / analyze)
+                dl.AddCircleFilled(new Vector2(c.X - r * 0.16f, c.Y - r * 0.16f), r * 0.52f, dim, 18);
+                dl.AddCircle(new Vector2(c.X - r * 0.16f, c.Y - r * 0.16f), r * 0.52f, col, 18, t * 1.45f);
+                dl.AddLine(new Vector2(c.X + r * 0.22f, c.Y + r * 0.22f), new Vector2(c.X + r * 0.82f, c.Y + r * 0.82f), col, t * 2.0f);
+                dl.AddCircleFilled(new Vector2(c.X - r * 0.30f, c.Y - r * 0.30f), r * 0.12f, col, 8);
                 break;
 
             case ModuleCategory.MiningUpgrade:
-                // Ore crystal + upward yield chevron
-                dl.AddNgonFilled(new Vector2(c.X - r * 0.18f, c.Y + r * 0.20f), r * 0.46f, col, 6);
-                dl.AddLine(new Vector2(c.X + r * 0.15f, c.Y - r * 0.25f), new Vector2(c.X + r * 0.52f, c.Y - r * 0.68f), col, t * 1.3f);
-                dl.AddLine(new Vector2(c.X + r * 0.52f, c.Y - r * 0.68f), new Vector2(c.X + r * 0.85f, c.Y - r * 0.25f), col, t * 1.3f);
+                // Hexagonal ore crystal + bold upward yield arrow
+                dl.AddNgonFilled(new Vector2(c.X - r * 0.28f, c.Y + r * 0.24f), r * 0.46f, dim, 6);
+                dl.AddNgon(new Vector2(c.X - r * 0.28f, c.Y + r * 0.24f), r * 0.46f, col, 6, t * 1.25f);
+                dl.AddLine(new Vector2(c.X + r * 0.44f, c.Y + r * 0.48f), new Vector2(c.X + r * 0.44f, c.Y - r * 0.62f), col, t * 1.45f);
+                dl.AddLine(new Vector2(c.X + r * 0.12f, c.Y - r * 0.28f), new Vector2(c.X + r * 0.44f, c.Y - r * 0.66f), col, t * 1.45f);
+                dl.AddLine(new Vector2(c.X + r * 0.76f, c.Y - r * 0.28f), new Vector2(c.X + r * 0.44f, c.Y - r * 0.66f), col, t * 1.45f);
                 break;
 
             case ModuleCategory.WeaponUpgrade:
-                // Target reticle crosshair
-                dl.AddCircle(c, r * 0.64f, col, 16, t * 1.1f);
-                dl.AddLine(new Vector2(c.X - r * 0.92f, c.Y), new Vector2(c.X + r * 0.92f, c.Y), col, t);
-                dl.AddLine(new Vector2(c.X, c.Y - r * 0.92f), new Vector2(c.X, c.Y + r * 0.92f), col, t);
+                // Bullet / warhead + bold upward damage arrow
+                dl.AddRectFilled(new Vector2(c.X - r * 0.62f, c.Y - r * 0.10f), new Vector2(c.X - r * 0.14f, c.Y + r * 0.70f), col, 1.5f);
+                dl.AddTriangleFilled(
+                    new Vector2(c.X - r * 0.38f, c.Y - r * 0.64f),
+                    new Vector2(c.X - r * 0.62f, c.Y - r * 0.08f),
+                    new Vector2(c.X - r * 0.14f, c.Y - r * 0.08f), col);
+                dl.AddLine(new Vector2(c.X + r * 0.44f, c.Y + r * 0.56f), new Vector2(c.X + r * 0.44f, c.Y - r * 0.56f), col, t * 1.45f);
+                dl.AddLine(new Vector2(c.X + r * 0.14f, c.Y - r * 0.22f), new Vector2(c.X + r * 0.44f, c.Y - r * 0.60f), col, t * 1.45f);
+                dl.AddLine(new Vector2(c.X + r * 0.74f, c.Y - r * 0.22f), new Vector2(c.X + r * 0.44f, c.Y - r * 0.60f), col, t * 1.45f);
                 break;
 
             case ModuleCategory.WarpStabilizer:
-                // Stabilized double-chevron warp lock
-                dl.AddLine(new Vector2(c.X - r * 0.62f, c.Y + r * 0.10f), new Vector2(c.X, c.Y - r * 0.52f), col, t * 1.4f);
-                dl.AddLine(new Vector2(c.X, c.Y - r * 0.52f), new Vector2(c.X + r * 0.62f, c.Y + r * 0.10f), col, t * 1.4f);
-                dl.AddLine(new Vector2(c.X - r * 0.62f, c.Y + r * 0.62f), new Vector2(c.X, c.Y), col, t * 1.4f);
-                dl.AddLine(new Vector2(c.X, c.Y), new Vector2(c.X + r * 0.62f, c.Y + r * 0.62f), col, t * 1.4f);
+                // Anchor (warp stability / anti-scram)
+                dl.AddCircle(new Vector2(c.X, c.Y - r * 0.62f), r * 0.22f, col, 12, t * 1.25f);
+                dl.AddLine(new Vector2(c.X, c.Y - r * 0.40f), new Vector2(c.X, c.Y + r * 0.72f), col, t * 1.4f);
+                dl.AddLine(new Vector2(c.X - r * 0.46f, c.Y - r * 0.16f), new Vector2(c.X + r * 0.46f, c.Y - r * 0.16f), col, t * 1.3f);
+                dl.PathArcTo(new Vector2(c.X, c.Y + r * 0.12f), r * 0.66f, 0.25f, MathF.PI - 0.25f, 16);
+                dl.PathStroke(col, ImDrawFlags.None, t * 1.45f);
+                break;
+
+            case ModuleCategory.BastionCore:
+                // Fortress battlement / castle tower (siege mode)
+                dl.AddRectFilled(new Vector2(c.X - r * 0.70f, c.Y - r * 0.18f), new Vector2(c.X + r * 0.70f, c.Y + r * 0.76f), dim, 1.5f);
+                dl.AddRect(new Vector2(c.X - r * 0.70f, c.Y - r * 0.18f), new Vector2(c.X + r * 0.70f, c.Y + r * 0.76f), col, 1.5f, ImDrawFlags.None, t * 1.25f);
+                // 3 battlements on top
+                dl.AddRectFilled(new Vector2(c.X - r * 0.74f, c.Y - r * 0.68f), new Vector2(c.X - r * 0.34f, c.Y - r * 0.16f), col, 1f);
+                dl.AddRectFilled(new Vector2(c.X - r * 0.20f, c.Y - r * 0.68f), new Vector2(c.X + r * 0.20f, c.Y - r * 0.16f), col, 1f);
+                dl.AddRectFilled(new Vector2(c.X + r * 0.34f, c.Y - r * 0.68f), new Vector2(c.X + r * 0.74f, c.Y - r * 0.16f), col, 1f);
+                // Center gate arch
+                dl.AddRectFilled(new Vector2(c.X - r * 0.18f, c.Y + r * 0.22f), new Vector2(c.X + r * 0.18f, c.Y + r * 0.76f), col, 2f);
+                break;
+
+            case ModuleCategory.SectorClaimLink:
+                // Flag on a mast (sector capture / claim)
+                dl.AddLine(new Vector2(c.X - r * 0.46f, c.Y + r * 0.84f), new Vector2(c.X - r * 0.46f, c.Y - r * 0.82f), col, t * 1.45f);
+                dl.AddTriangleFilled(
+                    new Vector2(c.X - r * 0.42f, c.Y - r * 0.78f),
+                    new Vector2(c.X + r * 0.78f, c.Y - r * 0.36f),
+                    new Vector2(c.X - r * 0.42f, c.Y + r * 0.08f), col);
+                dl.AddLine(new Vector2(c.X - r * 0.74f, c.Y + r * 0.84f), new Vector2(c.X - r * 0.18f, c.Y + r * 0.84f), col, t * 1.3f);
+                break;
+
+            case ModuleCategory.AutoLoot:
+                // U-shaped horseshoe magnet (tractor auto-loot)
+                dl.PathArcTo(new Vector2(c.X, c.Y + r * 0.08f), r * 0.56f, 0f, MathF.PI, 16);
+                dl.PathStroke(col, ImDrawFlags.None, t * 1.9f);
+                dl.AddLine(new Vector2(c.X - r * 0.56f, c.Y + r * 0.08f), new Vector2(c.X - r * 0.56f, c.Y - r * 0.56f), col, t * 1.9f);
+                dl.AddLine(new Vector2(c.X + r * 0.56f, c.Y + r * 0.08f), new Vector2(c.X + r * 0.56f, c.Y - r * 0.56f), col, t * 1.9f);
+                // Pole tips
+                dl.AddRectFilled(new Vector2(c.X - r * 0.70f, c.Y - r * 0.72f), new Vector2(c.X - r * 0.42f, c.Y - r * 0.46f), col, 1f);
+                dl.AddRectFilled(new Vector2(c.X + r * 0.42f, c.Y - r * 0.72f), new Vector2(c.X + r * 0.70f, c.Y - r * 0.46f), col, 1f);
                 break;
 
             case ModuleCategory.RiftDrive:
-                dl.AddCircle(c, r * 0.92f, col, 20, t * 1.3f);
-                dl.AddCircle(c, r * 0.56f, dim, 16, t * 1.1f);
-                dl.AddCircleFilled(c, r * 0.28f, col, 12);
+                // Swirling dimensional vortex (3 spiral arms + glowing core)
+                for (int i = 0; i < 3; i++)
+                {
+                    float a0 = i * (MathF.PI * 2f / 3f);
+                    dl.PathArcTo(c, r * 0.74f, a0, a0 + 1.35f, 12);
+                    dl.PathStroke(col, ImDrawFlags.None, t * 1.35f);
+                    dl.PathArcTo(c, r * 0.44f, a0 + 0.6f, a0 + 1.85f, 10);
+                    dl.PathStroke(dim, ImDrawFlags.None, t * 1.2f);
+                }
+                dl.AddCircleFilled(c, r * 0.24f, col, 12);
+                break;
+
+            case ModuleCategory.JumpPortalDrive:
+                // Black hole / singularity with tilted accretion disk
+                dl.AddEllipse(c, new Vector2(r * 0.96f, r * 0.34f), col, -0.35f, 20, t * 1.35f);
+                dl.AddCircleFilled(c, r * 0.42f, 0xFF0A0A0E, 16);
+                dl.AddCircle(c, r * 0.42f, col, 16, t * 1.35f);
+                break;
+
+            case ModuleCategory.TargetPainter:
+                // Bullseye target + 4 corner lock-on brackets
+                dl.AddCircle(c, r * 0.52f, col, 16, t * 1.2f);
+                dl.AddCircleFilled(c, r * 0.20f, col, 10);
+                float b = r * 0.84f, k = r * 0.42f;
+                dl.AddLine(new Vector2(c.X - b, c.Y - k), new Vector2(c.X - b, c.Y - b), col, t * 1.25f);
+                dl.AddLine(new Vector2(c.X - b, c.Y - b), new Vector2(c.X - k, c.Y - b), col, t * 1.25f);
+                dl.AddLine(new Vector2(c.X + k, c.Y - b), new Vector2(c.X + b, c.Y - b), col, t * 1.25f);
+                dl.AddLine(new Vector2(c.X + b, c.Y - b), new Vector2(c.X + b, c.Y - k), col, t * 1.25f);
+                dl.AddLine(new Vector2(c.X - b, c.Y + k), new Vector2(c.X - b, c.Y + b), col, t * 1.25f);
+                dl.AddLine(new Vector2(c.X - b, c.Y + b), new Vector2(c.X - k, c.Y + b), col, t * 1.25f);
+                dl.AddLine(new Vector2(c.X + k, c.Y + b), new Vector2(c.X + b, c.Y + b), col, t * 1.25f);
+                dl.AddLine(new Vector2(c.X + b, c.Y + b), new Vector2(c.X + b, c.Y + k), col, t * 1.25f);
+                break;
+
+            case ModuleCategory.SensorDisruptor:
+                // Eye with diagonal slash (blind / disrupt sensors)
+                dl.AddEllipse(c, new Vector2(r * 0.84f, r * 0.46f), col, 0f, 18, t * 1.25f);
+                dl.AddCircleFilled(c, r * 0.24f, col, 12);
+                dl.AddLine(new Vector2(c.X - r * 0.76f, c.Y + r * 0.72f), new Vector2(c.X + r * 0.76f, c.Y - r * 0.72f), col, t * 1.6f);
+                break;
+
+            case ModuleCategory.EcmJammer:
+                // Signal waves with diagonal slash (ECM jammer)
+                dl.AddCircleFilled(c, r * 0.18f, col, 10);
+                dl.PathArcTo(c, r * 0.50f, -0.85f, 0.85f, 10);
+                dl.PathStroke(col, ImDrawFlags.None, t * 1.2f);
+                dl.PathArcTo(c, r * 0.82f, -0.85f, 0.85f, 12);
+                dl.PathStroke(col, ImDrawFlags.None, t * 1.2f);
+                dl.PathArcTo(c, r * 0.50f, MathF.PI - 0.85f, MathF.PI + 0.85f, 10);
+                dl.PathStroke(col, ImDrawFlags.None, t * 1.2f);
+                dl.PathArcTo(c, r * 0.82f, MathF.PI - 0.85f, MathF.PI + 0.85f, 12);
+                dl.PathStroke(col, ImDrawFlags.None, t * 1.2f);
+                dl.AddLine(new Vector2(c.X - r * 0.74f, c.Y + r * 0.74f), new Vector2(c.X + r * 0.74f, c.Y - r * 0.74f), col, t * 1.6f);
+                break;
+
+            case ModuleCategory.EccmArray:
+                // Shield with checkmark (EWAR countermeasure protection)
+                dl.AddQuadFilled(
+                    new Vector2(c.X - r * 0.70f, c.Y - r * 0.70f),
+                    new Vector2(c.X + r * 0.70f, c.Y - r * 0.70f),
+                    new Vector2(c.X + r * 0.64f, c.Y + r * 0.14f),
+                    new Vector2(c.X - r * 0.64f, c.Y + r * 0.14f), dim);
+                dl.AddTriangleFilled(
+                    new Vector2(c.X - r * 0.64f, c.Y + r * 0.14f),
+                    new Vector2(c.X + r * 0.64f, c.Y + r * 0.14f),
+                    new Vector2(c.X, c.Y + r * 0.86f), dim);
+                dl.AddLine(new Vector2(c.X - r * 0.70f, c.Y - r * 0.70f), new Vector2(c.X + r * 0.70f, c.Y - r * 0.70f), col, t * 1.2f);
+                dl.AddLine(new Vector2(c.X + r * 0.70f, c.Y - r * 0.70f), new Vector2(c.X + r * 0.64f, c.Y + r * 0.14f), col, t * 1.2f);
+                dl.AddLine(new Vector2(c.X + r * 0.64f, c.Y + r * 0.14f), new Vector2(c.X, c.Y + r * 0.86f), col, t * 1.2f);
+                dl.AddLine(new Vector2(c.X, c.Y + r * 0.86f), new Vector2(c.X - r * 0.64f, c.Y + r * 0.14f), col, t * 1.2f);
+                dl.AddLine(new Vector2(c.X - r * 0.64f, c.Y + r * 0.14f), new Vector2(c.X - r * 0.70f, c.Y - r * 0.70f), col, t * 1.2f);
+                // Checkmark inside shield
+                dl.AddLine(new Vector2(c.X - r * 0.34f, c.Y + r * 0.02f), new Vector2(c.X - r * 0.06f, c.Y + r * 0.32f), col, t * 1.5f);
+                dl.AddLine(new Vector2(c.X - r * 0.06f, c.Y + r * 0.32f), new Vector2(c.X + r * 0.40f, c.Y - r * 0.28f), col, t * 1.5f);
                 break;
 
             default:

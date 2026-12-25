@@ -1013,20 +1013,7 @@ fun SpaceHud(
                     }
                     items(activeModules, key = { it.slotIndex }) { mod ->
                         val def = GameCatalog.moduleById[mod.moduleId] ?: return@items
-                        val (accent, icon) = when (def.category) {
-                            ModuleCategory.MINING_LASER, ModuleCategory.STRIP_MINER -> XColors.Orange to Icons.Rounded.Bolt
-                            ModuleCategory.TURRET -> XColors.Red to Icons.Rounded.GpsFixed
-                            ModuleCategory.MISSILE -> XColors.Red to Icons.Rounded.RocketLaunch
-                            ModuleCategory.SHIELD_BOOSTER -> XColors.Cyan to Icons.Rounded.Security
-                            ModuleCategory.ARMOR_REPAIRER -> XColors.OrangeBright to Icons.Rounded.Build
-                            ModuleCategory.AUTO_LOOT -> XColors.Cyan to Icons.Rounded.Archive
-                            ModuleCategory.AFTERBURNER, ModuleCategory.MICROWARPDRIVE -> XColors.Cyan to Icons.Rounded.Speed
-                            ModuleCategory.CAP_BATTERY -> XColors.Green to Icons.Rounded.BatteryChargingFull
-                            ModuleCategory.STASH_ANALYZER -> XColors.Purple to Icons.Rounded.Memory
-                            ModuleCategory.SECTOR_CLAIM_LINK -> XColors.Orange to Icons.Rounded.Flag
-                            ModuleCategory.RIFT_DRIVE -> XColors.Purple to Icons.Rounded.Cyclone
-                            else -> XColors.Purple to Icons.Rounded.Adjust
-                        }
+                        val accent = moduleAccentColor(def.category)
                         val isDragging = draggingSlotIndex == mod.slotIndex
                         val dragMod = Modifier
                             .zIndex(if (isDragging) 10f else 0f)
@@ -1075,7 +1062,7 @@ fun SpaceHud(
                                 )
                             }
                         ModuleButton(
-                            icon = icon,
+                            category = def.category,
                             label = def.shortName,
                             active = mod.active,
                             progress = mod.cycleProgress,
@@ -1655,7 +1642,8 @@ private fun ShipStatusWheel(
 
 @Composable
 private fun ModuleButton(
-    icon: ImageVector,
+    icon: ImageVector? = null,
+    category: ModuleCategory? = null,
     label: String,
     active: Boolean,
     progress: Float,
@@ -1720,12 +1708,21 @@ private fun ModuleButton(
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (active) accent else XColors.TextMuted,
-                modifier = Modifier.size(14.5.dp)
-            )
+            val iconTint = if (active) accent else XColors.TextMuted
+            if (category != null) {
+                ModuleVectorIcon(
+                    category = category,
+                    tint = iconTint,
+                    modifier = Modifier.size(16.dp)
+                )
+            } else if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = iconTint,
+                    modifier = Modifier.size(14.5.dp)
+                )
+            }
             Text(
                 text = label,
                 color = if (active) XColors.TextPrimary else XColors.TextSubtle,
