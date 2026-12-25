@@ -183,6 +183,14 @@ public sealed class SpaceEntity
     public float TrafficGoalX { get; set; }
     public float TrafficGoalY { get; set; }
     public float TrafficGoalZ { get; set; }
+    public bool IsTitanFreighter { get; set; }
+    public bool IsTethered { get; set; }
+    public float WarpVisualProgress { get; set; }
+    public float RiftPhase { get; set; }
+    public float WarpStartX { get; set; }
+    public float WarpStartY { get; set; }
+    public float WarpStartZ { get; set; }
+    public float WarpDuration { get; set; } = 2.2f;
     public float AiLastHpRatio { get; set; } = 1f;
     public float LastVx { get; set; }
     public float LastVz { get; set; }
@@ -606,6 +614,8 @@ public sealed class GameState
     public List<FloatingTextVfx> FloatingTexts { get; set; } = new();
     public List<MissileVfx> Missiles { get; set; } = new();
     public float CameraShakeIntensity { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public int NpcWarpInSfxCounter { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public int NpcWarpOutSfxCounter { get; set; }
 
     // Inventory
     public Dictionary<OreType, int> OreHold { get; set; } = new();

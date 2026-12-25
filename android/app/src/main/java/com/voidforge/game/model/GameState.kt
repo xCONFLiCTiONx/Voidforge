@@ -124,6 +124,14 @@ data class SpaceEntity(
     val trafficGoalX: Float = 0f,
     val trafficGoalY: Float = 0f,
     val trafficGoalZ: Float = 0f,
+    val isTitanFreighter: Boolean = false,
+    val isTethered: Boolean = false,
+    val warpVisualProgress: Float = 0f,
+    val riftPhase: Float = 0f,
+    val warpStartX: Float = 0f,
+    val warpStartY: Float = 0f,
+    val warpStartZ: Float = 0f,
+    val warpDuration: Float = 2.2f,
     val aiLastHpRatio: Float = 1f,
     val lastVx: Float = 0f,
     val lastVz: Float = 0f,
@@ -505,6 +513,8 @@ data class GameState(
     val floatingTexts: List<FloatingTextVfx> = emptyList(),
     val missiles: List<MissileVfx> = emptyList(),
     val cameraShakeIntensity: Float = 0f,
+    val npcWarpInSfxCounter: Int = 0,
+    val npcWarpOutSfxCounter: Int = 0,
 
     // Inventory (Ore Hold on ship + Station Hangar)
     val oreHold: Map<OreType, Int> = emptyMap(),

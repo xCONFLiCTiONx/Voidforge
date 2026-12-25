@@ -906,21 +906,23 @@ class SpaceGLRenderer(
                         )
                     }
                     EntityType.NPC_MINER -> {
-                        val mMesh = shipMeshes[e.shipShapeId] ?: pirateFrigateMesh
-                        val mScale = e.radius * 0.65f
-                        drawPbrMesh(
-                            mesh = mMesh,
-                            x = e.x, y = e.y, z = e.z,
-                            scaleX = mScale, scaleY = mScale, scaleZ = mScale,
-                            rotY = e.headingYaw,
-                            sunX = sx, sunY = sy, sunZ = sz,
-                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
-                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-                            tintR = 0.34f, tintG = 0.36f, tintB = 0.40f,
-                            accentR = 0.95f, accentG = 0.72f, accentB = 0.22f,
-                            matType = 0,
-                            timeSec = timeSec
-                        )
+                        if (e.aiState != 3) {
+                            val mMesh = shipMeshes[e.shipShapeId] ?: pirateFrigateMesh
+                            val mScale = e.radius * 0.65f
+                            drawPbrMesh(
+                                mesh = mMesh,
+                                x = e.x, y = e.y, z = e.z,
+                                scaleX = mScale, scaleY = mScale, scaleZ = mScale,
+                                rotY = e.headingYaw,
+                                sunX = sx, sunY = sy, sunZ = sz,
+                                nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                                tintR = 0.34f, tintG = 0.36f, tintB = 0.40f,
+                                accentR = 0.95f, accentG = 0.72f, accentB = 0.22f,
+                                matType = 0,
+                                timeSec = timeSec
+                            )
+                        }
                     }
                     EntityType.NPC_ALLY -> {
                         val aMesh = shipMeshes[5] ?: pirateCruiserMesh
@@ -940,7 +942,7 @@ class SpaceGLRenderer(
                         )
                     }
                     EntityType.NPC_TRAFFIC -> {
-                        if (e.aiState != 3) {
+                        if (e.aiState != 3 && !(e.isTitanFreighter && e.riftPhase >= 3.4f)) {
                             val tMesh = shipMeshes[e.shipShapeId] ?: shipMeshes[0]!!
                             val tScale = e.radius * 0.65f
                             val isFreighter = e.shipShapeId == 7
@@ -952,12 +954,12 @@ class SpaceGLRenderer(
                                 sunX = sx, sunY = sy, sunZ = sz,
                                 nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
                                 eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-                                tintR = if (isFreighter) 0.30f else 0.36f,
-                                tintG = if (isFreighter) 0.34f else 0.38f,
-                                tintB = if (isFreighter) 0.40f else 0.44f,
-                                accentR = if (isFreighter) 0.24f else 0.95f,
-                                accentG = if (isFreighter) 0.82f else 0.68f,
-                                accentB = if (isFreighter) 1.0f else 0.24f,
+                                tintR = if (e.isTitanFreighter) 0.34f else if (isFreighter) 0.30f else 0.36f,
+                                tintG = if (e.isTitanFreighter) 0.36f else if (isFreighter) 0.34f else 0.38f,
+                                tintB = if (e.isTitanFreighter) 0.42f else if (isFreighter) 0.40f else 0.44f,
+                                accentR = if (e.isTitanFreighter) 0.42f else if (isFreighter) 0.24f else 0.95f,
+                                accentG = if (e.isTitanFreighter) 0.88f else if (isFreighter) 0.82f else 0.68f,
+                                accentB = if (e.isTitanFreighter || isFreighter) 1.0f else 0.24f,
                                 matType = 0,
                                 timeSec = timeSec
                             )
@@ -1154,6 +1156,151 @@ class SpaceGLRenderer(
                             alpha = 0.36f, mode = 5, timeSec = timeSec,
                             eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
                         )
+                    }
+                    EntityType.NPC_TRAFFIC, EntityType.NPC_MINER -> {
+                        if (e.aiState != 3) {
+                            // Tether beam for tethered NPCs
+                            if (e.type == EntityType.NPC_TRAFFIC && e.isTethered && !(e.isTitanFreighter && e.riftPhase >= 3.4f)) {
+                                val cit = state.entities.firstOrNull { it.type == EntityType.STATION }
+                                if (cit != null) {
+                                    drawBillboardBeam(
+                                        cit.x, cit.y, cit.z,
+                                        e.x, e.y, e.z,
+                                        0.18f, 0.95f, 0.52f,
+                                        halfWidth = if (e.isTitanFreighter) 0.26f else 0.14f,
+                                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ, timeSec = timeSec
+                                    )
+                                }
+                            }
+                            // Warp streak for NPCs warping in/out
+                            if (e.warpVisualProgress > 0.01f) {
+                                val wp = e.warpVisualProgress
+                                val fx = sin(e.headingYaw)
+                                val fz = cos(e.headingYaw)
+                                val streakLen = 14f + wp * 34f
+                                drawBillboardBeam(
+                                    e.x - fx * streakLen, e.y, e.z - fz * streakLen,
+                                    e.x + fx * (e.radius * 1.4f), e.y, e.z + fz * (e.radius * 1.4f),
+                                    0.45f, 0.88f, 1.0f,
+                                    halfWidth = 0.16f + wp * (e.radius * 0.26f),
+                                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ, timeSec = timeSec
+                                )
+                                drawFxMesh(
+                                    mesh = sphereMesh,
+                                    x = e.x, y = e.y, z = e.z,
+                                    scaleX = e.radius * (0.6f + wp * 0.8f),
+                                    scaleY = e.radius * (0.6f + wp * 0.8f),
+                                    scaleZ = e.radius * (0.6f + wp * 0.8f),
+                                    r = 0.68f, g = 0.94f, b = 1.0f,
+                                    alpha = wp * 0.52f, mode = 2, timeSec = timeSec,
+                                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                                )
+                            }
+                            // Titan Freighter Space-Time Fabric Rift Jump VFX
+                            if (e.isTitanFreighter && e.riftPhase > 0f) {
+                                val fx = sin(e.headingYaw); val fz = cos(e.headingYaw)
+                                val rx = cos(e.headingYaw); val rz = -sin(e.headingYaw)
+                                val riftDist = e.radius * 1.85f + 4.8f
+                                val riftX = e.x + fx * riftDist
+                                val riftY = e.y
+                                val riftZ = e.z + fz * riftDist
+
+                                val openRaw = (e.riftPhase / 1.05f).coerceIn(0f, 1f)
+                                val openT = openRaw * openRaw * (3f - 2f * openRaw)
+                                val collapseT = if (e.riftPhase < 3.4f) 1f else (1f - (e.riftPhase - 3.4f) / 0.8f).coerceIn(0f, 1f)
+                                val holeR = (e.radius * 1.42f) * openT * collapseT
+
+                                if (holeR > 0.08f) {
+                                    // Deep void space-time hole core (alpha blend)
+                                    GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                                    drawFxMesh(
+                                        mesh = sphereMesh,
+                                        x = riftX, y = riftY, z = riftZ,
+                                        scaleX = holeR * 0.94f, scaleY = holeR * 0.94f, scaleZ = holeR * 0.14f,
+                                        rotY = e.headingYaw,
+                                        r = 0.02f, g = 0.01f, b = 0.07f,
+                                        alpha = 0.94f * collapseT, mode = 0, timeSec = timeSec,
+                                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                                    )
+                                    GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+
+                                    val wobble = 1.0f + 0.045f * sin(timeSec * 18f)
+                                    drawFxMesh(
+                                        mesh = sphereMesh,
+                                        x = riftX, y = riftY, z = riftZ,
+                                        scaleX = holeR * 1.05f * wobble, scaleY = holeR * 1.05f / wobble, scaleZ = holeR * 0.18f,
+                                        rotY = e.headingYaw,
+                                        r = 0.32f, g = 0.86f, b = 1.0f,
+                                        alpha = 0.42f * collapseT, mode = 2, timeSec = timeSec,
+                                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                                    )
+                                    drawFxMesh(
+                                        mesh = sphereMesh,
+                                        x = riftX, y = riftY, z = riftZ,
+                                        scaleX = holeR * 1.18f, scaleY = holeR * 1.18f, scaleZ = holeR * 0.24f,
+                                        rotY = e.headingYaw,
+                                        r = 0.54f, g = 0.22f, b = 0.98f,
+                                        alpha = 0.34f * collapseT, mode = 2, timeSec = timeSec,
+                                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                                    )
+
+                                    // Tightly hugging swirling space-time filaments around the hole
+                                    val filCount = 10
+                                    for (k in 0 until filCount) {
+                                        val a0 = timeSec * (2.6f + (k % 3) * 0.7f) + k * ((PI * 2.0).toFloat() / filCount)
+                                        val a1 = a0 + 0.58f
+                                        val r0 = holeR * (1.01f + 0.07f * sin(timeSec * 9f + k))
+                                        val r1 = holeR * (1.08f + 0.08f * cos(timeSec * 11f + k * 1.7f))
+                                        val p0x = riftX + rx * cos(a0) * r0
+                                        val p0y = riftY + sin(a0) * r0
+                                        val p0z = riftZ + rz * cos(a0) * r0
+                                        val p1x = riftX + rx * cos(a1) * r1
+                                        val p1y = riftY + sin(a1) * r1
+                                        val p1z = riftZ + rz * cos(a1) * r1
+                                        val cyan = (k % 2) == 0
+                                        drawBillboardBeam(
+                                            p0x, p0y, p0z, p1x, p1y, p1z,
+                                            if (cyan) 0.38f else 0.62f,
+                                            if (cyan) 0.92f else 0.28f,
+                                            1.0f,
+                                            halfWidth = 0.14f * collapseT,
+                                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ, timeSec = timeSec
+                                        )
+                                    }
+                                }
+
+                                // Bright light growing outward from center of ship flashing as it jumps
+                                if (e.riftPhase >= 2.2f && e.riftPhase < 3.65f) {
+                                    val flashT = ((e.riftPhase - 2.2f) / 1.25f).coerceIn(0f, 1f)
+                                    val intensity = if (flashT < 0.74f) (flashT / 0.74f) else (1f - (flashT - 0.74f) / 0.26f).coerceIn(0f, 1f)
+                                    val lightR = 0.45f + flashT * flashT * (e.radius * 3.9f)
+                                    if (e.riftPhase < 3.4f) {
+                                        drawBillboardBeam(
+                                            e.x, e.y, e.z, riftX, riftY, riftZ,
+                                            0.65f, 0.94f, 1.0f,
+                                            halfWidth = 0.35f + intensity * 0.9f,
+                                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ, timeSec = timeSec
+                                        )
+                                    }
+                                    drawFxMesh(
+                                        mesh = sphereMesh,
+                                        x = e.x, y = e.y, z = e.z,
+                                        scaleX = lightR * 0.68f, scaleY = lightR * 0.68f, scaleZ = lightR * 0.68f,
+                                        r = 1.0f, g = 0.98f, b = 0.92f,
+                                        alpha = (intensity * 1.15f).coerceIn(0f, 1f), mode = 2, timeSec = timeSec,
+                                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                                    )
+                                    drawFxMesh(
+                                        mesh = sphereMesh,
+                                        x = e.x, y = e.y, z = e.z,
+                                        scaleX = lightR, scaleY = lightR, scaleZ = lightR,
+                                        r = 0.45f, g = 0.90f, b = 1.0f,
+                                        alpha = intensity * 0.72f, mode = 2, timeSec = timeSec,
+                                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                                    )
+                                }
+                            }
+                        }
                     }
                     else -> {}
                 }

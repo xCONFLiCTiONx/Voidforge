@@ -37,6 +37,8 @@ public sealed class SpaceSfxPlayer : IDisposable
     private long _lastMissileMs;
     private long _lastExplosionMs;
     private long _lastShipSpawnMs;
+    private int _prevNpcWarpInCounter;
+    private int _prevNpcWarpOutCounter;
 
     public SpaceSfxPlayer()
     {
@@ -49,7 +51,8 @@ public sealed class SpaceSfxPlayer : IDisposable
                 "sfx_missile",
                 "sfx_explosion_1",
                 "sfx_explosion_2",
-                "sfx_warp"
+                "sfx_warp",
+                "sfx_warp_in"
             };
             foreach (var name in names)
             {
@@ -123,40 +126,62 @@ public sealed class SpaceSfxPlayer : IDisposable
                 _prevFlightMode = s.FlightMode;
                 _prevSiteId = s.CurrentSiteId;
                 _prevMissileCount = s.Missiles.Count;
+                _prevNpcWarpInCounter = s.NpcWarpInSfxCounter;
+                _prevNpcWarpOutCounter = s.NpcWarpOutSfxCounter;
                 SyncSeenShipsLocked(s);
                 return;
             }
 
             long nowMs = Environment.TickCount64;
 
-            // 2. Warp / Stargate jump ignition away into the distance
+            // 2. Warp OUT (ignition away) and Warp IN (arrival deceleration boom)
             bool isWarping = s.FlightMode is FlightMode.Warping or FlightMode.Jumping;
             bool wasWarping = _prevFlightMode is FlightMode.Warping or FlightMode.Jumping;
             bool wasInTransitOrDocked = _prevFlightMode is FlightMode.Docked or FlightMode.Warping or FlightMode.Jumping;
             if (isWarping && !wasWarping)
             {
-                PlayOneShotLocked("sfx_warp", _volume * 0.95f);
+                PlayOneShotLocked("sfx_warp", _volume * 0.92f);
+            }
+            else if (!isWarping && wasWarping && s.FlightMode != FlightMode.Docked)
+            {
+                PlayOneShotLocked("sfx_warp_in", _volume * 0.88f);
             }
             _prevFlightMode = s.FlightMode;
 
-            // 2b. Ship warp-in / spawn sound when new ships enter the current grid
+            // 2b. NPC warp-in & warp-out sounds (subtle distant rumble)
             bool inSpace = s.FlightMode is not (FlightMode.Docked or FlightMode.Warping or FlightMode.Jumping);
             if (!inSpace || wasInTransitOrDocked || _prevSiteId != s.CurrentSiteId)
             {
                 _prevSiteId = s.CurrentSiteId;
+                _prevNpcWarpInCounter = s.NpcWarpInSfxCounter;
+                _prevNpcWarpOutCounter = s.NpcWarpOutSfxCounter;
                 SyncSeenShipsLocked(s);
             }
             else
             {
+                if (s.NpcWarpInSfxCounter > _prevNpcWarpInCounter && nowMs - _lastShipSpawnMs >= 450)
+                {
+                    PlayOneShotLocked("sfx_warp_in", _volume * 0.65f);
+                    _lastShipSpawnMs = nowMs;
+                }
+                _prevNpcWarpInCounter = s.NpcWarpInSfxCounter;
+
+                if (s.NpcWarpOutSfxCounter > _prevNpcWarpOutCounter && nowMs - _lastShipSpawnMs >= 450)
+                {
+                    PlayOneShotLocked("sfx_warp", _volume * 0.62f);
+                    _lastShipSpawnMs = nowMs;
+                }
+                _prevNpcWarpOutCounter = s.NpcWarpOutSfxCounter;
+
                 bool playedSpawn = false;
                 for (int i = 0; i < s.Entities.Count; i++)
                 {
                     var e = s.Entities[i];
-                    if (e.Type is EntityType.PirateRat or EntityType.NpcMiner or EntityType.NpcAlly)
+                    if (e.Type is EntityType.PirateRat or EntityType.NpcAlly)
                     {
-                        if (_seenShipIds.Add(e.Id) && !playedSpawn && nowMs - _lastShipSpawnMs >= 350)
+                        if (_seenShipIds.Add(e.Id) && !playedSpawn && nowMs - _lastShipSpawnMs >= 450)
                         {
-                            PlayOneShotLocked("sfx_warp", _volume * 0.85f);
+                            PlayOneShotLocked("sfx_warp_in", _volume * 0.72f);
                             _lastShipSpawnMs = nowMs;
                             playedSpawn = true;
                         }

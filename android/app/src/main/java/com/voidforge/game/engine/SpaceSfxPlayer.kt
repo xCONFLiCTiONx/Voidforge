@@ -27,6 +27,8 @@ class SpaceSfxPlayer(private val context: Context) {
     private var lastMissileMs = 0L
     private var lastExplosionMs = 0L
     private var lastShipSpawnMs = 0L
+    private var prevNpcWarpInCounter = 0
+    private var prevNpcWarpOutCounter = 0
     private var isPaused = false
     private var lastIdleVol = -1f
 
@@ -44,7 +46,8 @@ class SpaceSfxPlayer(private val context: Context) {
             "sfx_missile",
             "sfx_explosion_1",
             "sfx_explosion_2",
-            "sfx_warp"
+            "sfx_warp",
+            "sfx_warp_in"
         )
         for (name in oneShots) {
             try {
@@ -103,32 +106,50 @@ class SpaceSfxPlayer(private val context: Context) {
             prevFlightMode = state.flightMode
             prevSiteId = state.currentSiteId
             prevMissileCount = state.missiles.size
+            prevNpcWarpInCounter = state.npcWarpInSfxCounter
+            prevNpcWarpOutCounter = state.npcWarpOutSfxCounter
             syncSeenShips(state)
             return
         }
 
         val nowMs = SystemClock.elapsedRealtime()
 
-        // 2. Warp / Stargate jump ignition away into the distance
+        // 2. Warp OUT (ignition away) and Warp IN (arrival deceleration boom)
         val isWarping = state.flightMode == FlightMode.WARPING || state.flightMode == FlightMode.JUMPING
         val wasWarping = prevFlightMode == FlightMode.WARPING || prevFlightMode == FlightMode.JUMPING
         val wasInTransitOrDocked = prevFlightMode == FlightMode.DOCKED || prevFlightMode == FlightMode.WARPING || prevFlightMode == FlightMode.JUMPING
         if (isWarping && !wasWarping) {
-            playOneShot("sfx_warp", vol * 0.95f)
+            playOneShot("sfx_warp", vol * 0.92f)
+        } else if (!isWarping && wasWarping && state.flightMode != FlightMode.DOCKED) {
+            playOneShot("sfx_warp_in", vol * 0.88f)
         }
         prevFlightMode = state.flightMode
 
-        // 2b. Ship warp-in / spawn sound when new ships enter the current grid
+        // 2b. NPC warp-in & warp-out sounds (subtle distant rumble)
         val inSpace = state.flightMode != FlightMode.DOCKED && state.flightMode != FlightMode.WARPING && state.flightMode != FlightMode.JUMPING
         if (!inSpace || wasInTransitOrDocked || prevSiteId != state.currentSiteId) {
             prevSiteId = state.currentSiteId
+            prevNpcWarpInCounter = state.npcWarpInSfxCounter
+            prevNpcWarpOutCounter = state.npcWarpOutSfxCounter
             syncSeenShips(state)
         } else {
+            if (state.npcWarpInSfxCounter > prevNpcWarpInCounter && nowMs - lastShipSpawnMs >= 450L) {
+                playOneShot("sfx_warp_in", vol * 0.65f)
+                lastShipSpawnMs = nowMs
+            }
+            prevNpcWarpInCounter = state.npcWarpInSfxCounter
+
+            if (state.npcWarpOutSfxCounter > prevNpcWarpOutCounter && nowMs - lastShipSpawnMs >= 450L) {
+                playOneShot("sfx_warp", vol * 0.62f)
+                lastShipSpawnMs = nowMs
+            }
+            prevNpcWarpOutCounter = state.npcWarpOutSfxCounter
+
             var playedSpawn = false
             for (e in state.entities) {
-                if (e.type == EntityType.PIRATE_RAT || e.type == EntityType.NPC_MINER || e.type == EntityType.NPC_ALLY) {
-                    if (seenShipIds.add(e.id) && !playedSpawn && nowMs - lastShipSpawnMs >= 350L) {
-                        playOneShot("sfx_warp", vol * 0.85f)
+                if (e.type == EntityType.PIRATE_RAT || e.type == EntityType.NPC_ALLY) {
+                    if (seenShipIds.add(e.id) && !playedSpawn && nowMs - lastShipSpawnMs >= 450L) {
+                        playOneShot("sfx_warp_in", vol * 0.72f)
                         lastShipSpawnMs = nowMs
                         playedSpawn = true
                     }

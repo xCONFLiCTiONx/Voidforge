@@ -1012,8 +1012,8 @@ public sealed class GameEngine
             s.IsInCitadelTether = citadel != null &&
                                   Dist(s.ShipX, s.ShipY, s.ShipZ, citadel.X, citadel.Y, citadel.Z) <= citadel.Radius + 46f;
 
-            // Check Warp Bubbles & Scramblers (ignored once already in warp/jump)
-            if (s.FlightMode is FlightMode.Warping or FlightMode.Jumping)
+            // Check Warp Bubbles & Scramblers (ignored once already in warp/jump or inside Citadel Safe Tether)
+            if (s.FlightMode is FlightMode.Warping or FlightMode.Jumping || s.IsInCitadelTether)
             {
                 s.InWarpBubble = false;
                 s.WarpScrambleStrength = 0;
@@ -2378,6 +2378,10 @@ public sealed class GameEngine
 
     private void ApplyDamageToPlayer(GameState s, float dmg, DamageType damageType = DamageType.Thermal, float armorPen = 0.15f)
     {
+        // Strict Citadel Safe Tether & Docked invulnerability: NO NPC can ever damage or kill a tethered ship
+        if (s.IsInCitadelTether || s.FlightMode == FlightMode.Docked)
+            return;
+
         float shieldMult = damageType switch
         {
             DamageType.EM => 1.15f,
@@ -5884,6 +5888,7 @@ public sealed class GameEngine
                     Radius = 6.2f,
                     TargetSystemId = site.TargetSystemId
                 });
+                SpawnInitialStargateTraffic(list);
                 // Core-Sec Aegis protection OR Border-Sec / Void-Sec Gatecamps & Interdiction Bubbles
                 if (sys.Security >= 0.5)
                 {
@@ -6573,13 +6578,18 @@ public sealed class GameEngine
                 X = MathF.Cos(angle) * rad,
                 Y = ((float)r.NextDouble() - 0.5f) * 4f,
                 Z = MathF.Sin(angle) * rad - 8f,
+                TrafficGoalX = MathF.Cos(angle) * rad,
+                TrafficGoalY = ((float)r.NextDouble() - 0.5f) * 4f,
+                TrafficGoalZ = MathF.Sin(angle) * rad - 8f,
                 Radius = 1.6f,
                 ShipShapeId = i % 2 == 0 ? 1 : 2,
                 Shield = 4_500f, MaxShield = 4_500f,
                 Armor = 3_800f, MaxArmor = 3_800f,
                 Hull = 3_200f, MaxHull = 3_200f,
                 SpeedMs = 95f,
-                HeadingYaw = angle + MathF.PI * 0.5f
+                HeadingYaw = angle + MathF.PI * 0.5f,
+                AiState = 0, // 0=Mining, 3=OffGrid, 4=WarpingIn, 5=WarpingOut
+                AiTimer = 35f + i * 22f + (float)r.NextDouble() * 25f
             });
         }
     }
@@ -6743,16 +6753,17 @@ public sealed class GameEngine
     {
         if (s.FlightMode == FlightMode.Docked) return;
 
-        // 1. Subtle mining beams for outer-rim NPC miners
+        // 1. Subtle mining beams & periodic warp-in / warp-out cycle for outer-rim NPC miners
         _npcMinerBeamTimer -= dt;
         var miners = s.Entities.Where(e => e.Type == EntityType.NpcMiner).ToList();
-        if (_npcMinerBeamTimer <= 0f && miners.Count > 0)
+        var activeMiners = miners.Where(m => m.AiState == 0).ToList();
+        if (_npcMinerBeamTimer <= 0f && activeMiners.Count > 0)
         {
             _npcMinerBeamTimer = 1.5f;
             var rocks = s.Entities.Where(e => e.Type == EntityType.Asteroid).ToList();
             if (rocks.Count > 0)
             {
-                foreach (var m in miners)
+                foreach (var m in activeMiners)
                 {
                     var nearestRock = rocks.OrderBy(r => Dist(m.X, m.Y, m.Z, r.X, r.Y, r.Z)).FirstOrDefault();
                     if (nearestRock != null && Dist(m.X, m.Y, m.Z, nearestRock.X, nearestRock.Y, nearestRock.Z) <= 32f)
@@ -6760,6 +6771,88 @@ public sealed class GameEngine
                         UpsertBeam(s, $"npc_mine_{m.Id}", m.X, m.Y, m.Z, nearestRock.X, nearestRock.Y, nearestRock.Z,
                             0.95f, 0.78f, 0.25f, 0.09f, true, 1.4f);
                     }
+                }
+            }
+        }
+        bool gankersActive = s.Entities.Any(e => e.Type == EntityType.PirateRat && e.IsGanker);
+        foreach (var m in miners)
+        {
+            if (m.AiState == 0) // Mining -> periodically warp out to drop off ore
+            {
+                m.WarpVisualProgress = 0f;
+                if (!gankersActive)
+                {
+                    m.AiTimer -= dt;
+                    if (m.AiTimer <= 0f)
+                    {
+                        float outAng = MathF.Atan2(m.Z + 8f, m.X) + ((float)_rng.NextDouble() - 0.5f) * 0.5f;
+                        m.WarpStartX = m.X; m.WarpStartY = m.Y; m.WarpStartZ = m.Z;
+                        m.TrafficGoalX = MathF.Cos(outAng) * 165f;
+                        m.TrafficGoalY = m.Y + ((float)_rng.NextDouble() - 0.5f) * 14f;
+                        m.TrafficGoalZ = MathF.Sin(outAng) * 165f - 8f;
+                        m.HeadingYaw = MathF.Atan2(m.TrafficGoalX - m.X, m.TrafficGoalZ - m.Z);
+                        m.AiState = 5; // WarpingOut
+                        m.AiTimer = 0f;
+                        m.WarpDuration = 2.0f;
+                        s.NpcWarpOutSfxCounter++;
+                    }
+                }
+            }
+            else if (m.AiState == 5) // WarpingOut
+            {
+                m.AiTimer += dt;
+                float u = Math.Clamp(m.AiTimer / Math.Max(0.2f, m.WarpDuration), 0f, 1f);
+                float ease = u * u * u;
+                m.X = m.WarpStartX + (m.TrafficGoalX - m.WarpStartX) * ease;
+                m.Y = m.WarpStartY + (m.TrafficGoalY - m.WarpStartY) * ease;
+                m.Z = m.WarpStartZ + (m.TrafficGoalZ - m.WarpStartZ) * ease;
+                m.WarpVisualProgress = MathF.Sin(u * MathF.PI);
+                if (u >= 1f)
+                {
+                    m.AiState = 3; // OffGrid
+                    m.AiTimer = 14f + (float)_rng.NextDouble() * 16f;
+                    m.WarpVisualProgress = 0f;
+                    m.X = 9999f;
+                }
+            }
+            else if (m.AiState == 3) // OffGrid waiting to warp back in
+            {
+                m.AiTimer -= dt;
+                if (m.AiTimer <= 0f)
+                {
+                    float angle = (float)_rng.NextDouble() * MathF.PI * 2f;
+                    float rad = 42f + (float)_rng.NextDouble() * 6f;
+                    float gx = MathF.Cos(angle) * rad;
+                    float gy = ((float)_rng.NextDouble() - 0.5f) * 4f;
+                    float gz = MathF.Sin(angle) * rad - 8f;
+                    m.WarpStartX = MathF.Cos(angle) * 175f;
+                    m.WarpStartY = gy + ((float)_rng.NextDouble() - 0.5f) * 12f;
+                    m.WarpStartZ = MathF.Sin(angle) * 175f - 8f;
+                    m.X = m.WarpStartX; m.Y = m.WarpStartY; m.Z = m.WarpStartZ;
+                    m.TrafficGoalX = gx; m.TrafficGoalY = gy; m.TrafficGoalZ = gz;
+                    m.HeadingYaw = MathF.Atan2(gx - m.X, gz - m.Z);
+                    m.AiState = 4; // WarpingIn
+                    m.AiTimer = 0f;
+                    m.WarpDuration = 2.3f;
+                    s.NpcWarpInSfxCounter++;
+                }
+            }
+            else if (m.AiState == 4) // WarpingIn deceleration
+            {
+                m.AiTimer += dt;
+                float u = Math.Clamp(m.AiTimer / Math.Max(0.2f, m.WarpDuration), 0f, 1f);
+                float inv = 1f - u;
+                float ease = 1f - inv * inv * inv;
+                m.X = m.WarpStartX + (m.TrafficGoalX - m.WarpStartX) * ease;
+                m.Y = m.WarpStartY + (m.TrafficGoalY - m.WarpStartY) * ease;
+                m.Z = m.WarpStartZ + (m.TrafficGoalZ - m.WarpStartZ) * ease;
+                m.WarpVisualProgress = MathF.Sin(u * MathF.PI);
+                if (u >= 1f)
+                {
+                    m.X = m.TrafficGoalX; m.Y = m.TrafficGoalY; m.Z = m.TrafficGoalZ;
+                    m.AiState = 0; // Mining
+                    m.AiTimer = 45f + (float)_rng.NextDouble() * 45f;
+                    m.WarpVisualProgress = 0f;
                 }
             }
         }
@@ -6858,8 +6951,221 @@ public sealed class GameEngine
             }
         }
 
-        // 5. Living Citadel friendly traffic (docked outside, flying in/out, warping in/out)
+        // 5. Living Citadel & Stargate friendly traffic (tethered Titan freighter rift jumps, warping in/out)
         TickCitadelTraffic(s, dt);
+        TickStargateTraffic(s, dt);
+    }
+
+    private void SpawnInitialStargateTraffic(List<SpaceEntity> list)
+    {
+        const float gx = 0f, gy = 0f, gz = -16f;
+        string[] names =
+        {
+            "Trade Hauler 'Valkyrie'", "Courier 'Zephyr'", "Bulk Freighter 'Helios'",
+            "Shuttle 'Orion'", "Escort Transport 'Aegis'"
+        };
+
+        // 2 ships warping IN toward the stargate from deep space
+        for (int i = 0; i < 2; i++)
+        {
+            float ang = i == 0 ? 0.65f : -2.15f;
+            float arrivalDist = 38f + i * 8f;
+            float startDist = 155f;
+            float sx = gx + MathF.Cos(ang) * startDist;
+            float sy = i == 0 ? 3.5f : -2.5f;
+            float sz = gz + MathF.Sin(ang) * startDist;
+            float tx = gx + MathF.Cos(ang) * arrivalDist;
+            float ty = sy * 0.4f;
+            float tz = gz + MathF.Sin(ang) * arrivalDist;
+            bool isFreighter = i == 0;
+            list.Add(new SpaceEntity
+            {
+                Id = $"npc_gate_in_{i}",
+                Name = names[i],
+                Type = EntityType.NpcTraffic,
+                X = sx, Y = sy, Z = sz,
+                WarpStartX = sx, WarpStartY = sy, WarpStartZ = sz,
+                TrafficGoalX = tx, TrafficGoalY = ty, TrafficGoalZ = tz,
+                Radius = isFreighter ? 2.8f : 1.35f,
+                ShipShapeId = isFreighter ? 7 : 2,
+                SpeedMs = isFreighter ? 58f : 140f,
+                HeadingYaw = MathF.Atan2(tx - sx, tz - sz),
+                AiState = 4, // WarpingIn
+                AiTimer = 0f,
+                WarpDuration = 2.4f + i * 0.5f,
+                Seed = i * 2.3f
+            });
+        }
+
+        // 2 ships emerging from the stargate and flying out to warp away
+        for (int i = 0; i < 2; i++)
+        {
+            float outAng = i == 0 ? -0.9f : 1.9f;
+            float sx = gx + MathF.Cos(outAng) * (9f + i * 5f);
+            float sy = i == 0 ? 1.8f : -2.0f;
+            float sz = gz + MathF.Sin(outAng) * (9f + i * 5f);
+            float tx = gx + MathF.Cos(outAng) * 44f;
+            float ty = sy * 1.4f;
+            float tz = gz + MathF.Sin(outAng) * 44f;
+            list.Add(new SpaceEntity
+            {
+                Id = $"npc_gate_out_{i}",
+                Name = names[2 + i],
+                Type = EntityType.NpcTraffic,
+                X = sx, Y = sy, Z = sz,
+                TrafficGoalX = tx, TrafficGoalY = ty, TrafficGoalZ = tz,
+                Radius = 1.45f,
+                ShipShapeId = i == 0 ? 4 : 0,
+                SpeedMs = 135f,
+                HeadingYaw = MathF.Atan2(tx - sx, tz - sz),
+                AiState = 1, // FlyingOut -> will WarpOut
+                AiTimer = 0f,
+                Seed = 5.1f + i * 1.7f
+            });
+        }
+    }
+
+    private void TickStargateTraffic(GameState s, float dt)
+    {
+        var gate = s.Entities.FirstOrDefault(e => e.Type == EntityType.Stargate);
+        if (gate == null) return;
+        var traffic = s.Entities.Where(e => e.Type == EntityType.NpcTraffic).ToList();
+        if (traffic.Count == 0) return;
+
+        float gx = gate.X, gy = gate.Y, gz = gate.Z;
+        foreach (var ship in traffic)
+        {
+            ship.Seed += dt;
+            float worldSpd = (ship.SpeedMs / 52f) * dt;
+
+            if (ship.AiState == 1) // FlyingOut from gate -> WarpOut
+            {
+                ship.WarpVisualProgress = 0f;
+                float dx = ship.TrafficGoalX - ship.X;
+                float dy = ship.TrafficGoalY - ship.Y;
+                float dz = ship.TrafficGoalZ - ship.Z;
+                float dist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+                if (dist < 3.0f)
+                {
+                    float outAng = MathF.Atan2(ship.Z - gz, ship.X - gx);
+                    ship.WarpStartX = ship.X; ship.WarpStartY = ship.Y; ship.WarpStartZ = ship.Z;
+                    ship.TrafficGoalX = gx + MathF.Cos(outAng) * 165f;
+                    ship.TrafficGoalY = ship.Y + ((float)_rng.NextDouble() - 0.5f) * 10f;
+                    ship.TrafficGoalZ = gz + MathF.Sin(outAng) * 165f;
+                    ship.HeadingYaw = MathF.Atan2(ship.TrafficGoalX - ship.X, ship.TrafficGoalZ - ship.Z);
+                    ship.AiState = 5; // WarpingOut
+                    ship.AiTimer = 0f;
+                    ship.WarpDuration = 1.9f;
+                    s.NpcWarpOutSfxCounter++;
+                }
+                else
+                {
+                    float desiredYaw = MathF.Atan2(dx, dz);
+                    ship.HeadingYaw = NormalizeAngle(ship.HeadingYaw + NormalizeAngle(desiredYaw - ship.HeadingYaw) * Math.Clamp(dt * 2.5f, 0f, 1f));
+                    ship.X += (dx / dist) * worldSpd;
+                    ship.Y += (dy / dist) * worldSpd * 0.6f;
+                    ship.Z += (dz / dist) * worldSpd;
+                }
+            }
+            else if (ship.AiState == 2) // FlyingIn toward gate -> Jump through gate
+            {
+                ship.WarpVisualProgress = 0f;
+                float dx = gx - ship.X;
+                float dy = gy - ship.Y;
+                float dz = gz - ship.Z;
+                float dist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+                if (dist < 7.5f)
+                {
+                    SpawnWormholeVfx(s, gx, gy, gz, isHostile: false, scale: 5.5f);
+                    ship.AiState = 3; // OffGrid cooldown
+                    ship.AiTimer = 4.0f + (float)_rng.NextDouble() * 6.0f;
+                    ship.X = gx + 9999f;
+                }
+                else
+                {
+                    float slowFactor = dist < 14f ? Math.Clamp(dist / 14f, 0.35f, 1f) : 1f;
+                    float desiredYaw = MathF.Atan2(dx, dz);
+                    ship.HeadingYaw = NormalizeAngle(ship.HeadingYaw + NormalizeAngle(desiredYaw - ship.HeadingYaw) * Math.Clamp(dt * 2.5f, 0f, 1f));
+                    ship.X += (dx / dist) * worldSpd * slowFactor;
+                    ship.Y += (dy / dist) * worldSpd * slowFactor * 0.6f;
+                    ship.Z += (dz / dist) * worldSpd * slowFactor;
+                }
+            }
+            else if (ship.AiState == 3) // OffGrid waiting to either WarpIn to gate or emerge from gate
+            {
+                ship.WarpVisualProgress = 0f;
+                ship.AiTimer -= dt;
+                if (ship.AiTimer <= 0f)
+                {
+                    if (_rng.NextDouble() < 0.55)
+                    {
+                        // Warp IN from deep space toward the Stargate
+                        float inAng = (float)_rng.NextDouble() * MathF.PI * 2f;
+                        float arrDist = 36f + (float)_rng.NextDouble() * 12f;
+                        ship.WarpStartX = gx + MathF.Cos(inAng) * 165f;
+                        ship.WarpStartY = ((float)_rng.NextDouble() - 0.5f) * 10f;
+                        ship.WarpStartZ = gz + MathF.Sin(inAng) * 165f;
+                        ship.X = ship.WarpStartX; ship.Y = ship.WarpStartY; ship.Z = ship.WarpStartZ;
+                        ship.TrafficGoalX = gx + MathF.Cos(inAng) * arrDist;
+                        ship.TrafficGoalY = ship.WarpStartY * 0.4f;
+                        ship.TrafficGoalZ = gz + MathF.Sin(inAng) * arrDist;
+                        ship.HeadingYaw = MathF.Atan2(ship.TrafficGoalX - ship.X, ship.TrafficGoalZ - ship.Z);
+                        ship.AiState = 4; // WarpingIn
+                        ship.AiTimer = 0f;
+                        ship.WarpDuration = 2.3f;
+                        s.NpcWarpInSfxCounter++;
+                    }
+                    else
+                    {
+                        // Emerge from Stargate jump flash and fly out to warp away
+                        float outAng = (float)_rng.NextDouble() * MathF.PI * 2f;
+                        ship.X = gx + MathF.Cos(outAng) * 8f;
+                        ship.Y = ((float)_rng.NextDouble() - 0.5f) * 3f;
+                        ship.Z = gz + MathF.Sin(outAng) * 8f;
+                        ship.TrafficGoalX = gx + MathF.Cos(outAng) * 44f;
+                        ship.TrafficGoalY = ship.Y * 1.4f;
+                        ship.TrafficGoalZ = gz + MathF.Sin(outAng) * 44f;
+                        ship.HeadingYaw = MathF.Atan2(ship.TrafficGoalX - ship.X, ship.TrafficGoalZ - ship.Z);
+                        SpawnWormholeVfx(s, gx, gy, gz, isHostile: false, scale: 5.0f);
+                        ship.AiState = 1; // FlyingOut
+                    }
+                }
+            }
+            else if (ship.AiState == 4) // WarpingIn deceleration
+            {
+                ship.AiTimer += dt;
+                float u = Math.Clamp(ship.AiTimer / Math.Max(0.2f, ship.WarpDuration), 0f, 1f);
+                float inv = 1f - u;
+                float ease = 1f - inv * inv * inv;
+                ship.X = ship.WarpStartX + (ship.TrafficGoalX - ship.WarpStartX) * ease;
+                ship.Y = ship.WarpStartY + (ship.TrafficGoalY - ship.WarpStartY) * ease;
+                ship.Z = ship.WarpStartZ + (ship.TrafficGoalZ - ship.WarpStartZ) * ease;
+                ship.WarpVisualProgress = MathF.Sin(u * MathF.PI);
+                if (u >= 1f)
+                {
+                    ship.X = ship.TrafficGoalX; ship.Y = ship.TrafficGoalY; ship.Z = ship.TrafficGoalZ;
+                    ship.WarpVisualProgress = 0f;
+                    ship.AiState = 2; // FlyingIn to gate
+                }
+            }
+            else if (ship.AiState == 5) // WarpingOut acceleration
+            {
+                ship.AiTimer += dt;
+                float u = Math.Clamp(ship.AiTimer / Math.Max(0.2f, ship.WarpDuration), 0f, 1f);
+                float ease = u * u * u;
+                ship.X = ship.WarpStartX + (ship.TrafficGoalX - ship.WarpStartX) * ease;
+                ship.Y = ship.WarpStartY + (ship.TrafficGoalY - ship.WarpStartY) * ease;
+                ship.Z = ship.WarpStartZ + (ship.TrafficGoalZ - ship.WarpStartZ) * ease;
+                ship.WarpVisualProgress = MathF.Sin(u * MathF.PI);
+                if (u >= 1f)
+                {
+                    ship.WarpVisualProgress = 0f;
+                    ship.AiState = 3; // OffGrid
+                    ship.AiTimer = 4.0f + (float)_rng.NextDouble() * 6.0f;
+                    ship.X = gx + 9999f;
+                }
+            }
+        }
     }
 
     private void SpawnInitialCitadelTraffic(List<SpaceEntity> list, float citadelRadius)
@@ -6868,28 +7174,30 @@ public sealed class GameEngine
         string[] freighterNames = { "Bulk Freighter 'Borealis'", "Heavy Hauler 'Aegis'", "Orbital Freighter 'Titan-IV'" };
         string[] civilianNames = { "Courier 'Vega'", "Shuttle 'Lyra'", "Trade Barge 'Onyx'", "Hauler 'Kestrel'", "Transport 'Nova'" };
 
-        // 3 ships docked outside in tether berths (including 1 massive freighter)
+        // 3 ships docked outside in tether berths (including 1 massive Titan Freighter with Space-Time Rift Jump Drive)
         for (int i = 0; i < 3; i++)
         {
-            bool isFreighter = i == 0;
-            float ang = -0.75f + i * 1.15f;
-            float dist = citadelRadius + (isFreighter ? 16.5f : 11.5f + i * 2.2f);
+            bool isTitan = i == 0;
+            float ang = isTitan ? -0.55f : (-0.75f + i * 1.15f);
+            float dist = citadelRadius + (isTitan ? 19.5f : 11.5f + i * 2.2f);
             float bx = cx + MathF.Cos(ang) * dist;
-            float by = (i - 1) * 2.4f;
+            float by = isTitan ? 1.2f : (i - 1) * 2.4f;
             float bz = cz + MathF.Sin(ang) * dist;
             list.Add(new SpaceEntity
             {
                 Id = $"npc_traffic_dock_{i}",
-                Name = isFreighter ? freighterNames[0] : civilianNames[i % civilianNames.Length],
+                Name = isTitan ? "Titan Freighter 'Aurelia Prime'" : civilianNames[i % civilianNames.Length],
                 Type = EntityType.NpcTraffic,
                 X = bx, Y = by, Z = bz,
                 TrafficGoalX = bx, TrafficGoalY = by, TrafficGoalZ = bz,
-                Radius = isFreighter ? 3.0f : 1.35f,
-                ShipShapeId = isFreighter ? 7 : (i == 1 ? 2 : 4),
-                SpeedMs = isFreighter ? 48f : 125f,
+                Radius = isTitan ? 4.5f : 1.35f,
+                ShipShapeId = isTitan ? 7 : (i == 1 ? 2 : 4),
+                SpeedMs = isTitan ? 42f : 125f,
                 HeadingYaw = ang + MathF.PI * 0.5f,
-                AiState = 0, // DockedOutside
-                AiTimer = 28f + i * 14f,
+                IsTitanFreighter = isTitan,
+                IsTethered = true,
+                AiState = 0, // DockedOutside (tethered)
+                AiTimer = isTitan ? 16f : (28f + i * 14f),
                 Seed = i * 1.7f
             });
         }
@@ -6982,31 +7290,95 @@ public sealed class GameEngine
             ship.Seed += dt;
             float worldSpd = (ship.SpeedMs / 52f) * dt;
 
+            // Special tethered Titan Freighter: uses Space-Time Fabric Rift Drive to jump to another station's tether
+            if (ship.IsTitanFreighter)
+            {
+                if (ship.AiState == 0) // Tethered outside station waiting for next rift jump
+                {
+                    ship.IsTethered = true;
+                    ship.RiftPhase = 0f;
+                    ship.Y = ship.TrafficGoalY + MathF.Sin(ship.Seed * 0.7f) * 0.28f;
+                    ship.AiTimer -= dt;
+                    if (ship.AiTimer <= 0f)
+                    {
+                        ship.AiState = 6; // RiftJumpingOut
+                        ship.RiftPhase = 0.01f;
+                        var otherSys = GalaxyMap.Systems.FirstOrDefault(sys => sys.Id != s.CurrentSystemId);
+                        string destName = otherSys?.StationName ?? "neighboring Starport";
+                        AppendLog($"[LOCAL] {ship.Name}: Opening Space-Time Rift — jumping high-value convoy to tethered berth at {destName}.", 0xFF38BDF8);
+                    }
+                }
+                else if (ship.AiState == 6) // Space-Time Rift Jump sequence (0 -> 4.2s)
+                {
+                    ship.IsTethered = true;
+                    float prevPhase = ship.RiftPhase;
+                    ship.RiftPhase += dt;
+                    if (prevPhase < 2.4f && ship.RiftPhase >= 2.4f)
+                    {
+                        s.NpcWarpOutSfxCounter++;
+                    }
+                    if (ship.RiftPhase >= 4.2f)
+                    {
+                        ship.RiftPhase = 0f;
+                        ship.AiState = 3; // OffGrid in another system
+                        ship.AiTimer = 24f + (float)_rng.NextDouble() * 14f;
+                        ship.X = cx + 9999f;
+                    }
+                }
+                else if (ship.AiState == 3) // OffGrid -> rift back in to tethered berth
+                {
+                    ship.AiTimer -= dt;
+                    if (ship.AiTimer <= 0f)
+                    {
+                        ship.X = ship.TrafficGoalX;
+                        ship.Y = ship.TrafficGoalY;
+                        ship.Z = ship.TrafficGoalZ;
+                        ship.IsTethered = true;
+                        ship.AiState = 0; // Back on tether
+                        ship.AiTimer = 30f + (float)_rng.NextDouble() * 18f;
+                        SpawnWormholeVfx(s, ship.X, ship.Y, ship.Z, isHostile: false, scale: 9.5f);
+                        s.NpcWarpInSfxCounter++;
+                    }
+                }
+                continue;
+            }
+
             if (ship.AiState == 0) // DockedOutside (tethered outside citadel)
             {
+                ship.IsTethered = true;
+                ship.WarpVisualProgress = 0f;
                 ship.Y = ship.TrafficGoalY + MathF.Sin(ship.Seed * 0.9f) * 0.35f;
                 ship.AiTimer -= dt;
                 if (ship.AiTimer <= 0f)
                 {
+                    ship.IsTethered = false;
                     float outAng = MathF.Atan2(ship.Z - cz, ship.X - cx) + ((float)_rng.NextDouble() - 0.5f) * 0.6f;
-                    ship.TrafficGoalX = cx + MathF.Cos(outAng) * (50f + (float)_rng.NextDouble() * 14f);
+                    ship.TrafficGoalX = cx + MathF.Cos(outAng) * (46f + (float)_rng.NextDouble() * 12f);
                     ship.TrafficGoalY = ((float)_rng.NextDouble() - 0.5f) * 7f;
-                    ship.TrafficGoalZ = cz + MathF.Sin(outAng) * (50f + (float)_rng.NextDouble() * 14f);
+                    ship.TrafficGoalZ = cz + MathF.Sin(outAng) * (46f + (float)_rng.NextDouble() * 12f);
                     ship.AiState = 1; // FlyingOut
                 }
             }
-            else if (ship.AiState == 1) // FlyingOut -> warp out at perimeter
+            else if (ship.AiState == 1) // FlyingOut -> initiate WarpOut at perimeter
             {
+                ship.IsTethered = false;
+                ship.WarpVisualProgress = 0f;
                 float dx = ship.TrafficGoalX - ship.X;
                 float dy = ship.TrafficGoalY - ship.Y;
                 float dz = ship.TrafficGoalZ - ship.Z;
                 float dist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
                 if (dist < 2.8f)
                 {
-                    SpawnWormholeVfx(s, ship.X, ship.Y, ship.Z, isHostile: false, scale: ship.ShipShapeId == 7 ? 7.2f : 4.5f);
-                    ship.AiState = 3; // WarpingIn cooldown
-                    ship.AiTimer = 3.5f + (float)_rng.NextDouble() * 5.0f;
-                    ship.X = cx + 9999f; // Park off-grid while in warp
+                    float outAng = MathF.Atan2(ship.Z - cz, ship.X - cx);
+                    ship.WarpStartX = ship.X; ship.WarpStartY = ship.Y; ship.WarpStartZ = ship.Z;
+                    ship.TrafficGoalX = cx + MathF.Cos(outAng) * 165f;
+                    ship.TrafficGoalY = ship.Y + ((float)_rng.NextDouble() - 0.5f) * 10f;
+                    ship.TrafficGoalZ = cz + MathF.Sin(outAng) * 165f;
+                    ship.HeadingYaw = MathF.Atan2(ship.TrafficGoalX - ship.X, ship.TrafficGoalZ - ship.Z);
+                    ship.AiState = 5; // WarpingOut
+                    ship.AiTimer = 0f;
+                    ship.WarpDuration = 1.9f;
+                    s.NpcWarpOutSfxCounter++;
                 }
                 else
                 {
@@ -7019,6 +7391,8 @@ public sealed class GameEngine
             }
             else if (ship.AiState == 2) // FlyingIn -> dock inside citadel or berth outside
             {
+                ship.IsTethered = false;
+                ship.WarpVisualProgress = 0f;
                 float dx = ship.TrafficGoalX - ship.X;
                 float dy = ship.TrafficGoalY - ship.Y;
                 float dz = ship.TrafficGoalZ - ship.Z;
@@ -7032,6 +7406,7 @@ public sealed class GameEngine
                         ship.TrafficGoalX = cx + MathF.Cos(ang) * berthDist;
                         ship.TrafficGoalY = ((float)_rng.NextDouble() - 0.5f) * 4.5f;
                         ship.TrafficGoalZ = cz + MathF.Sin(ang) * berthDist;
+                        ship.IsTethered = true;
                         ship.AiState = 0; // DockedOutside
                         ship.AiTimer = 22f + (float)_rng.NextDouble() * 24f;
                     }
@@ -7041,9 +7416,9 @@ public sealed class GameEngine
                         ship.X = cx + MathF.Cos(outAng) * (cr + 2.5f);
                         ship.Y = ((float)_rng.NextDouble() - 0.5f) * 2.5f;
                         ship.Z = cz + MathF.Sin(outAng) * (cr + 2.5f);
-                        ship.TrafficGoalX = cx + MathF.Cos(outAng) * (50f + (float)_rng.NextDouble() * 14f);
+                        ship.TrafficGoalX = cx + MathF.Cos(outAng) * (46f + (float)_rng.NextDouble() * 12f);
                         ship.TrafficGoalY = ((float)_rng.NextDouble() - 0.5f) * 7f;
-                        ship.TrafficGoalZ = cz + MathF.Sin(outAng) * (50f + (float)_rng.NextDouble() * 14f);
+                        ship.TrafficGoalZ = cz + MathF.Sin(outAng) * (46f + (float)_rng.NextDouble() * 12f);
                         ship.HeadingYaw = MathF.Atan2(ship.TrafficGoalX - ship.X, ship.TrafficGoalZ - ship.Z);
                         ship.AiState = 1; // FlyingOut
                     }
@@ -7058,22 +7433,65 @@ public sealed class GameEngine
                     ship.Z += (dz / dist) * worldSpd * slowFactor;
                 }
             }
-            else if (ship.AiState == 3) // WarpingIn
+            else if (ship.AiState == 3) // OffGrid cooldown -> start WarpingIn from deep space
             {
+                ship.WarpVisualProgress = 0f;
                 ship.AiTimer -= dt;
                 if (ship.AiTimer <= 0f)
                 {
                     float inAng = (float)_rng.NextDouble() * MathF.PI * 2f;
-                    float warpDist = 52f + (float)_rng.NextDouble() * 14f;
-                    ship.X = cx + MathF.Cos(inAng) * warpDist;
-                    ship.Y = ((float)_rng.NextDouble() - 0.5f) * 7f;
-                    ship.Z = cz + MathF.Sin(inAng) * warpDist;
+                    float arrivalDist = 48f + (float)_rng.NextDouble() * 12f;
+                    ship.WarpStartX = cx + MathF.Cos(inAng) * 165f;
+                    ship.WarpStartY = ((float)_rng.NextDouble() - 0.5f) * 10f;
+                    ship.WarpStartZ = cz + MathF.Sin(inAng) * 165f;
+                    ship.X = ship.WarpStartX; ship.Y = ship.WarpStartY; ship.Z = ship.WarpStartZ;
+                    ship.TrafficGoalX = cx + MathF.Cos(inAng) * arrivalDist;
+                    ship.TrafficGoalY = ship.WarpStartY * 0.4f;
+                    ship.TrafficGoalZ = cz + MathF.Sin(inAng) * arrivalDist;
+                    ship.HeadingYaw = MathF.Atan2(ship.TrafficGoalX - ship.X, ship.TrafficGoalZ - ship.Z);
+                    ship.AiState = 4; // WarpingIn
+                    ship.AiTimer = 0f;
+                    ship.WarpDuration = 2.3f;
+                    s.NpcWarpInSfxCounter++;
+                }
+            }
+            else if (ship.AiState == 4) // WarpingIn deceleration
+            {
+                ship.AiTimer += dt;
+                float u = Math.Clamp(ship.AiTimer / Math.Max(0.2f, ship.WarpDuration), 0f, 1f);
+                float inv = 1f - u;
+                float ease = 1f - inv * inv * inv;
+                ship.X = ship.WarpStartX + (ship.TrafficGoalX - ship.WarpStartX) * ease;
+                ship.Y = ship.WarpStartY + (ship.TrafficGoalY - ship.WarpStartY) * ease;
+                ship.Z = ship.WarpStartZ + (ship.TrafficGoalZ - ship.WarpStartZ) * ease;
+                ship.WarpVisualProgress = MathF.Sin(u * MathF.PI);
+                if (u >= 1f)
+                {
+                    ship.X = ship.TrafficGoalX; ship.Y = ship.TrafficGoalY; ship.Z = ship.TrafficGoalZ;
+                    ship.WarpVisualProgress = 0f;
+                    float inAng = MathF.Atan2(ship.Z - cz, ship.X - cx);
                     ship.TrafficGoalX = cx + MathF.Cos(inAng) * (cr + 2.5f);
                     ship.TrafficGoalY = ((float)_rng.NextDouble() - 0.5f) * 2f;
                     ship.TrafficGoalZ = cz + MathF.Sin(inAng) * (cr + 2.5f);
                     ship.HeadingYaw = MathF.Atan2(ship.TrafficGoalX - ship.X, ship.TrafficGoalZ - ship.Z);
-                    SpawnWormholeVfx(s, ship.X, ship.Y, ship.Z, isHostile: false, scale: ship.ShipShapeId == 7 ? 7.2f : 4.5f);
-                    ship.AiState = 2; // FlyingIn
+                    ship.AiState = 2; // FlyingIn to dock
+                }
+            }
+            else if (ship.AiState == 5) // WarpingOut acceleration
+            {
+                ship.AiTimer += dt;
+                float u = Math.Clamp(ship.AiTimer / Math.Max(0.2f, ship.WarpDuration), 0f, 1f);
+                float ease = u * u * u;
+                ship.X = ship.WarpStartX + (ship.TrafficGoalX - ship.WarpStartX) * ease;
+                ship.Y = ship.WarpStartY + (ship.TrafficGoalY - ship.WarpStartY) * ease;
+                ship.Z = ship.WarpStartZ + (ship.TrafficGoalZ - ship.WarpStartZ) * ease;
+                ship.WarpVisualProgress = MathF.Sin(u * MathF.PI);
+                if (u >= 1f)
+                {
+                    ship.WarpVisualProgress = 0f;
+                    ship.AiState = 3; // OffGrid cooldown
+                    ship.AiTimer = 3.5f + (float)_rng.NextDouble() * 5.0f;
+                    ship.X = cx + 9999f;
                 }
             }
         }
@@ -7147,6 +7565,12 @@ public sealed class GameEngine
                         if (s.FlightMode == FlightMode.Docked)
                         {
                             AppendLog("[LOCAL] Vex \"Reaper\" Kane: Talking shit from inside the station? Undock and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444);
+                        }
+                        else if (s.IsInCitadelTether)
+                        {
+                            AppendLog("[LOCAL] Vex \"Reaper\" Kane: Hiding on station tether, coward?! Step off that tether and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444);
+                            SpawnGankSquad(s, s.ShipX, s.ShipY, s.ShipZ, targetEntityId: null);
+                            ShowToast("GANK SQUAD DROPPED — SAFE ON TETHER!");
                         }
                         else
                         {

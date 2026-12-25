@@ -727,6 +727,7 @@ public sealed class SpaceRenderer : IDisposable
 
             case EntityType.NpcMiner:
             {
+                if (e.AiState == 3) break; // Off-grid waiting to warp back in
                 int shape = e.ShipShapeId == 2 ? 2 : 1;
                 var model = Matrix4.CreateScale(e.Radius * 0.65f)
                           * Matrix4.CreateRotationY(e.HeadingYaw)
@@ -749,13 +750,14 @@ public sealed class SpaceRenderer : IDisposable
             case EntityType.NpcTraffic:
             {
                 if (e.AiState == 3) break; // Off-grid while waiting to warp in
+                if (e.IsTitanFreighter && e.RiftPhase >= 3.4f) break; // Vanished through space-time rift
                 int shape = Math.Clamp(e.ShipShapeId, 0, _shipMeshes.Length - 1);
                 bool isFreighter = shape == 7;
                 var model = Matrix4.CreateScale(e.Radius * 0.65f)
                           * Matrix4.CreateRotationY(e.HeadingYaw)
                           * Matrix4.CreateTranslation(pos);
-                var hullCol = isFreighter ? new Vector3(0.30f, 0.34f, 0.40f) : new Vector3(0.36f, 0.38f, 0.44f);
-                var accentCol = isFreighter ? new Vector3(0.24f, 0.82f, 1.0f) : new Vector3(0.95f, 0.68f, 0.24f);
+                var hullCol = e.IsTitanFreighter ? new Vector3(0.34f, 0.36f, 0.42f) : (isFreighter ? new Vector3(0.30f, 0.34f, 0.40f) : new Vector3(0.36f, 0.38f, 0.44f));
+                var accentCol = e.IsTitanFreighter ? new Vector3(0.42f, 0.88f, 1.0f) : (isFreighter ? new Vector3(0.24f, 0.82f, 1.0f) : new Vector3(0.95f, 0.68f, 0.24f));
                 DrawPbr(_shipMeshes[shape], model, hullCol, accentCol,
                     0.82f, 0.30f, false, e.HitFlash, 1f, nebulaCol, sunDir);
                 break;
@@ -927,14 +929,107 @@ public sealed class SpaceRenderer : IDisposable
             DrawFx(_sphereMesh, model, new Vector4(0.24f, 0.80f, 1.0f, a), 0f, additive: true);
         }
 
-        // Citadel Safe Tether Beam
-        if (s.IsInCitadelTether && s.FlightMode != FlightMode.Docked)
+        // Citadel Safe Tether Beam (Player + Tethered NPCs)
+        var tetherCitadel = s.Entities.Find(e => e.Type == EntityType.Station);
+        if (s.IsInCitadelTether && s.FlightMode != FlightMode.Docked && tetherCitadel != null)
         {
-            var citadel = s.Entities.Find(e => e.Type == EntityType.Station);
-            if (citadel != null)
+            DrawVolumetricBeam(new Vector3(tetherCitadel.X, tetherCitadel.Y, tetherCitadel.Z), shipPos, 0.24f,
+                new Vector4(0.18f, 0.95f, 0.52f, 0.65f));
+        }
+
+        // NPC Tether Beams, Warp Streaks, and Titan Space-Time Fabric Rift VFX
+        if (!hideEntitiesInHyperspace)
+        {
+            foreach (var e in s.Entities)
             {
-                DrawVolumetricBeam(new Vector3(citadel.X, citadel.Y, citadel.Z), shipPos, 0.24f,
-                    new Vector4(0.18f, 0.95f, 0.52f, 0.65f));
+                if (e.AiState == 3) continue;
+                var ePos = new Vector3(e.X, e.Y, e.Z) + entityOffset;
+
+                if (e.Type == EntityType.NpcTraffic && e.IsTethered && tetherCitadel != null && !(e.IsTitanFreighter && e.RiftPhase >= 3.4f))
+                {
+                    var cPos = new Vector3(tetherCitadel.X, tetherCitadel.Y, tetherCitadel.Z) + entityOffset;
+                    DrawVolumetricBeam(cPos, ePos, e.IsTitanFreighter ? 0.32f : 0.16f,
+                        new Vector4(0.18f, 0.95f, 0.52f, 0.42f));
+                }
+
+                if ((e.Type == EntityType.NpcTraffic || e.Type == EntityType.NpcMiner) && e.WarpVisualProgress > 0.01f)
+                {
+                    float wp = e.WarpVisualProgress;
+                    var fwd = new Vector3(MathF.Sin(e.HeadingYaw), 0f, MathF.Cos(e.HeadingYaw));
+                    float streakLen = 14f + wp * 34f;
+                    DrawVolumetricBeam(ePos - fwd * streakLen, ePos + fwd * (e.Radius * 1.4f),
+                        0.18f + wp * (e.Radius * 0.28f),
+                        new Vector4(0.45f, 0.88f, 1.0f, wp * 0.78f));
+                    var noseModel = Matrix4.CreateScale(e.Radius * (0.6f + wp * 0.8f)) * Matrix4.CreateTranslation(ePos);
+                    DrawFx(_sphereMesh, noseModel, new Vector4(0.68f, 0.94f, 1.0f, wp * 0.52f), 2f, additive: true);
+                }
+
+                // Titan Freighter Space-Time Fabric Rift Jump VFX
+                if (e.IsTitanFreighter && e.RiftPhase > 0f)
+                {
+                    var fwd = new Vector3(MathF.Sin(e.HeadingYaw), 0f, MathF.Cos(e.HeadingYaw));
+                    var right = new Vector3(MathF.Cos(e.HeadingYaw), 0f, -MathF.Sin(e.HeadingYaw));
+                    var up = Vector3.UnitY;
+                    var riftPos = ePos + fwd * (e.Radius * 1.85f + 4.8f);
+
+                    float openT = Math.Clamp(e.RiftPhase / 1.05f, 0f, 1f);
+                    openT = openT * openT * (3f - 2f * openT);
+                    float collapseT = e.RiftPhase < 3.4f ? 1f : Math.Clamp(1f - (e.RiftPhase - 3.4f) / 0.8f, 0f, 1f);
+                    float holeR = (e.Radius * 1.42f) * openT * collapseT;
+
+                    if (holeR > 0.08f)
+                    {
+                        var rotY = Matrix4.CreateRotationY(e.HeadingYaw);
+                        // 1. Deep space-time fabric void core (flattened portal lens facing the ship)
+                        var coreMat = Matrix4.CreateScale(holeR * 0.94f, holeR * 0.94f, holeR * 0.14f) * rotY * Matrix4.CreateTranslation(riftPos);
+                        DrawFx(_sphereMesh, coreMat, new Vector4(0.02f, 0.01f, 0.07f, 0.94f * collapseT), 0f, additive: false);
+
+                        // 2. Tightly hugging distorted space-time fabric rim glow
+                        float wobble = 1.0f + 0.045f * MathF.Sin(_time * 18f);
+                        var rimInner = Matrix4.CreateScale(holeR * 1.05f * wobble, holeR * 1.05f / wobble, holeR * 0.18f) * rotY * Matrix4.CreateTranslation(riftPos);
+                        DrawFx(_sphereMesh, rimInner, new Vector4(0.32f, 0.86f, 1.0f, 0.42f * collapseT), 2f, additive: true);
+
+                        var rimOuter = Matrix4.CreateScale(holeR * 1.18f, holeR * 1.18f, holeR * 0.24f) * rotY * Matrix4.CreateTranslation(riftPos);
+                        DrawFx(_sphereMesh, rimOuter, new Vector4(0.54f, 0.22f, 0.98f, 0.34f * collapseT), 2f, additive: true);
+
+                        // 3. Tightly hugging swirling space-time filaments around the perimeter of the hole
+                        const int filCount = 10;
+                        for (int k = 0; k < filCount; k++)
+                        {
+                            float a0 = _time * (2.6f + (k % 3) * 0.7f) + k * (MathF.PI * 2f / filCount);
+                            float a1 = a0 + 0.58f;
+                            float r0 = holeR * (1.01f + 0.07f * MathF.Sin(_time * 9f + k));
+                            float r1 = holeR * (1.08f + 0.08f * MathF.Cos(_time * 11f + k * 1.7f));
+                            var p0 = riftPos + (right * MathF.Cos(a0) + up * MathF.Sin(a0)) * r0;
+                            var p1 = riftPos + (right * MathF.Cos(a1) + up * MathF.Sin(a1)) * r1;
+                            bool cyan = (k % 2) == 0;
+                            DrawVolumetricBeam(p0, p1, 0.16f * collapseT,
+                                cyan ? new Vector4(0.38f, 0.92f, 1.0f, 0.85f * collapseT)
+                                     : new Vector4(0.62f, 0.28f, 1.0f, 0.78f * collapseT));
+                        }
+                    }
+
+                    // 4. Bright light starting from the center of the ship growing outward flashing as it jumps
+                    if (e.RiftPhase >= 2.2f && e.RiftPhase < 3.65f)
+                    {
+                        float flashT = Math.Clamp((e.RiftPhase - 2.2f) / 1.25f, 0f, 1f);
+                        float intensity = flashT < 0.74f ? (flashT / 0.74f) : Math.Clamp(1f - (flashT - 0.74f) / 0.26f, 0f, 1f);
+                        float lightR = 0.45f + flashT * flashT * (e.Radius * 3.9f);
+
+                        // Conduit pulling ship into rift
+                        if (e.RiftPhase < 3.4f)
+                        {
+                            DrawVolumetricBeam(ePos, riftPos, 0.45f + intensity * 1.1f,
+                                new Vector4(0.65f, 0.94f, 1.0f, intensity * 0.85f));
+                        }
+
+                        var flashCore = Matrix4.CreateScale(lightR * 0.68f) * Matrix4.CreateTranslation(ePos);
+                        DrawFx(_sphereMesh, flashCore, new Vector4(1.0f, 0.98f, 0.92f, Math.Clamp(intensity * 1.15f, 0f, 1f)), 2f, additive: true);
+
+                        var flashBloom = Matrix4.CreateScale(lightR) * Matrix4.CreateTranslation(ePos);
+                        DrawFx(_sphereMesh, flashBloom, new Vector4(0.45f, 0.90f, 1.0f, intensity * 0.72f), 2f, additive: true);
+                    }
+                }
             }
         }
 
