@@ -333,7 +333,17 @@ fun SpaceHud(
                 val cargoRatio = if (state.oreHoldCapacityM3() > 0.0) (state.oreHoldUsedM3() / state.oreHoldCapacityM3()).coerceIn(0.0, 1.0) else 0.0
                 val cargoPctInt = kotlin.math.round(cargoRatio * 100.0).toInt()
                 val cargoNearlyFull = cargoRatio >= 0.90
+                val fullMoons = state.moonExtractors.values.count { it.maxStorageUnits > 0 && it.storedUnits >= it.maxStorageUnits }
                 val jobReady = state.manufacturingJobs.any { it.endsAtMs <= System.currentTimeMillis() }
+                val moonsRailItem: @Composable () -> Unit = {
+                    NeoComItem(
+                        icon = Icons.Rounded.Brightness3,
+                        label = if (fullMoons > 0) "MNS $fullMoons" else "MOONS",
+                        accent = if (fullMoons > 0) XColors.Green else XColors.OrangeBright,
+                        showDot = fullMoons > 0,
+                        glow = fullMoons > 0
+                    ) { engine.setOverlay(ActiveOverlay.MOONS) }
+                }
 
                 val contractsRailItem: @Composable () -> Unit = {
                     NeoComItem(
@@ -361,7 +371,7 @@ fun SpaceHud(
                         contractsRailItem,
                         skillsRailItem,
                         { NeoComItem(Icons.Rounded.Landscape, "MINE", XColors.Cyan) { engine.setOverlay(ActiveOverlay.MINING_GUIDE) } },
-                        { NeoComItem(Icons.Rounded.Brightness3, "MOONS", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.MOONS) } },
+                        moonsRailItem,
                         { NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) { engine.setOverlay(ActiveOverlay.CONQUEST) } },
                         { NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) { engine.setOverlay(ActiveOverlay.WEALTH) } },
                         { NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) { engine.setOverlay(ActiveOverlay.STAR_MAP) } }
@@ -375,7 +385,7 @@ fun SpaceHud(
                         { NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) { engine.setOverlay(ActiveOverlay.STAR_MAP) } },
                         { NeoComItem(Icons.Rounded.Landscape, "MINE", XColors.Cyan) { engine.setOverlay(ActiveOverlay.MINING_GUIDE) } },
                         skillsRailItem,
-                        { NeoComItem(Icons.Rounded.Brightness3, "MOONS", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.MOONS) } },
+                        moonsRailItem,
                         { NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) { engine.setOverlay(ActiveOverlay.CONQUEST) } },
                         { NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) { engine.setOverlay(ActiveOverlay.WEALTH) } }
                     )

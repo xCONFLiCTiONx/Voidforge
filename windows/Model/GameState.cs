@@ -165,6 +165,8 @@ public sealed class SpaceEntity
     public bool IsGanker { get; set; }
     public string GankerRole { get; set; } = ""; // "TACKLER", "BUBBLER", "DESTROYER"
     public string? NpcTargetEntityId { get; set; }
+    public float PlayerDamageDealt { get; set; }
+    public float NpcDamageDealt { get; set; }
     public float BubbleCooldown { get; set; }
 
     // Tactical NPC AI runtime state (not persisted)

@@ -107,6 +107,8 @@ data class SpaceEntity(
     val isGanker: Boolean = false,
     val gankerRole: String = "",
     val npcTargetEntityId: String? = null,
+    val playerDamageDealt: Float = 0f,
+    val npcDamageDealt: Float = 0f,
     val bubbleCooldown: Float = 0f,
     // Tactical NPC AI runtime state
     val role: EnemyRole = EnemyRole.BRAWLER,

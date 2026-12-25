@@ -257,20 +257,32 @@ class GameEngine(private val saveManager: SaveStorage) {
         // 3. Offline / Live Moon Extraction (Base yield rate reduced to 25%)
         val moonSkill = (s.skillLevels[SkillType.MOON_HARVESTING] ?: 0)
         var totalMoonGained = 0
+        val newlyFullMoons = mutableListOf<String>()
         val updatedExtractors = s.moonExtractors.mapValues { (_, ex) ->
             val elapsedSec = ((now - ex.lastTickMs) / 1000L).coerceIn(0L, 86_400L)
             val ratePerMin = (0.55 * ex.richness * (1.0 + (ex.level - 1) * 0.45) * (1.0 + (maxOf(1, moonSkill) - 1) * 0.12))
             val gained = ((elapsedSec / 60.0) * ratePerMin).toInt()
             if (gained > 0) {
-                val actualAdded = (ex.storedUnits + gained).coerceAtMost(ex.maxStorageUnits) - ex.storedUnits
+                val wasFull = ex.maxStorageUnits > 0 && ex.storedUnits >= ex.maxStorageUnits
+                val nextStored = (ex.storedUnits + gained).coerceAtMost(ex.maxStorageUnits)
+                val actualAdded = nextStored - ex.storedUnits
                 totalMoonGained += actualAdded.coerceAtLeast(0)
+                if (!wasFull && ex.maxStorageUnits > 0 && nextStored >= ex.maxStorageUnits) {
+                    newlyFullMoons.add("${ex.moonName} ($nextStored/${ex.maxStorageUnits} units)")
+                }
                 ex.copy(
-                    storedUnits = (ex.storedUnits + gained).coerceAtMost(ex.maxStorageUnits),
+                    storedUnits = nextStored,
                     lastTickMs = now
                 )
             } else ex
         }
-        s = s.copy(moonExtractors = updatedExtractors)
+        var nextLogs = s.logs
+        var nextToast = s.statusToast
+        for (mName in newlyFullMoons) {
+            nextLogs = appendLog(nextLogs, "Moon Extractor FULL on $mName — ready to collect!", 0xFF22C55E)
+            nextToast = "Moon Extractor FULL: $mName"
+        }
+        s = s.copy(moonExtractors = updatedExtractors, logs = nextLogs, statusToast = nextToast)
 
         // 4. Offline / Live Sovereignty Tax
         val sovSkill = (s.skillLevels[SkillType.SOVEREIGNTY] ?: 1)
@@ -2280,6 +2292,9 @@ class GameEngine(private val saveManager: SaveStorage) {
             totalApplied += rem
         }
 
+        val nextPlayerDmg = rat.playerDamageDealt + if (hitLabel == "ALLY") 0f else totalApplied
+        val nextNpcDmg = rat.npcDamageDealt + if (hitLabel == "ALLY") totalApplied else 0f
+
         val shownDmg = totalApplied.toInt().coerceAtLeast(1)
         val suffix = if (isCrit) "!" else if (hitLabel != null) " $hitLabel" else ""
         if (floatingTexts != null) {
@@ -2312,7 +2327,11 @@ class GameEngine(private val saveManager: SaveStorage) {
                     rat.name.contains("Leviathan") || rat.name.contains("Boss")
                 onShake?.invoke(if (isBossKill) 0.36f else 0.20f)
                 explosions.add(ExplosionVfx(rat.x, rat.y, rat.z, rat.radius * 2.5f, 1.0f, 0.55f, 0.15f, 0f, 1.1f))
-                // Spawn lootable wreck with rewarding Low-Sec & Null-Sec salvage (and Boss Jackpots!)
+                val playerHasLootRights = nextPlayerDmg > nextNpcDmg
+                if (!playerHasLootRights) {
+                    return null
+                }
+                // Spawn lootable wreck (only when player dealt more damage than allied NPCs)
                 val isBoss = rat.isDreadnought || rat.radius >= 2.4f || rat.shipShapeId == 5 ||
                     rat.name.contains("Overlord") || rat.name.contains("Dreadnought") ||
                     rat.name.contains("Leviathan") || rat.name.contains("Boss")
@@ -2345,7 +2364,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 return rat
             }
         } else {
-            entities[idx] = rat.copy(shield = sh, armor = ar, hull = hu)
+            entities[idx] = rat.copy(shield = sh, armor = ar, hull = hu, playerDamageDealt = nextPlayerDmg, npcDamageDealt = nextNpcDmg)
             return null
         }
     }

@@ -592,6 +592,9 @@ public sealed class GameHud
             ? new Vector4(0.133f, 0.85f, 0.42f, 1f)
             : (needsAcceptContract ? new Vector4(0.953f, 0.55f, 0.16f, 1f) : null);
         Vector4? skillsGlow = needsSkillTrain ? new Vector4(0.953f, 0.55f, 0.16f, 1f) : null;
+        int fullMoons = s.MoonExtractors.Values.Count(e => e.MaxStorageUnits > 0 && e.StoredUnits >= e.MaxStorageUnits);
+        Vector4? moonsGlow = fullMoons > 0 ? new Vector4(0.133f, 0.85f, 0.42f, 1f) : null;
+        string moonsLbl = fullMoons > 0 ? $"MOONS ({fullMoons})" : "MOONS";
         double cargoRatio = s.OreHoldCapacityM3() > 0 ? Math.Clamp(s.OreHoldUsedM3() / s.OreHoldCapacityM3(), 0.0, 1.0) : 0.0;
         int cargoPctInt = (int)Math.Round(cargoRatio * 100.0);
         Vector4? cargoGlow = cargoNearlyFull ? new Vector4(0.96f, 0.40f, 0.18f, 1f) : null;
@@ -628,7 +631,7 @@ public sealed class GameHud
             RailTab(contractsLbl, ActiveOverlay.Contracts, contractsGlow);
             RailTab("SKILLS", ActiveOverlay.Skills, skillsGlow);
             RailTab("MINING", ActiveOverlay.MiningGuide);
-            RailTab("MOONS", ActiveOverlay.Moons);
+            RailTab(moonsLbl, ActiveOverlay.Moons, moonsGlow);
             RailTab("SOV", ActiveOverlay.Conquest);
             RailTab("WEALTH", ActiveOverlay.Wealth);
             RailTab("MAP", ActiveOverlay.StarMap);
@@ -677,7 +680,7 @@ public sealed class GameHud
             RailTab("MAP", ActiveOverlay.StarMap);
             RailTab("MINING", ActiveOverlay.MiningGuide);
             RailTab("SKILLS", ActiveOverlay.Skills, skillsGlow);
-            RailTab("MOONS", ActiveOverlay.Moons);
+            RailTab(moonsLbl, ActiveOverlay.Moons, moonsGlow);
             RailTab("SOV", ActiveOverlay.Conquest);
             RailTab("WEALTH", ActiveOverlay.Wealth);
         }

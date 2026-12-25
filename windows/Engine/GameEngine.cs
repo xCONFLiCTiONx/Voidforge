@@ -701,11 +701,17 @@ public sealed class GameEngine
                 int gained = (int)(unitsPerMin * (dtSec / 60.0));
                 if (gained > 0)
                 {
+                    bool wasFull = ext.MaxStorageUnits > 0 && ext.StoredUnits >= ext.MaxStorageUnits;
                     int room = Math.Max(0, ext.MaxStorageUnits - ext.StoredUnits);
                     int actual = Math.Min(room, gained);
                     ext.StoredUnits += actual;
                     moonOreUnits += actual;
                     ext.LastTickMs = now;
+                    if (!wasFull && ext.MaxStorageUnits > 0 && ext.StoredUnits >= ext.MaxStorageUnits)
+                    {
+                        AppendLog($"Moon Extractor FULL on {ext.MoonName} ({ext.StoredUnits}/{ext.MaxStorageUnits} units) — ready to collect!", 0xFF22C55E);
+                        ShowToast($"Moon Extractor FULL: {ext.MoonName}");
+                    }
                 }
             }
         }
@@ -2514,6 +2520,9 @@ public sealed class GameEngine
             totalApplied += remaining;
         }
 
+        if (hitLabel == "ALLY") rat.NpcDamageDealt += totalApplied;
+        else rat.PlayerDamageDealt += totalApplied;
+
         int shownDmg = Math.Max(1, (int)Math.Round(totalApplied));
         rat.HitFlash = isCrit ? 1.35f : 1.0f;
         string suffix = isCrit ? "!" : (hitLabel != null ? $" {hitLabel}" : "");
@@ -2561,54 +2570,62 @@ public sealed class GameEngine
                 s.LockedEntityIds.Remove(rat.Id);
                 if (s.SelectedEntityId == rat.Id) s.SelectedEntityId = null;
 
-                long ratBounty = (long)(rat.BountyCr * s.IncomeMultiplier);
-                s.Credits += ratBounty;
-                s.Wealth.LifetimeRattingCr += ratBounty;
-                s.Wealth.SessionEarnedCr += ratBounty;
-                s.Wealth.TotalRatsDestroyed++;
-                AdvanceContracts(s, ContractType.BountyHunt, 1);
-                if (ratBounty > 0)
-                    AddFloatingText(s, rat.X, rat.Y + 1.2f, rat.Z, $"+{FormatCr(ratBounty)}", 0.14f, 0.85f, 0.45f, maxAge: 1.25f);
-                AppendLog($"Destroyed {rat.Name} (+{FormatCr(ratBounty)} bounty)", 0xFF22C55E);
-
-                // Spawn salvageable wreck
-                bool isBoss = rat.IsDreadnought || rat.Radius >= 2.4f || rat.ShipShapeId == 5 ||
-                              rat.Name.Contains("Overlord") || rat.Name.Contains("Dreadnought") ||
-                              rat.Name.Contains("Leviathan") || rat.Name.Contains("Boss");
-                var loot = new Dictionary<LootItemType, int>();
-                long wreckCredits;
-                if (isBoss)
+                bool playerHasLootRights = rat.PlayerDamageDealt > rat.NpcDamageDealt;
+                if (playerHasLootRights)
                 {
-                    loot[LootItemType.SalvageAlloy] = 6 + _rng.Next(7);
-                    loot[LootItemType.OpticalCircuit] = 4 + _rng.Next(5);
-                    loot[LootItemType.FactionDatacore] = rat.IsDreadnought ? 6 + _rng.Next(5) : 3 + _rng.Next(4);
-                    loot[LootItemType.CovertChip] = rat.IsDreadnought ? 6 + _rng.Next(5) : 3 + _rng.Next(4);
-                    loot[LootItemType.XenoCore] = (rat.IsDreadnought || rat.IsAlien) ? 3 + _rng.Next(3) : 1 + _rng.Next(2);
-                    wreckCredits = rat.IsDreadnought ? rat.BountyCr * 2 : rat.BountyCr;
-                    AppendLog($"BOSS JACKPOT! {rat.Name} dropped capital salvage & {FormatCr(wreckCredits)}!", 0xFFFFD700);
+                    long ratBounty = (long)(rat.BountyCr * s.IncomeMultiplier);
+                    s.Credits += ratBounty;
+                    s.Wealth.LifetimeRattingCr += ratBounty;
+                    s.Wealth.SessionEarnedCr += ratBounty;
+                    s.Wealth.TotalRatsDestroyed++;
+                    AdvanceContracts(s, ContractType.BountyHunt, 1);
+                    if (ratBounty > 0)
+                        AddFloatingText(s, rat.X, rat.Y + 1.2f, rat.Z, $"+{FormatCr(ratBounty)}", 0.14f, 0.85f, 0.45f, maxAge: 1.25f);
+                    AppendLog($"Destroyed {rat.Name} (+{FormatCr(ratBounty)} bounty)", 0xFF22C55E);
+
+                    // Spawn salvageable wreck (only when player dealt more damage than allied NPCs)
+                    bool isBoss = rat.IsDreadnought || rat.Radius >= 2.4f || rat.ShipShapeId == 5 ||
+                                  rat.Name.Contains("Overlord") || rat.Name.Contains("Dreadnought") ||
+                                  rat.Name.Contains("Leviathan") || rat.Name.Contains("Boss");
+                    var loot = new Dictionary<LootItemType, int>();
+                    long wreckCredits;
+                    if (isBoss)
+                    {
+                        loot[LootItemType.SalvageAlloy] = 6 + _rng.Next(7);
+                        loot[LootItemType.OpticalCircuit] = 4 + _rng.Next(5);
+                        loot[LootItemType.FactionDatacore] = rat.IsDreadnought ? 6 + _rng.Next(5) : 3 + _rng.Next(4);
+                        loot[LootItemType.CovertChip] = rat.IsDreadnought ? 6 + _rng.Next(5) : 3 + _rng.Next(4);
+                        loot[LootItemType.XenoCore] = (rat.IsDreadnought || rat.IsAlien) ? 3 + _rng.Next(3) : 1 + _rng.Next(2);
+                        wreckCredits = rat.IsDreadnought ? rat.BountyCr * 2 : rat.BountyCr;
+                        AppendLog($"BOSS JACKPOT! {rat.Name} dropped capital salvage & {FormatCr(wreckCredits)}!", 0xFFFFD700);
+                    }
+                    else
+                    {
+                        loot[LootItemType.SalvageAlloy] = 1 + _rng.Next(2);
+                        if (s.CurrentSystem.Security <= 0.4 && _rng.NextDouble() < 0.45)
+                            loot[LootItemType.OpticalCircuit] = 1;
+                        if (s.CurrentSystem.Security <= 0.0 && _rng.NextDouble() < 0.30)
+                            loot[LootItemType.FactionDatacore] = 1;
+                        if (rat.IsAlien)
+                            loot[LootItemType.XenoCore] = 1 + (s.AlienWaveNumber >= 3 ? 1 : 0);
+                        wreckCredits = rat.BountyCr / 3;
+                    }
+
+                    s.Entities.Add(new SpaceEntity
+                    {
+                        Id = $"wreck_{Guid.NewGuid():N}"[..14],
+                        Name = isBoss ? $"★ {rat.Name} Capital Wreck" : $"{rat.Name} Wreck",
+                        Type = EntityType.Wreck,
+                        X = rat.X, Y = rat.Y, Z = rat.Z,
+                        Radius = isBoss ? 1.8f : 1.2f,
+                        LootItems = loot,
+                        LootCredits = wreckCredits
+                    });
                 }
                 else
                 {
-                    loot[LootItemType.SalvageAlloy] = 1 + _rng.Next(2);
-                    if (s.CurrentSystem.Security <= 0.4 && _rng.NextDouble() < 0.45)
-                        loot[LootItemType.OpticalCircuit] = 1;
-                    if (s.CurrentSystem.Security <= 0.0 && _rng.NextDouble() < 0.30)
-                        loot[LootItemType.FactionDatacore] = 1;
-                    if (rat.IsAlien)
-                        loot[LootItemType.XenoCore] = 1 + (s.AlienWaveNumber >= 3 ? 1 : 0);
-                    wreckCredits = rat.BountyCr / 3;
+                    AppendLog($"Allied NPCs claimed kill & salvage rights on {rat.Name} (NPCs dealt more damage).", 0xFFA1A1AA);
                 }
-
-                s.Entities.Add(new SpaceEntity
-                {
-                    Id = $"wreck_{Guid.NewGuid():N}"[..14],
-                    Name = isBoss ? $"★ {rat.Name} Capital Wreck" : $"{rat.Name} Wreck",
-                    Type = EntityType.Wreck,
-                    X = rat.X, Y = rat.Y, Z = rat.Z,
-                    Radius = isBoss ? 1.8f : 1.2f,
-                    LootItems = loot,
-                    LootCredits = wreckCredits
-                });
 
                 // Multi-wave PvE Anomaly reinforcements: coordinated multi-role NPC fleets!
                 if (s.CurrentSiteId.StartsWith("anom_"))
