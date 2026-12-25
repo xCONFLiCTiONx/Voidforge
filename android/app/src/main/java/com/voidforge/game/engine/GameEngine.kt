@@ -3787,7 +3787,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             if (id !in s.ownedShipIds) return@updateAndPersist s
             val ship = GameCatalog.shipById[id] ?: return@updateAndPersist s
             if (id == "corvette_drifter") {
-                return@updateAndPersist s.copy(statusToast = "Drifter Mk I includes free lifetime hull coverage.")
+                return@updateAndPersist s.copy(statusToast = "Drifter Mk I is a free station ship — no insurance needed.")
             }
             if (id in s.insuredShipIds) {
                 return@updateAndPersist s.copy(statusToast = "${ship.name} is already insured.")
@@ -6959,6 +6959,7 @@ class GameEngine(private val saveManager: SaveStorage) {
 
     fun leaseShip(shipId: String, durationMinutes: Int) {
         updateAndPersist { s ->
+            if (shipId == "corvette_drifter") return@updateAndPersist s.copy(statusToast = "Drifter Mk I is a free station ship and cannot be leased.")
             val sh = GameCatalog.shipById[shipId] ?: return@updateAndPersist s
             if (shipId !in s.ownedShipIds) return@updateAndPersist s.copy(statusToast = "Ship not owned.")
             if (shipId == s.activeShipId) return@updateAndPersist s.copy(statusToast = "Board another ship before leasing your active ship.")

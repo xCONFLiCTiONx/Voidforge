@@ -3999,7 +3999,7 @@ public sealed class GameEngine
             var s = State;
             var id = shipId ?? s.ActiveShipId;
             if (!s.OwnedShipIds.Contains(id) || !GameCatalog.ShipById.TryGetValue(id, out var ship)) return;
-            if (id == "corvette_drifter") { ShowToast("Drifter Mk I includes free lifetime hull coverage."); return; }
+            if (id == "corvette_drifter") { ShowToast("Drifter Mk I is a free station ship — no insurance needed."); return; }
             if (s.InsuredShipIds.Contains(id)) { ShowToast($"{ship.Name} is already insured."); return; }
             long cost = GetInsuranceCost(id);
             if (s.Credits < cost) { ShowToast($"Need {FormatCr(cost)} for hull insurance."); return; }
@@ -8198,6 +8198,11 @@ public sealed class GameEngine
         lock (_lock)
         {
             var s = State;
+            if (shipId == "corvette_drifter")
+            {
+                ShowToast("Drifter Mk I is a free station ship and cannot be leased.");
+                return;
+            }
             if (!s.OwnedShipIds.Contains(shipId) || !GameCatalog.ShipById.TryGetValue(shipId, out var sh))
             {
                 ShowToast("Ship not owned.");

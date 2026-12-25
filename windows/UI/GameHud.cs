@@ -48,19 +48,6 @@ public sealed class GameHud
     private int _tradeSubTab;
     private string? _tradeFilterShipId; // null = current active ship
     private int _frostbiteTexId;
-    private static bool _uiKitLoaded;
-    private static int _uiModalFrameTexId;
-    private static int _uiIconCargoTexId;
-    private static int _uiIconSkillsTexId;
-
-    private static void EnsureUiKitLoaded()
-    {
-        if (_uiKitLoaded) return;
-        _uiKitLoaded = true;
-        _uiModalFrameTexId = TextureLoader.LoadPngTexture(Path.Combine("Assets", "UI", "ui_modal_frame.png"), out _, out _);
-        _uiIconCargoTexId = TextureLoader.LoadPngTexture(Path.Combine("Assets", "UI", "icon_cargo.png"), out _, out _);
-        _uiIconSkillsTexId = TextureLoader.LoadPngTexture(Path.Combine("Assets", "UI", "icon_skills.png"), out _, out _);
-    }
     private int _frostbiteTexW;
     private int _frostbiteTexH;
     private bool _frostbiteTexTried;
@@ -1898,7 +1885,7 @@ public sealed class GameHud
         if (isInsured)
         {
             UiTextColored(new Vector4(0.20f, 0.88f, 0.48f, 1f),
-                s.ActiveShipId == "corvette_drifter" ? "HULL INSURED (Starter)" : "HULL INSURED");
+                s.ActiveShipId == "corvette_drifter" ? "STATION SHIP (No Insurance Needed)" : "HULL INSURED");
         }
         else
         {
@@ -2300,10 +2287,10 @@ public sealed class GameHud
 
         // Idle Ships Available to Lease
         UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "AVAILABLE SHIPS IN HANGAR");
-        var leaseable = s.OwnedShipIds.Where(id => id != s.ActiveShipId && !s.LeasedShips.ContainsKey(id)).ToList();
+        var leaseable = s.OwnedShipIds.Where(id => id != s.ActiveShipId && id != "corvette_drifter" && !s.LeasedShips.ContainsKey(id)).ToList();
         if (leaseable.Count == 0)
         {
-            UiTextDisabled("No idle ships available to lease. Your active ship cannot be leased — buy or board another ship first.");
+            UiTextDisabled("No idle ships available to lease. Your active ship and the free station Drifter Mk I cannot be leased — buy or board another ship first.");
         }
         else
         {
@@ -3949,7 +3936,6 @@ public sealed class GameHud
     private void DrawSkillsOverlay(GameState s, int width, int height, float scale)
     {
         BeginCenteredModal($"NEURAL SKILL TRAINING ({s.ActiveTrainings.Count}/{s.MaxConcurrentSkillTrainings()} SLOTS)", width, height, 0.90f, 0.88f);
-        if (_uiIconSkillsTexId != 0) { ImGui.Image((IntPtr)_uiIconSkillsTexId, new Vector2(22f * scale, 22f * scale)); ImGui.SameLine(); }
         if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
         ImGui.SameLine();
         bool autoTrain = s.Settings.AutoTrainSkills;
@@ -4240,7 +4226,6 @@ public sealed class GameHud
     private void DrawShipCargoHoldOverlay(GameState s, int width, int height, float scale)
     {
         BeginCenteredModal("SHIP CARGO HOLD", width, height, 0.68f, 0.72f);
-        if (_uiIconCargoTexId != 0) { ImGui.Image((IntPtr)_uiIconCargoTexId, new Vector2(22f * scale, 22f * scale)); ImGui.SameLine(); }
         if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
         ImGui.SameLine();
         if (ImGui.Button("ALL ASSETS")) _cargoShowAllAssetsInSpace = true;
@@ -4378,7 +4363,6 @@ public sealed class GameHud
         }
 
         BeginCenteredModal("ASSETS & INVENTORY MANAGER", width, height, 0.84f, 0.82f);
-        if (_uiIconCargoTexId != 0) { ImGui.Image((IntPtr)_uiIconCargoTexId, new Vector2(22f * scale, 22f * scale)); ImGui.SameLine(); }
         if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
         if (!isDocked)
         {
@@ -5573,16 +5557,10 @@ public sealed class GameHud
 
     private static void BeginCenteredModal(string title, int width, int height, float wPct, float hPct)
     {
-        EnsureUiKitLoaded();
         ImGui.SetNextWindowPos(new Vector2(width * 0.5f, height * 0.5f), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
         ImGui.SetNextWindowSize(new Vector2(width * wPct, height * hPct), ImGuiCond.Always);
+        ImGui.SetNextWindowBgAlpha(0.75f);
         ImGui.Begin(title, ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove);
-        if (_uiModalFrameTexId != 0)
-        {
-            var pMin = ImGui.GetWindowPos();
-            var pMax = pMin + ImGui.GetWindowSize();
-            ImGui.GetWindowDrawList().AddImage((IntPtr)_uiModalFrameTexId, pMin, pMax, Vector2.Zero, Vector2.One, 0x3AFFFFFF);
-        }
     }
 
     private static bool OrangeButton(string label)

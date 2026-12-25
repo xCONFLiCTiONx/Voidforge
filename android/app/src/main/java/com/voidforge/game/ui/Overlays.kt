@@ -150,14 +150,7 @@ fun OverlayHost(state: GameState, engine: GameEngine) {
         return
     }
 
-    // 3D Blender UI modal frame overlay + Daily Login Rewards popup
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val modalFrameBmp = remember(ctx) {
-        try {
-            ctx.assets.open("ui/ui_modal_frame.png").use { android.graphics.BitmapFactory.decodeStream(it)?.asImageBitmap() }
-        } catch (_: Throwable) { null }
-    }
-
+    // Daily Login Rewards popup
     val pendingBonus = state.pendingLoginBonus
     if (pendingBonus != null) {
         Box(
@@ -214,7 +207,7 @@ fun OverlayHost(state: GameState, engine: GameEngine) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xC805070C))
+            .background(Color(0xBF05070C))
             .displayCutoutPadding()
             .padding(8.dp)
     ) {
@@ -225,15 +218,6 @@ fun OverlayHost(state: GameState, engine: GameEngine) {
             modifier = Modifier.fillMaxSize()
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                if (modalFrameBmp != null) {
-                    androidx.compose.foundation.Image(
-                        bitmap = modalFrameBmp,
-                        contentDescription = null,
-                        contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
-                        alpha = 0.24f,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
                 when (state.activeOverlay) {
                     ActiveOverlay.STAR_MAP -> StarMapOverlay(state, engine)
                     ActiveOverlay.MOONS -> MoonFarmingOverlay(state, engine)
@@ -1261,7 +1245,14 @@ private fun DockTradeTabContent(state: GameState, engine: GameEngine) {
                         }
                     }
                 }
-                val leaseable = state.ownedShipIds.filter { it != state.activeShipId && !state.leasedShips.containsKey(it) }
+                val leaseable = state.ownedShipIds.filter { it != state.activeShipId && it != "corvette_drifter" && !state.leasedShips.containsKey(it) }
+                if (leaseable.isEmpty() && state.leasedShips.isEmpty()) {
+                    Text(
+                        "No idle ships available to lease. Your active ship and the free station Drifter Mk I cannot be leased — buy or board another ship first.",
+                        color = XColors.TextMuted,
+                        fontSize = 10.sp
+                    )
+                }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                     items(state.leasedShips.values.toList()) { lease ->
                         val name = GameCatalog.shipById[lease.shipId]?.name ?: lease.shipId
