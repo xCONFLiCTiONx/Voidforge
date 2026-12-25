@@ -3465,7 +3465,7 @@ public sealed class GameHud
             _syncBuffersInit = true;
         }
 
-        BeginCenteredModal("VOIDFORGE — PC GRAPHICS & CLOUD SYNC SETTINGS", width, height, 0.58f, 0.92f);
+        BeginCenteredModal("VOIDFORGE — PC GRAPHICS & CLOUD SYNC SETTINGS", width, height, 0.78f, 0.80f);
         if (ImGui.Button("CLOSE")) { _syncBuffersInit = false; _engine.SetOverlay(ActiveOverlay.None); }
         ImGui.SameLine();
 
@@ -3484,6 +3484,21 @@ public sealed class GameHud
                 _engine.ShowToast("Progress Saved Locally!");
             }
         }
+        ImGui.SameLine();
+        if (ImGui.Button("PROFILES / LOGIN"))
+        {
+            _engine.SaveNow();
+            if (hasServer) _engine.PushSyncOnExit();
+            s.ActiveOverlay = ActiveOverlay.None;
+            s.ShowLoginScreen = true;
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("EXIT TO DESKTOP"))
+        {
+            _engine.SaveNow();
+            if (hasServer) _engine.PushSyncOnExit();
+            ExitRequested?.Invoke();
+        }
         if (s.ConqueredSystems.ContainsKey("apex_throne"))
         {
             ImGui.SameLine();
@@ -3500,176 +3515,151 @@ public sealed class GameHud
         }
         ImGui.Separator();
 
-        UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "DISPLAY & GRAPHICS (4K / OPENGL 4.6)");
-        if (OrangeButton(s.Settings.Fullscreen ? "SWITCH TO WINDOWED [F11]" : "SWITCH TO TRUE FULLSCREEN [F11]"))
-            ToggleFullscreenRequested?.Invoke();
+        if (ImGui.BeginTable("##SettingsCols", 2, ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.SizingStretchSame))
+        {
+            ImGui.TableNextRow();
+            ImGui.TableSetColumnIndex(0);
+            ImGui.PushItemWidth(210f * scale);
 
-        bool adaptive = s.Settings.AdaptivePerformance;
-        if (ImGui.Checkbox("Adaptive performance (target 30 FPS)", ref adaptive))
-        {
-            s.Settings.AdaptivePerformance = adaptive;
-            _engine.SaveSettings();
-        }
-        float renderScale = s.Settings.RenderScale;
-        if (ImGui.SliderFloat("3D Render Resolution", ref renderScale, 0.50f, 1.0f, $"{renderScale * 100f:0}%"))
-        {
-            s.Settings.RenderScale = renderScale;
-            _engine.SaveSettings();
-        }
-        UiTextDisabled("HUD stays native resolution. Adaptive mode lowers 3D resolution under load and restores it when headroom returns.");
-        float edgeSharpening = s.Settings.EdgeSharpening;
-        if (ImGui.SliderFloat("Edge Sharpening", ref edgeSharpening, 0.0f, 1.0f, $"{edgeSharpening * 100f:0}%"))
-        {
-            s.Settings.EdgeSharpening = edgeSharpening;
-            _engine.SaveSettings();
-        }
-        UiTextDisabled("Edge-adaptive spatial sharpening filter. Helps restore fine ship and starfield detail when 3D render scale is reduced.");
-        int msaa = s.Settings.MsaaSamples;
-        if (ImGui.SliderInt("MSAA Samples", ref msaa, 1, 8))
-        {
-            s.Settings.MsaaSamples = msaa;
-            _engine.SaveSettings();
-        }
-        UiTextDisabled("MSAA changes take effect after restarting the game.");
-
-        bool bloom = s.Settings.BloomEnabled;
-        if (ImGui.Checkbox("HDR Multi-Pass Bloom & ACES Tone Mapping", ref bloom)) { s.Settings.BloomEnabled = bloom; _engine.SaveSettings(); }
-        float bloomInt = s.Settings.BloomIntensity;
-        if (ImGui.SliderFloat("Bloom Intensity", ref bloomInt, 0.1f, 1.4f)) { s.Settings.BloomIntensity = bloomInt; _engine.SaveSettings(); }
-        bool autoMine = s.Settings.AutoMineNext;
-        if (ImGui.Checkbox("Auto-Mine Next Asteroid When Depleted", ref autoMine)) { s.Settings.AutoMineNext = autoMine; _engine.SaveSettings(); }
-
-        ImGui.Separator();
-        UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "GAMEPLAY MODE & RISK SIMULATION");
-        UiTextDisabled("Select pilot risk profile & economic model. Mode persists with save & cloud sync.");
-
-        var currentMode = s.GameplayMode;
-        if (ImGui.RadioButton("Easy — AFK-Friendly (1.5x Income, Zero Ship Loss, Emergency Citadel Retreat)", currentMode == GameplayMode.Easy))
-        {
-            _engine.SetGameplayMode(GameplayMode.Easy);
-        }
-        if (ImGui.RadioButton("Normal — Standard Risk (1.0x Baseline Economy, Standard Hazards)", currentMode == GameplayMode.Normal))
-        {
-            _engine.SetGameplayMode(GameplayMode.Normal);
-        }
-        if (ImGui.RadioButton("Hard — Constrained Economy (0.6x Income, 1.5x Replacement Cost)", currentMode == GameplayMode.Hard))
-        {
-            _engine.SetGameplayMode(GameplayMode.Hard);
-        }
-        if (ImGui.RadioButton("Survivor — Severe Economic Simulation (0.35x Income, 2.0x Replacement Cost)", currentMode == GameplayMode.Survivor))
-        {
-            _engine.SetGameplayMode(GameplayMode.Survivor);
-        }
-        float orbitKm = s.Settings.OrbitRangeKm;
-        if (ImGui.SliderFloat("Default Orbit Range (km)", ref orbitKm, 5f, 60f)) { _engine.SetOrbitRange(orbitKm); }
-
-        ImGui.Separator();
-        UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), "XSERVER CLOUD SAVE SYNC");
-        UiTextDisabled("Sync credits, ships, cargo, skills & conquered sectors with your PC/Android via xServer.");
-        ImGui.InputTextWithHint("Server URL", "voidforge.local:8799", ref _syncUrlInput, 256);
-        ImGui.InputTextWithHint("Profile ID", "default", ref _syncProfileInput, 48);
-        ImGui.InputTextWithHint("Sync Key (optional)", "optional shared key", ref _syncKeyInput, 128, ImGuiInputTextFlags.Password);
-        bool autoSync = s.Settings.AutoSyncEnabled;
-        if (ImGui.Checkbox("Auto-sync on startup, progression & exit", ref autoSync))
-        {
-            _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
-        }
-        UiTextColored(s.IsSyncing ? new Vector4(0.98f, 0.68f, 0.25f, 1f) : new Vector4(0.22f, 0.74f, 0.97f, 1f),
-            $"Status: {s.SyncStatusText}   |   Revision #{s.SyncRevision}");
-
-        if (OrangeSmallButton("SAVE CONFIG"))
-        {
-            _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
-        }
-        ImGui.SameLine();
-        if (ImGui.SmallButton("TEST"))
-        {
-            _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
-            _engine.TestSyncServer();
-        }
-        ImGui.SameLine();
-        if (OrangeSmallButton("SYNC NOW"))
-        {
-            _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
-            _engine.SyncNow();
-        }
-        ImGui.SameLine();
-        if (ImGui.SmallButton("UPLOAD"))
-        {
-            _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
-            _engine.ForceUploadToServer();
-        }
-        ImGui.SameLine();
-        if (ImGui.SmallButton("DOWNLOAD"))
-        {
-            _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
-            _engine.ForceDownloadFromServer();
-        }
-
-        ImGui.Separator();
-        var upd = _updater.Status;
-        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"GAME UPDATES (GITHUB RELEASES — v{upd.CurrentVersion})");
-        UiTextWrapped(upd.StatusText);
-        if (upd.IsChecking || upd.IsDownloading)
-        {
-            UiTextColored(new Vector4(0.30f, 0.85f, 1.0f, 1f), upd.IsDownloading ? "Downloading & preparing update..." : "Checking GitHub...");
-        }
-        else
-        {
-            if (ImGui.SmallButton("CHECK FOR UPDATES"))
+            UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "DISPLAY & GRAPHICS (4K / OPENGL 4.6)");
+            if (OrangeSmallButton(s.Settings.Fullscreen ? "SWITCH TO WINDOWED [F11]" : "SWITCH TO TRUE FULLSCREEN [F11]"))
+                ToggleFullscreenRequested?.Invoke();
+            ImGui.SameLine();
+            bool adaptive = s.Settings.AdaptivePerformance;
+            if (ImGui.Checkbox("Adaptive FPS (30+)", ref adaptive))
             {
-                _ = _updater.CheckForUpdateAsync(silent: false);
+                s.Settings.AdaptivePerformance = adaptive;
+                _engine.SaveSettings();
             }
-            if (upd.UpdateAvailable)
-            {
-                ImGui.SameLine();
-                if (OrangeButton($"INSTALL v{upd.LatestVersion} (SAVES & CLOSES)"))
-                {
-                    bool hasSrv = !string.IsNullOrWhiteSpace(s.Settings.SyncServerUrl);
-                    _ = _updater.DownloadAndInstallAsync(
-                        saveAndSyncBeforeExit: () =>
-                        {
-                            _engine.SaveNow();
-                            if (hasSrv) _engine.PushSyncOnExit();
-                        },
-                        requestExit: () => ExitRequested?.Invoke()
-                    );
-                }
-            }
-        }
 
-        ImGui.Separator();
-        UiTextColored(new Vector4(0.65f, 0.72f, 0.82f, 1f), $"LOCAL SAVE PROFILE: {s.Settings.SyncProfileId}");
-        UiTextWrapped($"Save File: {SaveManager.GetSavePath(s.Settings.SyncProfileId)}");
-        bool hasServerSettings = !string.IsNullOrWhiteSpace(s.Settings.SyncServerUrl);
-        string mainSaveText = hasServerSettings ? "SAVE & SYNC PROGRESS NOW##bot_save_sync" : "SAVE PROGRESS NOW##bot_save";
-        if (GreenButton(mainSaveText))
-        {
-            _engine.SaveNow();
-            if (hasServerSettings)
+            float renderScale = s.Settings.RenderScale;
+            if (ImGui.SliderFloat("3D Render Resolution", ref renderScale, 0.50f, 1.0f, $"{renderScale * 100f:0}%"))
             {
+                s.Settings.RenderScale = renderScale;
+                _engine.SaveSettings();
+            }
+            float edgeSharpening = s.Settings.EdgeSharpening;
+            if (ImGui.SliderFloat("Edge Sharpening", ref edgeSharpening, 0.0f, 1.0f, $"{edgeSharpening * 100f:0}%"))
+            {
+                s.Settings.EdgeSharpening = edgeSharpening;
+                _engine.SaveSettings();
+            }
+            int msaa = s.Settings.MsaaSamples;
+            if (ImGui.SliderInt("MSAA Samples (restart)", ref msaa, 1, 8))
+            {
+                s.Settings.MsaaSamples = msaa;
+                _engine.SaveSettings();
+            }
+            float bloomInt = s.Settings.BloomIntensity;
+            if (ImGui.SliderFloat("Bloom Intensity", ref bloomInt, 0.1f, 1.4f)) { s.Settings.BloomIntensity = bloomInt; _engine.SaveSettings(); }
+
+            bool bloom = s.Settings.BloomEnabled;
+            if (ImGui.Checkbox("HDR Multi-Pass Bloom & ACES", ref bloom)) { s.Settings.BloomEnabled = bloom; _engine.SaveSettings(); }
+            ImGui.SameLine();
+            bool autoMine = s.Settings.AutoMineNext;
+            if (ImGui.Checkbox("Auto-Mine Next Rock", ref autoMine)) { s.Settings.AutoMineNext = autoMine; _engine.SaveSettings(); }
+
+            ImGui.Spacing();
+            ImGui.Separator();
+            UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "GAMEPLAY MODE & RISK SIMULATION");
+
+            var currentMode = s.GameplayMode;
+            if (ImGui.RadioButton("Easy — AFK-Friendly (1.5x Income, Zero Ship Loss)", currentMode == GameplayMode.Easy))
+                _engine.SetGameplayMode(GameplayMode.Easy);
+            if (ImGui.RadioButton("Normal — Standard Risk (1.0x Economy & Hazards)", currentMode == GameplayMode.Normal))
+                _engine.SetGameplayMode(GameplayMode.Normal);
+            if (ImGui.RadioButton("Hard — Constrained (0.6x Income, 1.5x Cost)", currentMode == GameplayMode.Hard))
+                _engine.SetGameplayMode(GameplayMode.Hard);
+            if (ImGui.RadioButton("Survivor — Severe (0.35x Income, 2.0x Cost)", currentMode == GameplayMode.Survivor))
+                _engine.SetGameplayMode(GameplayMode.Survivor);
+
+            float orbitKm = s.Settings.OrbitRangeKm;
+            if (ImGui.SliderFloat("Default Orbit Range (km)", ref orbitKm, 5f, 60f, $"{orbitKm:0} km")) { _engine.SetOrbitRange(orbitKm); }
+
+            ImGui.PopItemWidth();
+
+            // ── RIGHT COLUMN: CLOUD SYNC, UPDATES & PROFILE ──
+            ImGui.TableSetColumnIndex(1);
+            ImGui.PushItemWidth(220f * scale);
+
+            UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), "XSERVER CLOUD SAVE SYNC");
+            UiTextDisabled("Sync credits, ships, cargo, skills & sectors with PC/Android.");
+            ImGui.InputTextWithHint("Server URL", "voidforge.local:8799", ref _syncUrlInput, 256);
+            ImGui.InputTextWithHint("Profile ID", "default", ref _syncProfileInput, 48);
+            ImGui.InputTextWithHint("Sync Key (optional)", "optional shared key", ref _syncKeyInput, 128, ImGuiInputTextFlags.Password);
+            bool autoSync = s.Settings.AutoSyncEnabled;
+            if (ImGui.Checkbox("Auto-sync on startup, progression & exit", ref autoSync))
+            {
+                _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
+            }
+            UiTextColored(s.IsSyncing ? new Vector4(0.98f, 0.68f, 0.25f, 1f) : new Vector4(0.22f, 0.74f, 0.97f, 1f),
+                $"Status: {s.SyncStatusText}  |  Rev #{s.SyncRevision}");
+
+            if (OrangeSmallButton("SAVE CONFIG"))
+                _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("TEST"))
+            {
+                _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
+                _engine.TestSyncServer();
+            }
+            ImGui.SameLine();
+            if (OrangeSmallButton("SYNC NOW"))
+            {
+                _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
                 _engine.SyncNow();
-                _engine.ShowToast("Progress Saved & Cloud Sync Triggered!");
+            }
+            ImGui.SameLine();
+            if (ImGui.SmallButton("UPLOAD"))
+            {
+                _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
+                _engine.ForceUploadToServer();
+            }
+            ImGui.SameLine();
+            if (ImGui.SmallButton("DOWNLOAD"))
+            {
+                _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
+                _engine.ForceDownloadFromServer();
+            }
+
+            ImGui.Spacing();
+            ImGui.Separator();
+            var upd = _updater.Status;
+            UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"GAME UPDATES (GITHUB RELEASES — v{upd.CurrentVersion})");
+            UiTextWrapped(upd.StatusText);
+            if (upd.IsChecking || upd.IsDownloading)
+            {
+                UiTextColored(new Vector4(0.30f, 0.85f, 1.0f, 1f), upd.IsDownloading ? "Downloading & preparing update..." : "Checking GitHub...");
             }
             else
             {
-                _engine.ShowToast("Progress Saved Locally!");
+                if (ImGui.SmallButton("CHECK FOR UPDATES"))
+                    _ = _updater.CheckForUpdateAsync(silent: false);
+                if (upd.UpdateAvailable)
+                {
+                    ImGui.SameLine();
+                    if (OrangeSmallButton($"INSTALL v{upd.LatestVersion}"))
+                    {
+                        bool hasSrv = !string.IsNullOrWhiteSpace(s.Settings.SyncServerUrl);
+                        _ = _updater.DownloadAndInstallAsync(
+                            saveAndSyncBeforeExit: () =>
+                            {
+                                _engine.SaveNow();
+                                if (hasSrv) _engine.PushSyncOnExit();
+                            },
+                            requestExit: () => ExitRequested?.Invoke()
+                        );
+                    }
+                }
             }
-        }
-        ImGui.SameLine();
-        if (ImGui.Button("PROFILES / LOGIN SCREEN"))
-        {
-            _engine.SaveNow();
-            if (hasServerSettings) _engine.PushSyncOnExit();
-            s.ActiveOverlay = ActiveOverlay.None;
-            s.ShowLoginScreen = true;
-        }
-        ImGui.SameLine();
-        if (ImGui.Button("EXIT TO DESKTOP"))
-        {
-            _engine.SaveNow();
-            if (hasServerSettings) _engine.PushSyncOnExit();
-            ExitRequested?.Invoke();
+
+            ImGui.Spacing();
+            ImGui.Separator();
+            UiTextColored(new Vector4(0.65f, 0.72f, 0.82f, 1f), $"LOCAL SAVE PROFILE: {s.Settings.SyncProfileId}");
+            UiTextDisabled(SaveManager.GetSavePath(s.Settings.SyncProfileId));
+
+            ImGui.PopItemWidth();
+            ImGui.EndTable();
         }
         ImGui.End();
     }
