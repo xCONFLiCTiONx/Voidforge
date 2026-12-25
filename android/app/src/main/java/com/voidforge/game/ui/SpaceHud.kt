@@ -364,8 +364,7 @@ fun SpaceHud(
                         { NeoComItem(Icons.Rounded.Brightness3, "MOONS", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.MOONS) } },
                         { NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) { engine.setOverlay(ActiveOverlay.CONQUEST) } },
                         { NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) { engine.setOverlay(ActiveOverlay.WEALTH) } },
-                        { NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) { engine.setOverlay(ActiveOverlay.STAR_MAP) } },
-                        { NeoComItem(Icons.Rounded.Settings, "SET", XColors.TextMuted) { engine.setOverlay(ActiveOverlay.SETTINGS) } }
+                        { NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) { engine.setOverlay(ActiveOverlay.STAR_MAP) } }
                     )
                 } else {
                     listOf(
@@ -378,8 +377,7 @@ fun SpaceHud(
                         skillsRailItem,
                         { NeoComItem(Icons.Rounded.Brightness3, "MOONS", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.MOONS) } },
                         { NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) { engine.setOverlay(ActiveOverlay.CONQUEST) } },
-                        { NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) { engine.setOverlay(ActiveOverlay.WEALTH) } },
-                        { NeoComItem(Icons.Rounded.Settings, "SET", XColors.TextMuted) { engine.setOverlay(ActiveOverlay.SETTINGS) } }
+                        { NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) { engine.setOverlay(ActiveOverlay.WEALTH) } }
                     )
                 }
                 Box(

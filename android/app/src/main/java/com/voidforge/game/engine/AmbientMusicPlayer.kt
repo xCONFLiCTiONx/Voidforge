@@ -21,7 +21,7 @@ class AmbientMusicPlayer(private val context: Context) {
     init {
         try {
             val list = context.assets.list("audio")
-                ?.filter { it.endsWith(".mp3", ignoreCase = true) }
+                ?.filter { it.startsWith("ambient_", ignoreCase = true) && it.endsWith(".mp3", ignoreCase = true) }
                 ?.sorted()
                 .orEmpty()
             tracks.addAll(list.map { "audio/$it" })

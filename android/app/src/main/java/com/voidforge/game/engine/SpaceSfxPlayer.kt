@@ -17,7 +17,12 @@ import kotlin.random.Random
 class SpaceSfxPlayer(private val context: Context) {
     private val soundPool: SoundPool
     private val soundIds = mutableMapOf<String, Int>()
-    private var idlePlayer: MediaPlayer? = null
+    private var idlePlayerA: MediaPlayer? = null
+    private var idlePlayerB: MediaPlayer? = null
+    private var activeIdleIsA = true
+    private var idleCrossfading = false
+    private var idleDurationMs = 0
+    private var currentIdleVol = 0f
 
     private val seenBeamIds = HashSet<String>()
     private val seenShipIds = HashSet<String>()
@@ -30,7 +35,6 @@ class SpaceSfxPlayer(private val context: Context) {
     private var prevNpcWarpInCounter = 0
     private var prevNpcWarpOutCounter = 0
     private var isPaused = false
-    private var lastIdleVol = -1f
 
     init {
         val attrs = AudioAttributes.Builder()
@@ -59,9 +63,9 @@ class SpaceSfxPlayer(private val context: Context) {
             }
         }
 
-        try {
+        fun createIdlePlayer(): MediaPlayer? = try {
             val afd = context.assets.openFd("audio/sfx_ship_idle.mp3")
-            idlePlayer = MediaPlayer().apply {
+            MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_GAME)
@@ -70,9 +74,71 @@ class SpaceSfxPlayer(private val context: Context) {
                 )
                 setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
                 afd.close()
-                isLooping = true
+                isLooping = false
                 setVolume(0f, 0f)
                 prepare()
+            }
+        } catch (_: Throwable) {
+            null
+        }
+        idlePlayerA = createIdlePlayer()
+        idlePlayerB = createIdlePlayer()
+        idleDurationMs = idlePlayerA?.duration ?: 0
+    }
+
+    private fun updateIdleLoop(targetIdle: Float) {
+        // Smoothly ramp overall idle volume to prevent DC-step clicks on dock/undock/toggle
+        val delta = targetIdle - currentIdleVol
+        currentIdleVol = if (kotlin.math.abs(delta) <= 0.03f) targetIdle else currentIdleVol + delta.coerceIn(-0.03f, 0.03f)
+
+        val activeMp = if (activeIdleIsA) idlePlayerA else idlePlayerB
+        val standbyMp = if (activeIdleIsA) idlePlayerB else idlePlayerA
+        if (activeMp == null) return
+
+        try {
+            if (currentIdleVol <= 0.001f) {
+                activeMp.setVolume(0f, 0f)
+                standbyMp?.setVolume(0f, 0f)
+                if (activeMp.isPlaying) activeMp.pause()
+                if (standbyMp?.isPlaying == true) standbyMp.pause()
+                idleCrossfading = false
+                return
+            }
+
+            if (!activeMp.isPlaying) {
+                activeMp.setVolume(currentIdleVol, currentIdleVol)
+                activeMp.start()
+            }
+
+            val crossfadeMs = 800
+            if (standbyMp != null && idleDurationMs > crossfadeMs * 2) {
+                val pos = activeMp.currentPosition
+                val remaining = idleDurationMs - pos
+                if (!idleCrossfading && remaining <= crossfadeMs) {
+                    idleCrossfading = true
+                    standbyMp.seekTo(0)
+                    standbyMp.setVolume(0f, 0f)
+                    standbyMp.start()
+                }
+                if (idleCrossfading) {
+                    val t = ((crossfadeMs - remaining).toFloat() / crossfadeMs.toFloat()).coerceIn(0f, 1f)
+                    val outVol = currentIdleVol * (1f - t)
+                    val inVol = currentIdleVol * t
+                    activeMp.setVolume(outVol, outVol)
+                    standbyMp.setVolume(inVol, inVol)
+                    if (t >= 0.98f || !activeMp.isPlaying) {
+                        if (activeMp.isPlaying) activeMp.pause()
+                        activeMp.seekTo(0)
+                        activeMp.setVolume(0f, 0f)
+                        standbyMp.setVolume(currentIdleVol, currentIdleVol)
+                        activeIdleIsA = !activeIdleIsA
+                        idleCrossfading = false
+                    }
+                } else {
+                    activeMp.setVolume(currentIdleVol, currentIdleVol)
+                }
+            } else {
+                activeMp.setVolume(currentIdleVol, currentIdleVol)
             }
         } catch (_: Throwable) {
         }
@@ -85,22 +151,9 @@ class SpaceSfxPlayer(private val context: Context) {
         val vol = state.settings.sfxVolume.coerceIn(0f, 1f)
         val active = enabled && vol > 0.001f
 
-        // 1. Subtle distant ship idle hum in space (silent when docked)
+        // 1. Subtle distant ship idle hum in space (silent when docked), crossfaded to eliminate MP3 loop clicks
         val targetIdle = if (active && state.flightMode != FlightMode.DOCKED) vol * 0.38f else 0f
-        idlePlayer?.let { mp ->
-            try {
-                if (kotlin.math.abs(targetIdle - lastIdleVol) > 0.005f) {
-                    mp.setVolume(targetIdle, targetIdle)
-                    lastIdleVol = targetIdle
-                }
-                if (targetIdle > 0.001f && !mp.isPlaying) {
-                    mp.start()
-                } else if (targetIdle <= 0.001f && mp.isPlaying) {
-                    mp.pause()
-                }
-            } catch (_: Throwable) {
-            }
-        }
+        updateIdleLoop(targetIdle)
 
         if (!active) {
             prevFlightMode = state.flightMode
@@ -216,7 +269,8 @@ class SpaceSfxPlayer(private val context: Context) {
         isPaused = true
         soundPool.autoPause()
         try {
-            if (idlePlayer?.isPlaying == true) idlePlayer?.pause()
+            if (idlePlayerA?.isPlaying == true) idlePlayerA?.pause()
+            if (idlePlayerB?.isPlaying == true) idlePlayerB?.pause()
         } catch (_: Throwable) {
         }
     }
@@ -226,9 +280,14 @@ class SpaceSfxPlayer(private val context: Context) {
         isPaused = true
         try { soundPool.release() } catch (_: Throwable) {}
         try {
-            idlePlayer?.stop()
-            idlePlayer?.release()
+            idlePlayerA?.stop()
+            idlePlayerA?.release()
         } catch (_: Throwable) {}
-        idlePlayer = null
+        try {
+            idlePlayerB?.stop()
+            idlePlayerB?.release()
+        } catch (_: Throwable) {}
+        idlePlayerA = null
+        idlePlayerB = null
     }
 }

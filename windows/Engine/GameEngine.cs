@@ -1319,7 +1319,7 @@ public sealed class GameEngine
             s.ShipZ += MathF.Cos(s.ShipYaw) * s.ShipSpeedMs * worldSpeedScale * dt;
             if (s.ShipSpeedMs > 15f) s.GateCloakRemainingSec = 0f;
 
-            // Auto-complete pending Dock or Stargate Jump when Approach brings us into range
+            // Auto-complete pending Dock, Stargate Jump, Wreck Salvage, or Relic Vault Crack when Approach brings us into range
             if (s.FlightMode == FlightMode.Approach && s.PendingInteractEntityId == target.Id)
             {
                 float newDist = Dist(s.ShipX, s.ShipY, s.ShipZ, target.X, target.Y, target.Z);
@@ -1339,6 +1339,20 @@ public sealed class GameEngine
                 {
                     s.PendingInteractEntityId = null;
                     ExitAlienSpaceInternal(s);
+                    return;
+                }
+                if (target.Type == EntityType.Wreck && newDist <= 16f)
+                {
+                    s.PendingInteractEntityId = null;
+                    LootWreckInternal(s, target);
+                    s.FlightMode = FlightMode.Idle;
+                    return;
+                }
+                if (target.Type == EntityType.Stash && newDist <= 18f)
+                {
+                    s.PendingInteractEntityId = null;
+                    CrackStashInternal(s, target);
+                    s.FlightMode = FlightMode.Idle;
                     return;
                 }
             }
@@ -3172,6 +3186,52 @@ public sealed class GameEngine
         }
     }
 
+    private void LootWreckInternal(GameState s, SpaceEntity e)
+    {
+        foreach (var kv in e.LootItems)
+            s.LootHold[kv.Key] = s.LootHold.GetValueOrDefault(kv.Key, 0) + kv.Value;
+        if (e.LootCredits > 0)
+        {
+            s.Credits += e.LootCredits;
+            s.Wealth.LifetimeRattingCr += e.LootCredits;
+            s.Wealth.SessionEarnedCr += e.LootCredits;
+        }
+        s.Entities.Remove(e);
+        AppendLog($"Salvaged {e.Name} (+{FormatCr(e.LootCredits)}).", 0xFF22C55E);
+        TryRollRareJackpot(s, isStash: false);
+        _dirty = true;
+    }
+
+    private void CrackStashInternal(GameState s, SpaceEntity e)
+    {
+        bool hasAnalyzer = s.Modules.Any(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.StashAnalyzer);
+        float step = hasAnalyzer ? 0.55f : 0.34f;
+        e.CrackProgress = Math.Min(1f, e.CrackProgress + step);
+        UpsertBeam(s, "crack_beam", s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z, 0.72f, 0.45f, 1.0f, 0.22f, true, 0.8f);
+        if (e.CrackProgress >= 1f)
+        {
+            double mult = (1.0 + s.ActiveShip.ScanBonusPct / 100.0) *
+                          (1.0 + (s.SkillLevels.GetValueOrDefault(SkillType.Exploration, 1) - 1) * 0.12);
+            long cr = (long)((e.LootCredits > 0 ? e.LootCredits : 25_000L) * mult);
+            s.Credits += cr;
+            s.Wealth.LifetimeStashCr += cr;
+            s.Wealth.SessionEarnedCr += cr;
+            s.Wealth.TotalStashesCracked++;
+            AdvanceContracts(s, ContractType.RelicRecovery, 1);
+            foreach (var kv in e.LootItems)
+                s.LootHold[kv.Key] = s.LootHold.GetValueOrDefault(kv.Key, 0) + kv.Value;
+            s.Entities.Remove(e);
+            AppendLog($"Cracked {e.Name}! Recovered {FormatCr(cr)} & rare salvage.", 0xFFC084FC);
+            ShowToast($"Vault cracked! +{FormatCr(cr)}");
+            TryRollRareJackpot(s, isStash: true);
+            _dirty = true;
+        }
+        else
+        {
+            ShowToast($"Decrypting vault: {(int)(e.CrackProgress * 100)}%");
+        }
+    }
+
     public void InteractWithEntity(string entityId)
     {
         lock (_lock)
@@ -3213,23 +3273,11 @@ public sealed class GameEngine
 
                 case EntityType.Wreck:
                     if (dist <= 16f)
-                    {
-                        foreach (var kv in e.LootItems)
-                            s.LootHold[kv.Key] = s.LootHold.GetValueOrDefault(kv.Key, 0) + kv.Value;
-                        if (e.LootCredits > 0)
-                        {
-                            s.Credits += e.LootCredits;
-                            s.Wealth.LifetimeRattingCr += e.LootCredits;
-                            s.Wealth.SessionEarnedCr += e.LootCredits;
-                        }
-                        s.Entities.Remove(e);
-                        AppendLog($"Salvaged {e.Name} (+{FormatCr(e.LootCredits)}).", 0xFF22C55E);
-                        TryRollRareJackpot(s, isStash: false);
-                        _dirty = true;
-                    }
+                        LootWreckInternal(s, e);
                     else
                     {
                         s.SelectedEntityId = e.Id;
+                        s.PendingInteractEntityId = e.Id;
                         s.FlightMode = FlightMode.Approach;
                         ShowToast("Approaching wreck to salvage...");
                     }
@@ -3237,37 +3285,11 @@ public sealed class GameEngine
 
                 case EntityType.Stash:
                     if (dist <= 18f)
-                    {
-                        bool hasAnalyzer = s.Modules.Any(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.StashAnalyzer);
-                        float step = hasAnalyzer ? 0.55f : 0.34f;
-                        e.CrackProgress = Math.Min(1f, e.CrackProgress + step);
-                        UpsertBeam(s, "crack_beam", s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z, 0.72f, 0.45f, 1.0f, 0.22f, true, 0.8f);
-                        if (e.CrackProgress >= 1f)
-                        {
-                            double mult = (1.0 + s.ActiveShip.ScanBonusPct / 100.0) *
-                                          (1.0 + (s.SkillLevels.GetValueOrDefault(SkillType.Exploration, 1) - 1) * 0.12);
-                            long cr = (long)((e.LootCredits > 0 ? e.LootCredits : 25_000L) * mult);
-                            s.Credits += cr;
-                            s.Wealth.LifetimeStashCr += cr;
-                            s.Wealth.SessionEarnedCr += cr;
-                            s.Wealth.TotalStashesCracked++;
-                            AdvanceContracts(s, ContractType.RelicRecovery, 1);
-                            foreach (var kv in e.LootItems)
-                                s.LootHold[kv.Key] = s.LootHold.GetValueOrDefault(kv.Key, 0) + kv.Value;
-                            s.Entities.Remove(e);
-                            AppendLog($"Cracked {e.Name}! Recovered {FormatCr(cr)} & rare salvage.", 0xFFC084FC);
-                            ShowToast($"Vault cracked! +{FormatCr(cr)}");
-                            TryRollRareJackpot(s, isStash: true);
-                            _dirty = true;
-                        }
-                        else
-                        {
-                            ShowToast($"Decrypting vault: {(int)(e.CrackProgress * 100)}%");
-                        }
-                    }
+                        CrackStashInternal(s, e);
                     else
                     {
                         s.SelectedEntityId = e.Id;
+                        s.PendingInteractEntityId = e.Id;
                         s.FlightMode = FlightMode.Approach;
                         ShowToast("Approaching relic vault...");
                     }
