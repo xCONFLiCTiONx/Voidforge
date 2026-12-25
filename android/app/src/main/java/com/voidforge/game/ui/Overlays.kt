@@ -3157,6 +3157,100 @@ private fun SettingsOverlay(state: GameState, engine: GameEngine) {
                 }
             }
 
+            TacticalGlassSurface(cornerRadius = 11.dp, accentColor = XColors.Orange, showCornerTicks = true) {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TacticalSectionHeader(
+                        title = "PILOT PORTRAIT & CONTRACT WINGMAN",
+                        accent = XColors.OrangeBright,
+                        trailing = if (state.wingmanHired) "RANK ${state.wingmanLoyaltyRank}/10" else "NO WINGMAN"
+                    )
+                    val portraitTiles = remember(context) {
+                        runCatching {
+                            val bmp = android.graphics.BitmapFactory.decodeResource(context.resources, com.voidforge.game.R.drawable.portraits)
+                            if (bmp != null) {
+                                val tw = bmp.width / 4
+                                val th = bmp.height / 2
+                                (0 until 8).map { idx ->
+                                    val c = idx % 4
+                                    val r = idx / 4
+                                    android.graphics.Bitmap.createBitmap(bmp, c * tw, r * th, tw, th).asImageBitmap()
+                                }
+                            } else emptyList()
+                        }.getOrDefault(emptyList())
+                    }
+                    Text("Pilot Portrait (tap to change)", color = XColors.TextMuted, fontSize = 9.5.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        for (pid in 0 until 8) {
+                            val selected = state.playerPortraitId == pid
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(XColors.RaisedDark)
+                                    .border(if (selected) 2.dp else 1.dp, if (selected) XColors.OrangeBright else XColors.BorderDark, RoundedCornerShape(6.dp))
+                                    .clickable { engine.setPlayerPortrait(pid) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (pid < portraitTiles.size) {
+                                    androidx.compose.foundation.Image(
+                                        bitmap = portraitTiles[pid],
+                                        contentDescription = "Portrait $pid",
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Text(if (pid < 4) "M${pid + 1}" else "F${pid - 3}", color = XColors.TextPrimary, fontSize = 9.sp)
+                                }
+                            }
+                        }
+                    }
+                    if (state.wingmanHired) {
+                        val cutPct = kotlin.math.round(state.wingmanCutRate * 100.0).toInt()
+                        val bonusPct = kotlin.math.round((state.wingmanBonusMultiplier - 1.0) * 100.0).toInt()
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val wpIdx = state.wingmanPortraitId.coerceIn(0, 7)
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(1.5.dp, XColors.Green, RoundedCornerShape(8.dp))
+                            ) {
+                                if (wpIdx < portraitTiles.size) {
+                                    androidx.compose.foundation.Image(
+                                        bitmap = portraitTiles[wpIdx],
+                                        contentDescription = state.wingmanName,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${state.wingmanName} (${state.wingmanGender}) — Loyalty Rank ${state.wingmanLoyaltyRank}/10", color = XColors.Green, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("+$bonusPct% Yield/Combat • $cutPct% Cut on Dock • ${state.wingmanRunsCompleted} Runs • Paid ${formatCr(state.wingmanTotalPaidCr)}", color = XColors.TextMuted, fontSize = 9.sp)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = { engine.hireOrSwitchWingman("Male") }) { Text("Male (Kaelen)", fontSize = 9.5.sp) }
+                            OutlinedButton(onClick = { engine.hireOrSwitchWingman("Female") }) { Text("Female (Sera)", fontSize = 9.5.sp) }
+                            OutlinedButton(onClick = { engine.dismissWingman() }) { Text("End Contract", color = XColors.Red, fontSize = 9.5.sp) }
+                        }
+                    } else {
+                        Text("Contract 1 Wingman to match your hull & skills, watch your back, and earn long-term loyalty bonuses.", color = XColors.TextMuted, fontSize = 9.5.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { engine.hireOrSwitchWingman("Male") },
+                                colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = XColors.TextPrimary)
+                            ) { Text("Hire Kaelen (Male)", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                            Button(
+                                onClick = { engine.hireOrSwitchWingman("Female") },
+                                colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = XColors.TextPrimary)
+                            ) { Text("Hire Sera (Female)", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
+            }
+
             TacticalGlassSurface(cornerRadius = 11.dp, accentColor = XColors.Cyan, showCornerTicks = true) {
                 Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TacticalSectionHeader(

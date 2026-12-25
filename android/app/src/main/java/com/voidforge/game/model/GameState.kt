@@ -106,6 +106,7 @@ data class SpaceEntity(
     val isDreadnought: Boolean = false,
     val isAlien: Boolean = false,
     val isGanker: Boolean = false,
+    val isWingman: Boolean = false,
     val isPolice: Boolean = false,
     val policeRole: String = "",
     val gankerRole: String = "",
@@ -570,6 +571,15 @@ data class GameState(
     val conqueredSystems: Map<String, ConqueredSystemState> = emptyMap(),
     val regionStandings: Map<String, Int> = emptyMap(),
     val hasSeenPoliceStandingJumpWarning: Boolean = false,
+    val playerPortraitId: Int = 0,
+    val wingmanHired: Boolean = false,
+    val wingmanGender: String = "Female",
+    val wingmanName: String = "Sera Vance",
+    val wingmanPortraitId: Int = 4,
+    val wingmanLoyaltyRank: Int = 1,
+    val wingmanRunsCompleted: Int = 0,
+    val wingmanRunStartCredits: Long = 0L,
+    val wingmanTotalPaidCr: Long = 0L,
     @Transient val pendingPoliceWarningSystemId: String? = null,
     @Transient val pendingPoliceWarningRegion: String? = null,
     @Transient val pendingPoliceWarningStanding: Int = 0,
@@ -634,6 +644,12 @@ data class GameState(
 
     fun getRegionStanding(region: String = currentSystem.region): Int =
         (regionStandings[region] ?: 5).coerceIn(-5, 5)
+
+    val wingmanCutRate: Double
+        get() = if (wingmanHired) (0.085 - wingmanLoyaltyRank * 0.003).coerceAtLeast(0.05) else 0.0
+
+    val wingmanBonusMultiplier: Double
+        get() = if (wingmanHired) (1.0 + 0.10 + wingmanLoyaltyRank * 0.02) else 1.0
 
     fun getRegionalBountyCost(region: String = currentSystem.region): Long {
         val st = getRegionStanding(region)

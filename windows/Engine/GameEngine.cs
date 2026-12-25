@@ -2047,21 +2047,24 @@ public sealed class GameEngine
                         float pdy = pirateTarget.Y - rat.Y;
                         float pdz = pirateTarget.Z - rat.Z;
                         float pdist = MathF.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
-                        if (pdist > 9f)
+                        float polHoldDist = rat.IsDreadnought ? 82f : 14f;
+                        float polFireRange = rat.IsDreadnought ? 95f : 42f;
+                        if (!rat.IsDreadnought && pdist > polHoldDist)
                         {
                             float pspd = (Math.Max(180f, rat.SpeedMs) / 50f) * dt;
                             rat.X += (pdx / pdist) * pspd;
                             rat.Y += (pdy / pdist) * pspd * 0.5f;
                             rat.Z += (pdz / pdist) * pspd;
-                            rat.HeadingYaw = MathF.Atan2(pdx, pdz);
                         }
+                        rat.HeadingYaw = MathF.Atan2(pdx, pdz);
                         rat.AiFireCooldown -= dt;
-                        if (rat.AiFireCooldown <= 0f && pdist <= 40f)
+                        if (rat.AiFireCooldown <= 0f && pdist <= polFireRange)
                         {
-                            rat.AiFireCooldown = 0.9f;
+                            rat.AiFireCooldown = rat.IsDreadnought ? 1.15f : 0.9f;
+                            float siegeMult = rat.IsDreadnought ? 1.60f : 1.40f;
                             UpsertBeam(s, $"pol_{rat.Id}", rat.X, rat.Y, rat.Z, pirateTarget.X, pirateTarget.Y, pirateTarget.Z,
-                                0.22f, 0.72f, 1.0f, 0.24f, false, 0.42f);
-                            ApplyDamageToRat(s, pirateTarget, Math.Max(85f, rat.Dps * 1.4f), DamageType.EM, 0.35f, "ALLY");
+                                0.22f, 0.72f, 1.0f, rat.IsDreadnought ? 0.55f : 0.24f, false, 0.42f);
+                            ApplyDamageToRat(s, pirateTarget, Math.Max(85f, rat.Dps * siegeMult), DamageType.EM, 0.35f, "ALLY");
                         }
                         continue;
                     }
@@ -4297,8 +4300,11 @@ public sealed class GameEngine
         s.IsInCitadelTether = citadel != null;
         s.SelectedEntityId = citadel?.Id;
         s.DronesDeployed = s.ActiveShip.DroneBandwidth > 0;
-        AppendLog("[LOCAL] Local Patrol: o7 Commander! Watch out for pirates in the belts—if you get jumped, type \"help\" in chat and defense fleet will warp in!", 0xFFFAAD3F);
-        ShowToast("Local Patrol (o7): Watch for pirates — type \"help\" in chat if you need backup!");
+        s.WingmanRunStartCredits = s.Credits;
+        if (s.WingmanHired)
+        {
+            AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Undocked and synced on your wing. I've got your six — let's make some credits.", 0xFF22C55E);
+        }
 
         foreach (var m in s.Modules)
         {
@@ -7530,6 +7536,134 @@ public sealed class GameEngine
         _allyCleanupTimer = 0f;
     }
 
+    public void SetPlayerPortrait(int portraitId)
+    {
+        State.PlayerPortraitId = Math.Clamp(portraitId, 0, 7);
+        _dirty = true;
+    }
+
+    public void HireOrSwitchWingman(string gender, int? portraitId = null)
+    {
+        var s = State;
+        bool isMale = string.Equals(gender, "Male", StringComparison.OrdinalIgnoreCase);
+        s.WingmanHired = true;
+        s.WingmanGender = isMale ? "Male" : "Female";
+        s.WingmanName = isMale ? "Kaelen Voss" : "Sera Vance";
+        s.WingmanPortraitId = portraitId.HasValue
+            ? Math.Clamp(portraitId.Value, 0, 7)
+            : (isMale ? 1 : 4);
+        s.WingmanRunStartCredits = s.Credits;
+        s.Entities.RemoveAll(e => e.IsWingman);
+        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Contract signed. I'll match your hull and watch your back — small cut after each run, long-term payout.", 0xFF22C55E);
+        ShowToast($"Contracted Wingman: {s.WingmanName}");
+        _dirty = true;
+    }
+
+    public void DismissWingman()
+    {
+        var s = State;
+        if (!s.WingmanHired) return;
+        string prevName = s.WingmanName;
+        s.WingmanHired = false;
+        s.Entities.RemoveAll(e => e.IsWingman);
+        AppendLog($"[LOCAL] {prevName}: Contract closed. Fly safe out there.", 0xFFA1A1AA);
+        ShowToast($"Wingman contract ended: {prevName}");
+        _dirty = true;
+    }
+
+    private void SettleWingmanRunOnDock(GameState s)
+    {
+        if (!s.WingmanHired) return;
+        long runProfit = Math.Max(0L, s.Credits - s.WingmanRunStartCredits);
+        if (runProfit >= 1_000L)
+        {
+            long cut = (long)Math.Round(runProfit * s.WingmanCutRate);
+            if (cut > 0L && s.Credits >= cut)
+            {
+                s.Credits -= cut;
+                s.WingmanTotalPaidCr += cut;
+                s.WingmanRunsCompleted++;
+                s.WingmanLoyaltyRank = Math.Clamp(1 + s.WingmanRunsCompleted / 2, 1, 10);
+                int pct = (int)Math.Round(s.WingmanCutRate * 100.0);
+                AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Solid run. Took my {pct}% contract cut ({FormatCr(cut)}). Loyalty Rank {s.WingmanLoyaltyRank}/10.", 0xFF22C55E);
+            }
+        }
+        s.WingmanRunStartCredits = s.Credits;
+        s.Entities.RemoveAll(e => e.IsWingman);
+    }
+
+    private void TickWingman(GameState s, float dt)
+    {
+        if (!s.WingmanHired || s.FlightMode == FlightMode.Docked)
+        {
+            s.Entities.RemoveAll(e => e.IsWingman);
+            return;
+        }
+        var wm = s.Entities.FirstOrDefault(e => e.IsWingman);
+        if (wm == null)
+        {
+            int gunSkill = s.SkillLevels.GetValueOrDefault(SkillType.Gunnery);
+            wm = new SpaceEntity
+            {
+                Id = "wingman_ship",
+                Name = $"{s.WingmanName} (Wingman)",
+                Type = EntityType.NpcAlly,
+                IsWingman = true,
+                ShipShapeId = s.ActiveShip.HullShapeId,
+                X = s.ShipX + 7f, Y = s.ShipY + 1f, Z = s.ShipZ - 5f,
+                Radius = Math.Max(0.9f, s.ActiveShip.HullShapeId >= 5 ? 2.4f : 1.1f),
+                Shield = s.MaxShield, MaxShield = s.MaxShield,
+                Armor = s.MaxArmor, MaxArmor = s.MaxArmor,
+                Hull = s.MaxHull, MaxHull = s.MaxHull,
+                Dps = (float)(38.0 * s.WingmanBonusMultiplier * (1.0 + gunSkill * 0.14)),
+                SpeedMs = Math.Max(190f, s.ActiveShip.MaxSpeedMs)
+            };
+            s.Entities.Add(wm);
+        }
+        else
+        {
+            // Keep Wingman hull & skills synced to player's current ship and skills!
+            wm.ShipShapeId = s.ActiveShip.HullShapeId;
+            wm.MaxShield = s.MaxShield;
+            wm.MaxArmor = s.MaxArmor;
+            wm.MaxHull = s.MaxHull;
+            wm.Dps = (float)(38.0 * s.WingmanBonusMultiplier * (1.0 + s.SkillLevels.GetValueOrDefault(SkillType.Gunnery) * 0.14));
+            // Smoothly escort player's starboard wing
+            float tx = s.ShipX + 7.5f;
+            float ty = s.ShipY + 1.0f;
+            float tz = s.ShipZ - 5.5f;
+            float dist = Dist(wm.X, wm.Y, wm.Z, tx, ty, tz);
+            if (dist > 35f)
+            {
+                wm.X = tx; wm.Y = ty; wm.Z = tz;
+            }
+            else if (dist > 1.5f)
+            {
+                float spd = (Math.Max(200f, wm.SpeedMs) / 42f) * dt;
+                wm.X += ((tx - wm.X) / dist) * Math.Min(dist, spd);
+                wm.Y += ((ty - wm.Y) / dist) * Math.Min(dist, spd);
+                wm.Z += ((tz - wm.Z) / dist) * Math.Min(dist, spd);
+                wm.HeadingYaw = MathF.Atan2(tx - wm.X, tz - wm.Z);
+            }
+            // Assist against any hostile pirates when player is not gate-cloaked
+            if (s.GateCloakRemainingSec <= 0f)
+            {
+                var hostile = s.Entities
+                    .Where(e => e.Type == EntityType.PirateRat && !e.IsPolice && e.Hull > 0f)
+                    .OrderBy(e => Dist(wm.X, wm.Y, wm.Z, e.X, e.Y, e.Z))
+                    .FirstOrDefault();
+                wm.AiFireCooldown -= dt;
+                if (hostile != null && wm.AiFireCooldown <= 0f && Dist(wm.X, wm.Y, wm.Z, hostile.X, hostile.Y, hostile.Z) <= 42f)
+                {
+                    wm.AiFireCooldown = 1.05f;
+                    UpsertBeam(s, "wingman_atk", wm.X, wm.Y, wm.Z, hostile.X, hostile.Y, hostile.Z,
+                        0.18f, 0.92f, 0.55f, 0.24f, false, 0.40f);
+                    ApplyDamageToRat(s, hostile, wm.Dps, DamageType.Thermal, 0.25f, "ALLY");
+                }
+            }
+        }
+    }
+
     private void StartStationUndockWar(GameState s)
     {
         if (_stationWarActive && _stationWarSiteId == s.CurrentSiteId) return;
@@ -7568,19 +7702,19 @@ public sealed class GameEngine
             }
             if (!s.Entities.Any(e => e.IsPolice && e.IsDreadnought))
             {
-                float dx = bx - 16f;
-                float dz = bz + 12f;
+                float dx = bx - 64f;
+                float dz = bz + 48f;
                 var dread = new SpaceEntity
                 {
                     Id = $"war_pol_dread_{tag}", Name = "AEGIS Sovereign Dreadnought", Type = EntityType.PirateRat,
                     IsPolice = true, PoliceRole = "DREADNOUGHT", IsDreadnought = true, ShipShapeId = 5,
-                    X = dx, Y = by + 2f, Z = dz, Radius = 4.4f,
+                    X = dx, Y = by + 4f, Z = dz, Radius = 4.4f,
                     Shield = 22_000f, MaxShield = 22_000f, Armor = 22_000f, MaxArmor = 22_000f, Hull = 18_000f, MaxHull = 18_000f,
-                    Dps = 260f, SpeedMs = 95f, ScramStrength = 0
+                    Dps = 260f, SpeedMs = 24f, AttackRangeKm = 95f, ScramStrength = 0
                 };
-                ConfigureWarpIn(s, dread, dx, by + 2f, dz, 1.7f);
+                ConfigureWarpIn(s, dread, dx, by + 4f, dz, 1.7f);
                 s.Entities.Add(dread);
-                AppendLog("[LOCAL] AEGIS Sovereign Dreadnought: Cyno lock acquired — siege green on station undock!", 0xFF38BDF8);
+                AppendLog("[LOCAL] AEGIS Sovereign Dreadnought: Cyno lock acquired — siege green at long range!", 0xFF38BDF8);
             }
         }
 
@@ -7614,19 +7748,19 @@ public sealed class GameEngine
             }
             if (!s.Entities.Any(e => e.IsGanker && e.IsDreadnought))
             {
-                float dx = bx + 16f;
-                float dz = bz + 12f;
+                float dx = bx + 64f;
+                float dz = bz + 48f;
                 var dread = new SpaceEntity
                 {
                     Id = $"war_gank_dread_{tag}", Name = "Cartel Reaper Dreadnought", Type = EntityType.PirateRat,
                     IsGanker = true, GankerRole = "DREADNOUGHT", IsDreadnought = true, ShipShapeId = 5,
-                    X = dx, Y = by + 2f, Z = dz, Radius = 4.4f,
+                    X = dx, Y = by + 4f, Z = dz, Radius = 4.4f,
                     Shield = 22_000f, MaxShield = 22_000f, Armor = 22_000f, MaxArmor = 22_000f, Hull = 18_000f, MaxHull = 18_000f,
-                    Dps = 260f, SpeedMs = 95f
+                    Dps = 260f, SpeedMs = 24f, AttackRangeKm = 95f
                 };
-                ConfigureWarpIn(s, dread, dx, by + 2f, dz, 1.7f);
+                ConfigureWarpIn(s, dread, dx, by + 4f, dz, 1.7f);
                 s.Entities.Add(dread);
-                AppendLog("[LOCAL] Cartel Reaper Dreadnought: Counter-cyno hot! Siege cycle active — melt those AEGIS bastards!", 0xFFEF4444);
+                AppendLog("[LOCAL] Cartel Reaper Dreadnought: Counter-cyno hot! Siege cycle active at long range!", 0xFFEF4444);
             }
         }
     }
@@ -7665,21 +7799,25 @@ public sealed class GameEngine
             {
                 var target = policeList.OrderBy(p => Dist(g.X, g.Y, g.Z, p.X, p.Y, p.Z)).First();
                 float dist = Dist(g.X, g.Y, g.Z, target.X, target.Y, target.Z);
-                if (dist > 11f)
+                float holdDist = g.IsDreadnought ? 82f : 14f;
+                float fireRange = g.IsDreadnought ? 95f : 44f;
+                bool isMoving = !g.IsDreadnought && dist > holdDist;
+                if (isMoving)
                 {
-                    float spd = (Math.Max(140f, g.SpeedMs) / 50f) * dt;
+                    float spd = (Math.Max(g.IsDreadnought ? 24f : 140f, g.SpeedMs) / 50f) * dt;
                     g.X += ((target.X - g.X) / dist) * spd;
                     g.Y += ((target.Y - g.Y) / dist) * spd * 0.4f;
                     g.Z += ((target.Z - g.Z) / dist) * spd;
-                    g.HeadingYaw = MathF.Atan2(target.X - g.X, target.Z - g.Z);
                 }
+                g.HeadingYaw = MathF.Atan2(target.X - g.X, target.Z - g.Z);
                 g.AiFireCooldown -= dt;
-                if (g.AiFireCooldown <= 0f && dist <= 44f)
+                if (g.AiFireCooldown <= 0f && dist <= fireRange)
                 {
                     g.AiFireCooldown = g.IsDreadnought ? 1.15f : 0.95f;
+                    float siegeMult = g.IsDreadnought ? (isMoving ? 0.65f : 1.60f) : 1.30f;
                     UpsertBeam(s, $"war_g_{g.Id}", g.X, g.Y, g.Z, target.X, target.Y, target.Z,
                         1.0f, 0.25f, 0.18f, g.IsDreadnought ? 0.55f : 0.22f, false, 0.45f);
-                    ApplyDamageToRat(s, target, Math.Max(75f, g.Dps * 1.3f), DamageType.Thermal, 0.30f, "ALLY");
+                    ApplyDamageToRat(s, target, Math.Max(75f, g.Dps * siegeMult), DamageType.Thermal, 0.30f, "ALLY");
                 }
             }
         }
@@ -7697,12 +7835,68 @@ public sealed class GameEngine
         }
     }
 
+    private void ResolveSolidCollisions(GameState s)
+    {
+        // Solid boundaries & ship-to-ship separation (disabled only while actively in warp/jump)
+        bool playerCanCollide = s.FlightMode != FlightMode.Warping && s.FlightMode != FlightMode.Jumping && s.FlightMode != FlightMode.Docked;
+        float playerR = s.ActiveShip.HullShapeId >= 5 ? 3.2f : 1.35f;
+
+        if (playerCanCollide)
+        {
+            foreach (var e in s.Entities)
+            {
+                if (e.Type is not (EntityType.Asteroid or EntityType.PirateRat or EntityType.NpcMiner or EntityType.NpcAlly or EntityType.Station))
+                    continue;
+                float minSep = playerR + Math.Max(0.8f, e.Radius) + 1.1f;
+                float dx = s.ShipX - e.X;
+                float dy = s.ShipY - e.Y;
+                float dz = s.ShipZ - e.Z;
+                float d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 < minSep * minSep)
+                {
+                    float d = MathF.Sqrt(d2);
+                    if (d < 0.01f) { dx = 1f; dy = 0f; dz = 0f; d = 1f; }
+                    float push = minSep - d;
+                    s.ShipX += (dx / d) * push;
+                    s.ShipY += (dy / d) * push * 0.4f;
+                    s.ShipZ += (dz / d) * push;
+                }
+            }
+        }
+
+        // Prevent NPC ships from piling up on top of each other
+        var ships = s.Entities.Where(e => e.Type is EntityType.PirateRat or EntityType.NpcMiner or EntityType.NpcAlly).ToList();
+        for (int i = 0; i < ships.Count; i++)
+        {
+            var a = ships[i];
+            for (int j = i + 1; j < ships.Count; j++)
+            {
+                var b = ships[j];
+                float minSep = Math.Max(0.8f, a.Radius) + Math.Max(0.8f, b.Radius) + ((a.IsDreadnought || b.IsDreadnought) ? 8.0f : 3.8f);
+                float dx = b.X - a.X;
+                float dy = b.Y - a.Y;
+                float dz = b.Z - a.Z;
+                float d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 < minSep * minSep)
+                {
+                    float d = MathF.Sqrt(d2);
+                    if (d < 0.01f) { dx = 1f; dy = 0f; dz = 0f; d = 1f; }
+                    float overlap = (minSep - d) * 0.55f;
+                    float nx = dx / d, ny = dy / d, nz = dz / d;
+                    if (!a.IsDreadnought) { a.X -= nx * overlap; a.Y -= ny * overlap * 0.3f; a.Z -= nz * overlap; }
+                    if (!b.IsDreadnought) { b.X += nx * overlap; b.Y += ny * overlap * 0.3f; b.Z += nz * overlap; }
+                }
+            }
+        }
+    }
+
     private void TickNpcMinersAndAllies(GameState s, float dt)
     {
         if (s.FlightMode == FlightMode.Docked)
         {
             _stationWarActive = false;
             _stationWarSiteId = null;
+            SettleWingmanRunOnDock(s);
             return;
         }
 
@@ -7710,6 +7904,9 @@ public sealed class GameEngine
         {
             TickStationWar(s, dt);
         }
+
+        TickWingman(s, dt);
+        ResolveSolidCollisions(s);
 
         // 1. Subtle mining beams & periodic warp-in / warp-out cycle for outer-rim NPC miners
         // At -5 standing, ALL NPCs (miners, allies, etc.) fire on the player unless tethered!
@@ -7872,7 +8069,7 @@ public sealed class GameEngine
         }
 
         // 4. Allied Response Ships hunt and destroy hostiles killing the player (with staggered reinforcement teams)
-        var allies = s.Entities.Where(e => e.Type == EntityType.NpcAlly).ToList();
+        var allies = s.Entities.Where(e => e.Type == EntityType.NpcAlly && !e.IsWingman).ToList();
         var hostiles = s.Entities.Where(e => e.Type == EntityType.PirateRat || (e.Type == EntityType.WarpBubble && e.IsGanker)).ToList();
 
         if (_allyHelpActive)

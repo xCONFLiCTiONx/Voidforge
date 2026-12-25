@@ -5130,6 +5130,61 @@ public sealed class GameHud
         ImGui.End();
     }
 
+    private int _portraitTexId = -1;
+    private bool _portraitLoadAttempted;
+
+    private int EnsurePortraitTexture()
+    {
+        if (_portraitTexId > 0 || _portraitLoadAttempted) return _portraitTexId;
+        _portraitLoadAttempted = true;
+        try
+        {
+            string path = Path.Combine(AppContext.BaseDirectory, "Assets", "portraits.jpg");
+            if (!File.Exists(path)) path = Path.Combine(Environment.CurrentDirectory, "Assets", "portraits.jpg");
+            if (!File.Exists(path)) return -1;
+            using var bmp = new System.Drawing.Bitmap(path);
+            var rect = new System.Drawing.Rectangle(0, 0, bmp.Width, bmp.Height);
+            var data = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                int tex = OpenTK.Graphics.OpenGL4.GL.GenTexture();
+                OpenTK.Graphics.OpenGL4.GL.BindTexture(OpenTK.Graphics.OpenGL4.TextureTarget.Texture2D, tex);
+                OpenTK.Graphics.OpenGL4.GL.TexParameter(OpenTK.Graphics.OpenGL4.TextureTarget.Texture2D, OpenTK.Graphics.OpenGL4.TextureParameterName.TextureMinFilter, (int)OpenTK.Graphics.OpenGL4.TextureMinFilter.Linear);
+                OpenTK.Graphics.OpenGL4.GL.TexParameter(OpenTK.Graphics.OpenGL4.TextureTarget.Texture2D, OpenTK.Graphics.OpenGL4.TextureParameterName.TextureMagFilter, (int)OpenTK.Graphics.OpenGL4.TextureMagFilter.Linear);
+                OpenTK.Graphics.OpenGL4.GL.TexImage2D(OpenTK.Graphics.OpenGL4.TextureTarget.Texture2D, 0, OpenTK.Graphics.OpenGL4.PixelInternalFormat.Rgba, bmp.Width, bmp.Height, 0, OpenTK.Graphics.OpenGL4.PixelFormat.Bgra, OpenTK.Graphics.OpenGL4.PixelType.UnsignedByte, data.Scan0);
+                _portraitTexId = tex;
+            }
+            finally { bmp.UnlockBits(data); }
+        }
+        catch { _portraitTexId = -1; }
+        return _portraitTexId;
+    }
+
+    private void DrawPortraitTile(int portraitId, float size, bool selected, string btnId, Action onClick)
+    {
+        int tex = EnsurePortraitTexture();
+        int idx = Math.Clamp(portraitId, 0, 7);
+        int col = idx % 4;
+        int row = idx / 4;
+        var uv0 = new Vector2(col * 0.25f, row * 0.5f);
+        var uv1 = new Vector2((col + 1) * 0.25f, (row + 1) * 0.5f);
+        if (selected)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.000f, 0.471f, 0.831f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.169f, 0.584f, 0.910f, 1f));
+            ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 2.5f);
+        }
+        bool clicked = tex > 0
+            ? ImGui.ImageButton(btnId, new IntPtr(tex), new Vector2(size, size), uv0, uv1)
+            : ImGui.Button($"{(idx < 4 ? $"M{idx + 1}" : $"F{idx - 3}")}##{btnId}", new Vector2(size, size));
+        if (selected)
+        {
+            ImGui.PopStyleVar();
+            ImGui.PopStyleColor(2);
+        }
+        if (clicked) onClick();
+    }
+
     private void DrawSettingsOverlay(GameState s, int width, int height, float scale)
     {
         if (!_syncBuffersInit)
@@ -5167,6 +5222,43 @@ public sealed class GameHud
             s.ActiveOverlay = ActiveOverlay.None;
             s.ShowLoginScreen = true;
         }
+        ImGui.Separator();
+
+        // === PILOT PORTRAIT & CONTRACT WINGMAN ===
+        UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), "PILOT PORTRAIT & CONTRACT WINGMAN");
+        UiTextDisabled("Select your pilot portrait (0-3 Male, 4-7 Female):");
+        float pSize = 44f * scale;
+        for (int i = 0; i < 8; i++)
+        {
+            if (i > 0) ImGui.SameLine(0f, 6f * scale);
+            int pid = i;
+            DrawPortraitTile(pid, pSize, s.PlayerPortraitId == pid, $"p_port_{pid}", () => _engine.SetPlayerPortrait(pid));
+        }
+        ImGui.Spacing();
+        if (s.WingmanHired)
+        {
+            int cutPct = (int)Math.Round(s.WingmanCutRate * 100.0);
+            int bonusPct = (int)Math.Round((s.WingmanBonusMultiplier - 1.0) * 100.0);
+            DrawPortraitTile(s.WingmanPortraitId, 52f * scale, true, "wm_active_port", () => { });
+            ImGui.SameLine(0f, 10f * scale);
+            ImGui.BeginGroup();
+            UiTextColored(new Vector4(0.133f, 0.773f, 0.369f, 1f), $"ACTIVE WINGMAN: {s.WingmanName} ({s.WingmanGender}) — Loyalty Rank {s.WingmanLoyaltyRank}/10");
+            UiTextDisabled($"Bonus: +{bonusPct}% Yield/Combat  |  Contract Cut: {cutPct}% (paid on dock)  |  Runs: {s.WingmanRunsCompleted}  |  Paid: {GameEngine.FormatCr(s.WingmanTotalPaidCr)}");
+            if (ImGui.Button("Switch to Male (Kaelen Voss)##wm_m")) _engine.HireOrSwitchWingman("Male");
+            ImGui.SameLine();
+            if (ImGui.Button("Switch to Female (Sera Vance)##wm_f")) _engine.HireOrSwitchWingman("Female");
+            ImGui.SameLine();
+            if (ImGui.Button("End Contract##wm_dismiss")) _engine.DismissWingman();
+            ImGui.EndGroup();
+        }
+        else
+        {
+            UiTextDisabled("No active Wingman (1 max). Hire a contracted Wingman to match your hull & skills, watch your back, and earn long-term bonuses:");
+            if (ImGui.Button("Contract Male Wingman (Kaelen Voss)##wm_hire_m")) _engine.HireOrSwitchWingman("Male");
+            ImGui.SameLine();
+            if (ImGui.Button("Contract Female Wingman (Sera Vance)##wm_hire_f")) _engine.HireOrSwitchWingman("Female");
+        }
+        ImGui.Separator();
         ImGui.SameLine();
         if (ImGui.Button("EXIT TO DESKTOP"))
         {

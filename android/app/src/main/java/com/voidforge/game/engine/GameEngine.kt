@@ -1940,6 +1940,25 @@ class GameEngine(private val saveManager: SaveStorage) {
                 }
             }
 
+            // Player solid boundary bumping (disabled only while actively in warp/jump)
+            if (s.flightMode != FlightMode.WARPING && s.flightMode != FlightMode.JUMPING && s.flightMode != FlightMode.DOCKED) {
+                val playerR = if (s.activeShip.hullShapeId >= 5) 3.2f else 1.35f
+                for (e in entities) {
+                    if (e.type != EntityType.ASTEROID && e.type != EntityType.PIRATE_RAT && e.type != EntityType.NPC_MINER && e.type != EntityType.NPC_ALLY && e.type != EntityType.STATION) continue
+                    val minSep = playerR + e.radius.coerceAtLeast(0.8f) + 1.1f
+                    var dx = shipX - e.x; var dy = shipY - e.y; var dz = shipZ - e.z
+                    val d2 = dx * dx + dy * dy + dz * dz
+                    if (d2 < minSep * minSep) {
+                        var d = sqrt(d2)
+                        if (d < 0.01f) { dx = 1f; dy = 0f; dz = 0f; d = 1f }
+                        val push = minSep - d
+                        shipX += (dx / d) * push
+                        shipY += (dy / d) * push * 0.4f
+                        shipZ += (dz / d) * push
+                    }
+                }
+            }
+
             // Outer-rim NPC miners, ambient gankers, and Allied Defense Response
             val chatTickLogs = tickNpcMinersAndAllies(entities, beams, explosions, lockedIds, dt, shipX, shipY, shipZ)
             for ((msg, col) in chatTickLogs) {
@@ -3528,12 +3547,14 @@ class GameEngine(private val saveManager: SaveStorage) {
                 shipX = 0f, shipY = 0f, shipZ = spawnZ, shipYaw = 0f, shipSpeedMs = 0f,
                 isInCitadelTether = true,
                 activeOverlay = ActiveOverlay.NONE,
-                logs = appendLog(
-                    s.logs,
-                    "[LOCAL] Local Patrol: o7 Commander! Watch out for pirates in the belts—if you get jumped, type \"help\" in chat and defense fleet will warp in!",
-                    0xFFFAAD3F
-                ),
-                statusToast = "Local Patrol (o7): Watch for pirates — type \"help\" in chat if you need backup!"
+                wingmanRunStartCredits = s.credits,
+                logs = if (s.wingmanHired) {
+                    appendLog(
+                        s.logs,
+                        "[LOCAL] ${s.wingmanName} (Wingman): Undocked and synced on your wing. I've got your six — let's make some credits.",
+                        0xFF22C55E
+                    )
+                } else s.logs
             )
         }
     }
@@ -6295,6 +6316,42 @@ class GameEngine(private val saveManager: SaveStorage) {
         return sqrt(dx * dx + dy * dy + dz * dz)
     }
 
+    fun setPlayerPortrait(portraitId: Int) {
+        updateAndPersist { s -> s.copy(playerPortraitId = portraitId.coerceIn(0, 7)) }
+    }
+
+    fun hireOrSwitchWingman(gender: String, portraitId: Int? = null) {
+        updateAndPersist { s ->
+            val isMale = gender.equals("Male", ignoreCase = true)
+            val name = if (isMale) "Kaelen Voss" else "Sera Vance"
+            val pid = portraitId?.coerceIn(0, 7) ?: if (isMale) 1 else 4
+            val cleanedEntities = s.entities.filterNot { it.isWingman }
+            s.copy(
+                wingmanHired = true,
+                wingmanGender = if (isMale) "Male" else "Female",
+                wingmanName = name,
+                wingmanPortraitId = pid,
+                wingmanRunStartCredits = s.credits,
+                entities = cleanedEntities,
+                statusToast = "Contracted Wingman: $name",
+                logs = appendLog(s.logs, "[LOCAL] $name (Wingman): Contract signed. I'll match your hull and watch your back — small cut after each run, long-term payout.", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun dismissWingman() {
+        updateAndPersist { s ->
+            if (!s.wingmanHired) return@updateAndPersist s
+            val prevName = s.wingmanName
+            s.copy(
+                wingmanHired = false,
+                entities = s.entities.filterNot { it.isWingman },
+                statusToast = "Wingman contract ended: $prevName",
+                logs = appendLog(s.logs, "[LOCAL] $prevName: Contract closed. Fly safe out there.", 0xFFA1A1AA)
+            )
+        }
+    }
+
     private fun startStationUndockWar(
         s: GameState,
         entities: MutableList<SpaceEntity>,
@@ -6341,13 +6398,13 @@ class GameEngine(private val saveManager: SaveStorage) {
                     SpaceEntity(
                         id = "war_pol_dread_$tag", name = "AEGIS Sovereign Dreadnought", type = EntityType.PIRATE_RAT,
                         isPolice = true, policeRole = "DREADNOUGHT", isDreadnought = true, shipShapeId = 5,
-                        x = bx - 16f, y = by + 2f, z = bz + 12f, radius = 4.4f,
+                        x = bx - 64f, y = by + 4f, z = bz + 48f, radius = 4.4f,
                         shield = 22_000f, maxShield = 22_000f, armor = 22_000f, maxArmor = 22_000f, hull = 18_000f, maxHull = 18_000f,
-                        dps = 260f, speedMs = 95f, scramStrength = 0
+                        dps = 260f, speedMs = 24f, attackRangeKm = 95f, scramStrength = 0
                     )
                 )
                 npcWarpInSfxCounter++
-                outLogs = appendLog(outLogs, "[LOCAL] AEGIS Sovereign Dreadnought: Cyno lock acquired — siege green on station undock!", 0xFF38BDF8)
+                outLogs = appendLog(outLogs, "[LOCAL] AEGIS Sovereign Dreadnought: Cyno lock acquired — siege green at long range!", 0xFF38BDF8)
             }
         }
 
@@ -6382,13 +6439,13 @@ class GameEngine(private val saveManager: SaveStorage) {
                     SpaceEntity(
                         id = "war_gank_dread_$tag", name = "Cartel Reaper Dreadnought", type = EntityType.PIRATE_RAT,
                         isGanker = true, gankerRole = "DREADNOUGHT", isDreadnought = true, shipShapeId = 5,
-                        x = bx + 16f, y = by + 2f, z = bz + 12f, radius = 4.4f,
+                        x = bx + 64f, y = by + 4f, z = bz + 48f, radius = 4.4f,
                         shield = 22_000f, maxShield = 22_000f, armor = 22_000f, maxArmor = 22_000f, hull = 18_000f, maxHull = 18_000f,
-                        dps = 260f, speedMs = 95f
+                        dps = 260f, speedMs = 24f, attackRangeKm = 95f
                     )
                 )
                 npcWarpInSfxCounter++
-                outLogs = appendLog(outLogs, "[LOCAL] Cartel Reaper Dreadnought: Counter-cyno hot! Siege cycle active — melt those AEGIS bastards!", 0xFFEF4444)
+                outLogs = appendLog(outLogs, "[LOCAL] Cartel Reaper Dreadnought: Counter-cyno hot! Siege cycle active at long range!", 0xFFEF4444)
             }
         }
         return outLogs
@@ -6583,14 +6640,18 @@ class GameEngine(private val saveManager: SaveStorage) {
                         val dx = target.x - g.x; val dy = target.y - g.y; val dz = target.z - g.z
                         val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
                         var nx = g.x; var ny = g.y; var nz = g.z; var nyaw = g.headingYaw
-                        if (dist > 11f) {
-                            val spd = (g.speedMs.coerceAtLeast(140f) / 50f) * dt
+                        val holdDist = if (g.isDreadnought) 82f else 14f
+                        val fireRange = if (g.isDreadnought) 95f else 44f
+                        val isMoving = !g.isDreadnought && dist > holdDist
+                        if (isMoving) {
+                            val spd = (g.speedMs.coerceAtLeast(if (g.isDreadnought) 24f else 140f) / 50f) * dt
                             nx += (dx / dist) * spd; ny += (dy / dist) * spd * 0.4f; nz += (dz / dist) * spd
-                            nyaw = atan2(dx, dz)
                         }
+                        nyaw = atan2(dx, dz)
                         var cd = g.aiFireCooldown - dt
-                        if (cd <= 0f && dist <= 44f) {
+                        if (cd <= 0f && dist <= fireRange) {
                             cd = if (g.isDreadnought) 1.15f else 0.95f
+                            val siegeMult = if (g.isDreadnought) (if (isMoving) 0.65f else 1.60f) else 1.30f
                             beams.add(
                                 ActiveBeamVfx(
                                     id = "war_g_${g.id}_$tickCounter",
@@ -6599,7 +6660,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                                     r = 1.0f, g = 0.25f, b = 0.18f, width = if (g.isDreadnought) 4.0f else 2.0f, isMining = false, ttl = 0.45f
                                 )
                             )
-                            applyDamageToRat(entities, target.id, maxOf(75f, g.dps * 1.3f), explosions, lockedIds, damageType = DamageType.THERMAL, armorPen = 0.30f, hitLabel = "ALLY")
+                            applyDamageToRat(entities, target.id, maxOf(75f, g.dps * siegeMult), explosions, lockedIds, damageType = DamageType.THERMAL, armorPen = 0.30f, hitLabel = "ALLY")
                         }
                         if (gi < entities.size && entities[gi].id == g.id) {
                             entities[gi] = g.copy(x = nx, y = ny, z = nz, headingYaw = nyaw, aiFireCooldown = cd)
@@ -6637,25 +6698,28 @@ class GameEngine(private val saveManager: SaveStorage) {
                 val dz = target.z - pol.z
                 val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
                 var nx = pol.x; var ny = pol.y; var nz = pol.z; var nyaw = pol.headingYaw
-                if (dist > 9f) {
+                val polHoldDist = if (pol.isDreadnought) 82f else 14f
+                val polFireRange = if (pol.isDreadnought) 95f else 42f
+                if (!pol.isDreadnought && dist > polHoldDist) {
                     val spd = (pol.speedMs.coerceAtLeast(180f) / 50f) * dt
                     nx += (dx / dist) * spd
                     ny += (dy / dist) * spd * 0.5f
                     nz += (dz / dist) * spd
-                    nyaw = atan2(dx, dz)
                 }
+                nyaw = atan2(dx, dz)
                 var cd = pol.aiFireCooldown - dt
-                if (cd <= 0f && dist <= 40f) {
-                    cd = 0.9f
+                if (cd <= 0f && dist <= polFireRange) {
+                    cd = if (pol.isDreadnought) 1.15f else 0.9f
+                    val siegeMult = if (pol.isDreadnought) 1.60f else 1.40f
                     beams.add(
                         ActiveBeamVfx(
                             id = "pol_${pol.id}_${tickCounter}",
                             fromX = nx, fromY = ny, fromZ = nz,
                             toX = target.x, toY = target.y, toZ = target.z,
-                            r = 0.22f, g = 0.72f, b = 1.0f, width = 2.2f, isMining = false, ttl = 0.42f
+                            r = 0.22f, g = 0.72f, b = 1.0f, width = if (pol.isDreadnought) 4.0f else 2.2f, isMining = false, ttl = 0.42f
                         )
                     )
-                    applyDamageToRat(entities, target.id, maxOf(85f, pol.dps * 1.4f), explosions, lockedIds, damageType = DamageType.EM, armorPen = 0.35f, hitLabel = "ALLY")
+                    applyDamageToRat(entities, target.id, maxOf(85f, pol.dps * siegeMult), explosions, lockedIds, damageType = DamageType.EM, armorPen = 0.35f, hitLabel = "ALLY")
                 }
                 if (pi < entities.size && entities[pi].id == pol.id) {
                     entities[pi] = pol.copy(x = nx, y = ny, z = nz, headingYaw = nyaw, aiFireCooldown = cd)
@@ -6678,12 +6742,98 @@ class GameEngine(private val saveManager: SaveStorage) {
             }
         }
 
-        val allyIndices = entities.indices.filter { entities[it].type == EntityType.NPC_ALLY }
+        // Wingman escort & combat support (matches player's hull & skills, never cleaned up by allyCleanupTimer)
+        if (liveState.wingmanHired && liveState.flightMode != FlightMode.DOCKED) {
+            val wmIdx = entities.indexOfFirst { it.isWingman }
+            val gunSkill = liveState.skillLevels[SkillType.GUNNERY] ?: 0
+            val wmDps = (38.0 * liveState.wingmanBonusMultiplier * (1.0 + gunSkill * 0.14)).toFloat()
+            if (wmIdx < 0) {
+                entities.add(
+                    SpaceEntity(
+                        id = "wingman_ship",
+                        name = "${liveState.wingmanName} (Wingman)",
+                        type = EntityType.NPC_ALLY,
+                        isWingman = true,
+                        shipShapeId = liveState.activeShip.hullShapeId,
+                        x = shipX + 7f, y = shipY + 1f, z = shipZ - 5f,
+                        radius = if (liveState.activeShip.hullShapeId >= 5) 2.4f else 1.1f,
+                        shield = liveState.maxShield, maxShield = liveState.maxShield,
+                        armor = liveState.maxArmor, maxArmor = liveState.maxArmor,
+                        hull = liveState.maxHull, maxHull = liveState.maxHull,
+                        dps = wmDps,
+                        speedMs = liveState.activeShip.maxSpeedMs.coerceAtLeast(190f)
+                    )
+                )
+            } else {
+                val wm = entities[wmIdx]
+                val tx = shipX + 7.5f; val ty = shipY + 1.0f; val tz = shipZ - 5.5f
+                val dx = tx - wm.x; val dy = ty - wm.y; val dz = tz - wm.z
+                val dist = sqrt(dx * dx + dy * dy + dz * dz)
+                var nx = wm.x; var ny = wm.y; var nz = wm.z; var nyaw = wm.headingYaw
+                if (dist > 35f) {
+                    nx = tx; ny = ty; nz = tz
+                } else if (dist > 1.5f) {
+                    val spd = (wm.speedMs.coerceAtLeast(200f) / 42f) * dt
+                    val step = min(dist, spd)
+                    nx += (dx / dist) * step; ny += (dy / dist) * step; nz += (dz / dist) * step
+                    nyaw = atan2(dx, dz)
+                }
+                var cd = wm.aiFireCooldown - dt
+                if (liveState.gateCloakRemainingSec <= 0f && cd <= 0f) {
+                    val hostile = entities
+                        .filter { it.type == EntityType.PIRATE_RAT && !it.isPolice && it.hull > 0f }
+                        .minByOrNull { hypot(nx - it.x, nz - it.z) }
+                    if (hostile != null && hypot(nx - hostile.x, nz - hostile.z) <= 42f) {
+                        cd = 1.05f
+                        beams.add(
+                            ActiveBeamVfx(
+                                id = "wingman_atk_$tickCounter",
+                                fromX = nx, fromY = ny, fromZ = nz,
+                                toX = hostile.x, toY = hostile.y, toZ = hostile.z,
+                                r = 0.18f, g = 0.92f, b = 0.55f, width = 2.2f, isMining = false, ttl = 0.40f
+                            )
+                        )
+                        applyDamageToRat(entities, hostile.id, wmDps, explosions, lockedIds, damageType = DamageType.THERMAL, armorPen = 0.25f, hitLabel = "ALLY")
+                    }
+                }
+                if (wmIdx < entities.size && entities[wmIdx].isWingman) {
+                    entities[wmIdx] = wm.copy(
+                        shipShapeId = liveState.activeShip.hullShapeId,
+                        maxShield = liveState.maxShield, maxArmor = liveState.maxArmor, maxHull = liveState.maxHull,
+                        dps = wmDps, x = nx, y = ny, z = nz, headingYaw = nyaw, aiFireCooldown = cd
+                    )
+                }
+            }
+        }
+        // Ship-to-ship separation so ships never pile up in one clump
+        val shipIdxList = entities.indices.filter {
+            val t = entities[it].type
+            t == EntityType.PIRATE_RAT || t == EntityType.NPC_MINER || t == EntityType.NPC_ALLY
+        }
+        for (aPos in shipIdxList.indices) {
+            val ia = shipIdxList[aPos]
+            for (bPos in aPos + 1 until shipIdxList.size) {
+                val ib = shipIdxList[bPos]
+                val a = entities[ia]
+                val b = entities[ib]
+                val minSep = a.radius.coerceAtLeast(0.8f) + b.radius.coerceAtLeast(0.8f) + if (a.isDreadnought || b.isDreadnought) 8.0f else 3.8f
+                val dx = b.x - a.x; val dy = b.y - a.y; val dz = b.z - a.z
+                val d2 = dx * dx + dy * dy + dz * dz
+                if (d2 < minSep * minSep) {
+                    val d = sqrt(d2).coerceAtLeast(0.01f)
+                    val overlap = (minSep - d) * 0.55f
+                    val nx = dx / d; val ny = dy / d; val nz = dz / d
+                    if (!a.isDreadnought) entities[ia] = a.copy(x = a.x - nx * overlap, y = a.y - ny * overlap * 0.3f, z = a.z - nz * overlap)
+                    if (!b.isDreadnought) entities[ib] = b.copy(x = b.x + nx * overlap, y = b.y + ny * overlap * 0.3f, z = b.z + nz * overlap)
+                }
+            }
+        }
+        val allyIndices = entities.indices.filter { entities[it].type == EntityType.NPC_ALLY && !entities[it].isWingman }
         if (allyIndices.isNotEmpty()) {
             if (hostiles.isEmpty()) {
                 allyCleanupTimer += dt
                 if (allyCleanupTimer >= 6f) {
-                    entities.removeAll { it.type == EntityType.NPC_ALLY }
+                    entities.removeAll { it.type == EntityType.NPC_ALLY && !it.isWingman }
                     outLogs.add("[LOCAL] Cmdr. Vance (Defense Fleet): Hostiles eliminated. Defense wing warping back to Starport. Fly safe!" to 0xFF22C55E)
                 }
             } else {

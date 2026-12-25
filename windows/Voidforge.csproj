@@ -50,4 +50,9 @@
     </Content>
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="Assets\portraits.jpg">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
 </Project>

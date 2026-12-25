@@ -164,6 +164,7 @@ public sealed class SpaceEntity
     public bool IsDreadnought { get; set; }
     public bool IsAlien { get; set; }
     public bool IsGanker { get; set; }
+    public bool IsWingman { get; set; }
     public bool IsPolice { get; set; }
     public string PoliceRole { get; set; } = "";
     public string GankerRole { get; set; } = ""; // "TACKLER", "BUBBLER", "DESTROYER"
@@ -659,6 +660,20 @@ public sealed class GameState
     public Dictionary<string, ConqueredSystemState> ConqueredSystems { get; set; } = new();
     public Dictionary<string, int> RegionStandings { get; set; } = new();
     public bool HasSeenPoliceStandingJumpWarning { get; set; } = false;
+
+    // Player Profile Portrait (0..3 Male, 4..7 Female) & Contract Wingman (1 active max)
+    public int PlayerPortraitId { get; set; } = 0;
+    public bool WingmanHired { get; set; } = false;
+    public string WingmanGender { get; set; } = "Female";
+    public string WingmanName { get; set; } = "Sera Vance";
+    public int WingmanPortraitId { get; set; } = 4;
+    public int WingmanLoyaltyRank { get; set; } = 1;
+    public int WingmanRunsCompleted { get; set; } = 0;
+    public long WingmanRunStartCredits { get; set; } = 0;
+    public long WingmanTotalPaidCr { get; set; } = 0;
+
+    public double WingmanCutRate => WingmanHired ? Math.Max(0.05, 0.085 - WingmanLoyaltyRank * 0.003) : 0.0;
+    public double WingmanBonusMultiplier => WingmanHired ? (1.0 + 0.10 + WingmanLoyaltyRank * 0.02) : 1.0;
 
     [System.Text.Json.Serialization.JsonIgnore] public string? PendingPoliceWarningSystemId { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public string? PendingPoliceWarningRegion { get; set; }
