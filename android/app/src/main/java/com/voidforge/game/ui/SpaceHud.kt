@@ -842,29 +842,6 @@ fun SpaceHud(
                         modifier = Modifier.widthIn(max = 222.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            val cargoPct = (state.oreHoldUsedM3() / state.oreHoldCapacityM3().coerceAtLeast(1.0) * 100).toInt()
-                            HudIconPillButton(
-                                icon = Icons.Rounded.Inventory2,
-                                text = "CARGO $cargoPct%",
-                                bg = XColors.CardGlass,
-                                fg = if (cargoPct >= 90) XColors.Red else XColors.OrangeBright,
-                                border = if (cargoPct >= 90) XColors.Red.copy(alpha = 0.8f) else XColors.BorderHover
-                            ) { engine.setOverlay(ActiveOverlay.CARGO) }
-                            HudPillButton("CAM", XColors.CardGlass, XColors.TextMuted, XColors.BorderDark) {
-                                onResetCamera()
-                            }
-                            HudPillButton("Z-", XColors.CardGlass, XColors.TextMuted, XColors.BorderDark) {
-                                rendererProvider()?.let { r ->
-                                    r.targetDist = (r.targetDist + 3.0f).coerceIn(4.5f, 42.0f)
-                                }
-                            }
-                            HudPillButton("Z+", XColors.CardGlass, XColors.OrangeBright, XColors.BorderDark) {
-                                rendererProvider()?.let { r ->
-                                    r.targetDist = (r.targetDist - 3.0f).coerceIn(4.5f, 42.0f)
-                                }
-                            }
-                        }
                         TacticalGlassSurface(cornerRadius = 8.dp, topGlowAlpha = 0.25f) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp),

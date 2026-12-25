@@ -1043,12 +1043,6 @@ public sealed class GameHud
         {
             _engine.ToggleDrones();
         }
-        ImGui.SameLine();
-        if (ImGui.SmallButton("Z-")) ZoomRequested?.Invoke(-1.5f);
-        ImGui.SameLine();
-        if (ImGui.SmallButton("Z+")) ZoomRequested?.Invoke(1.5f);
-        ImGui.SameLine();
-        if (ImGui.SmallButton("CAM")) { ResetCameraRequested?.Invoke(); }
         ImGui.End();
     }
 
