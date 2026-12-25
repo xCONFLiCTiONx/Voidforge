@@ -2047,16 +2047,30 @@ public sealed class GameEngine
                         float pdy = pirateTarget.Y - rat.Y;
                         float pdz = pirateTarget.Z - rat.Z;
                         float pdist = MathF.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
-                        float polHoldDist = rat.IsDreadnought ? 82f : 14f;
+                        float polOrbitDist = rat.IsDreadnought ? 82f : (pirateTarget.IsDreadnought ? 26f : (rat.PoliceRole == "INTERCEPTOR" ? 13f : rat.PoliceRole == "BATTLECRUISER" ? 22f : 16f));
                         float polFireRange = rat.IsDreadnought ? 95f : 42f;
-                        if (!rat.IsDreadnought && pdist > polHoldDist)
+                        if (!rat.IsDreadnought)
                         {
                             float pspd = (Math.Max(180f, rat.SpeedMs) / 50f) * dt;
-                            rat.X += (pdx / pdist) * pspd;
-                            rat.Y += (pdy / pdist) * pspd * 0.5f;
-                            rat.Z += (pdz / pdist) * pspd;
+                            float pDirX = pdx / pdist, pDirY = pdy / pdist, pDirZ = pdz / pdist;
+                            float pOrbitSign = (rat.Id.GetHashCode() & 1) == 0 ? 1f : -1f;
+                            float pTanX = -pDirZ * pOrbitSign;
+                            float pTanZ = pDirX * pOrbitSign;
+                            float pRadial = pdist > polOrbitDist + 3f ? 0.85f : (pdist < polOrbitDist - 2.5f ? -0.45f : 0.0f);
+                            float pTanWeight = pdist <= polOrbitDist + 10f ? 0.90f : 0.25f;
+                            float pVx = (pDirX * pRadial + pTanX * pTanWeight);
+                            float pVz = (pDirZ * pRadial + pTanZ * pTanWeight);
+                            float pVLen = MathF.Sqrt(pVx * pVx + pVz * pVz);
+                            if (pVLen > 0.01f) { pVx /= pVLen; pVz /= pVLen; }
+                            rat.X += pVx * pspd;
+                            rat.Y += pDirY * pspd * 0.35f;
+                            rat.Z += pVz * pspd;
+                            float pDesiredYaw = MathF.Atan2(pVx, pVz);
+                            float pYawDiff = pDesiredYaw - rat.HeadingYaw;
+                            while (pYawDiff > MathF.PI) pYawDiff -= MathF.Tau;
+                            while (pYawDiff < -MathF.PI) pYawDiff += MathF.Tau;
+                            rat.HeadingYaw += pYawDiff * Math.Min(1f, dt * 3.5f);
                         }
-                        rat.HeadingYaw = MathF.Atan2(pdx, pdz);
                         rat.AiFireCooldown -= dt;
                         if (rat.AiFireCooldown <= 0f && pdist <= polFireRange)
                         {
@@ -2110,6 +2124,9 @@ public sealed class GameEngine
                     continue;
                 }
             }
+
+            // In an active Station Undock Fleet War, Cartel gankers fight AEGIS Police exclusively via TickStationWar
+            if (_stationWarActive && rat.IsGanker) continue;
 
             // Tick enemy EWAR timers
             if (rat.TargetPaintedTimer > 0f) rat.TargetPaintedTimer = Math.Max(0f, rat.TargetPaintedTimer - dt);
@@ -7676,6 +7693,19 @@ public sealed class GameEngine
         SpawnStationWarWave(s, spawnPolice: true, spawnGankers: true);
     }
 
+    private static readonly int[] SubcapHullShapes = { 0, 1, 2, 3, 4, 6, 7 };
+
+    private int PickUniqueHullShape(List<SpaceEntity> entities, bool forPolice)
+    {
+        var used = entities
+            .Where(e => e.Type == EntityType.PirateRat && e.IsPolice == forPolice && !e.IsDreadnought)
+            .Select(e => e.ShipShapeId)
+            .ToHashSet();
+        var unused = SubcapHullShapes.Where(id => !used.Contains(id)).ToList();
+        if (unused.Count > 0) return unused[_rng.Next(unused.Count)];
+        return SubcapHullShapes[_rng.Next(SubcapHullShapes.Length)];
+    }
+
     private void SpawnStationWarWave(GameState s, bool spawnPolice, bool spawnGankers)
     {
         var station = s.Entities.FirstOrDefault(e => e.Type == EntityType.Station);
@@ -7697,6 +7727,7 @@ public sealed class GameEngine
                 float px = bx + MathF.Cos(a) * r;
                 float pz = bz + MathF.Sin(a) * r;
                 var pol = CreatePoliceShip($"war_pol_{tag}_{i}", $"AEGIS War {role}", role, px, by + (_rng.Next(-3, 4)), pz);
+                pol.ShipShapeId = PickUniqueHullShape(s.Entities, forPolice: true);
                 ConfigureWarpIn(s, pol, px, pol.Y, pz, 1.2f + i * 0.2f);
                 s.Entities.Add(pol);
             }
@@ -7729,11 +7760,12 @@ public sealed class GameEngine
                 float r = 16f + (float)_rng.NextDouble() * 14f;
                 float gx = bx + MathF.Cos(a) * r;
                 float gz = bz + MathF.Sin(a) * r;
+                int gShape = PickUniqueHullShape(s.Entities, forPolice: false);
                 string name = tier == 0 ? "Cartel War Interceptor" : tier == 1 ? "Cartel War Brawler" : "Cartel War Battlecruiser";
                 var g = new SpaceEntity
                 {
                     Id = $"war_gank_{tag}_{i}", Name = name, Type = EntityType.PirateRat,
-                    IsGanker = true, GankerRole = "WAR",
+                    IsGanker = true, GankerRole = "WAR", ShipShapeId = gShape,
                     X = gx, Y = by + (_rng.Next(-3, 4)), Z = gz, Radius = tier == 2 ? 2.1f : tier == 1 ? 1.4f : 0.9f,
                     Shield = tier == 2 ? 6200f : tier == 1 ? 1800f : 500f,
                     MaxShield = tier == 2 ? 6200f : tier == 1 ? 1800f : 500f,
@@ -7799,17 +7831,33 @@ public sealed class GameEngine
             {
                 var target = policeList.OrderBy(p => Dist(g.X, g.Y, g.Z, p.X, p.Y, p.Z)).First();
                 float dist = Dist(g.X, g.Y, g.Z, target.X, target.Y, target.Z);
-                float holdDist = g.IsDreadnought ? 82f : 14f;
+                float holdDist = g.IsDreadnought ? 82f : (target.IsDreadnought ? 26f : (g.Radius <= 1.0f ? 13f : g.Radius >= 2.0f ? 22f : 16f));
                 float fireRange = g.IsDreadnought ? 95f : 44f;
-                bool isMoving = !g.IsDreadnought && dist > holdDist;
+                bool isMoving = !g.IsDreadnought;
                 if (isMoving)
                 {
-                    float spd = (Math.Max(g.IsDreadnought ? 24f : 140f, g.SpeedMs) / 50f) * dt;
-                    g.X += ((target.X - g.X) / dist) * spd;
-                    g.Y += ((target.Y - g.Y) / dist) * spd * 0.4f;
-                    g.Z += ((target.Z - g.Z) / dist) * spd;
+                    float spd = (Math.Max(155f, g.SpeedMs) / 50f) * dt;
+                    float dx = (target.X - g.X) / dist;
+                    float dy = (target.Y - g.Y) / dist;
+                    float dz = (target.Z - g.Z) / dist;
+                    float orbitSign = (g.Id.GetHashCode() & 1) == 0 ? 1f : -1f;
+                    float tanX = -dz * orbitSign;
+                    float tanZ = dx * orbitSign;
+                    float radial = dist > holdDist + 3f ? 0.85f : (dist < holdDist - 2.5f ? -0.45f : 0.0f);
+                    float tanWeight = dist <= holdDist + 10f ? 0.90f : 0.25f;
+                    float vx = dx * radial + tanX * tanWeight;
+                    float vz = dz * radial + tanZ * tanWeight;
+                    float vLen = MathF.Sqrt(vx * vx + vz * vz);
+                    if (vLen > 0.01f) { vx /= vLen; vz /= vLen; }
+                    g.X += vx * spd;
+                    g.Y += dy * spd * 0.35f;
+                    g.Z += vz * spd;
+                    float desiredYaw = MathF.Atan2(vx, vz);
+                    float yawDiff = desiredYaw - g.HeadingYaw;
+                    while (yawDiff > MathF.PI) yawDiff -= MathF.Tau;
+                    while (yawDiff < -MathF.PI) yawDiff += MathF.Tau;
+                    g.HeadingYaw += yawDiff * Math.Min(1f, dt * 3.5f);
                 }
-                g.HeadingYaw = MathF.Atan2(target.X - g.X, target.Z - g.Z);
                 g.AiFireCooldown -= dt;
                 if (g.AiFireCooldown <= 0f && dist <= fireRange)
                 {
@@ -8136,14 +8184,25 @@ public sealed class GameEngine
                     float dy = target.Y - ally.Y;
                     float dz = target.Z - ally.Z;
                     float dist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
-                    if (dist > 10f)
-                    {
-                        float spd = (ally.SpeedMs / 50f) * dt;
-                        ally.X += (dx / dist) * spd;
-                        ally.Y += (dy / dist) * spd * 0.5f;
-                        ally.Z += (dz / dist) * spd;
-                        ally.HeadingYaw = MathF.Atan2(dx, dz);
-                    }
+                    float allyOrbitDist = target.IsDreadnought ? 26f : 15f;
+                    float spd = (Math.Max(160f, ally.SpeedMs) / 50f) * dt;
+                    float dirX = dx / Math.Max(0.01f, dist), dirY = dy / Math.Max(0.01f, dist), dirZ = dz / Math.Max(0.01f, dist);
+                    float orbitSign = (ally.Id.GetHashCode() & 1) == 0 ? 1f : -1f;
+                    float tanX = -dirZ * orbitSign, tanZ = dirX * orbitSign;
+                    float radial = dist > allyOrbitDist + 3f ? 0.85f : (dist < allyOrbitDist - 2.5f ? -0.45f : 0.0f);
+                    float tanWeight = dist <= allyOrbitDist + 10f ? 0.90f : 0.25f;
+                    float vx = dirX * radial + tanX * tanWeight;
+                    float vz = dirZ * radial + tanZ * tanWeight;
+                    float vLen = MathF.Sqrt(vx * vx + vz * vz);
+                    if (vLen > 0.01f) { vx /= vLen; vz /= vLen; }
+                    ally.X += vx * spd;
+                    ally.Y += dirY * spd * 0.35f;
+                    ally.Z += vz * spd;
+                    float desiredYaw = MathF.Atan2(vx, vz);
+                    float yawDiff = desiredYaw - ally.HeadingYaw;
+                    while (yawDiff > MathF.PI) yawDiff -= MathF.Tau;
+                    while (yawDiff < -MathF.PI) yawDiff += MathF.Tau;
+                    ally.HeadingYaw += yawDiff * Math.Min(1f, dt * 3.5f);
                     ally.AiFireCooldown -= dt;
                     if (ally.AiFireCooldown <= 0f && dist <= ally.AttackRangeKm)
                     {

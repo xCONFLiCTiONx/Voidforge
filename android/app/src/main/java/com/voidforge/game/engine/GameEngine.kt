@@ -1984,6 +1984,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             for (i in entities.indices) {
                 val e = entities[i]
                 if (e.type != EntityType.PIRATE_RAT) continue
+                if (stationWarActive && e.isGanker) continue
                 if (e.isPolice) {
                     val regStanding = regionStandings[s.currentSystem.region] ?: 0
                     if (s.currentSystem.security <= 0.0 && regStanding > -5) continue
@@ -6366,6 +6367,17 @@ class GameEngine(private val saveManager: SaveStorage) {
         return spawnStationWarWave(s, entities, outLogs, spawnPolice = true, spawnGankers = true)
     }
 
+    private val subcapHullShapes = listOf(0, 1, 2, 3, 4, 6, 7)
+
+    private fun pickUniqueHullShape(entities: List<SpaceEntity>, forPolice: Boolean): Int {
+        val used = entities
+            .filter { it.type == EntityType.PIRATE_RAT && it.isPolice == forPolice && !it.isDreadnought }
+            .map { it.shipShapeId }
+            .toSet()
+        val unused = subcapHullShapes.filter { it !in used }
+        return if (unused.isNotEmpty()) unused[Random.nextInt(unused.size)] else subcapHullShapes[Random.nextInt(subcapHullShapes.size)]
+    }
+
     private fun spawnStationWarWave(
         s: GameState,
         entities: MutableList<SpaceEntity>,
@@ -6390,7 +6402,8 @@ class GameEngine(private val saveManager: SaveStorage) {
                 val r = 14f + Random.nextFloat() * 14f
                 val px = bx + cos(a).toFloat() * r
                 val pz = bz + sin(a).toFloat() * r
-                entities.add(createPoliceShip("war_pol_${tag}_$i", "AEGIS War $role", role, px, by + Random.nextInt(-3, 4), pz))
+                val pShape = pickUniqueHullShape(entities, forPolice = true)
+                entities.add(createPoliceShip("war_pol_${tag}_$i", "AEGIS War $role", role, px, by + Random.nextInt(-3, 4), pz).copy(shipShapeId = pShape))
                 npcWarpInSfxCounter++
             }
             if (entities.none { it.isPolice && it.isDreadnought }) {
@@ -6417,11 +6430,12 @@ class GameEngine(private val saveManager: SaveStorage) {
                 val r = 16f + Random.nextFloat() * 14f
                 val gx = bx + cos(a).toFloat() * r
                 val gz = bz + sin(a).toFloat() * r
+                val gShape = pickUniqueHullShape(entities, forPolice = false)
                 val name = when (tier) { 0 -> "Cartel War Interceptor"; 1 -> "Cartel War Brawler"; else -> "Cartel War Battlecruiser" }
                 entities.add(
                     SpaceEntity(
                         id = "war_gank_${tag}_$i", name = name, type = EntityType.PIRATE_RAT,
-                        isGanker = true, gankerRole = "WAR",
+                        isGanker = true, gankerRole = "WAR", shipShapeId = gShape,
                         x = gx, y = by + Random.nextInt(-3, 4), z = gz, radius = if (tier == 2) 2.1f else if (tier == 1) 1.4f else 0.9f,
                         shield = if (tier == 2) 6200f else if (tier == 1) 1800f else 500f,
                         maxShield = if (tier == 2) 6200f else if (tier == 1) 1800f else 500f,
@@ -6640,14 +6654,27 @@ class GameEngine(private val saveManager: SaveStorage) {
                         val dx = target.x - g.x; val dy = target.y - g.y; val dz = target.z - g.z
                         val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
                         var nx = g.x; var ny = g.y; var nz = g.z; var nyaw = g.headingYaw
-                        val holdDist = if (g.isDreadnought) 82f else 14f
+                        val holdDist = if (g.isDreadnought) 82f else if (target.isDreadnought) 26f else if (g.radius <= 1.0f) 13f else if (g.radius >= 2.0f) 22f else 16f
                         val fireRange = if (g.isDreadnought) 95f else 44f
-                        val isMoving = !g.isDreadnought && dist > holdDist
+                        val isMoving = !g.isDreadnought
                         if (isMoving) {
-                            val spd = (g.speedMs.coerceAtLeast(if (g.isDreadnought) 24f else 140f) / 50f) * dt
-                            nx += (dx / dist) * spd; ny += (dy / dist) * spd * 0.4f; nz += (dz / dist) * spd
+                            val spd = (g.speedMs.coerceAtLeast(155f) / 50f) * dt
+                            val dirX = dx / dist; val dirY = dy / dist; val dirZ = dz / dist
+                            val orbitSign = if ((g.id.hashCode() and 1) == 0) 1f else -1f
+                            val tanX = -dirZ * orbitSign; val tanZ = dirX * orbitSign
+                            val radial = if (dist > holdDist + 3f) 0.85f else if (dist < holdDist - 2.5f) -0.45f else 0.0f
+                            val tanWeight = if (dist <= holdDist + 10f) 0.90f else 0.25f
+                            var vx = dirX * radial + tanX * tanWeight
+                            var vz = dirZ * radial + tanZ * tanWeight
+                            val vLen = sqrt(vx * vx + vz * vz)
+                            if (vLen > 0.01f) { vx /= vLen; vz /= vLen }
+                            nx += vx * spd; ny += dirY * spd * 0.35f; nz += vz * spd
+                            val desiredYaw = atan2(vx, vz)
+                            var yawDiff = desiredYaw - nyaw
+                            while (yawDiff > PI.toFloat()) yawDiff -= (PI * 2.0).toFloat()
+                            while (yawDiff < -PI.toFloat()) yawDiff += (PI * 2.0).toFloat()
+                            nyaw += yawDiff * min(1f, dt * 3.5f)
                         }
-                        nyaw = atan2(dx, dz)
                         var cd = g.aiFireCooldown - dt
                         if (cd <= 0f && dist <= fireRange) {
                             cd = if (g.isDreadnought) 1.15f else 0.95f
@@ -6698,15 +6725,26 @@ class GameEngine(private val saveManager: SaveStorage) {
                 val dz = target.z - pol.z
                 val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
                 var nx = pol.x; var ny = pol.y; var nz = pol.z; var nyaw = pol.headingYaw
-                val polHoldDist = if (pol.isDreadnought) 82f else 14f
+                val polOrbitDist = if (pol.isDreadnought) 82f else if (target.isDreadnought) 26f else if (pol.policeRole == "INTERCEPTOR") 13f else if (pol.policeRole == "BATTLECRUISER") 22f else 16f
                 val polFireRange = if (pol.isDreadnought) 95f else 42f
-                if (!pol.isDreadnought && dist > polHoldDist) {
+                if (!pol.isDreadnought) {
                     val spd = (pol.speedMs.coerceAtLeast(180f) / 50f) * dt
-                    nx += (dx / dist) * spd
-                    ny += (dy / dist) * spd * 0.5f
-                    nz += (dz / dist) * spd
+                    val dirX = dx / dist; val dirY = dy / dist; val dirZ = dz / dist
+                    val orbitSign = if ((pol.id.hashCode() and 1) == 0) 1f else -1f
+                    val tanX = -dirZ * orbitSign; val tanZ = dirX * orbitSign
+                    val radial = if (dist > polOrbitDist + 3f) 0.85f else if (dist < polOrbitDist - 2.5f) -0.45f else 0.0f
+                    val tanWeight = if (dist <= polOrbitDist + 10f) 0.90f else 0.25f
+                    var vx = dirX * radial + tanX * tanWeight
+                    var vz = dirZ * radial + tanZ * tanWeight
+                    val vLen = sqrt(vx * vx + vz * vz)
+                    if (vLen > 0.01f) { vx /= vLen; vz /= vLen }
+                    nx += vx * spd; ny += dirY * spd * 0.35f; nz += vz * spd
+                    val desiredYaw = atan2(vx, vz)
+                    var yawDiff = desiredYaw - nyaw
+                    while (yawDiff > PI.toFloat()) yawDiff -= (PI * 2.0).toFloat()
+                    while (yawDiff < -PI.toFloat()) yawDiff += (PI * 2.0).toFloat()
+                    nyaw += yawDiff * min(1f, dt * 3.5f)
                 }
-                nyaw = atan2(dx, dz)
                 var cd = pol.aiFireCooldown - dt
                 if (cd <= 0f && dist <= polFireRange) {
                     cd = if (pol.isDreadnought) 1.15f else 0.9f
@@ -6862,13 +6900,23 @@ class GameEngine(private val saveManager: SaveStorage) {
                     val dz = target.z - ally.z
                     val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
                     var nx = ally.x; var ny = ally.y; var nz = ally.z; var nyaw = ally.headingYaw
-                    if (dist > 10f) {
-                        val spd = (ally.speedMs / 50f) * dt
-                        nx += (dx / dist) * spd
-                        ny += (dy / dist) * spd * 0.5f
-                        nz += (dz / dist) * spd
-                        nyaw = atan2(dx, dz)
-                    }
+                    val allyOrbitDist = if (target.isDreadnought) 26f else 15f
+                    val spd = (ally.speedMs.coerceAtLeast(160f) / 50f) * dt
+                    val dirX = dx / dist; val dirY = dy / dist; val dirZ = dz / dist
+                    val orbitSign = if ((ally.id.hashCode() and 1) == 0) 1f else -1f
+                    val tanX = -dirZ * orbitSign; val tanZ = dirX * orbitSign
+                    val radial = if (dist > allyOrbitDist + 3f) 0.85f else if (dist < allyOrbitDist - 2.5f) -0.45f else 0.0f
+                    val tanWeight = if (dist <= allyOrbitDist + 10f) 0.90f else 0.25f
+                    var vx = dirX * radial + tanX * tanWeight
+                    var vz = dirZ * radial + tanZ * tanWeight
+                    val vLen = sqrt(vx * vx + vz * vz)
+                    if (vLen > 0.01f) { vx /= vLen; vz /= vLen }
+                    nx += vx * spd; ny += dirY * spd * 0.35f; nz += vz * spd
+                    val desiredYaw = atan2(vx, vz)
+                    var yawDiff = desiredYaw - nyaw
+                    while (yawDiff > PI.toFloat()) yawDiff -= (PI * 2.0).toFloat()
+                    while (yawDiff < -PI.toFloat()) yawDiff += (PI * 2.0).toFloat()
+                    nyaw += yawDiff * min(1f, dt * 3.5f)
                     var cd = ally.aiFireCooldown - dt
                     if (cd <= 0f && dist <= ally.attackRangeKm) {
                         cd = 0.85f
