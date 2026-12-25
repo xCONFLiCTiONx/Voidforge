@@ -1862,7 +1862,7 @@ public sealed class GameHud
             ImGui.ColorConvertFloat4ToU32(new Vector4(0.14f, 0.09f, 0.07f, 0.96f)),
             ImGui.ColorConvertFloat4ToU32(new Vector4(0.09f, 0.07f, 0.08f, 0.96f)),
             ImGui.ColorConvertFloat4ToU32(new Vector4(0.06f, 0.08f, 0.12f, 0.96f)));
-        dl.AddRect(hdrMin, hdrMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.95f, 0.50f, 0.13f, 0.55f)), 8f * scale, ImDrawFlags.None, 1.4f * scale);
+        dl.AddRect(hdrMin, hdrMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.000f, 0.471f, 0.831f, 0.55f)), 8f * scale, ImDrawFlags.None, 1.4f * scale);
         DrawArcadeCornerTicks(dl, hdrMin, hdrMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.98f, 0.68f, 0.25f, 0.95f)), 10f * scale, 2f * scale);
 
         ImGui.SetCursorScreenPos(new Vector2(hdrMin.X + 12f * scale, hdrMin.Y + 8f * scale));
@@ -2006,7 +2006,7 @@ public sealed class GameHud
     {
         var tabs = new (int Id, string Label, string Badge, Vector4 Accent)[]
         {
-            (0, "SHIP LAYOUT", $"{s.Modules.Count}/{s.ActiveShip.HighSlots + s.ActiveShip.MidSlots + s.ActiveShip.LowSlots}", new Vector4(0.95f, 0.50f, 0.13f, 1f)),
+            (0, "SHIP LAYOUT", $"{s.Modules.Count}/{s.ActiveShip.HighSlots + s.ActiveShip.MidSlots + s.ActiveShip.LowSlots}", new Vector4(0.000f, 0.471f, 0.831f, 1f)),
             (1, "HANGAR & MARKET", "", new Vector4(0.22f, 0.74f, 0.97f, 1f)),
             (2, "SHIPYARD", $"{s.OwnedShipIds.Count}/{GameCatalog.Ships.Count}", new Vector4(0.169f, 0.584f, 0.910f, 1f)),
             (3, "INDUSTRY", doneJobs > 0 ? $"{doneJobs} READY" : "", new Vector4(0.20f, 0.88f, 0.48f, 1f)),
@@ -2134,7 +2134,7 @@ public sealed class GameHud
             bool sel = _tradeSubTab == i;
             if (sel)
             {
-                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.95f, 0.50f, 0.13f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.000f, 0.471f, 0.831f, 1f));
                 ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.05f, 0.05f, 0.07f, 1f));
             }
             if (ImGui.Button($"{subLabels[i]}##trsub_{i}"))
@@ -2164,7 +2164,7 @@ public sealed class GameHud
         bool isCurrentShip = string.IsNullOrEmpty(_tradeFilterShipId) || _tradeFilterShipId == s.ActiveShipId;
         if (isCurrentShip)
         {
-            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.95f, 0.50f, 0.13f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.000f, 0.471f, 0.831f, 1f));
             ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.05f, 0.05f, 0.07f, 1f));
         }
         if (ImGui.SmallButton($"CURRENT SHIP ({s.ActiveShip.Name})##bm_cur"))
@@ -2396,7 +2396,7 @@ public sealed class GameHud
 
     private static Vector4 SlotAccentColor(ModuleSlotType slot) => slot switch
     {
-        ModuleSlotType.High => new Vector4(0.95f, 0.50f, 0.13f, 1f),
+        ModuleSlotType.High => new Vector4(0.000f, 0.471f, 0.831f, 1f),
         ModuleSlotType.Mid  => new Vector4(0.22f, 0.74f, 0.97f, 1f),
         _                   => new Vector4(0.76f, 0.52f, 1.00f, 1f)
     };
@@ -2446,7 +2446,7 @@ public sealed class GameHud
             float ringR = MathF.Min(pSize.X, pSize.Y) * 0.24f;
             float pulse = 0.55f + 0.35f * MathF.Sin(_hudTime * 2.2f);
             dl.AddCircle(shipCenter, ringR * 1.15f, ImGui.ColorConvertFloat4ToU32(new Vector4(0.22f, 0.74f, 0.97f, 0.14f)), 48, 1.2f * scale);
-            dl.AddCircle(shipCenter, ringR * 0.78f, ImGui.ColorConvertFloat4ToU32(new Vector4(0.95f, 0.50f, 0.13f, 0.18f * pulse)), 40, 1.4f * scale);
+            dl.AddCircle(shipCenter, ringR * 0.78f, ImGui.ColorConvertFloat4ToU32(new Vector4(0.000f, 0.471f, 0.831f, 0.18f * pulse)), 40, 1.4f * scale);
             DrawShipIcon(dl, shipCenter, ringR * 0.72f, ship, ImGui.ColorConvertFloat4ToU32(new Vector4(0.95f, 0.60f, 0.22f, 0.42f)), scale);
 
             dl.AddRect(pMin, pMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.22f, 0.48f, 0.68f, 0.45f)), 10f * scale, ImDrawFlags.None, 1.3f * scale);
@@ -2523,7 +2523,7 @@ public sealed class GameHud
 
             // Sub-tab switcher: MODULE STORE | MODULE VAULT
             float subBtnW = (ImGui.GetContentRegionAvail().X - 6f * scale) * 0.5f;
-            if (ArcadeToggleButton("MODULE STORE", _fittingRightTab == 0, new Vector4(0.95f, 0.50f, 0.13f, 1f), new Vector2(subBtnW, 30f * scale)))
+            if (ArcadeToggleButton("MODULE STORE", _fittingRightTab == 0, new Vector4(0.000f, 0.471f, 0.831f, 1f), new Vector2(subBtnW, 30f * scale)))
                 _fittingRightTab = 0;
             ImGui.SameLine(0f, 6f * scale);
             if (ArcadeToggleButton($"MODULE VAULT ({s.OwnedModuleIds.Count})", _fittingRightTab == 1, new Vector4(0.22f, 0.74f, 0.97f, 1f), new Vector2(subBtnW, 30f * scale)))
@@ -3115,7 +3115,7 @@ public sealed class GameHud
             bool active = s.ActiveShipId == ship.Id;
             var pMin = ImGui.GetCursorScreenPos();
             float cardW = ImGui.GetContentRegionAvail().X;
-            var accent = active ? new Vector4(0.20f, 0.90f, 0.48f, 1f) : owned ? new Vector4(0.22f, 0.74f, 0.97f, 1f) : new Vector4(0.95f, 0.50f, 0.13f, 1f);
+            var accent = active ? new Vector4(0.20f, 0.90f, 0.48f, 1f) : owned ? new Vector4(0.22f, 0.74f, 0.97f, 1f) : new Vector4(0.000f, 0.471f, 0.831f, 1f);
 
             ImGui.BeginGroup();
             ImGui.Dummy(new Vector2(cardW, 6f * scale));
@@ -3210,7 +3210,7 @@ public sealed class GameHud
 
             var pMax = new Vector2(pMin.X + cardW, ImGui.GetItemRectMax().Y);
             dl.AddRect(pMin, pMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.22f, 0.74f, 0.97f, 0.35f)), 7f * scale);
-            dl.AddRectFilled(pMin, new Vector2(pMin.X + 4f * scale, pMax.Y), ImGui.ColorConvertFloat4ToU32(new Vector4(0.95f, 0.50f, 0.13f, 1f)), 3f * scale);
+            dl.AddRectFilled(pMin, new Vector2(pMin.X + 4f * scale, pMax.Y), ImGui.ColorConvertFloat4ToU32(new Vector4(0.000f, 0.471f, 0.831f, 1f)), 3f * scale);
             ImGui.Spacing();
         }
         ImGui.EndChild();
@@ -3419,7 +3419,7 @@ public sealed class GameHud
             placesWithAssets++;
 
         float subW = 190f * scale;
-        if (ArcadeToggleButton("LOCAL HANGAR", _hangarSubTab == 0, new Vector4(0.95f, 0.50f, 0.13f, 1f), new Vector2(subW, 28f * scale)))
+        if (ArcadeToggleButton("LOCAL HANGAR", _hangarSubTab == 0, new Vector4(0.000f, 0.471f, 0.831f, 1f), new Vector2(subW, 28f * scale)))
             _hangarSubTab = 0;
         ImGui.SameLine(0f, 8f * scale);
         if (ArcadeToggleButton($"PLACES ({placesWithAssets} STATIONS)", _hangarSubTab == 1, new Vector4(0.22f, 0.74f, 0.97f, 1f), new Vector2(subW, 28f * scale)))
@@ -3492,7 +3492,7 @@ public sealed class GameHud
             .ToList();
 
         // Raw Ores
-        UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "RAW ORES");
+        UiTextColored(new Vector4(0.000f, 0.471f, 0.831f, 1f), "RAW ORES");
         if (activeOres.Count > 0)
         {
             ImGui.SameLine();
@@ -4358,7 +4358,7 @@ public sealed class GameHud
         }
         ImGui.Separator();
 
-        UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), $"MOONS IN {s.CurrentSystem.Name.ToUpperInvariant()}");
+        UiTextColored(new Vector4(0.000f, 0.471f, 0.831f, 1f), $"MOONS IN {s.CurrentSystem.Name.ToUpperInvariant()}");
         if (s.CurrentSystem.Moons.Count == 0)
             UiTextDisabled("No moons detected in this sector.");
         foreach (var moon in s.CurrentSystem.Moons)
@@ -4623,7 +4623,7 @@ public sealed class GameHud
         for (int i = 0; i < cats.Length; i++)
         {
             if (i > 0) ImGui.SameLine(0f, 6f * scale);
-            if (ArcadeToggleButton($"{cats[i]}##assetcat{i}", _assetCategoryFilter == i, new Vector4(0.95f, 0.50f, 0.13f, 1f), new Vector2(0f, 26f * scale)))
+            if (ArcadeToggleButton($"{cats[i]}##assetcat{i}", _assetCategoryFilter == i, new Vector4(0.000f, 0.471f, 0.831f, 1f), new Vector2(0f, 26f * scale)))
                 _assetCategoryFilter = i;
         }
 
@@ -4711,7 +4711,7 @@ public sealed class GameHud
         {
             if (!GameCatalog.ShipById.TryGetValue(sid, out var sh)) continue;
             string loc = sid == s.ActiveShipId ? "ACTIVE SHIP" : "SHIP HANGAR";
-            rows.Add(new AssetRow($"ship_{sid}", $"{sh.Name} ({sh.ClassLabel})", "SHIPS", loc, 1, sh.Price, sh.Price, new Vector4(0.95f, 0.50f, 0.13f, 1f)));
+            rows.Add(new AssetRow($"ship_{sid}", $"{sh.Name} ({sh.ClassLabel})", "SHIPS", loc, 1, sh.Price, sh.Price, new Vector4(0.000f, 0.471f, 0.831f, 1f)));
         }
 
         // Filter
@@ -5149,7 +5149,7 @@ public sealed class GameHud
             ImGui.TableSetColumnIndex(0);
             ImGui.PushItemWidth(-190f * scale);
 
-            UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "DISPLAY & GRAPHICS (4K / OPENGL 4.6)");
+            UiTextColored(new Vector4(0.000f, 0.471f, 0.831f, 1f), "DISPLAY & GRAPHICS (4K / OPENGL 4.6)");
             if (OrangeButton(s.Settings.Fullscreen ? "SWITCH TO WINDOWED [F11]" : "SWITCH TO TRUE FULLSCREEN [F11]"))
                 ToggleFullscreenRequested?.Invoke();
             ImGui.SameLine();
@@ -5189,7 +5189,7 @@ public sealed class GameHud
 
             ImGui.Spacing();
             ImGui.Separator();
-            UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "AUDIO & AMBIENT MUSIC");
+            UiTextColored(new Vector4(0.000f, 0.471f, 0.831f, 1f), "AUDIO & AMBIENT MUSIC");
             bool musicEnabled = s.Settings.AmbientMusicEnabled;
             if (ImGui.Checkbox("Ambient Space Music (Shuffled)", ref musicEnabled))
             {
@@ -5217,7 +5217,7 @@ public sealed class GameHud
 
             ImGui.Spacing();
             ImGui.Separator();
-            UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "GAMEPLAY MODE & RISK SIMULATION");
+            UiTextColored(new Vector4(0.000f, 0.471f, 0.831f, 1f), "GAMEPLAY MODE & RISK SIMULATION");
 
             var currentMode = s.GameplayMode;
             if (ImGui.RadioButton("Easy — AFK-Friendly (1.5x Income, Zero Ship Loss)", currentMode == GameplayMode.Easy))
@@ -6064,7 +6064,7 @@ public sealed class GameHud
             ImGui.TextColored(new Vector4(0.20f, 0.85f, 0.95f, 1f), "SOVEREIGN VICTORY REWARDS:");
             ImGui.TextColored(new Vector4(0.98f, 0.84f, 0.12f, 1f), "  * +500,000,000 CR Sovereign Victory Bonus");
             ImGui.TextColored(new Vector4(0.20f, 0.85f, 0.95f, 1f), "  * Quantum Sovereignty Crown & Sovereign Conqueror Badge");
-            ImGui.TextColored(new Vector4(0.95f, 0.50f, 0.10f, 1f), $"  * Systems Conquered: {s.ConqueredSystems.Count} / {GalaxyMap.Systems.Count}");
+            ImGui.TextColored(new Vector4(0.000f, 0.471f, 0.831f, 1f), $"  * Systems Conquered: {s.ConqueredSystems.Count} / {GalaxyMap.Systems.Count}");
             ImGui.Spacing();
             ImGui.Separator();
             ImGui.Spacing();
