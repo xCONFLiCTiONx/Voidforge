@@ -750,7 +750,9 @@ public class GalaxyAndEconomyTest
         engine.BuyShip("combat_viper");
         Assert.Contains("combat_viper", s.OwnedShipIds);
         Assert.True(engine.IsShipInsured("combat_viper"));
-        Assert.Equal(10_000_000L - 450_000L - 81_000L, s.Credits);
+        long viperPrice = GameCatalog.ShipById["combat_viper"].Price;
+        long insuranceCost = (long)(viperPrice * 0.18);
+        Assert.Equal(10_000_000L - viperPrice - insuranceCost, s.Credits);
     }
 
     [Fact]

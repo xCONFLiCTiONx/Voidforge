@@ -387,7 +387,7 @@ object GameCatalog {
     val ships: List<ShipDef> = listOf(
         ShipDef(
             id = "barge_frostbite", name = "Frostbite Cryo-Barge", shipClass = ShipClass.MINING_BARGE,
-            price = 4_200_000L, maxShield = 1_450f, maxArmor = 1_200f, maxHull = 1_100f,
+            price = 4_620_000L, maxShield = 1_450f, maxArmor = 1_200f, maxHull = 1_100f,
             maxCap = 350f, capRechargeSec = 30f, maxSpeedMs = 220f, warpSpeedAu = 3.8f,
             oreHoldM3 = 8_500.0, maxTargets = 4, highSlots = 2, midSlots = 3, lowSlots = 3,
             droneBandwidth = 3, miningBonusPct = 50f, hullShapeId = 13,
@@ -408,7 +408,7 @@ object GameCatalog {
         ),
         ShipDef(
             id = "miner_prospector", name = "Sifter", shipClass = ShipClass.MINING_FRIGATE,
-            price = 350_000L, maxShield = 480f, maxArmor = 360f, maxHull = 320f,
+            price = 385_000L, maxShield = 480f, maxArmor = 360f, maxHull = 320f,
             maxCap = 240f, capRechargeSec = 32f, maxSpeedMs = 280f, warpSpeedAu = 4.2f,
             oreHoldM3 = 1_500.0, maxTargets = 3, highSlots = 2, midSlots = 3, lowSlots = 2,
             droneBandwidth = 2, miningBonusPct = 25f, hullShapeId = 1,
@@ -419,7 +419,7 @@ object GameCatalog {
         ),
         ShipDef(
             id = "combat_viper", name = "Viper", shipClass = ShipClass.FRIGATE,
-            price = 450_000L, maxShield = 640f, maxArmor = 520f, maxHull = 420f,
+            price = 495_000L, maxShield = 640f, maxArmor = 520f, maxHull = 420f,
             maxCap = 260f, capRechargeSec = 26f, maxSpeedMs = 420f, warpSpeedAu = 5.0f,
             oreHoldM3 = 120.0, maxTargets = 4, highSlots = 3, midSlots = 2, lowSlots = 2,
             droneBandwidth = 2, combatBonusPct = 20f, hullShapeId = 3,
@@ -430,7 +430,7 @@ object GameCatalog {
         ),
         ShipDef(
             id = "explorer_specter", name = "Specter", shipClass = ShipClass.EXPLORER,
-            price = 1_650_000L, maxShield = 580f, maxArmor = 460f, maxHull = 400f,
+            price = 1_815_000L, maxShield = 580f, maxArmor = 460f, maxHull = 400f,
             maxCap = 320f, capRechargeSec = 24f, maxSpeedMs = 490f, warpSpeedAu = 6.5f,
             oreHoldM3 = 450.0, maxTargets = 4, highSlots = 2, midSlots = 3, lowSlots = 2,
             droneBandwidth = 2, scanBonusPct = 60f, hullShapeId = 6,
@@ -441,7 +441,7 @@ object GameCatalog {
         ),
         ShipDef(
             id = "miner_harvester", name = "Harvester Mk II", shipClass = ShipClass.MINING_FRIGATE,
-            price = 2_400_000L, maxShield = 920f, maxArmor = 720f, maxHull = 600f,
+            price = 2_640_000L, maxShield = 920f, maxArmor = 720f, maxHull = 600f,
             maxCap = 380f, capRechargeSec = 30f, maxSpeedMs = 260f, warpSpeedAu = 4.0f,
             oreHoldM3 = 4_200.0, maxTargets = 4, highSlots = 3, midSlots = 3, lowSlots = 2,
             droneBandwidth = 2, miningBonusPct = 45f, hullShapeId = 1,
@@ -452,7 +452,7 @@ object GameCatalog {
         ),
         ShipDef(
             id = "combat_talon", name = "Talon", shipClass = ShipClass.DESTROYER,
-            price = 3_200_000L, maxShield = 1_350f, maxArmor = 1_100f, maxHull = 950f,
+            price = 3_520_000L, maxShield = 1_350f, maxArmor = 1_100f, maxHull = 950f,
             maxCap = 460f, capRechargeSec = 28f, maxSpeedMs = 340f, warpSpeedAu = 4.5f,
             oreHoldM3 = 220.0, maxTargets = 5, highSlots = 4, midSlots = 2, lowSlots = 3,
             droneBandwidth = 2, combatBonusPct = 35f, hullShapeId = 3,
@@ -463,7 +463,7 @@ object GameCatalog {
         ),
         ShipDef(
             id = "hauler_mammoth", name = "Titan Freighter", shipClass = ShipClass.HAULER,
-            price = 6_500_000L, maxShield = 2_400f, maxArmor = 2_100f, maxHull = 2_600f,
+            price = 7_150_000L, maxShield = 2_400f, maxArmor = 2_100f, maxHull = 2_600f,
             maxCap = 540f, capRechargeSec = 36f, maxSpeedMs = 0f, warpSpeedAu = 0f,
             oreHoldM3 = 10_000_000.0, maxTargets = 2, highSlots = 1, midSlots = 3, lowSlots = 3,
             droneBandwidth = 0, hullShapeId = 7,
@@ -474,7 +474,7 @@ object GameCatalog {
         ),
         ShipDef(
             id = "barge_excavator", name = "Excavator", shipClass = ShipClass.MINING_BARGE,
-            price = 18_500_000L, maxShield = 4_200f, maxArmor = 3_200f, maxHull = 2_800f,
+            price = 20_350_000L, maxShield = 4_200f, maxArmor = 3_200f, maxHull = 2_800f,
             maxCap = 900f, capRechargeSec = 32f, maxSpeedMs = 175f, warpSpeedAu = 3.2f,
             oreHoldM3 = 24_000.0, maxTargets = 4, highSlots = 2, midSlots = 3, lowSlots = 3,
             droneBandwidth = 4, miningBonusPct = 85f, hullShapeId = 2,
@@ -485,7 +485,7 @@ object GameCatalog {
         ),
         ShipDef(
             id = "combat_valkyrie", name = "Corsair", shipClass = ShipClass.CRUISER,
-            price = 24_000_000L, maxShield = 4_800f, maxArmor = 3_900f, maxHull = 3_400f,
+            price = 26_400_000L, maxShield = 4_800f, maxArmor = 3_900f, maxHull = 3_400f,
             maxCap = 1_100f, capRechargeSec = 30f, maxSpeedMs = 265f, warpSpeedAu = 3.6f,
             oreHoldM3 = 450.0, maxTargets = 5, highSlots = 4, midSlots = 3, lowSlots = 4,
             droneBandwidth = 3, combatBonusPct = 55f, hullShapeId = 4,
@@ -496,7 +496,7 @@ object GameCatalog {
         ),
         ShipDef(
             id = "barge_vanguard", name = "Vanguard Harvester", shipClass = ShipClass.MINING_BARGE,
-            price = 68_000_000L, maxShield = 8_500f, maxArmor = 6_800f, maxHull = 5_800f,
+            price = 74_800_000L, maxShield = 8_500f, maxArmor = 6_800f, maxHull = 5_800f,
             maxCap = 1_650f, capRechargeSec = 30f, maxSpeedMs = 160f, warpSpeedAu = 3.0f,
             oreHoldM3 = 52_000.0, maxTargets = 5, highSlots = 3, midSlots = 4, lowSlots = 3,
             droneBandwidth = 5, miningBonusPct = 135f, hullShapeId = 2,
@@ -507,7 +507,7 @@ object GameCatalog {
         ),
         ShipDef(
             id = "combat_bastion", name = "Bastion", shipClass = ShipClass.BATTLECRUISER,
-            price = 85_000_000L, maxShield = 11_500f, maxArmor = 9_400f, maxHull = 8_200f,
+            price = 93_500_000L, maxShield = 11_500f, maxArmor = 9_400f, maxHull = 8_200f,
             maxCap = 2_200f, capRechargeSec = 32f, maxSpeedMs = 215f, warpSpeedAu = 3.1f,
             oreHoldM3 = 650.0, maxTargets = 6, highSlots = 5, midSlots = 4, lowSlots = 4,
             droneBandwidth = 5, combatBonusPct = 85f, hullShapeId = 4,
@@ -518,7 +518,7 @@ object GameCatalog {
         ),
         ShipDef(
             id = "exhumer_sovereign", name = "Sovereign Bore", shipClass = ShipClass.EXHUMER,
-            price = 380_000_000L, maxShield = 24_000f, maxArmor = 18_500f, maxHull = 15_000f,
+            price = 418_000_000L, maxShield = 24_000f, maxArmor = 18_500f, maxHull = 15_000f,
             maxCap = 4_000f, capRechargeSec = 28f, maxSpeedMs = 150f, warpSpeedAu = 2.8f,
             oreHoldM3 = 160_000.0, maxTargets = 6, highSlots = 4, midSlots = 4, lowSlots = 4,
             droneBandwidth = 6, miningBonusPct = 240f, hullShapeId = 2,
@@ -529,7 +529,7 @@ object GameCatalog {
         ),
         ShipDef(
             id = "combat_leviathan", name = "Colossus", shipClass = ShipClass.BATTLESHIP,
-            price = 420_000_000L, maxShield = 34_000f, maxArmor = 28_000f, maxHull = 24_000f,
+            price = 462_000_000L, maxShield = 34_000f, maxArmor = 28_000f, maxHull = 24_000f,
             maxCap = 5_400f, capRechargeSec = 32f, maxSpeedMs = 165f, warpSpeedAu = 2.6f,
             oreHoldM3 = 1_500.0, maxTargets = 6, highSlots = 6, midSlots = 4, lowSlots = 5,
             droneBandwidth = 6, combatBonusPct = 165f, hullShapeId = 5,
@@ -540,7 +540,7 @@ object GameCatalog {
         ),
         ShipDef(
             id = "dread_sovereign", name = "Aegis Sovereign", shipClass = ShipClass.DREADNOUGHT,
-            price = 1_850_000_000L, maxShield = 145_000f, maxArmor = 125_000f, maxHull = 105_000f,
+            price = 2_035_000_000L, maxShield = 145_000f, maxArmor = 125_000f, maxHull = 105_000f,
             maxCap = 18_000f, capRechargeSec = 38f, maxSpeedMs = 118f, warpSpeedAu = 2.2f,
             oreHoldM3 = 2_800.0, maxTargets = 7, highSlots = 7, midSlots = 5, lowSlots = 6,
             droneBandwidth = 8, combatBonusPct = 240f, hullShapeId = 8,
