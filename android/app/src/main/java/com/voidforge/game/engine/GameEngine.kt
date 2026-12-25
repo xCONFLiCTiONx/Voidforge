@@ -40,6 +40,8 @@ class GameEngine(private val saveManager: SaveStorage) {
     private var allyCleanupTimer = 0f
     private var npcMinerBeamTimer = 0f
     private var minerUnderAttackRewardPending = false
+    private var warnedGateTargetSystemId: String? = null
+    private var warnedGateExpiresAtMs: Long = 0L
     private var lastUiPublishNs = 0L
     private val syncMutex = Mutex()
     private var pendingSyncJob: Job? = null
@@ -1379,7 +1381,12 @@ class GameEngine(private val saveManager: SaveStorage) {
                                                         val waveMsg = if (isFinal) "FINAL WAVE ($nextWave/${s.anomalyMaxWaves}) — COORDINATED FLEET & COMMANDER ON GRID!" else "WAVE $nextWave/${s.anomalyMaxWaves} — EWAR & LOGISTICS WING WARPING IN!"
                                                         logs = appendLog(logs, waveMsg, 0xFFFAAD3F)
                                                     } else if (remainingRats == 0) {
-                                                        val clearBonus = 55_000L * siteTier * siteTier
+                                                        val sysOres = s.currentSystem.availableOres()
+                                                        val avgOreCrPerM3 = if (sysOres.isNotEmpty()) {
+                                                            sysOres.map { o -> (o.basePrice / o.volumeM3.coerceAtLeast(0.1)) * s.currentSystem.marketPriceMultiplier }.average()
+                                                        } else 85.0
+                                                        val oneLoadValueCr = (avgOreCrPerM3 * s.activeShip.equivalentMiningHoldM3).toLong()
+                                                        val clearBonus = maxOf(oneLoadValueCr, 55_000L * siteTier * siteTier)
                                                         earned += clearBonus
                                                         if (siteTier >= 3) {
                                                             val drop = if (siteTier >= 4 && Random.nextFloat() < 0.45f) LootItemType.FACTION_DATACORE else LootItemType.ANCIENT_CORE
@@ -2905,6 +2912,20 @@ class GameEngine(private val saveManager: SaveStorage) {
 
     private fun initiateGateJump(s: GameState, targetSystemId: String): GameState {
         val destSys = GalaxyMap.systemById[targetSystemId] ?: return s
+        if (destSys.security < s.activeShip.recommendedMinSecurity) {
+            val nowMs = System.currentTimeMillis()
+            if (warnedGateTargetSystemId != targetSystemId || nowMs > warnedGateExpiresAtMs) {
+                warnedGateTargetSystemId = targetSystemId
+                warnedGateExpiresAtMs = nowMs + 12_000L
+                val warn = "WARNING: Your ${s.activeShip.name} (${s.activeShip.classLabel}) is rated for ${s.activeShip.recommendedZoneLabel}. " +
+                    "${destSys.name} is ${formatSec(destSys.security)} sec — your ship is outmatched there! Tap Jump Gate again within 12s to jump anyway."
+                return s.copy(
+                    logs = appendLog(s.logs, warn, 0xFFEF4444),
+                    statusToast = "DANGER: ${s.activeShip.name} outmatched in ${destSys.name} (${formatSec(destSys.security)})! Tap Jump again to confirm."
+                )
+            }
+            warnedGateTargetSystemId = null
+        }
         pendingJumpSystemId = targetSystemId
         return s.copy(
             flightMode = FlightMode.JUMPING,

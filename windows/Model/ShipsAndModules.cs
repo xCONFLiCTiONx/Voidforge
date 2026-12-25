@@ -142,6 +142,36 @@ public sealed record ShipDef(
         _ => 100f
     };
 
+    public double RecommendedMinSecurity => ShipClass switch
+    {
+        ShipClass.Corvette or ShipClass.Frigate or ShipClass.MiningFrigate => 0.7,
+        ShipClass.Destroyer or ShipClass.Explorer or ShipClass.MiningBarge or ShipClass.Hauler => 0.1,
+        ShipClass.Cruiser or ShipClass.Battlecruiser or ShipClass.Exhumer => -0.4,
+        ShipClass.Battleship or ShipClass.Dreadnought => -1.0,
+        _ => 0.7
+    };
+
+    public string RecommendedZoneLabel => ShipClass switch
+    {
+        ShipClass.Corvette or ShipClass.Frigate or ShipClass.MiningFrigate => "Core-Sec (+0.7 to +1.0)",
+        ShipClass.Destroyer or ShipClass.Explorer or ShipClass.MiningBarge or ShipClass.Hauler => "Border-Sec (+0.1 to +1.0)",
+        ShipClass.Cruiser or ShipClass.Battlecruiser or ShipClass.Exhumer => "Early Void-Sec (-0.4 to +1.0)",
+        ShipClass.Battleship or ShipClass.Dreadnought => "Deep Void-Sec (-1.0 to +1.0)",
+        _ => "Core-Sec (+0.7 to +1.0)"
+    };
+
+    public double EquivalentMiningHoldM3 => ShipClass switch
+    {
+        ShipClass.Corvette => 1_200.0,
+        ShipClass.Frigate or ShipClass.MiningFrigate or ShipClass.Explorer => 2_400.0,
+        ShipClass.Destroyer => 5_500.0,
+        ShipClass.Cruiser or ShipClass.MiningBarge => 24_000.0,
+        ShipClass.Battlecruiser or ShipClass.Exhumer => 52_000.0,
+        ShipClass.Battleship or ShipClass.Hauler => 120_000.0,
+        ShipClass.Dreadnought => 220_000.0,
+        _ => 2_400.0
+    };
+
     public long MineralBuildValue() =>
         MineralBuildCost.Sum(kv => ResourceCatalog.Mineral(kv.Key).BasePrice * kv.Value);
 }

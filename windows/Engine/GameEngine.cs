@@ -29,6 +29,8 @@ public sealed class GameEngine
     private float _allyCleanupTimer;
     private float _npcMinerBeamTimer;
     private bool _minerUnderAttackRewardPending;
+    private string? _warnedGateTargetSystemId;
+    private long _warnedGateExpiresAtMs;
     private bool _dirty;
     private bool _syncDirty;
     private bool _initialSyncDone;
@@ -2563,7 +2565,12 @@ public sealed class GameEngine
                     {
                         var site = s.WarpSites.FirstOrDefault(w => w.Id == s.CurrentSiteId);
                         int siteTier = site?.DifficultyTier ?? 2;
-                        long clearBonus = (long)(55_000L * siteTier * siteTier * s.IncomeMultiplier);
+                        var sysOres = s.CurrentSystem.AvailableOres();
+                        double avgOreCrPerM3 = sysOres.Count > 0
+                            ? sysOres.Average(o => { var oi = ResourceCatalog.Ore(o); return (oi.BasePrice / Math.Max(0.1, oi.VolumeM3)) * s.CurrentSystem.MarketPriceMultiplier; })
+                            : 85.0;
+                        long oneLoadValueCr = (long)Math.Round(avgOreCrPerM3 * s.ActiveShip.EquivalentMiningHoldM3 * s.IncomeMultiplier);
+                        long clearBonus = Math.Max(oneLoadValueCr, (long)(55_000L * siteTier * siteTier * s.IncomeMultiplier));
                         s.Credits += clearBonus;
                         s.Wealth.LifetimeRattingCr += clearBonus;
                         s.Wealth.SessionEarnedCr += clearBonus;
@@ -3495,6 +3502,24 @@ public sealed class GameEngine
         if (s.InAlienSpace) { ShowToast("Exit Xenorift before using Jump Gates."); return; }
         if (s.FlightMode == FlightMode.Jumping) return;
         if (!GalaxyMap.SystemById.TryGetValue(targetSystemId, out var targetSys)) return;
+
+        // Ship-to-System Security Warning before jumping through Stargate
+        if (targetSys.Security < s.ActiveShip.RecommendedMinSecurity)
+        {
+            long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (_warnedGateTargetSystemId != targetSystemId || nowMs > _warnedGateExpiresAtMs)
+            {
+                _warnedGateTargetSystemId = targetSystemId;
+                _warnedGateExpiresAtMs = nowMs + 12_000L;
+                string warn = $"WARNING: Your {s.ActiveShip.Name} ({s.ActiveShip.ClassLabel}) is rated for {s.ActiveShip.RecommendedZoneLabel}. " +
+                              $"{targetSys.Name} is {targetSys.Security:+0.0;-0.0;0.0} sec — your ship is outmatched there! Click Jump Gate again within 12s to jump anyway.";
+                AppendLog(warn, 0xFFEF4444);
+                ShowToast($"DANGER: {s.ActiveShip.Name} is outmatched in {targetSys.Name} ({targetSys.Security:+0.0;-0.0;0.0})! Click Jump again to confirm.");
+                return;
+            }
+            _warnedGateTargetSystemId = null;
+        }
+
         var gate = s.Entities.FirstOrDefault(e => e.Type == EntityType.Stargate && e.TargetSystemId == targetSystemId)
                    ?? s.Entities.FirstOrDefault(e => e.Type == EntityType.Stargate);
 
