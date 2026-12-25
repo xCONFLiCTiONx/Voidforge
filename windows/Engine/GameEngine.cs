@@ -1075,9 +1075,10 @@ public sealed class GameEngine
                 s.DangerAlertText = null;
             }
 
-            // Passive capacitor & shield regeneration
+            // Passive capacitor & shield regeneration (faster CAP refill during 30s gate-entry invuln)
             float capSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Capacitor, 1) - 1) * 0.08f;
-            float capPerSec = (s.MaxCapacitor / Math.Max(10f, s.ActiveShip.CapRechargeSec)) * capSkill;
+            float invulnCapBoost = s.GateCloakRemainingSec > 0f ? 1.45f : 1.0f;
+            float capPerSec = (s.MaxCapacitor / Math.Max(10f, s.ActiveShip.CapRechargeSec)) * capSkill * invulnCapBoost;
             s.Capacitor = Math.Min(s.MaxCapacitor, s.Capacitor + capPerSec * dt);
             s.Shield = Math.Min(s.MaxShield, s.Shield + s.MaxShield * 0.012f * dt);
 
@@ -1581,10 +1582,26 @@ public sealed class GameEngine
             if (def.Category == ModuleCategory.ArmorRepairer && s.Armor >= s.MaxArmor - 0.1f)
                 continue;
 
-            if (def.CapCost > 0f)
+            float baseCapSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Capacitor, 1) - 1) * 0.08f;
+            float baseCapPerSec = (s.MaxCapacitor / Math.Max(10f, s.ActiveShip.CapRechargeSec)) * baseCapSkill;
+            float effectiveCapCost = def.Category switch
             {
-                if (s.Capacitor < def.CapCost) continue;
-                s.Capacitor -= def.CapCost;
+                ModuleCategory.ShieldBooster  => Math.Max(def.CapCost, baseCapPerSec * def.CycleSeconds * 0.48f),
+                ModuleCategory.Afterburner    => Math.Max(def.CapCost, baseCapPerSec * def.CycleSeconds * 0.42f),
+                ModuleCategory.Microwarpdrive => Math.Max(def.CapCost, baseCapPerSec * def.CycleSeconds * 0.68f),
+                _                             => def.CapCost
+            };
+
+            if (effectiveCapCost > 0f)
+            {
+                if (s.Capacitor < effectiveCapCost)
+                {
+                    m.Active = false;
+                    m.CycleProgress = 0f;
+                    ShowToast($"{def.Name} shut down — capacitor depleted!");
+                    continue;
+                }
+                s.Capacitor = Math.Max(0f, s.Capacitor - effectiveCapCost);
             }
 
             switch (def.Category)
@@ -3449,6 +3466,14 @@ public sealed class GameEngine
         }
 
         float distAu = GetSiteDistanceAu(s, site);
+        float warpCapCost = s.MaxCapacitor * Math.Clamp(0.10f + (distAu / 45f) * 0.20f, 0.10f, 0.30f);
+        if (s.Capacitor < warpCapCost)
+        {
+            ShowToast($"Insufficient CAP to warp! Need {(int)warpCapCost} CAP ({(int)s.Capacitor}/{(int)s.MaxCapacitor}).");
+            return;
+        }
+        s.Capacitor = Math.Max(0f, s.Capacitor - warpCapCost);
+        s.GateCloakRemainingSec = 0f;
         var curSite = s.WarpSites.FirstOrDefault(w => w.Id == s.CurrentSiteId);
         float dx = curSite != null ? (site.SystemX - curSite.SystemX) : site.SystemX;
         float dz = curSite != null ? (site.SystemZ - curSite.SystemZ) : site.SystemZ;
@@ -3693,6 +3718,19 @@ public sealed class GameEngine
             _warnedGateTargetSystemId = null;
         }
 
+        // Distance-based Stargate Jump CAP cost (12%..30% of max CAP -> at least 3 jumps before recovery)
+        float sysMapDist = MathF.Sqrt(
+            MathF.Pow(targetSys.MapX - s.CurrentSystem.MapX, 2f) +
+            MathF.Pow(targetSys.MapY - s.CurrentSystem.MapY, 2f));
+        float jumpCapCost = s.MaxCapacitor * Math.Clamp(0.12f + sysMapDist * 0.90f, 0.12f, 0.30f);
+        if (s.Capacitor < jumpCapCost)
+        {
+            ShowToast($"Insufficient CAP to jump! Need {(int)jumpCapCost} CAP ({(int)s.Capacitor}/{(int)s.MaxCapacitor}).");
+            return;
+        }
+        s.Capacitor = Math.Max(0f, s.Capacitor - jumpCapCost);
+        s.GateCloakRemainingSec = 0f;
+
         var gate = s.Entities.FirstOrDefault(e => e.Type == EntityType.Stargate && e.TargetSystemId == targetSystemId)
                    ?? s.Entities.FirstOrDefault(e => e.Type == EntityType.Stargate);
 
@@ -3731,7 +3769,7 @@ public sealed class GameEngine
         string prevSysId = s.CurrentSystemId;
         s.CurrentSystemId = sys.Id;
         SwitchActiveStationHangar(s, prevSysId, sys.Id);
-        s.GateCloakRemainingSec = 6.0f;
+        s.GateCloakRemainingSec = 30.0f;
 
         if (s.AutopilotRoute.Count > 0 && s.AutopilotRoute[0] == sys.Id)
             s.AutopilotRoute.RemoveAt(0);

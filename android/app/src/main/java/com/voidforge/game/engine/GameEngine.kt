@@ -1015,9 +1015,11 @@ class GameEngine(private val saveManager: SaveStorage) {
                 )
             }
 
-            // Capacitor recharge (EVE peak-recharge curve around 25-30% cap)
+            // Capacitor recharge (EVE peak-recharge curve + 1.45x boost during 30s gate-entry invuln)
             val capFrac = (s.capacitor / s.maxCapacitor).coerceIn(0f, 1f)
-            val capRechargeRate = (s.maxCapacitor / s.activeShip.capRechargeSec) * (2.5f * sqrt(capFrac.coerceAtLeast(0.04f)) * (1f - capFrac * 0.65f) + 0.35f)
+            val invulnCapBoost = if (cloakSec > 0f) 1.45f else 1.0f
+            val baseCapPerSec = (s.maxCapacitor / s.activeShip.capRechargeSec.coerceAtLeast(10f))
+            val capRechargeRate = baseCapPerSec * (2.5f * sqrt(capFrac.coerceAtLeast(0.04f)) * (1f - capFrac * 0.65f) + 0.35f) * invulnCapBoost
             var nextCap = (s.capacitor + capRechargeRate * dt).coerceAtMost(s.maxCapacitor)
 
             // Passive shield regeneration
@@ -1264,11 +1266,18 @@ class GameEngine(private val saveManager: SaveStorage) {
                     if (def.category == ModuleCategory.SHIELD_BOOSTER && nextShield >= s.maxShield - 0.5f) {
                         return@map modState.copy(active = true, cycleProgress = 0f)
                     }
+                    // Scaled cap drain: 2 shields tight (96%), all shields + AB/MWD drains any ship
+                    val effectiveCapCost = when (def.category) {
+                        ModuleCategory.SHIELD_BOOSTER -> maxOf(def.capCost, baseCapPerSec * def.cycleSeconds * 0.48f)
+                        ModuleCategory.AFTERBURNER    -> maxOf(def.capCost, baseCapPerSec * def.cycleSeconds * 0.42f)
+                        ModuleCategory.MICROWARPDRIVE -> maxOf(def.capCost, baseCapPerSec * def.cycleSeconds * 0.68f)
+                        else                          -> def.capCost
+                    }
                     // Check capacitor
-                    if (nextCap < def.capCost) {
+                    if (nextCap < effectiveCapCost) {
                         return@map modState.copy(active = false, cycleProgress = 0f)
                     }
-                    nextCap = (nextCap - def.capCost).coerceAtLeast(0f)
+                    nextCap = (nextCap - effectiveCapCost).coerceAtLeast(0f)
                     nextProg -= 1f
 
                     when (def.category) {
@@ -2927,6 +2936,13 @@ class GameEngine(private val saveManager: SaveStorage) {
                 )
             }
 
+            val warpCapCost = baseState.maxCapacitor * (0.10f + (site.distanceAu / 45f) * 0.20f).coerceIn(0.10f, 0.30f)
+            if (baseState.capacitor < warpCapCost) {
+                return@updateAction baseState.copy(
+                    statusToast = "Insufficient CAP to warp! Need ${warpCapCost.toInt()} CAP (${baseState.capacitor.toInt()}/${baseState.maxCapacitor.toInt()})."
+                )
+            }
+
             pendingWarpSite = site
             pendingWarpLandingRangeKm = clampedRange
             pendingAutoJumpAfterWarp = if (site.type == WarpSiteType.STARGATE && clampedRange <= 0.1f) site.targetSystemId else null
@@ -2934,6 +2950,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             val rangeSuffix = if (clampedRange > 0.5f) " at ${clampedRange.toInt()} km" else ""
 
             baseState.copy(
+                capacitor = (baseState.capacitor - warpCapCost).coerceAtLeast(0f),
                 flightMode = FlightMode.ALIGNING,
                 alignProgress = 0f,
                 warpProgress = 0f,
@@ -3033,8 +3050,16 @@ class GameEngine(private val saveManager: SaveStorage) {
             }
             warnedGateTargetSystemId = null
         }
+        val sysMapDist = hypot(destSys.mapX - s.currentSystem.mapX, destSys.mapY - s.currentSystem.mapY)
+        val jumpCapCost = s.maxCapacitor * (0.12f + sysMapDist * 0.90f).coerceIn(0.12f, 0.30f)
+        if (s.capacitor < jumpCapCost) {
+            return s.copy(
+                statusToast = "Insufficient CAP to jump! Need ${jumpCapCost.toInt()} CAP (${s.capacitor.toInt()}/${s.maxCapacitor.toInt()})."
+            )
+        }
         pendingJumpSystemId = targetSystemId
         return s.copy(
+            capacitor = (s.capacitor - jumpCapCost).coerceAtLeast(0f),
             flightMode = FlightMode.JUMPING,
             jumpProgress = 0f,
             jumpTargetSystemName = destSys.name,
@@ -3084,7 +3109,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             jumpTargetSystemName = null,
             autopilotRoute = remainingRoute,
             autopilotActive = nextAutopilot,
-            gateCloakRemainingSec = 6.0f,
+            gateCloakRemainingSec = 30.0f,
             isInCitadelTether = false,
             lockedEntityIds = emptyList(),
             selectedEntityId = entities.firstOrNull { it.type == EntityType.PIRATE_RAT }?.id ?: entities.firstOrNull()?.id,

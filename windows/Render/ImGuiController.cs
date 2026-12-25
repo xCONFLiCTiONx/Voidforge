@@ -306,6 +306,9 @@ void main() {
 
     public unsafe void Render()
     {
+        var bgPtr = ImGui.GetBackgroundDrawList().NativePtr;
+        var fgPtr = ImGui.GetForegroundDrawList().NativePtr;
+
         ImGui.Render();
         var drawData = ImGui.GetDrawData();
         if (drawData.CmdListsCount == 0) return;
@@ -326,9 +329,6 @@ void main() {
         GL.UniformMatrix4(GL.GetUniformLocation(_shader, "uProj"), false, ref ortho);
         GL.Uniform1(GL.GetUniformLocation(_shader, "uTex"), 0);
         GL.BindVertexArray(_vao);
-
-        var bgPtr = ImGui.GetBackgroundDrawList().NativePtr;
-        var fgPtr = ImGui.GetForegroundDrawList().NativePtr;
 
         for (int n = 0; n < drawData.CmdListsCount; n++)
         {
