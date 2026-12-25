@@ -2906,6 +2906,52 @@ public sealed class GameEngine
 
     // ===================== PUBLIC PLAYER ACTIONS =====================
 
+    public void FocusAllModulesAndDronesOnEntity(string entityId)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (s.FlightMode is FlightMode.Docked or FlightMode.Warping or FlightMode.Jumping) return;
+            var ent = s.Entities.Find(e => e.Id == entityId);
+            if (ent == null) return;
+
+            s.SelectedEntityId = ent.Id;
+            if (!s.LockedEntityIds.Contains(ent.Id))
+            {
+                if (s.LockedEntityIds.Count >= 4)
+                    s.LockedEntityIds.RemoveAt(0);
+                s.LockedEntityIds.Add(ent.Id);
+            }
+            s.GateCloakRemainingSec = 0f;
+
+            bool isOre = ent.Type == EntityType.Asteroid;
+            bool isEnemy = IsHostileTarget(ent) || ent.Type == EntityType.PirateRat;
+
+            if (isOre || isEnemy)
+            {
+                foreach (var m in s.Modules)
+                {
+                    if (!GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def)) continue;
+                    bool match = isOre
+                        ? def.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.IceHarvesting
+                        : def.Category is ModuleCategory.Turret or ModuleCategory.Missile or ModuleCategory.TargetPainter or ModuleCategory.SensorDisruptor or ModuleCategory.EcmJammer;
+                    if (match)
+                    {
+                        m.TargetEntityId = ent.Id;
+                        m.Active = true;
+                    }
+                }
+                if (s.ActiveShip.DroneBandwidth > 0)
+                {
+                    s.DronesDeployed = true;
+                    _droneFireTimer = 2.0f; // Drones immediately switch and engage on next tick
+                }
+                ShowToast(isOre ? $"All mining modules & drones focused on {ent.Name}" : $"All weapons & drones focused on {ent.Name}");
+            }
+            _dirty = true;
+        }
+    }
+
     public void SelectEntity(string? entityId)
     {
         lock (_lock)

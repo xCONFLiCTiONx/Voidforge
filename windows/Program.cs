@@ -390,8 +390,7 @@ public sealed class VoidforgeWindow : GameWindow
                             _engine.InteractWithEntity(hit);
                         else
                         {
-                            if (!_engine.State.LockedEntityIds.Contains(hit))
-                                _engine.ToggleLockEntity(hit);
+                            _engine.FocusAllModulesAndDronesOnEntity(hit);
                             _engine.SetFlightMode(FlightMode.Orbit);
                         }
                     }

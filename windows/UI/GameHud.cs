@@ -938,7 +938,17 @@ public sealed class GameHud
                 if (ImGui.Selectable($"      {e.Name}{extra}  —  {d:0.0} km###{e.Id}", isSel, ImGuiSelectableFlags.None, new Vector2(0f, rowH)))
                     _engine.SelectEntity(e.Id);
                 if (ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
-                    _engine.InteractWithEntity(e.Id);
+                {
+                    if (e.Type is EntityType.Asteroid or EntityType.PirateRat or EntityType.WarpBubble)
+                    {
+                        _engine.FocusAllModulesAndDronesOnEntity(e.Id);
+                        _engine.SetFlightMode(FlightMode.Orbit);
+                    }
+                    else
+                    {
+                        _engine.InteractWithEntity(e.Id);
+                    }
+                }
                 ImGui.PopStyleColor();
 
                 if (ImGui.BeginPopupContextItem($"ov_ent_{e.Id}"))

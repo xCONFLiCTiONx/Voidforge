@@ -2499,6 +2499,35 @@ class GameEngine(private val saveManager: SaveStorage) {
 
     // === USER ACTIONS ===
 
+    fun focusAllModulesAndDronesOnEntity(entityId: String) {
+        updateAction { s ->
+            if (s.flightMode == FlightMode.DOCKED || s.flightMode == FlightMode.WARPING || s.flightMode == FlightMode.JUMPING) return@updateAction s
+            val ent = s.entities.firstOrNull { it.id == entityId } ?: return@updateAction s
+            val isOre = ent.type == EntityType.ASTEROID
+            val isEnemy = ent.type == EntityType.PIRATE_RAT || ent.type == EntityType.WARP_BUBBLE
+            val nextLocked = if (entityId in s.lockedEntityIds) s.lockedEntityIds else (s.lockedEntityIds + entityId).takeLast(4)
+            val nextMods = if (isOre || isEnemy) {
+                s.modules.map { m ->
+                    val cat = GameCatalog.moduleById[m.moduleId]?.category
+                    val match = if (isOre) {
+                        cat == ModuleCategory.MINING_LASER || cat == ModuleCategory.STRIP_MINER || cat == ModuleCategory.ICE_HARVESTING
+                    } else {
+                        cat == ModuleCategory.TURRET || cat == ModuleCategory.MISSILE || cat == ModuleCategory.TARGET_PAINTER || cat == ModuleCategory.SENSOR_DISRUPTOR || cat == ModuleCategory.ECM_JAMMER
+                    }
+                    if (match) m.copy(active = true, targetEntityId = entityId) else m
+                }
+            } else s.modules
+            s.copy(
+                selectedEntityId = entityId,
+                lockedEntityIds = nextLocked,
+                modules = nextMods,
+                dronesDeployed = if ((isOre || isEnemy) && s.activeShip.droneBandwidth > 0) true else s.dronesDeployed,
+                gateCloakRemainingSec = 0f,
+                statusToast = if (isOre) "All mining modules & drones focused on ${ent.name}" else if (isEnemy) "All weapons & drones focused on ${ent.name}" else s.statusToast
+            )
+        }
+    }
+
     fun selectEntity(entityId: String?) {
         updateAction { it.copy(selectedEntityId = entityId) }
     }
