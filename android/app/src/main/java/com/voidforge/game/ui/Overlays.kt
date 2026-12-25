@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -163,6 +164,7 @@ fun OverlayHost(state: GameState, engine: GameEngine) {
                 ActiveOverlay.SKILLS -> SkillsOverlay(state, engine)
                 ActiveOverlay.WEALTH -> WealthOverlay(state, engine)
                 ActiveOverlay.CARGO -> CargoOverlay(state, engine)
+                ActiveOverlay.MINING_GUIDE -> MiningGuideOverlay(state, engine)
                 ActiveOverlay.SETTINGS -> SettingsOverlay(state, engine)
                 ActiveOverlay.VICTORY -> VictoryOverlay(state, engine)
                 else -> {}
@@ -1804,6 +1806,283 @@ private fun WealthOverlay(state: GameState, engine: GameEngine) {
                     WealthBarRow("Moon Farming", state.wealth.lifetimeMoonCr, totalLifetime, XColors.OrangeBright)
                     WealthBarRow("Exploration Stashes (${state.wealth.totalStashesCracked} cracked)", state.wealth.lifetimeStashCr, totalLifetime, XColors.Cyan)
                     WealthBarRow("Void-Sec Conquest Tax", state.wealth.lifetimeConquestCr, totalLifetime, XColors.Purple)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiningGuideOverlay(state: GameState, engine: GameEngine) {
+    var selectedTab by remember { mutableStateOf(0) }
+    val buildableShips = remember {
+        GameCatalog.ships.filter { it.mineralBuildCost.isNotEmpty() }.sortedBy { it.price }
+    }
+    val nextUnowned = remember(state.ownedShipIds) {
+        buildableShips.firstOrNull { it.id !in state.ownedShipIds } ?: buildableShips.lastOrNull()
+    }
+    var selectedShipId by remember(nextUnowned?.id) { mutableStateOf(nextUnowned?.id) }
+    var filterMineral by remember { mutableStateOf<MineralType?>(null) }
+
+    val distCache = remember(state.currentSystemId) {
+        GalaxyMap.systems.associate { sys ->
+            sys.id to if (sys.id == state.currentSystemId) 0 else GalaxyMap.findRoute(state.currentSystemId, sys.id).size
+        }
+    }
+    val refineEff = 0.62 + ((state.skillLevels[SkillType.REPROCESSING] ?: 1) - 1) * 0.04
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        OverlayHeader(
+            title = "MINING GUIDE & SHIP PLANNER",
+            subtitle = "Exact Ores & Star Systems • Tap any system to plot route",
+            credits = state.credits,
+            icon = Icons.Rounded.Landscape,
+            onClose = { engine.setOverlay(ActiveOverlay.NONE) }
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("NEXT SHIP PLANNER", "MINERAL → ORE → SYSTEMS").forEachIndexed { idx, label ->
+                val active = selectedTab == idx
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (active) XColors.Orange else XColors.RaisedDark)
+                        .border(1.dp, if (active) XColors.OrangeBright else XColors.BorderDark, RoundedCornerShape(8.dp))
+                        .clickable { selectedTab = idx }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        label,
+                        color = if (active) XColors.BgDark else XColors.TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
+
+        if (selectedTab == 0) {
+            val targetShip = buildableShips.firstOrNull { it.id == selectedShipId } ?: nextUnowned
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(buildableShips) { sh ->
+                            val isSel = sh.id == targetShip?.id
+                            val owned = sh.id in state.ownedShipIds
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isSel) XColors.OrangeTint else XColors.CardDark)
+                                    .border(1.dp, if (isSel) XColors.Orange else XColors.BorderDark, RoundedCornerShape(8.dp))
+                                    .clickable { selectedShipId = sh.id }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    "${sh.name}${if (owned) " ✓" else ""}",
+                                    color = if (isSel) XColors.OrangeBright else if (owned) XColors.Green else XColors.TextPrimary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (targetShip != null) {
+                    items(targetShip.mineralBuildCost.entries.toList()) { (minType, need) ->
+                        val have = state.hangarMinerals[minType] ?: 0
+                        val missing = (need - have).coerceAtLeast(0)
+                        val frac = if (need > 0) (have.toFloat() / need.toFloat()).coerceIn(0f, 1f) else 1f
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(XColors.CardDark)
+                                .border(1.dp, XColors.BorderDark, RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(minType.displayName, color = Color(minType.colorHex), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(
+                                    if (missing == 0) "READY ($have / $need)" else "NEED $missing MORE ($have / $need)",
+                                    color = if (missing == 0) XColors.Green else XColors.OrangeBright,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    style = TnumStyle
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { frac },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(3.dp)),
+                                color = if (missing == 0) XColors.Green else XColors.Orange,
+                                trackColor = XColors.RaisedDark
+                            )
+                            if (missing > 0) {
+                                val bestOres = OreType.entries
+                                    .filter { (it.refineYieldPer100[minType] ?: 0) > 0 }
+                                    .sortedByDescending { it.refineYieldPer100[minType] ?: 0 }
+                                    .take(2)
+                                bestOres.forEach { ore ->
+                                    val y100 = ore.refineYieldPer100[minType] ?: 0
+                                    val estUnits = kotlin.math.ceil((missing / (y100 * refineEff).coerceAtLeast(1.0)) * 100.0).toInt()
+                                    Text(
+                                        "Mine ${ore.displayName} ($y100/100 → ~$estUnits ore units)",
+                                        color = Color(ore.colorHex),
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    val systems = GalaxyMap.systems
+                                        .filter { ore in it.availableOres() }
+                                        .sortedWith(compareBy<StarSystemDef> { distCache[it.id] ?: 99 }.thenByDescending { it.security })
+                                        .take(5)
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        items(systems) { sys ->
+                                            val jumps = distCache[sys.id] ?: 0
+                                            val tag = if (jumps == 0) "HERE" else "${jumps}j"
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(if (jumps == 0) XColors.GreenTint else XColors.RaisedDark)
+                                                    .border(1.dp, if (jumps == 0) XColors.Green else XColors.BorderHover, RoundedCornerShape(6.dp))
+                                                    .clickable(enabled = jumps > 0) {
+                                                        engine.setAutopilotDestination(sys.id)
+                                                        engine.setOverlay(ActiveOverlay.NONE)
+                                                    }
+                                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                            ) {
+                                                Text(
+                                                    "${sys.name} [${String.format("%.1f", sys.security)}] ($tag)",
+                                                    color = if (jumps == 0) XColors.Green else XColors.TextPrimary,
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                item {
+                    val active = filterMineral == null
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (active) XColors.Orange else XColors.RaisedDark)
+                            .clickable { filterMineral = null }
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    ) {
+                        Text("ALL", color = if (active) XColors.BgDark else XColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                items(MineralType.entries) { m ->
+                    val active = filterMineral == m
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (active) XColors.Orange else XColors.RaisedDark)
+                            .clickable { filterMineral = m }
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    ) {
+                        Text(m.displayName, color = if (active) XColors.BgDark else Color(m.colorHex), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            val minsToShow = filterMineral?.let { listOf(it) } ?: MineralType.entries
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
+                items(minsToShow) { m ->
+                    val stock = state.hangarMinerals[m] ?: 0
+                    val ores = OreType.entries
+                        .filter { (it.refineYieldPer100[m] ?: 0) > 0 }
+                        .sortedByDescending { it.refineYieldPer100[m] ?: 0 }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(XColors.CardDark)
+                            .border(1.dp, XColors.BorderDark, RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(m.displayName, color = Color(m.colorHex), fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("In Hangar: $stock", color = XColors.TextMuted, fontSize = 10.5.sp, style = TnumStyle)
+                        }
+                        ores.forEach { ore ->
+                            val y100 = ore.refineYieldPer100[m] ?: 0
+                            Text(
+                                "${ore.displayName} (yields $y100/100 • Tier ${ore.tier})",
+                                color = Color(ore.colorHex),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            val systems = GalaxyMap.systems
+                                .filter { ore in it.availableOres() }
+                                .sortedWith(compareBy<StarSystemDef> { distCache[it.id] ?: 99 }.thenByDescending { it.security })
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(systems) { sys ->
+                                    val jumps = distCache[sys.id] ?: 0
+                                    val tag = if (jumps == 0) "HERE" else "${jumps}j"
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (jumps == 0) XColors.GreenTint else XColors.RaisedDark)
+                                            .border(1.dp, if (jumps == 0) XColors.Green else XColors.BorderHover, RoundedCornerShape(6.dp))
+                                            .clickable(enabled = jumps > 0) {
+                                                engine.setAutopilotDestination(sys.id)
+                                                engine.setOverlay(ActiveOverlay.NONE)
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            "${sys.name} [${String.format("%.1f", sys.security)}] ($tag)",
+                                            color = if (jumps == 0) XColors.Green else XColors.TextPrimary,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

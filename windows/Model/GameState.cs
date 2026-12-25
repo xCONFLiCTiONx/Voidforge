@@ -64,6 +64,7 @@ public enum ActiveOverlay
     Conquest,
     Wealth,
     Cargo,
+    MiningGuide,
     Settings,
     Victory
 }

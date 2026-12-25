@@ -240,6 +240,7 @@ enum class ActiveOverlay {
     CONQUEST,
     WEALTH,
     CARGO,
+    MINING_GUIDE,
     SETTINGS,
     VICTORY
 }

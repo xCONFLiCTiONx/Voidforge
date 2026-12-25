@@ -348,6 +348,9 @@ fun SpaceHud(
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            NeoComItem(Icons.Rounded.Landscape, "MINE", XColors.Cyan) {
+                                engine.setOverlay(ActiveOverlay.MINING_GUIDE)
+                            }
                             NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) {
                                 engine.setOverlay(ActiveOverlay.WEALTH)
                             }

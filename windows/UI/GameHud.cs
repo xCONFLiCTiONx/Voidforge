@@ -154,9 +154,10 @@ public sealed class GameHud
             case ActiveOverlay.Skills:   DrawSkillsOverlay(s, width, height, scale); break;
             case ActiveOverlay.Moons:    DrawMoonsOverlay(s, width, height, scale); break;
             case ActiveOverlay.Conquest: DrawConquestOverlay(s, width, height, scale); break;
-            case ActiveOverlay.Cargo:    DrawCargoOverlay(s, width, height, scale); break;
-            case ActiveOverlay.Wealth:   DrawWealthOverlay(s, width, height, scale); break;
-            case ActiveOverlay.Settings: DrawSettingsOverlay(s, width, height, scale); break;
+            case ActiveOverlay.Cargo:       DrawCargoOverlay(s, width, height, scale); break;
+            case ActiveOverlay.Wealth:      DrawWealthOverlay(s, width, height, scale); break;
+            case ActiveOverlay.MiningGuide: DrawMiningGuideOverlay(s, width, height, scale); break;
+            case ActiveOverlay.Settings:    DrawSettingsOverlay(s, width, height, scale); break;
             case ActiveOverlay.Victory:  DrawVictoryOverlay(s, width, height, scale); break;
         }
 
@@ -474,6 +475,8 @@ public sealed class GameHud
         if (ImGui.Button("SOV")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Conquest ? ActiveOverlay.None : ActiveOverlay.Conquest); }
         ImGui.SameLine();
         if (ImGui.Button("CARGO")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Cargo ? ActiveOverlay.None : ActiveOverlay.Cargo); }
+        ImGui.SameLine();
+        if (ImGui.Button("MINING")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.MiningGuide ? ActiveOverlay.None : ActiveOverlay.MiningGuide); }
         ImGui.SameLine();
         if (ImGui.Button("WEALTH")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Wealth ? ActiveOverlay.None : ActiveOverlay.Wealth); }
         ImGui.SameLine();
@@ -3107,6 +3110,233 @@ public sealed class GameHud
         UiBulletText($"Lifetime Industry: {GameEngine.FormatCr(s.Wealth.LifetimeIndustryCr)}");
         UiBulletText($"Lifetime Sovereignty Tax: {GameEngine.FormatCr(s.Wealth.LifetimeConquestCr)}");
         UiBulletText($"Agent Standing: {s.AgentStanding:0.00} ({s.CompletedContractsCount} contracts)");
+        ImGui.End();
+    }
+
+    private string? _miningPlannerShipId;
+    private MineralType? _miningFilterMineral;
+
+    private void DrawMiningGuideOverlay(GameState s, int width, int height, float scale)
+    {
+        BeginCenteredModal("MINING GUIDE & SHIP BUILD PLANNER", width, height, 0.84f, 0.84f);
+        if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
+        ImGui.SameLine();
+        UiTextDisabled("Smart planner for your next ship + exact ore & star system locations (click any system to engage Autopilot)");
+        ImGui.Separator();
+
+        // Precompute jump distances from current system to every system
+        var distCache = new Dictionary<string, int>(GalaxyMap.Systems.Count);
+        foreach (var sys in GalaxyMap.Systems)
+            distCache[sys.Id] = sys.Id == s.CurrentSystemId ? 0 : GalaxyMap.FindRoute(s.CurrentSystemId, sys.Id).Count;
+
+        if (ImGui.BeginTabBar("MiningGuideTabs"))
+        {
+            if (ImGui.BeginTabItem("NEXT SHIP PLANNER"))
+            {
+                // Auto-pick next unowned ship by price if none selected
+                var buildableShips = GameCatalog.Ships.Where(sh => sh.MineralBuildCost.Count > 0).OrderBy(sh => sh.Price).ToList();
+                var nextUnowned = buildableShips.FirstOrDefault(sh => !s.OwnedShipIds.Contains(sh.Id)) ?? buildableShips.LastOrDefault();
+                if (_miningPlannerShipId == null || buildableShips.All(sh => sh.Id != _miningPlannerShipId))
+                    _miningPlannerShipId = nextUnowned?.Id;
+
+                var targetShip = buildableShips.FirstOrDefault(sh => sh.Id == _miningPlannerShipId) ?? nextUnowned;
+
+                if (targetShip != null)
+                {
+                    UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "TARGET SHIP TO BUILD:");
+                    ImGui.SameLine();
+                    ImGui.SetNextItemWidth(320f * scale);
+                    string preview = $"{targetShip.Name} ({targetShip.ShipClass})" + (s.OwnedShipIds.Contains(targetShip.Id) ? " [OWNED]" : " [NEXT]");
+                    if (ImGui.BeginCombo("##PlannerShipCombo", preview))
+                    {
+                        foreach (var sh in buildableShips)
+                        {
+                            bool owned = s.OwnedShipIds.Contains(sh.Id);
+                            string lbl = $"{sh.Name} ({sh.ShipClass}) - {GameEngine.FormatCr(sh.Price)}" + (owned ? " [OWNED]" : "");
+                            if (ImGui.Selectable(lbl, sh.Id == targetShip.Id))
+                                _miningPlannerShipId = sh.Id;
+                        }
+                        ImGui.EndCombo();
+                    }
+                    if (nextUnowned != null && targetShip.Id != nextUnowned.Id)
+                    {
+                        ImGui.SameLine();
+                        if (OrangeSmallButton("AUTO-PICK NEXT UNOWNED"))
+                            _miningPlannerShipId = nextUnowned.Id;
+                    }
+
+                    ImGui.Spacing();
+                    double refineEff = 0.62 + (s.SkillLevels.GetValueOrDefault(SkillType.Reprocessing, 1) - 1) * 0.04;
+                    UiTextDisabled($"Required minerals for {targetShip.Name} (your Reprocessing efficiency: {refineEff * 100:0}%):");
+                    ImGui.Separator();
+
+                    ImGui.BeginChild("ShipPlannerScroll", new Vector2(0, 0), ImGuiChildFlags.None);
+                    bool allReady = true;
+                    foreach (var kv in targetShip.MineralBuildCost)
+                    {
+                        var minInfo = ResourceCatalog.Mineral(kv.Key);
+                        int need = kv.Value;
+                        int have = s.HangarMinerals.GetValueOrDefault(kv.Key, 0);
+                        int missing = Math.Max(0, need - have);
+                        if (missing > 0) allReady = false;
+
+                        float frac = need > 0 ? Math.Clamp(have / (float)need, 0f, 1f) : 1f;
+                        ImGui.PushID((int)kv.Key);
+                        UiTextColored(HexToVec4(minInfo.ColorHex), $"{minInfo.DisplayName}");
+                        ImGui.SameLine(140f * scale);
+                        ImGui.ProgressBar(frac, new Vector2(180f * scale, 16f * scale), $"{have:N0} / {need:N0}");
+                        ImGui.SameLine();
+                        if (missing == 0)
+                        {
+                            UiTextColored(new Vector4(0.133f, 0.773f, 0.369f, 1f), "READY");
+                        }
+                        else
+                        {
+                            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"NEED {missing:N0} MORE");
+                            var bestOres = ResourceCatalog.Ores
+                                .Where(o => o.RefineYieldPer100.TryGetValue(kv.Key, out int y) && y > 0)
+                                .OrderByDescending(o => o.RefineYieldPer100[kv.Key])
+                                .Take(2)
+                                .ToList();
+
+                            ImGui.Indent(16f * scale);
+                            foreach (var ore in bestOres)
+                            {
+                                int yieldPer100 = ore.RefineYieldPer100[kv.Key];
+                                double effectivePer100 = yieldPer100 * refineEff;
+                                int estOreUnits = (int)Math.Ceiling((missing / Math.Max(1.0, effectivePer100)) * 100.0);
+
+                                UiTextColored(HexToVec4(ore.ColorHex), $"Mine {ore.DisplayName}");
+                                ImGui.SameLine();
+                                UiTextDisabled($"({yieldPer100}/100 -> ~{estOreUnits:N0} ore units)");
+
+                                var systems = GalaxyMap.Systems
+                                    .Where(sys => sys.AvailableOres().Contains(ore.Type))
+                                    .OrderBy(sys => distCache[sys.Id])
+                                    .ThenByDescending(sys => sys.Security)
+                                    .Take(5)
+                                    .ToList();
+
+                                ImGui.Indent(14f * scale);
+                                bool firstBtn = true;
+                                foreach (var sys in systems)
+                                {
+                                    if (!firstBtn) ImGui.SameLine();
+                                    firstBtn = false;
+                                    int jumps = distCache[sys.Id];
+                                    string jumpTag = jumps == 0 ? "HERE" : $"{jumps}j";
+                                    string btnLbl = $"{sys.Name} [{sys.Security:0.0}] ({jumpTag})##plan_{kv.Key}_{ore.Type}_{sys.Id}";
+                                    if (jumps == 0)
+                                    {
+                                        ImGui.BeginDisabled();
+                                        ImGui.SmallButton(btnLbl);
+                                        ImGui.EndDisabled();
+                                    }
+                                    else if (ImGui.SmallButton(btnLbl))
+                                    {
+                                        _engine.SetAutopilotDestination(sys.Id);
+                                    }
+                                }
+                                ImGui.Unindent(14f * scale);
+                            }
+                            ImGui.Unindent(16f * scale);
+                        }
+                        ImGui.Spacing();
+                        ImGui.Separator();
+                        ImGui.PopID();
+                    }
+
+                    if (allReady)
+                    {
+                        ImGui.Spacing();
+                        UiTextColored(new Vector4(0.133f, 0.773f, 0.369f, 1f),
+                            $"ALL MINERALS READY! Dock at a Starport -> Shipyard to manufacture {targetShip.Name}!");
+                    }
+                    ImGui.EndChild();
+                }
+                ImGui.EndTabItem();
+            }
+
+            if (ImGui.BeginTabItem("MINERAL -> ORE -> SYSTEMS"))
+            {
+                if (ImGui.SmallButton(_miningFilterMineral == null ? "[ALL]" : "ALL"))
+                    _miningFilterMineral = null;
+                foreach (var m in ResourceCatalog.Minerals)
+                {
+                    ImGui.SameLine();
+                    bool sel = _miningFilterMineral == m.Type;
+                    if (ImGui.SmallButton(sel ? $"[{m.DisplayName}]" : m.DisplayName))
+                        _miningFilterMineral = m.Type;
+                }
+                ImGui.Separator();
+
+                ImGui.BeginChild("MineralDirScroll", new Vector2(0, 0), ImGuiChildFlags.None);
+                var minsToShow = _miningFilterMineral == null
+                    ? ResourceCatalog.Minerals
+                    : ResourceCatalog.Minerals.Where(m => m.Type == _miningFilterMineral.Value).ToList();
+
+                foreach (var m in minsToShow)
+                {
+                    int stock = s.HangarMinerals.GetValueOrDefault(m.Type, 0);
+                    UiTextColored(HexToVec4(m.ColorHex), $"{m.DisplayName}");
+                    ImGui.SameLine();
+                    UiTextDisabled($"Base {GameEngine.FormatCr(m.BasePrice)} | In Hangar: {stock:N0}");
+
+                    var ores = ResourceCatalog.Ores
+                        .Where(o => o.RefineYieldPer100.TryGetValue(m.Type, out int y) && y > 0)
+                        .OrderByDescending(o => o.RefineYieldPer100[m.Type])
+                        .ToList();
+
+                    ImGui.Indent(14f * scale);
+                    foreach (var ore in ores)
+                    {
+                        int yield100 = ore.RefineYieldPer100[m.Type];
+                        UiTextColored(HexToVec4(ore.ColorHex), $"{ore.DisplayName}");
+                        ImGui.SameLine();
+                        UiTextDisabled($"(yields {yield100} {m.DisplayName} per 100 ore | Tier {ore.Tier})");
+
+                        var systems = GalaxyMap.Systems
+                            .Where(sys => sys.AvailableOres().Contains(ore.Type))
+                            .OrderBy(sys => distCache[sys.Id])
+                            .ThenByDescending(sys => sys.Security)
+                            .ToList();
+
+                        ImGui.Indent(14f * scale);
+                        float wrapX = ImGui.GetWindowPos().X + ImGui.GetWindowSize().X - 24f * scale;
+                        for (int i = 0; i < systems.Count; i++)
+                        {
+                            var sys = systems[i];
+                            int jumps = distCache[sys.Id];
+                            string jumpTag = jumps == 0 ? "HERE" : $"{jumps}j";
+                            string btnLbl = $"{sys.Name} [{sys.Security:0.0}] ({jumpTag})##dir_{m.Type}_{ore.Type}_{sys.Id}";
+                            if (jumps == 0)
+                            {
+                                ImGui.BeginDisabled();
+                                ImGui.SmallButton(btnLbl);
+                                ImGui.EndDisabled();
+                            }
+                            else if (ImGui.SmallButton(btnLbl))
+                            {
+                                _engine.SetAutopilotDestination(sys.Id);
+                            }
+                            if (i + 1 < systems.Count)
+                            {
+                                float lastX = ImGui.GetItemRectMax().X;
+                                if (lastX + 160f * scale < wrapX) ImGui.SameLine();
+                            }
+                        }
+                        ImGui.Unindent(14f * scale);
+                    }
+                    ImGui.Unindent(14f * scale);
+                    ImGui.Spacing();
+                    ImGui.Separator();
+                }
+                ImGui.EndChild();
+                ImGui.EndTabItem();
+            }
+
+            ImGui.EndTabBar();
+        }
         ImGui.End();
     }
 
