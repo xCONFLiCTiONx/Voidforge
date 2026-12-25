@@ -970,20 +970,55 @@ def build_ship_12_pirate_dread():
 
 
 def build_ship_13_cryo_barge():
-    """Frostbite Cryo-Barge — hard-surface beveled cryogenic harvester."""
+    """Frostbite Cryo-Barge — heavy industrial cobalt/gunmetal ice harvester matching Frostbite.png."""
     bm = bmesh.new()
-    core = [(-1.05, -1.75), (1.05, -1.75), (1.25, 0.25), (0.75, 1.55), (-0.75, 1.55), (-1.25, 0.25)]
-    bm_add_hull_prism(bm, core, -0.42, 0.42, bevel=0.06, mat=MAT_PRIMARY, taper_top=0.88)
-    bridge = [(-0.72, -1.45), (0.72, -1.45), (0.62, -0.35), (-0.62, -0.35)]
-    bm_add_hull_prism(bm, bridge, 0.36, 0.84, bevel=0.05, mat=MAT_DARK, taper_top=0.84)
-    bm_add_box(bm, (0, 0.66, -0.35), (0.88, 0.12, 0.14), mat=MAT_ENGINE)
+
+    # 1. Main heavy rectangular armored barge fuselage + stepped dorsal spine
+    bm_add_box(bm, (0.0, 0.0, -0.15), (1.72, 0.86, 3.10), mat=MAT_PRIMARY, bevel=0.08)
+    bm_add_box(bm, (0.0, 0.42, 0.15), (0.96, 0.24, 2.35), mat=MAT_DARK, bevel=0.05)
+
+    # 2. Forward blunt armored nose prow with recessed cyan visor light
+    bm_add_box(bm, (0.0, 0.04, 1.52), (0.86, 0.62, 0.56), mat=MAT_DARK, bevel=0.06)
+    bm_add_box(bm, (0.0, 0.08, 1.81), (0.38, 0.09, 0.05), mat=MAT_ENGINE)
+
+    # 3. Raised central command bridge / cockpit cabin + rear comm antenna masts
+    bm_add_box(bm, (0.0, 0.68, -0.18), (0.92, 0.40, 0.92), mat=MAT_PRIMARY, bevel=0.06)
+    bm_add_box(bm, (0.0, 0.72, 0.29), (0.70, 0.16, 0.08), mat=MAT_DARK, bevel=0.02)
+    bm_add_box(bm, (0.0, 0.56, 0.29), (0.44, 0.06, 0.05), mat=MAT_ENGINE)
+    # Comm antenna masts solidly embedded into dorsal spine behind bridge
+    bm_add_cylinder(bm, (0.20, 0.72, -0.78), 0.032, 0.014, 0.62, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    bm_add_cylinder(bm, (-0.12, 0.68, -0.88), 0.026, 0.012, 0.44, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+
+    # 4. Left & right heavy armored side sponsons, structural ribs, cryo barrels, glowing rings, and U-shaped cryo claws
     for s in (-1, 1):
-        bm_add_wing(bm, s, 0.45, 1.35, 1.05, -1.15, 1.35, -1.25, 0.0, 0.0, thick=0.22, mat=MAT_DARK)
-        bm_add_sphere(bm, (s * 1.15, 0.0, -0.55), (0.48, 0.48, 0.68), segs=18, rings=12, mat=MAT_PRIMARY)
-        bm_add_sphere(bm, (s * 1.15, 0.0,  0.55), (0.46, 0.46, 0.62), segs=18, rings=12, mat=MAT_PRIMARY)
-        bm_add_box(bm, (s * 1.15, 0.0, 1.55), (0.28, 0.28, 1.45), mat=MAT_DARK, bevel=0.04)
-        bm_add_cylinder(bm, (s * 1.15, 0.0, 2.35), 0.15, 0.08, 0.32, segs=12, mat=MAT_ENGINE)
-        bm_add_engine_pod(bm, s * 0.64, 0.0, -1.82, radius=0.30, length=0.78)
+        # Heavy side sponson hull pods
+        bm_add_box(bm, (s * 1.06, -0.02, -0.10), (0.52, 0.78, 2.85), mat=MAT_PRIMARY, bevel=0.07)
+        # Armored rib bands wrapping the side pods
+        for rz in (-1.10, -0.35, 0.40, 1.05):
+            bm_add_box(bm, (s * 1.08, 0.0, rz), (0.58, 0.84, 0.22), mat=MAT_DARK, bevel=0.03)
+        # Subtle cyan side running lights embedded into side pods
+        bm_add_box(bm, (s * 1.29, 0.08, 0.10), (0.10, 0.07, 0.28), mat=MAT_ENGINE)
+        bm_add_box(bm, (s * 1.29, -0.16, -1.25), (0.10, 0.07, 0.18), mat=MAT_ENGINE)
+
+        # Massive forward cylindrical cryo-emitter barrel
+        bx = s * 0.88
+        bm_add_cylinder(bm, (bx, -0.04, 1.56), 0.30, 0.27, 0.68, segs=16, mat=MAT_DARK)
+        # Glowing cyan cryo-accelerator collar ring around barrel tip
+        bm_add_torus(bm, (bx, -0.04, 1.88), 0.26, 0.065, major_segs=20, minor_segs=8, axis='Z', mat=MAT_ENGINE)
+
+        # Twin frost-encrusted U-shaped cryo-claw jaws extending forward from barrel
+        bm_add_box(bm, (bx, -0.04, 2.02), (0.52, 0.42, 0.24), mat=MAT_PRIMARY, bevel=0.04)
+        # Left & right prongs of each U-shaped claw
+        bm_add_box(bm, (bx - 0.20, -0.04, 2.38), (0.14, 0.38, 0.68), mat=MAT_PRIMARY, bevel=0.03)
+        bm_add_box(bm, (bx + 0.20, -0.04, 2.38), (0.14, 0.38, 0.68), mat=MAT_PRIMARY, bevel=0.03)
+        # Bottom tray of U-claw
+        bm_add_box(bm, (bx, -0.20, 2.36), (0.46, 0.10, 0.62), mat=MAT_DARK, bevel=0.02)
+        # Glowing cyan cryo-harvesting energy bar across the open jaw tips
+        bm_add_box(bm, (bx, -0.06, 2.68), (0.34, 0.06, 0.06), mat=MAT_ENGINE)
+
+        # Rear heavy engine nacelles
+        bm_add_engine_pod(bm, s * 0.68, -0.04, -1.85, radius=0.34, length=0.72)
+
     return bm
 
 

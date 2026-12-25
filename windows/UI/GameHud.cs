@@ -44,6 +44,10 @@ public sealed class GameHud
     private string? _inspectedModuleId;
     private int _inspectedModuleSlotIndex = -1;
     private string _chatInput = "";
+    private int _frostbiteTexId;
+    private int _frostbiteTexW;
+    private int _frostbiteTexH;
+    private bool _frostbiteTexTried;
     private Vector2 _inspectedModulePos;
     private bool _showAllModulesFilter;
 
@@ -3903,9 +3907,44 @@ public sealed class GameHud
 
     private void DrawLoginBonusModal(LoginBonusOffer offer, int width, int height, float scale)
     {
-        BeginCenteredModal("DAILY PILOT SUPPLY DROP", width, height, 0.44f, 0.44f);
-        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"DAILY LOGIN BONUS — DAY {offer.DayStreak} STREAK");
-        UiTextWrapped(offer.Summary);
+        if (!_frostbiteTexTried)
+        {
+            _frostbiteTexTried = true;
+            _frostbiteTexId = TextureLoader.LoadPngTexture(Path.Combine("Assets", "Frostbite.png"), out _frostbiteTexW, out _frostbiteTexH);
+        }
+
+        bool showFrostbite = offer.GrantsFrostbiteGift || offer.DayStreak <= 1;
+        BeginCenteredModal(
+            showFrostbite ? "★ LIMITED-TIME TESTING BONUS — FROSTBITE CRYO-BARGE ★" : "DAILY PILOT SUPPLY DROP",
+            width, height,
+            showFrostbite ? 0.56f : 0.44f,
+            showFrostbite ? 0.74f : 0.44f);
+
+        if (showFrostbite)
+        {
+            UiTextColored(new Vector4(0.22f, 0.85f, 1.0f, 1f), "RARE EARLY-TESTER REWARD — NOT FREE FOREVER!");
+            UiTextColoredWrapped(new Vector4(0.95f, 0.96f, 0.98f, 1f),
+                "Thank you for logging in to play Voidforge during testing! As an exclusive limited-time bonus for early testers, the Frostbite Cryo-Barge (4.2M Cr value) has been permanently added to your hangar.");
+            ImGui.Spacing();
+
+            if (_frostbiteTexId != 0 && _frostbiteTexW > 0 && _frostbiteTexH > 0)
+            {
+                float availW = ImGui.GetContentRegionAvail().X;
+                float imgW = Math.Min(availW, 560f * scale);
+                float imgH = imgW * (_frostbiteTexH / (float)_frostbiteTexW);
+                float padX = Math.Max(0f, (availW - imgW) * 0.5f);
+                if (padX > 0f) ImGui.SetCursorPosX(ImGui.GetCursorPosX() + padX);
+                ImGui.Image((IntPtr)_frostbiteTexId, new Vector2(imgW, imgH));
+                ImGui.Spacing();
+            }
+            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"PLUS DAILY LOGIN SUPPLY DROP — DAY {offer.DayStreak} STREAK");
+        }
+        else
+        {
+            UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"DAILY LOGIN BONUS — DAY {offer.DayStreak} STREAK");
+            UiTextWrapped(offer.Summary);
+        }
+
         ImGui.Separator();
         UiBulletText($"Credits: +{GameEngine.FormatCr(offer.CreditsReward)}");
         foreach (var kv in offer.MineralsReward)
@@ -3915,7 +3954,7 @@ public sealed class GameHud
         if (offer.GrantsFreeInsurance)
             UiTextColored(new Vector4(0.20f, 0.90f, 0.48f, 1f), "★ DAY 7 BONUS: FREE HULL INSURANCE APPLIED TO ACTIVE SHIP!");
         ImGui.Spacing();
-        if (OrangeButton("CLAIM SUPPLY DROP"))
+        if (OrangeButton(showFrostbite ? "CLAIM FROSTBITE TESTING BONUS & SUPPLY DROP" : "CLAIM SUPPLY DROP"))
         {
             _engine.ClaimDailyLoginBonus();
         }
