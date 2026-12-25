@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.SoundPool
 import android.os.SystemClock
+import com.voidforge.game.model.EntityType
 import com.voidforge.game.model.FlightMode
 import com.voidforge.game.model.GameState
 import kotlin.random.Random
@@ -19,11 +20,14 @@ class SpaceSfxPlayer(private val context: Context) {
     private var idlePlayer: MediaPlayer? = null
 
     private val seenBeamIds = HashSet<String>()
+    private val seenShipIds = HashSet<String>()
     private var prevFlightMode = FlightMode.DOCKED
+    private var prevSiteId: String? = null
     private var prevMissileCount = 0
     private var lastLaserMs = 0L
     private var lastMissileMs = 0L
     private var lastExplosionMs = 0L
+    private var lastShipSpawnMs = 0L
     private var isPaused = false
     private var lastIdleVol = -1f
 
@@ -61,7 +65,7 @@ class SpaceSfxPlayer(private val context: Context) {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_GAME)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_AMBIENT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
                 )
                 setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
@@ -100,7 +104,9 @@ class SpaceSfxPlayer(private val context: Context) {
 
         if (!active) {
             prevFlightMode = state.flightMode
+            prevSiteId = state.currentSiteId
             prevMissileCount = state.missiles.size
+            syncSeenShips(state)
             return
         }
 
@@ -109,10 +115,30 @@ class SpaceSfxPlayer(private val context: Context) {
         // 2. Warp / Stargate jump ignition away into the distance
         val isWarping = state.flightMode == FlightMode.WARPING || state.flightMode == FlightMode.JUMPING
         val wasWarping = prevFlightMode == FlightMode.WARPING || prevFlightMode == FlightMode.JUMPING
+        val wasInTransitOrDocked = prevFlightMode == FlightMode.DOCKED || prevFlightMode == FlightMode.WARPING || prevFlightMode == FlightMode.JUMPING
         if (isWarping && !wasWarping) {
             playOneShot("sfx_warp", vol * 0.95f)
         }
         prevFlightMode = state.flightMode
+
+        // 2b. Ship warp-in / spawn sound when new ships enter the current grid
+        val inSpace = state.flightMode != FlightMode.DOCKED && state.flightMode != FlightMode.WARPING && state.flightMode != FlightMode.JUMPING
+        if (!inSpace || wasInTransitOrDocked || prevSiteId != state.currentSiteId) {
+            prevSiteId = state.currentSiteId
+            syncSeenShips(state)
+        } else {
+            var playedSpawn = false
+            for (e in state.entities) {
+                if (e.type == EntityType.PIRATE_RAT || e.type == EntityType.NPC_MINER || e.type == EntityType.NPC_ALLY) {
+                    if (seenShipIds.add(e.id) && !playedSpawn && nowMs - lastShipSpawnMs >= 350L) {
+                        playOneShot("sfx_warp", vol * 0.85f)
+                        lastShipSpawnMs = nowMs
+                        playedSpawn = true
+                    }
+                }
+            }
+            if (seenShipIds.size > 256) syncSeenShips(state)
+        }
 
         // 3. Distant vacuum explosions (only real missile/ship/asteroid explosions, not small turret hit sparks)
         if (nowMs - lastExplosionMs >= 180L) {
@@ -149,6 +175,15 @@ class SpaceSfxPlayer(private val context: Context) {
             lastMissileMs = nowMs
         }
         prevMissileCount = state.missiles.size
+    }
+
+    private fun syncSeenShips(state: GameState) {
+        seenShipIds.clear()
+        for (e in state.entities) {
+            if (e.type == EntityType.PIRATE_RAT || e.type == EntityType.NPC_MINER || e.type == EntityType.NPC_ALLY) {
+                seenShipIds.add(e.id)
+            }
+        }
     }
 
     private fun playOneShot(name: String, gain: Float) {

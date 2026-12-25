@@ -21,6 +21,7 @@ public sealed class SpaceSfxPlayer : IDisposable
     private readonly Dictionary<string, float[]> _clips = new(StringComparer.OrdinalIgnoreCase);
     private readonly Random _rng = new();
     private readonly HashSet<string> _seenBeamIds = new();
+    private readonly HashSet<string> _seenShipIds = new();
 
     private WaveOutEvent? _output;
     private MixingSampleProvider? _mixer;
@@ -31,10 +32,12 @@ public sealed class SpaceSfxPlayer : IDisposable
     private bool _disposed;
 
     private FlightMode _prevFlightMode = FlightMode.Docked;
+    private string? _prevSiteId;
     private int _prevMissileCount;
     private long _lastLaserMs;
     private long _lastMissileMs;
     private long _lastExplosionMs;
+    private long _lastShipSpawnMs;
 
     public SpaceSfxPlayer()
     {
@@ -121,7 +124,9 @@ public sealed class SpaceSfxPlayer : IDisposable
             if (!active)
             {
                 _prevFlightMode = s.FlightMode;
+                _prevSiteId = s.CurrentSiteId;
                 _prevMissileCount = s.Missiles.Count;
+                SyncSeenShipsLocked(s);
                 return;
             }
 
@@ -130,11 +135,39 @@ public sealed class SpaceSfxPlayer : IDisposable
             // 2. Warp / Stargate jump ignition away into the distance
             bool isWarping = s.FlightMode is FlightMode.Warping or FlightMode.Jumping;
             bool wasWarping = _prevFlightMode is FlightMode.Warping or FlightMode.Jumping;
+            bool wasInTransitOrDocked = _prevFlightMode is FlightMode.Docked or FlightMode.Warping or FlightMode.Jumping;
             if (isWarping && !wasWarping)
             {
                 PlayOneShotLocked("sfx_warp", _volume * 0.95f);
             }
             _prevFlightMode = s.FlightMode;
+
+            // 2b. Ship warp-in / spawn sound when new ships enter the current grid
+            bool inSpace = s.FlightMode is not (FlightMode.Docked or FlightMode.Warping or FlightMode.Jumping);
+            if (!inSpace || wasInTransitOrDocked || _prevSiteId != s.CurrentSiteId)
+            {
+                _prevSiteId = s.CurrentSiteId;
+                SyncSeenShipsLocked(s);
+            }
+            else
+            {
+                bool playedSpawn = false;
+                for (int i = 0; i < s.Entities.Count; i++)
+                {
+                    var e = s.Entities[i];
+                    if (e.Type is EntityType.PirateRat or EntityType.NpcMiner or EntityType.NpcAlly)
+                    {
+                        if (_seenShipIds.Add(e.Id) && !playedSpawn && nowMs - _lastShipSpawnMs >= 350)
+                        {
+                            PlayOneShotLocked("sfx_warp", _volume * 0.85f);
+                            _lastShipSpawnMs = nowMs;
+                            playedSpawn = true;
+                        }
+                    }
+                }
+                if (_seenShipIds.Count > 256)
+                    SyncSeenShipsLocked(s);
+            }
 
             // 3. Distant vacuum explosions (only real missile/ship/asteroid explosions, not small turret hit sparks)
             if (nowMs - _lastExplosionMs >= 180)
@@ -183,6 +216,17 @@ public sealed class SpaceSfxPlayer : IDisposable
                 _lastMissileMs = nowMs;
             }
             _prevMissileCount = s.Missiles.Count;
+        }
+    }
+
+    private void SyncSeenShipsLocked(GameState s)
+    {
+        _seenShipIds.Clear();
+        for (int i = 0; i < s.Entities.Count; i++)
+        {
+            var e = s.Entities[i];
+            if (e.Type is EntityType.PirateRat or EntityType.NpcMiner or EntityType.NpcAlly)
+                _seenShipIds.Add(e.Id);
         }
     }
 

@@ -100,7 +100,7 @@ data class ShipDef(
 ) {
     val recommendedMinSecurity: Double
         get() = when (shipClass) {
-            ShipClass.CORVETTE, ShipClass.FRIGATE, ShipClass.MINING_FRIGATE -> 0.7
+            ShipClass.Scout, ShipClass.FRIGATE, ShipClass.MINING_FRIGATE -> 0.7
             ShipClass.DESTROYER, ShipClass.EXPLORER, ShipClass.MINING_BARGE, ShipClass.HAULER -> 0.1
             ShipClass.CRUISER, ShipClass.BATTLECRUISER, ShipClass.EXHUMER -> -0.4
             ShipClass.BATTLESHIP, ShipClass.DREADNOUGHT -> -1.0
@@ -108,7 +108,7 @@ data class ShipDef(
 
     val recommendedZoneLabel: String
         get() = when (shipClass) {
-            ShipClass.CORVETTE, ShipClass.FRIGATE, ShipClass.MINING_FRIGATE -> "Core-Sec (+0.7 to +1.0)"
+            ShipClass.Scout, ShipClass.FRIGATE, ShipClass.MINING_FRIGATE -> "Core-Sec (+0.7 to +1.0)"
             ShipClass.DESTROYER, ShipClass.EXPLORER, ShipClass.MINING_BARGE, ShipClass.HAULER -> "Border-Sec (+0.1 to +1.0)"
             ShipClass.CRUISER, ShipClass.BATTLECRUISER, ShipClass.EXHUMER -> "Early Void-Sec (-0.4 to +1.0)"
             ShipClass.BATTLESHIP, ShipClass.DREADNOUGHT -> "Deep Void-Sec (-1.0 to +1.0)"
@@ -116,7 +116,7 @@ data class ShipDef(
 
     val equivalentMiningHoldM3: Double
         get() = when (shipClass) {
-            ShipClass.CORVETTE -> 1_200.0
+            ShipClass.Scout -> 1_200.0
             ShipClass.FRIGATE, ShipClass.MINING_FRIGATE, ShipClass.EXPLORER -> 2_400.0
             ShipClass.DESTROYER -> 5_500.0
             ShipClass.CRUISER, ShipClass.MINING_BARGE -> 24_000.0

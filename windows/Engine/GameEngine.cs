@@ -1384,7 +1384,7 @@ public sealed class GameEngine
             foreach (var m in s.Modules)
             {
                 if (!m.Active && GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var md) &&
-                    md.Category == ModuleCategory.ShieldBooster)
+                    md.Category is ModuleCategory.ShieldBooster or ModuleCategory.AutoLoot)
                 {
                     m.Active = true;
                     m.CycleProgress = 0f;

@@ -1137,7 +1137,9 @@ class GameEngine(private val saveManager: SaveStorage) {
 
             val updatedModules = s.modules.map { rawModState ->
                 val def = GameCatalog.moduleById[rawModState.moduleId] ?: return@map rawModState
-                val modState = if (!rawModState.active && def.category == ModuleCategory.SHIELD_BOOSTER) {
+                val modState = if (!rawModState.active &&
+                    (def.category == ModuleCategory.SHIELD_BOOSTER || def.category == ModuleCategory.AUTO_LOOT)
+                ) {
                     rawModState.copy(active = true, cycleProgress = 0f)
                 } else {
                     rawModState
@@ -2946,7 +2948,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             if (warnedGateTargetSystemId != targetSystemId || nowMs > warnedGateExpiresAtMs) {
                 warnedGateTargetSystemId = targetSystemId
                 warnedGateExpiresAtMs = nowMs + 12_000L
-                val warn = "WARNING: Your ${s.activeShip.name} (${s.activeShip.classLabel}) is rated for ${s.activeShip.recommendedZoneLabel}. " +
+                val warn = "WARNING: Your ${s.activeShip.name} (${s.activeShip.shipClass.label}) is rated for ${s.activeShip.recommendedZoneLabel}. " +
                     "${destSys.name} is ${formatSec(destSys.security)} sec — your ship is outmatched there! Tap Jump Gate again within 12s to jump anyway."
                 return s.copy(
                     logs = appendLog(s.logs, warn, 0xFFEF4444),
@@ -3132,7 +3134,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     "[LOCAL] Local Patrol: o7 Commander! Watch out for pirates in the belts—if you get jumped, type \"help\" in chat and defense fleet will warp in!",
                     0xFFFAAD3F
                 ),
-                toastMessage = "Local Patrol (o7): Watch for pirates — type \"help\" in chat if you need backup!"
+                statusToast = "Local Patrol (o7): Watch for pirates — type \"help\" in chat if you need backup!"
             )
         }
     }
