@@ -4199,8 +4199,12 @@ public sealed class GameHud
 
     private int _assetCategoryFilter; // 0=All, 1=Modules, 2=Ores, 3=Minerals, 4=Moon, 5=Loot, 6=Ships
     private int _assetSortMode;       // 0=Value Desc, 1=Value Asc, 2=Name A-Z, 3=Qty Desc, 4=Category
+    private int _assetHeaderSortCol = 3; // 0=Item, 1=Location, 2=Qty, 3=Value
+    private bool _assetHeaderSortAsc;
     private string _assetSearch = "";
     private int _shipCargoFilter;     // 0=All, 1=Ores, 2=Moon Ores, 3=Loot
+    private int _shipCargoSortCol = 4; // 0=Item, 1=Type, 2=Qty, 3=Volume, 4=Est. Value
+    private bool _shipCargoSortAsc;
     private bool _cargoShowAllAssetsInSpace;
     private bool _cargoLastDockedState;
 
@@ -4286,14 +4290,38 @@ public sealed class GameHud
                 ? "Ship cargo hold is empty. Mine asteroids, harvest moons, or loot wrecks in space."
                 : $"No {filterCat.ToLowerInvariant()} currently in ship cargo hold.");
         }
-        else if (ImGui.BeginTable("##ShipCargoTable", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp))
+        else if (ImGui.BeginTable("##ShipCargoTable", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.Sortable))
         {
             ImGui.TableSetupColumn("ITEM", ImGuiTableColumnFlags.WidthStretch, 2.2f);
             ImGui.TableSetupColumn("TYPE", ImGuiTableColumnFlags.WidthFixed, 105f * scale);
-            ImGui.TableSetupColumn("QTY", ImGuiTableColumnFlags.WidthFixed, 85f * scale);
-            ImGui.TableSetupColumn("VOLUME", ImGuiTableColumnFlags.WidthFixed, 95f * scale);
-            ImGui.TableSetupColumn("EST. VALUE", ImGuiTableColumnFlags.WidthFixed, 125f * scale);
+            ImGui.TableSetupColumn("QTY", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.PreferSortDescending, 85f * scale);
+            ImGui.TableSetupColumn("VOLUME", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.PreferSortDescending, 95f * scale);
+            ImGui.TableSetupColumn("EST. VALUE", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.DefaultSort | ImGuiTableColumnFlags.PreferSortDescending, 125f * scale);
             ImGui.TableHeadersRow();
+
+            unsafe
+            {
+                var sortSpecs = ImGui.TableGetSortSpecs();
+                if (sortSpecs.NativePtr != null && sortSpecs.SpecsDirty && sortSpecs.SpecsCount > 0)
+                {
+                    _shipCargoSortCol = sortSpecs.Specs.ColumnIndex;
+                    _shipCargoSortAsc = sortSpecs.Specs.SortDirection == ImGuiSortDirection.Ascending;
+                    sortSpecs.SpecsDirty = false;
+                }
+            }
+            filtered = (_shipCargoSortCol, _shipCargoSortAsc) switch
+            {
+                (0, true)  => filtered.OrderBy(r => r.Name).ToList(),
+                (0, false) => filtered.OrderByDescending(r => r.Name).ToList(),
+                (1, true)  => filtered.OrderBy(r => r.Category).ThenByDescending(r => r.TotalValue).ToList(),
+                (1, false) => filtered.OrderByDescending(r => r.Category).ThenByDescending(r => r.TotalValue).ToList(),
+                (2, true)  => filtered.OrderBy(r => r.Qty).ThenBy(r => r.Name).ToList(),
+                (2, false) => filtered.OrderByDescending(r => r.Qty).ThenByDescending(r => r.TotalValue).ToList(),
+                (3, true)  => filtered.OrderBy(r => r.VolumeM3).ThenBy(r => r.Name).ToList(),
+                (3, false) => filtered.OrderByDescending(r => r.VolumeM3).ThenByDescending(r => r.TotalValue).ToList(),
+                (4, true)  => filtered.OrderBy(r => r.TotalValue).ThenBy(r => r.Name).ToList(),
+                _          => filtered.OrderByDescending(r => r.TotalValue).ThenBy(r => r.Name).ToList()
+            };
 
             foreach (var r in filtered)
             {
@@ -4470,14 +4498,45 @@ public sealed class GameHud
         {
             UiTextDisabled("No matching assets found.");
         }
-        else if (ImGui.BeginTable("##AssetsTable", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp))
+        else if (ImGui.BeginTable("##AssetsTable", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.Sortable))
         {
             ImGui.TableSetupColumn("ITEM", ImGuiTableColumnFlags.WidthStretch, 2.4f);
             ImGui.TableSetupColumn("LOCATION", ImGuiTableColumnFlags.WidthFixed, 125f * scale);
-            ImGui.TableSetupColumn("QTY", ImGuiTableColumnFlags.WidthFixed, 72f * scale);
-            ImGui.TableSetupColumn("VALUE", ImGuiTableColumnFlags.WidthFixed, 120f * scale);
-            ImGui.TableSetupColumn("ACTIONS", ImGuiTableColumnFlags.WidthFixed, 185f * scale);
+            ImGui.TableSetupColumn("QTY", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.PreferSortDescending, 72f * scale);
+            ImGui.TableSetupColumn("VALUE", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.DefaultSort | ImGuiTableColumnFlags.PreferSortDescending, 120f * scale);
+            ImGui.TableSetupColumn("ACTIONS", ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.NoSort, 185f * scale);
             ImGui.TableHeadersRow();
+
+            unsafe
+            {
+                var sortSpecs = ImGui.TableGetSortSpecs();
+                if (sortSpecs.NativePtr != null && sortSpecs.SpecsDirty && sortSpecs.SpecsCount > 0)
+                {
+                    _assetHeaderSortCol = sortSpecs.Specs.ColumnIndex;
+                    _assetHeaderSortAsc = sortSpecs.Specs.SortDirection == ImGuiSortDirection.Ascending;
+                    sortSpecs.SpecsDirty = false;
+                    // Keep dropdown roughly synced when clicking matching columns
+                    _assetSortMode = (_assetHeaderSortCol, _assetHeaderSortAsc) switch
+                    {
+                        (3, false) => 0,
+                        (3, true) => 1,
+                        (0, true) => 2,
+                        (2, false) => 3,
+                        _ => _assetSortMode
+                    };
+                }
+            }
+            filtered = (_assetHeaderSortCol, _assetHeaderSortAsc) switch
+            {
+                (0, true)  => filtered.OrderBy(r => r.Name).ToList(),
+                (0, false) => filtered.OrderByDescending(r => r.Name).ToList(),
+                (1, true)  => filtered.OrderBy(r => r.Location).ThenByDescending(r => r.TotalValue).ToList(),
+                (1, false) => filtered.OrderByDescending(r => r.Location).ThenByDescending(r => r.TotalValue).ToList(),
+                (2, true)  => filtered.OrderBy(r => r.Qty).ThenBy(r => r.Name).ToList(),
+                (2, false) => filtered.OrderByDescending(r => r.Qty).ThenByDescending(r => r.TotalValue).ToList(),
+                (3, true)  => filtered.OrderBy(r => r.TotalValue).ThenBy(r => r.Name).ToList(),
+                _          => filtered.OrderByDescending(r => r.TotalValue).ThenBy(r => r.Name).ToList()
+            };
 
             var dl = ImGui.GetWindowDrawList();
             foreach (var r in filtered)

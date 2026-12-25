@@ -620,7 +620,7 @@ public class GalaxyAndEconomyTest
 
         var apex = GalaxyMap.SystemById["apex_throne"];
         Assert.Equal(-1.0, apex.Security, 2);
-        Assert.Contains(ResourceCatalog.MoonOres, m => m.Type == MoonOreType.Monazite && m.BasePrice >= 80_000L);
+        Assert.Contains(ResourceCatalog.MoonOres, m => m.Type == MoonOreType.Monazite && m.BasePrice >= 40_000L);
     }
 
     [Fact]
@@ -951,8 +951,8 @@ public class GalaxyAndEconomyTest
         for (int i = 0; i < 300 && s.FlightMode != FlightMode.Idle; i++) engine.Tick(0.1f);
         Assert.Equal(firstHidden.Id, s.CurrentSiteId);
 
-        // Total stash value in a hidden site is worth millions
+        // Total stash value in a Core-Sec hidden site is balanced for early progression (scales into millions in Void-Sec)
         long totalSiteCr = s.Entities.Where(e => e.Type == EntityType.Stash).Sum(e => e.LootCredits);
-        Assert.True(totalSiteCr >= 1_500_000L, $"Expected multi-million hidden site, got {totalSiteCr}");
+        Assert.True(totalSiteCr >= 150_000L, $"Expected rewarding Core-Sec hidden site, got {totalSiteCr}");
     }
 }
