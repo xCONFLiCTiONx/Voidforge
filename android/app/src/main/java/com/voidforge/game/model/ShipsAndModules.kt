@@ -17,6 +17,13 @@ enum class ShipClass(val label: String) {
 
 enum class ModuleSlotType { HIGH, MID, LOW }
 
+enum class DamageType {
+    EM,
+    THERMAL,
+    KINETIC,
+    EXPLOSIVE
+}
+
 enum class ModuleCategory {
     MINING_LASER,
     STRIP_MINER,
@@ -36,7 +43,11 @@ enum class ModuleCategory {
     BASTION_CORE,
     SECTOR_CLAIM_LINK,
     RIFT_DRIVE,
-    JUMP_PORTAL_DRIVE
+    JUMP_PORTAL_DRIVE,
+    TARGET_PAINTER,
+    SENSOR_DISRUPTOR,
+    ECM_JAMMER,
+    ECCM_ARRAY
 }
 
 data class ModuleDef(
@@ -52,7 +63,10 @@ data class ModuleDef(
     val powerValue: Float, // m3/cycle for miners, dmg/cycle for weapons, HP/cycle for reps, % for passive
     val requiresBarge: Boolean = false,
     val description: String,
-    val requiresDreadnought: Boolean = false
+    val requiresDreadnought: Boolean = false,
+    val damageType: DamageType = DamageType.THERMAL,
+    val armorPenetration: Float = 0.15f,
+    val trackingSpeed: Float = 1.0f
 )
 
 data class ShipDef(
@@ -83,7 +97,18 @@ data class ShipDef(
     val alignTimeSec: Float = 3.0f,
     val baseWarpStability: Int = 0,
     val requiredPilotingSkill: SkillType = SkillType.FRIGATE_PILOTING
-)
+) {
+    val baseSignatureRadius: Float
+        get() = when (shipClass) {
+            ShipClass.Scout -> 32f
+            ShipClass.FRIGATE, ShipClass.MINING_FRIGATE, ShipClass.EXPLORER -> 44f
+            ShipClass.DESTROYER -> 72f
+            ShipClass.CRUISER, ShipClass.MINING_BARGE -> 135f
+            ShipClass.BATTLECRUISER, ShipClass.EXHUMER -> 220f
+            ShipClass.BATTLESHIP, ShipClass.HAULER -> 380f
+            ShipClass.DREADNOUGHT -> 1400f
+        }
+}
 
 object GameCatalog {
     val modules: List<ModuleDef> = listOf(
@@ -120,28 +145,33 @@ object GameCatalog {
         ModuleDef(
             "laser_mk1", "Light Pulse Laser I", "PLS1", ModuleSlotType.HIGH, ModuleCategory.TURRET,
             price = 12_000L, cycleSeconds = 3.2f, capCost = 10f, rangeKm = 18f, powerValue = 28f,
-            description = "Rapid-fire pulse laser turret for frigates."
+            description = "Rapid-fire EM pulse laser turret. High tracking vs frigates; strong vs shields.",
+            damageType = DamageType.EM, armorPenetration = 0.12f, trackingSpeed = 1.35f
         ),
         ModuleDef(
             "rail_mk2", "Medium Railgun II", "RAL2", ModuleSlotType.HIGH, ModuleCategory.TURRET,
             price = 420_000L, cycleSeconds = 4.2f, capCost = 24f, rangeKm = 32f, powerValue = 98f,
-            description = "Long-range magnetic railgun with high volley damage."
+            description = "Long-range Kinetic railgun with 35% Armor Penetration and high volley damage.",
+            damageType = DamageType.KINETIC, armorPenetration = 0.35f, trackingSpeed = 0.78f
         ),
         ModuleDef(
             "missile_mk2", "Heavy Assault Launcher", "MSL2", ModuleSlotType.HIGH, ModuleCategory.MISSILE,
             price = 1_850_000L, cycleSeconds = 5.0f, capCost = 16f, rangeKm = 36f, powerValue = 185f,
-            description = "Guided heavy missiles effective against cruisers and battleships."
+            description = "Guided Explosive missiles with 25% Armor Penetration. Scales with target signature radius.",
+            damageType = DamageType.EXPLOSIVE, armorPenetration = 0.25f, trackingSpeed = 0.90f
         ),
         ModuleDef(
             "tachyon_mk3", "Siege Tachyon Beam", "TCH3", ModuleSlotType.HIGH, ModuleCategory.TURRET,
             price = 18_000_000L, cycleSeconds = 6.0f, capCost = 65f, rangeKm = 48f, powerValue = 460f,
-            description = "Capital-grade beam cannon for Void-Sec ratting & conquest."
+            description = "Capital-grade EM beam cannon with 28% Armor Penetration for Void-Sec ratting & conquest.",
+            damageType = DamageType.EM, armorPenetration = 0.28f, trackingSpeed = 0.55f
         ),
         ModuleDef(
             "capital_siege_mk1", "Capital Siege Lance I", "CSL1", ModuleSlotType.HIGH, ModuleCategory.TURRET,
             price = 48_000_000L, cycleSeconds = 4.5f, capCost = 180f, rangeKm = 55f, powerValue = 2_850f,
             requiresDreadnought = true,
-            description = "Capital spinal lance required to breach enemy Dreadnought plating. Dreadnought only."
+            description = "Capital Thermal spinal lance with 55% Armor Penetration required to breach Dreadnought plating. Dreadnought only.",
+            damageType = DamageType.THERMAL, armorPenetration = 0.55f, trackingSpeed = 0.35f
         ),
 
         // Mid Slots
@@ -184,6 +214,26 @@ object GameCatalog {
             "claim_link_mk1", "Sector Claim Link", "CLM", ModuleSlotType.MID, ModuleCategory.SECTOR_CLAIM_LINK,
             price = 2_500_000L, cycleSeconds = 10.0f, capCost = 35f, rangeKm = 25f, powerValue = 2.0f,
             description = "Doubles Border-Sec & Void-Sec sector capture speed on cleared beacons."
+        ),
+        ModuleDef(
+            "painter_mk1", "Target Painter I", "PNT1", ModuleSlotType.MID, ModuleCategory.TARGET_PAINTER,
+            price = 165_000L, cycleSeconds = 6.0f, capCost = 18f, rangeKm = 38f, powerValue = 0.45f,
+            description = "EWAR: Blooms hostile signature radius by +45%, boosting turret tracking and missile damage."
+        ),
+        ModuleDef(
+            "disruptor_mk1", "Sensor Disruptor I", "DSR1", ModuleSlotType.MID, ModuleCategory.SENSOR_DISRUPTOR,
+            price = 210_000L, cycleSeconds = 6.5f, capCost = 22f, rangeKm = 34f, powerValue = 0.30f,
+            description = "EWAR: Disrupts hostile targeting computers, reducing enemy weapon range and accuracy by 30%."
+        ),
+        ModuleDef(
+            "ecm_mk1", "ECM Jammer I", "ECM1", ModuleSlotType.MID, ModuleCategory.ECM_JAMMER,
+            price = 340_000L, cycleSeconds = 8.0f, capCost = 32f, rangeKm = 32f, powerValue = 4.5f,
+            description = "EWAR: Multi-spectrum jammer that breaks hostile locks and silences enemy weapons/logistics for 4.5s."
+        ),
+        ModuleDef(
+            "eccm_mk1", "ECCM Countermeasure Array", "ECCM", ModuleSlotType.MID, ModuleCategory.ECCM_ARRAY,
+            price = 290_000L, cycleSeconds = 8.0f, capCost = 24f, rangeKm = 0f, powerValue = 0.65f,
+            description = "Countermeasure: Purges active EWAR debuffs on cycle and grants +65% resistance to enemy ECM, painting, and disruption."
         ),
         ModuleDef(
             "rift_drive_mk1", "Xenorift Dimensional Drive", "RIFT", ModuleSlotType.MID, ModuleCategory.RIFT_DRIVE,

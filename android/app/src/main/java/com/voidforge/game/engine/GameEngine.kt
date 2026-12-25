@@ -963,6 +963,13 @@ class GameEngine(private val saveManager: SaveStorage) {
             // Passive shield regeneration
             val shieldRegen = s.maxShield * 0.012f * dt
             var nextShield = (s.shield + shieldRegen).coerceAtMost(s.maxShield)
+            var nextPlayerPaintedTimer = (s.playerTargetPaintedTimer - dt).coerceAtLeast(0f)
+            var nextPlayerPaintedStrength = if (nextPlayerPaintedTimer > 0f) s.playerTargetPaintStrength else 0f
+            var nextPlayerDisruptedTimer = (s.playerSensorDisruptedTimer - dt).coerceAtLeast(0f)
+            var nextPlayerDisruptStrength = if (nextPlayerDisruptedTimer > 0f) s.playerSensorDisruptStrength else 0f
+            var nextPlayerJammedTimer = (s.playerEcmJammedTimer - dt).coerceAtLeast(0f)
+            var nextPlayerEcmImmunityTimer = (s.playerEcmImmunityTimer - dt).coerceAtLeast(0f)
+            var nextPlayerEccmTimer = (s.playerEccmActiveTimer - dt).coerceAtLeast(0f)
             var nextArmor = s.armor
             var nextHull = s.hull
 
@@ -1147,7 +1154,8 @@ class GameEngine(private val saveManager: SaveStorage) {
                             )
                         )
                     }
-                    ModuleCategory.TURRET, ModuleCategory.MISSILE -> {
+                    ModuleCategory.TURRET, ModuleCategory.MISSILE,
+                    ModuleCategory.TARGET_PAINTER, ModuleCategory.SENSOR_DISRUPTOR, ModuleCategory.ECM_JAMMER -> {
                         modTarget = entities.firstOrNull { it.id == selectedId && (it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE) && it.id in lockedIds }
                             ?: entities.firstOrNull { it.id in lockedIds && (it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE) }
                         if (modTarget == null) {
@@ -1244,109 +1252,185 @@ class GameEngine(private val saveManager: SaveStorage) {
                         }
 
                         ModuleCategory.TURRET, ModuleCategory.MISSILE -> {
-                            val rat = modTarget
-                            if (rat != null) {
-                                val distKm = (hypot(rat.x - shipX, rat.z - shipZ) - rat.radius).coerceAtLeast(0f) * 1.6f
-                                val rangeFactor = if (distKm <= def.rangeKm) 1f else (def.rangeKm / distKm).coerceIn(0.25f, 1f)
-                                val shipBonus = 1f + s.activeShip.combatBonusPct / 100f
-                                val dmg = def.powerValue * shipBonus * gunnerySkillMult * passiveWeaponMult * rangeFactor
-                                if (def.category == ModuleCategory.MISSILE) {
-                                    val midX = (shipX + rat.x) * 0.5f
-                                    val midY = (shipY + rat.y) * 0.5f
-                                    val midZ = (shipZ + rat.z) * 0.5f
-                                    val dx = rat.x - shipX
-                                    val dz = rat.z - shipZ
-                                    val len = hypot(dx, dz).coerceAtLeast(0.1f)
-                                    val perpX = -dz / len
-                                    val perpZ = dx / len
-                                    val spread = (len * 0.24f).coerceIn(1.8f, 6.5f)
-                                    for (k in 0 until 3) {
-                                        val side = if (k == 0) -1f else if (k == 1) 1f else 0f
-                                        val arcY = if (k == 2) spread * 0.72f else spread * 0.32f
-                                        if (missiles.size >= 36) missiles.removeAt(0)
-                                        missiles.add(
-                                            MissileVfx(
-                                                startX = shipX + perpX * side * 0.45f,
-                                                startY = shipY + (if (k == 2) 0.35f else 0f),
-                                                startZ = shipZ + perpZ * side * 0.45f,
-                                                ctrlX = midX + perpX * side * spread,
-                                                ctrlY = midY + arcY,
-                                                ctrlZ = midZ + perpZ * side * spread,
-                                                endX = rat.x, endY = rat.y, endZ = rat.z,
-                                                targetEntityId = rat.id,
-                                                age = 0f,
-                                                flightDuration = 0.54f + k * 0.09f,
-                                                r = 1.0f, g = 0.56f, b = 0.16f
+                            if (s.playerEcmJammedTimer <= 0f) {
+                                val rat = modTarget
+                                if (rat != null) {
+                                    val distKm = (hypot(rat.x - shipX, rat.z - shipZ) - rat.radius).coerceAtLeast(0f) * 1.6f
+                                    val rangeMult = if (s.playerSensorDisruptedTimer > 0f) (1f - s.playerSensorDisruptStrength) else 1f
+                                    val effectiveRange = def.rangeKm * rangeMult
+                                    val shipBonus = 1f + s.activeShip.combatBonusPct / 100f
+                                    val baseDmg = def.powerValue * shipBonus * gunnerySkillMult * passiveWeaponMult
+                                    val (hitMult, hitLabel) = computePlayerWeaponAccuracy(s, def, rat, distKm, effectiveRange)
+                                    if (def.category == ModuleCategory.MISSILE) {
+                                        val midX = (shipX + rat.x) * 0.5f
+                                        val midY = (shipY + rat.y) * 0.5f
+                                        val midZ = (shipZ + rat.z) * 0.5f
+                                        val dx = rat.x - shipX
+                                        val dz = rat.z - shipZ
+                                        val len = hypot(dx, dz).coerceAtLeast(0.1f)
+                                        val perpX = -dz / len
+                                        val perpZ = dx / len
+                                        val spread = (len * 0.24f).coerceIn(1.8f, 6.5f)
+                                        for (k in 0 until 3) {
+                                            val side = if (k == 0) -1f else if (k == 1) 1f else 0f
+                                            val arcY = if (k == 2) spread * 0.72f else spread * 0.32f
+                                            if (missiles.size >= 36) missiles.removeAt(0)
+                                            missiles.add(
+                                                MissileVfx(
+                                                    startX = shipX + perpX * side * 0.45f,
+                                                    startY = shipY + (if (k == 2) 0.35f else 0f),
+                                                    startZ = shipZ + perpZ * side * 0.45f,
+                                                    ctrlX = midX + perpX * side * spread,
+                                                    ctrlY = midY + arcY,
+                                                    ctrlZ = midZ + perpZ * side * spread,
+                                                    endX = rat.x, endY = rat.y, endZ = rat.z,
+                                                    targetEntityId = rat.id,
+                                                    age = 0f,
+                                                    flightDuration = 0.54f + k * 0.09f,
+                                                    r = 1.0f, g = 0.56f, b = 0.16f
+                                                )
+                                            )
+                                        }
+                                    } else {
+                                        val (br, bg, bb, bw, bttl) = when (def.id) {
+                                            "rail_mk2" -> floatArrayOf(0.45f, 0.88f, 1.0f, 0.9f, 0.22f)
+                                            "tachyon_mk3" -> floatArrayOf(0.86f, 0.36f, 1.0f, 2.6f, 0.56f)
+                                            "capital_siege_mk1" -> floatArrayOf(1.0f, 0.40f, 0.08f, 4.8f, 0.72f)
+                                            else -> floatArrayOf(1.0f, 0.28f, 0.18f, 1.5f, 0.28f)
+                                        }
+                                        beams.add(
+                                            ActiveBeamVfx(
+                                                id = "wpn_${modState.slotIndex}_${tickCounter}",
+                                                fromX = shipX, fromY = shipY, fromZ = shipZ,
+                                                toX = rat.x, toY = rat.y, toZ = rat.z,
+                                                r = br, g = bg, b = bb,
+                                                width = bw,
+                                                isMining = false,
+                                                ttl = bttl
                                             )
                                         )
+                                        if (def.id == "rail_mk2" && hitMult > 0f) {
+                                            explosions.add(ExplosionVfx(rat.x, rat.y, rat.z, 0.55f, 0.55f, 0.92f, 1.0f, 0f, 0.20f))
+                                        } else if (def.id == "capital_siege_mk1") {
+                                            addShake(0.12f)
+                                        }
                                     }
-                                } else {
-                                    val (br, bg, bb, bw, bttl) = when (def.id) {
-                                        "rail_mk2" -> floatArrayOf(0.45f, 0.88f, 1.0f, 0.9f, 0.22f)
-                                        "tachyon_mk3" -> floatArrayOf(0.86f, 0.36f, 1.0f, 2.6f, 0.56f)
-                                        "capital_siege_mk1" -> floatArrayOf(1.0f, 0.40f, 0.08f, 4.8f, 0.72f)
-                                        else -> floatArrayOf(1.0f, 0.28f, 0.18f, 1.5f, 0.28f)
-                                    }
-                                    beams.add(
-                                        ActiveBeamVfx(
-                                            id = "wpn_${modState.slotIndex}_${tickCounter}",
-                                            fromX = shipX, fromY = shipY, fromZ = shipZ,
-                                            toX = rat.x, toY = rat.y, toZ = rat.z,
-                                            r = br, g = bg, b = bb,
-                                            width = bw,
-                                            isMining = false,
-                                            ttl = bttl
-                                        )
-                                    )
-                                    if (def.id == "rail_mk2") {
-                                        explosions.add(ExplosionVfx(rat.x, rat.y, rat.z, 0.55f, 0.55f, 0.92f, 1.0f, 0f, 0.20f))
-                                    } else if (def.id == "capital_siege_mk1") {
-                                        addShake(0.12f)
-                                    }
-                                }
-                                val killRes = applyDamageToRat(entities, rat.id, dmg, explosions, lockedIds, floatingTexts, ::addShake)
-                                if (killRes != null) {
-                                    if (killRes.type == EntityType.WARP_BUBBLE) {
-                                        logs = appendLog(logs, "Destroyed ${killRes.name}! Interdiction collapsed.", 0xFF22C55E)
+                                    if (hitMult <= 0f) {
+                                        if (floatingTexts.size >= 24) floatingTexts.removeAt(0)
+                                        floatingTexts.add(FloatingTextVfx(rat.x, rat.y + rat.radius * 0.7f, rat.z, "MISS", 0.65f, 0.68f, 0.74f, 0f, 0.75f, false, false))
                                     } else {
-                                        var earned = (killRes.bountyCr * s.incomeMultiplier).toLong()
-                                        logs = appendLog(logs, "Destroyed ${killRes.name}! Bounty: +${formatCr(earned)}", 0xFF22C55E)
-                                        // Multi-wave PvE Anomaly reinforcements & Site Clear Bonus
-                                        if (s.currentSiteId.startsWith("anom_")) {
-                                            val remainingRats = entities.count { it.type == EntityType.PIRATE_RAT }
-                                            val siteTier = s.warpSites.firstOrNull { it.id == s.currentSiteId }?.difficultyTier ?: 2
-                                            if (remainingRats <= 1 && s.anomalyWaveNumber < s.anomalyMaxWaves) {
-                                                val nextWave = s.anomalyWaveNumber + 1
-                                                val waveCount = if (nextWave == s.anomalyMaxWaves) 3 + (siteTier / 2).coerceAtMost(2) else 3
-                                                val rng = Random
-                                                for (wi in 0 until waveCount) {
-                                                    val angle = (wi.toFloat() / waveCount) * (PI * 2f).toFloat() + rng.nextFloat() * 0.4f
-                                                    val wTier = (siteTier + (nextWave - 2)).coerceIn(1, 5)
-                                                    val isApex = nextWave == s.anomalyMaxWaves && wi == 0 && s.currentSystemId == "apex_throne"
-                                                    entities.add(createPirateRat("rat_${s.currentSiteId}_w${nextWave}_$wi", wTier, cos(angle) * 20f, sin(angle) * 20f - 12f, rng, isApexBoss = isApex))
+                                        val killRes = applyDamageToRat(entities, rat.id, baseDmg * hitMult, explosions, lockedIds, floatingTexts, ::addShake, def.damageType, def.armorPenetration, hitLabel)
+                                        if (killRes != null) {
+                                            if (killRes.type == EntityType.WARP_BUBBLE) {
+                                                logs = appendLog(logs, "Destroyed ${killRes.name}! Interdiction collapsed.", 0xFF22C55E)
+                                            } else {
+                                                var earned = (killRes.bountyCr * s.incomeMultiplier).toLong()
+                                                logs = appendLog(logs, "Destroyed ${killRes.name}! Bounty: +${formatCr(earned)}", 0xFF22C55E)
+                                                // Multi-wave PvE Anomaly reinforcements: coordinated multi-role NPC fleets!
+                                                if (s.currentSiteId.startsWith("anom_")) {
+                                                    val remainingRats = entities.count { it.type == EntityType.PIRATE_RAT }
+                                                    val siteTier = s.warpSites.firstOrNull { it.id == s.currentSiteId }?.difficultyTier ?: 2
+                                                    if (remainingRats <= 1 && s.anomalyWaveNumber < s.anomalyMaxWaves) {
+                                                        val nextWave = s.anomalyWaveNumber + 1
+                                                        val isFinal = nextWave == s.anomalyMaxWaves
+                                                        val waveRoles = if (isFinal) {
+                                                            mutableListOf(EnemyRole.COMMANDER, EnemyRole.LOGISTICS, EnemyRole.EWAR, EnemyRole.SNIPER, EnemyRole.BRAWLER, EnemyRole.INTERCEPTOR)
+                                                        } else {
+                                                            mutableListOf(EnemyRole.BRAWLER, EnemyRole.SKIRMISHER, EnemyRole.INTERCEPTOR, EnemyRole.EWAR, EnemyRole.LOGISTICS)
+                                                        }
+                                                        if (isFinal && siteTier >= 3) {
+                                                            waveRoles.add(EnemyRole.SNIPER)
+                                                            waveRoles.add(EnemyRole.INTERCEPTOR)
+                                                        }
+                                                        val rng = Random
+                                                        for (wi in waveRoles.indices) {
+                                                            val angle = (wi.toFloat() / waveRoles.size) * (PI * 2f).toFloat() + rng.nextFloat() * 0.35f
+                                                            val wTier = (siteTier + (nextWave - 2)).coerceIn(1, 5)
+                                                            val spawnDist = if (waveRoles[wi] == EnemyRole.SNIPER || waveRoles[wi] == EnemyRole.EWAR || waveRoles[wi] == EnemyRole.LOGISTICS) 25f else 19f
+                                                            val isApex = isFinal && wi == 0 && s.currentSystemId == "apex_throne"
+                                                            val role = if (isApex) EnemyRole.DREADNOUGHT else waveRoles[wi]
+                                                            entities.add(createPirateRat("rat_${s.currentSiteId}_w${nextWave}_$wi", wTier, cos(angle) * spawnDist, sin(angle) * spawnDist - 12f, rng, isApexBoss = isApex, roleOverride = role))
+                                                        }
+                                                        val waveMsg = if (isFinal) "FINAL WAVE ($nextWave/${s.anomalyMaxWaves}) — COORDINATED FLEET & COMMANDER ON GRID!" else "WAVE $nextWave/${s.anomalyMaxWaves} — EWAR & LOGISTICS WING WARPING IN!"
+                                                        logs = appendLog(logs, waveMsg, 0xFFFAAD3F)
+                                                    } else if (remainingRats == 0) {
+                                                        val clearBonus = 55_000L * siteTier * siteTier
+                                                        earned += clearBonus
+                                                        if (siteTier >= 3) {
+                                                            val drop = if (siteTier >= 4 && Random.nextFloat() < 0.45f) LootItemType.FACTION_DATACORE else LootItemType.ANCIENT_CORE
+                                                            lootHold[drop] = (lootHold[drop] ?: 0) + 1
+                                                            logs = appendLog(logs, "ANOMALY CLEARED! Bonus: +${formatCr(clearBonus)} + 1x ${drop.displayName}!", 0xFFFAAD3F)
+                                                        } else {
+                                                            logs = appendLog(logs, "ANOMALY CLEARED! Completion Bonus: +${formatCr(clearBonus)}!", 0xFFFAAD3F)
+                                                        }
+                                                    }
                                                 }
-                                                val waveMsg = if (nextWave == s.anomalyMaxWaves) "FINAL WAVE ($nextWave/${s.anomalyMaxWaves}) — SITE COMMANDER ON GRID!" else "WAVE $nextWave/${s.anomalyMaxWaves} WARPING IN!"
-                                                logs = appendLog(logs, waveMsg, 0xFFFAAD3F)
-                                            } else if (remainingRats == 0) {
-                                                val clearBonus = 55_000L * siteTier * siteTier
-                                                earned += clearBonus
-                                                if (siteTier >= 3) {
-                                                    val drop = if (siteTier >= 4 && Random.nextFloat() < 0.45f) LootItemType.FACTION_DATACORE else LootItemType.ANCIENT_CORE
-                                                    lootHold[drop] = (lootHold[drop] ?: 0) + 1
-                                                    logs = appendLog(logs, "ANOMALY CLEARED! Bonus: +${formatCr(clearBonus)} + 1x ${drop.displayName}!", 0xFFFAAD3F)
-                                                } else {
-                                                    logs = appendLog(logs, "ANOMALY CLEARED! Completion Bonus: +${formatCr(clearBonus)}!", 0xFFFAAD3F)
-                                                }
+                                                credits += earned
+                                                wealth = wealth.copy(
+                                                    lifetimeRattingCr = wealth.lifetimeRattingCr + earned,
+                                                    sessionEarnedCr = wealth.sessionEarnedCr + earned,
+                                                    totalRatsDestroyed = wealth.totalRatsDestroyed + 1
+                                                )
                                             }
                                         }
-                                        credits += earned
-                                        wealth = wealth.copy(
-                                            lifetimeRattingCr = wealth.lifetimeRattingCr + earned,
-                                            sessionEarnedCr = wealth.sessionEarnedCr + earned,
-                                            totalRatsDestroyed = wealth.totalRatsDestroyed + 1
-                                        )
                                     }
                                 }
+                            }
+                        }
+
+                        ModuleCategory.TARGET_PAINTER, ModuleCategory.SENSOR_DISRUPTOR, ModuleCategory.ECM_JAMMER -> {
+                            if (s.playerEcmJammedTimer <= 0f) {
+                                val rat = modTarget
+                                if (rat != null && rat.type == EntityType.PIRATE_RAT) {
+                                    val idx = entities.indexOfFirst { it.id == rat.id }
+                                    val distKm = (hypot(rat.x - shipX, rat.z - shipZ) - rat.radius).coerceAtLeast(0f) * 1.6f
+                                    if (idx >= 0 && distKm <= def.rangeKm + 6f) {
+                                        when (def.category) {
+                                            ModuleCategory.TARGET_PAINTER -> {
+                                                entities[idx] = rat.copy(
+                                                    targetPaintedTimer = def.cycleSeconds + 2.0f,
+                                                    targetPaintStrength = max(rat.targetPaintStrength, def.powerValue)
+                                                )
+                                                beams.add(ActiveBeamVfx("ewar_${modState.slotIndex}_$tickCounter", shipX, shipY, shipZ, rat.x, rat.y, rat.z, 1.0f, 0.25f, 0.82f, 1.4f, true, 0.65f))
+                                                floatingTexts.add(FloatingTextVfx(rat.x, rat.y + rat.radius + 0.8f, rat.z, "PAINTED +${(def.powerValue * 100).toInt()}%", 1.0f, 0.35f, 0.85f, 0f, 1.05f))
+                                            }
+                                            ModuleCategory.SENSOR_DISRUPTOR -> {
+                                                entities[idx] = rat.copy(
+                                                    sensorDisruptedTimer = def.cycleSeconds + 2.0f,
+                                                    sensorDisruptStrength = max(rat.sensorDisruptStrength, def.powerValue)
+                                                )
+                                                beams.add(ActiveBeamVfx("ewar_${modState.slotIndex}_$tickCounter", shipX, shipY, shipZ, rat.x, rat.y, rat.z, 0.55f, 0.35f, 1.0f, 1.4f, true, 0.65f))
+                                                floatingTexts.add(FloatingTextVfx(rat.x, rat.y + rat.radius + 0.8f, rat.z, "DISRUPTED", 0.62f, 0.48f, 1.0f, 0f, 1.05f))
+                                            }
+                                            ModuleCategory.ECM_JAMMER -> {
+                                                beams.add(ActiveBeamVfx("ewar_${modState.slotIndex}_$tickCounter", shipX, shipY, shipZ, rat.x, rat.y, rat.z, 0.20f, 0.92f, 0.98f, 1.8f, true, 0.55f))
+                                                val resistChance = if (rat.isDreadnought) 0.75f else if (rat.role == EnemyRole.COMMANDER) 0.40f else 0.10f
+                                                if (rat.ecmImmunityTimer > 0f || Random.nextFloat() < resistChance) {
+                                                    floatingTexts.add(FloatingTextVfx(rat.x, rat.y + rat.radius + 0.8f, rat.z, "ECM RESIST", 0.65f, 0.72f, 0.80f, 0f, 0.95f))
+                                                } else {
+                                                    entities[idx] = rat.copy(
+                                                        ecmJammedTimer = def.powerValue,
+                                                        ecmImmunityTimer = def.powerValue + 5.5f
+                                                    )
+                                                    floatingTexts.add(FloatingTextVfx(rat.x, rat.y + rat.radius + 0.8f, rat.z, "JAMMED!", 0.22f, 0.95f, 1.0f, 0f, 1.15f, true))
+                                                    logs = appendLog(logs, "ECM Jammer locked out ${rat.name} sensors for ${def.powerValue}s!", 0xFF38BDF8)
+                                                }
+                                            }
+                                            else -> Unit
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        ModuleCategory.ECCM_ARRAY -> {
+                            nextPlayerEccmTimer = def.cycleSeconds + 1.5f
+                            if (nextPlayerPaintedTimer > 0f || nextPlayerDisruptedTimer > 0f || nextPlayerJammedTimer > 0f) {
+                                nextPlayerPaintedTimer = 0f
+                                nextPlayerDisruptedTimer = 0f
+                                nextPlayerJammedTimer = 0f
+                                floatingTexts.add(FloatingTextVfx(shipX, shipY + 1.8f, shipZ, "ECCM PURGE", 0.25f, 0.95f, 0.75f, 0f, 1.1f))
+                                logs = appendLog(logs, "ECCM Countermeasures purged hostile EWAR locks!", 0xFF22C55E)
                             }
                         }
 
@@ -1627,10 +1711,18 @@ class GameEngine(private val saveManager: SaveStorage) {
             var shipDestroyed = false
             var scramTotal = 0
             var ratIndex = 0
+            val hasCommander = entities.any { it.type == EntityType.PIRATE_RAT && it.role == EnemyRole.COMMANDER && it.ecmJammedTimer <= 0f }
             for (i in entities.indices) {
                 val e = entities[i]
                 if (e.type != EntityType.PIRATE_RAT) continue
                 ratIndex++
+
+                val nextPainted = (e.targetPaintedTimer - dt).coerceAtLeast(0f)
+                val nextDisrupted = (e.sensorDisruptedTimer - dt).coerceAtLeast(0f)
+                val nextJammed = (e.ecmJammedTimer - dt).coerceAtLeast(0f)
+                val nextEcmImm = (e.ecmImmunityTimer - dt).coerceAtLeast(0f)
+                var nextEwarCd = e.ewarCooldown - dt
+                var nextRepCd = e.repairCooldown - dt
 
                 val dx = shipX - e.x
                 val dy = shipY - e.y
@@ -1640,8 +1732,23 @@ class GameEngine(private val saveManager: SaveStorage) {
                 val dirY = dy / dist
                 val dirZ = dz / dist
 
-                val optRange = (if (e.scramStrength > 0) 5.5f else (e.attackRangeKm * 0.42f).coerceAtLeast(6.5f))
-                val baseSpd = e.speedMs * 0.0042f // Slow, deliberate combat movement
+                val optRange = when {
+                    e.scramStrength > 0 -> 5.5f
+                    e.role == EnemyRole.INTERCEPTOR -> (e.attackRangeKm * 0.30f).coerceIn(5.0f, 8.0f)
+                    e.role == EnemyRole.SKIRMISHER -> (e.attackRangeKm * 0.48f).coerceIn(8.5f, 14f)
+                    e.role == EnemyRole.SNIPER -> (e.attackRangeKm * 0.62f).coerceIn(15f, 23f)
+                    e.role == EnemyRole.EWAR -> (e.attackRangeKm * 0.56f).coerceIn(12f, 19f)
+                    e.role == EnemyRole.LOGISTICS -> (e.attackRangeKm * 0.55f).coerceIn(12f, 18f)
+                    else -> (e.attackRangeKm * 0.42f).coerceAtLeast(6.5f)
+                }
+                val roleSpdFactor = when (e.role) {
+                    EnemyRole.INTERCEPTOR -> 1.24f
+                    EnemyRole.SKIRMISHER -> 1.08f
+                    EnemyRole.SNIPER -> 0.92f
+                    EnemyRole.LOGISTICS -> 0.95f
+                    else -> 1.0f
+                }
+                val baseSpd = e.speedMs * 0.0042f * roleSpdFactor
 
                 val maxTotalHp = (e.maxShield + e.maxArmor + e.maxHull).coerceAtLeast(1f)
                 val curHpRatio = (e.shield + e.armor + e.hull) / maxTotalHp
@@ -1654,9 +1761,18 @@ class GameEngine(private val saveManager: SaveStorage) {
 
                 if (aiTimer <= 0f) {
                     val distKm = dist * 1.6f
-                    aiState = if (distKm > e.attackRangeKm * 0.95f) 0 else 1
-                    aiTimer = 4.5f + Random.nextFloat() * 3.5f
-                    aiVert = (Random.nextFloat() - 0.5f) * 3.0f
+                    aiState = when {
+                        distKm > e.attackRangeKm * 0.95f -> 0
+                        (e.role == EnemyRole.SNIPER || e.role == EnemyRole.EWAR || e.role == EnemyRole.LOGISTICS) && dist < optRange - 3.0f -> 4
+                        else -> 1
+                    }
+                    if (e.role == EnemyRole.SKIRMISHER && Random.nextFloat() < 0.45f) aiStrafeDir = -aiStrafeDir
+                    if (e.role == EnemyRole.INTERCEPTOR && dist <= optRange + 4f && Random.nextFloat() < 0.35f) {
+                        aiState = 2
+                        aiBurst = 2
+                    }
+                    aiTimer = (if (e.role == EnemyRole.INTERCEPTOR) 3.0f else 4.5f) + Random.nextFloat() * 3.0f
+                    aiVert = (Random.nextFloat() - 0.5f) * (if (e.role == EnemyRole.INTERCEPTOR) 5.0f else 3.0f)
                 }
 
                 val tanX = -dirZ * aiStrafeDir
@@ -1666,14 +1782,18 @@ class GameEngine(private val saveManager: SaveStorage) {
                 var vy: Float
                 var vz: Float
                 var targetBank: Float
-                var nextShield = e.shield
+                var nextRatShield = e.shield
 
                 if (e.isDreadnought) {
-                    // Dreadnoughts are stationary siege platforms with endless range and capital shield regen
                     vx = 0f; vy = 0f; vz = 0f; targetBank = 0f
-                    if (nextShield > 0f && nextShield < e.maxShield) {
-                        nextShield = min(e.maxShield, nextShield + e.maxShield * 0.012f * dt)
+                    if (nextRatShield > 0f && nextRatShield < e.maxShield) {
+                        nextRatShield = min(e.maxShield, nextRatShield + e.maxShield * 0.012f * dt)
                     }
+                } else if (aiState == 4) {
+                    vx = (-dirX * 0.75f + tanX * 0.50f) * baseSpd
+                    vy = (((shipY + aiVert) - e.y) * 0.14f).coerceIn(-0.35f, 0.35f) * baseSpd
+                    vz = (-dirZ * 0.75f + tanZ * 0.50f) * baseSpd
+                    targetBank = aiStrafeDir * 0.16f
                 } else if (aiState == 0) {
                     vx = (dirX * 0.72f + tanX * 0.45f) * baseSpd
                     vy = (dirY * 0.25f) * baseSpd
@@ -1682,10 +1802,10 @@ class GameEngine(private val saveManager: SaveStorage) {
                 } else {
                     val radial = if (dist > optRange + 2.5f) 0.30f else if (dist < optRange - 2.2f) -0.45f else 0.0f
                     val vertTarget = (shipY + aiVert) - e.y
-                    vx = (tanX * 0.82f + dirX * radial) * baseSpd
-                    vy = (vertTarget * 0.14f).coerceIn(-0.35f, 0.35f) * baseSpd
-                    vz = (tanZ * 0.82f + dirZ * radial) * baseSpd
-                    targetBank = aiStrafeDir * 0.18f
+                    vx = (tanX * 0.85f + dirX * radial) * baseSpd
+                    vy = (vertTarget * 0.16f).coerceIn(-0.38f, 0.38f) * baseSpd
+                    vz = (tanZ * 0.85f + dirZ * radial) * baseSpd
+                    targetBank = aiStrafeDir * (if (e.role == EnemyRole.INTERCEPTOR) 0.28f else 0.18f)
                 }
 
                 val nx = e.x + vx * dt
@@ -1711,62 +1831,140 @@ class GameEngine(private val saveManager: SaveStorage) {
                 var nextCooldown = e.aiFireCooldown - dt
                 val distKm = dist * 1.6f
 
-                if (!isCloaked && !inTether) {
-                    if (e.scramStrength > 0 && dist <= 10.5f) {
-                        scramTotal += e.scramStrength
+                if (nextJammed <= 0f) {
+                    // Enemy Logistics & Repair Ship behavior
+                    if (e.role == EnemyRole.LOGISTICS && nextRepCd <= 0f) {
+                        nextRepCd = 2.2f
+                        val allyIdx = entities.indices
+                            .filter { j ->
+                                j != i && entities[j].type == EntityType.PIRATE_RAT && entities[j].hull > 0f &&
+                                    (entities[j].shield < entities[j].maxShield * 0.96f || entities[j].armor < entities[j].maxArmor * 0.96f) &&
+                                    hypot(nx - entities[j].x, nz - entities[j].z) <= 28f
+                            }
+                            .minWithOrNull(compareBy<Int>({ if (entities[it].role == EnemyRole.COMMANDER) 0 else 1 }, { (entities[it].shield + entities[it].armor) / (entities[it].maxShield + entities[it].maxArmor).coerceAtLeast(1f) }))
+                        if (allyIdx != null) {
+                            val ally = entities[allyIdx]
+                            val repAmt = 65f + e.dps * 2.4f
+                            val sRep = min((ally.maxShield - ally.shield).coerceAtLeast(0f), repAmt * 0.6f)
+                            val aRep = min((ally.maxArmor - ally.armor).coerceAtLeast(0f), repAmt - sRep)
+                            entities[allyIdx] = ally.copy(shield = ally.shield + sRep, armor = ally.armor + aRep)
+                            val totalRep = (sRep + aRep).toInt().coerceAtLeast(1)
+                            beams.add(ActiveBeamVfx("logi_${e.id}_$tickCounter", nx, ny, nz, ally.x, ally.y, ally.z, 0.16f, 0.96f, 0.56f, 1.5f, true, 0.75f))
+                            floatingTexts.add(FloatingTextVfx(ally.x, ally.y + ally.radius + 0.6f, ally.z, "+$totalRep REP", 0.20f, 0.95f, 0.55f, 0f, 0.95f))
+                        }
                     }
 
-                    if (nextCooldown <= 0f && distKm <= e.attackRangeKm + 6f) {
-                        val interval = if (aiState == 2 && aiBurst > 0) {
-                            aiBurst--
-                            0.75f
-                        } else if (aiState == 3) {
-                            2.0f + Random.nextFloat() * 0.4f
+                    // Enemy EWAR Specialist behavior
+                    if (e.role == EnemyRole.EWAR && !isCloaked && !inTether && nextEwarCd <= 0f && distKm <= 34f) {
+                        nextEwarCd = 5.5f + Random.nextFloat() * 2.0f
+                        val eccmResist = if (nextPlayerEccmTimer > 0f) 0.65f else 0f
+                        if (Random.nextFloat() < eccmResist) {
+                            floatingTexts.add(FloatingTextVfx(shipX, shipY + 1.8f, shipZ, "ECCM RESIST", 0.25f, 0.95f, 0.75f, 0f, 0.95f))
                         } else {
-                            1.35f + Random.nextFloat() * 0.5f
+                            val roll = Random.nextFloat()
+                            if (roll < 0.40f) {
+                                nextPlayerPaintedTimer = 7.0f
+                                nextPlayerPaintedStrength = 0.35f
+                                beams.add(ActiveBeamVfx("rewar_${e.id}_$tickCounter", nx, ny, nz, shipX, shipY, shipZ, 1.0f, 0.25f, 0.82f, 1.3f, true, 0.65f))
+                                floatingTexts.add(FloatingTextVfx(shipX, shipY + 1.8f, shipZ, "TARGET PAINTED!", 1.0f, 0.35f, 0.85f, 0f, 1.05f, false, true))
+                            } else if (roll < 0.80f || nextPlayerEcmImmunityTimer > 0f) {
+                                nextPlayerDisruptedTimer = 7.0f
+                                nextPlayerDisruptStrength = 0.28f
+                                beams.add(ActiveBeamVfx("rewar_${e.id}_$tickCounter", nx, ny, nz, shipX, shipY, shipZ, 0.55f, 0.35f, 1.0f, 1.3f, true, 0.65f))
+                                floatingTexts.add(FloatingTextVfx(shipX, shipY + 1.8f, shipZ, "SENSORS DISRUPTED!", 0.62f, 0.48f, 1.0f, 0f, 1.05f, false, true))
+                            } else {
+                                nextPlayerJammedTimer = 3.0f
+                                nextPlayerEcmImmunityTimer = 11.0f
+                                beams.add(ActiveBeamVfx("rewar_${e.id}_$tickCounter", nx, ny, nz, shipX, shipY, shipZ, 0.20f, 0.92f, 0.98f, 1.6f, true, 0.55f))
+                                floatingTexts.add(FloatingTextVfx(shipX, shipY + 1.8f, shipZ, "ECM JAMMED!", 0.22f, 0.95f, 1.0f, 0f, 1.15f, true, true))
+                                logs = appendLog(logs, "WARNING: ${e.name} jammed your targeting computers for 3.0s!", 0xFF38BDF8)
+                            }
                         }
-                        nextCooldown = interval
-                        val incoming = e.dps * interval
-                        val fireMissile = (e.radius >= 1.25f || e.isDreadnought) && Random.nextFloat() < 0.42f
-                        if (fireMissile) {
-                            val midX = (nx + shipX) * 0.5f + (Random.nextFloat() - 0.5f) * 6f
-                            val midY = (ny + shipY) * 0.5f + 2.0f + Random.nextFloat() * 2.5f
-                            val midZ = (nz + shipZ) * 0.5f + (Random.nextFloat() - 0.5f) * 6f
-                            missiles.add(
-                                MissileVfx(
-                                    startX = nx, startY = ny, startZ = nz,
-                                    ctrlX = midX, ctrlY = midY, ctrlZ = midZ,
-                                    endX = shipX, endY = shipY, endZ = shipZ,
-                                    r = 1.0f, g = 0.42f, b = 0.18f,
-                                    flightDuration = 0.65f
+                    }
+
+                    if (!isCloaked && !inTether) {
+                        if (e.scramStrength > 0 && dist <= 10.5f) {
+                            scramTotal += e.scramStrength
+                        }
+
+                        val ratRangeMult = if (nextDisrupted > 0f) (1f - e.sensorDisruptStrength) else 1f
+                        if (nextCooldown <= 0f && distKm <= e.attackRangeKm * ratRangeMult + 6f) {
+                            val interval = if (aiState == 2 && aiBurst > 0) {
+                                aiBurst--
+                                0.75f
+                            } else if (e.role == EnemyRole.SNIPER) {
+                                2.4f + Random.nextFloat() * 0.5f
+                            } else {
+                                1.35f + Random.nextFloat() * 0.5f
+                            }
+                            nextCooldown = interval
+                            val playerSig = s.activeShip.baseSignatureRadius * (if (nextPlayerPaintedTimer > 0f) (1f + nextPlayerPaintedStrength) else 1f)
+                            var enemyAcc = 1.0f
+                            if (nextDisrupted > 0f) enemyAcc *= (1f - e.sensorDisruptStrength * 0.85f)
+                            if (hasCommander) enemyAcc *= 1.12f
+                            val speedEvade = ((shipSpeed / (playerSig * 2.4f).coerceAtLeast(40f)) * (if (e.role == EnemyRole.SNIPER) 0.30f else 0.14f)).coerceIn(0f, 0.25f)
+                            enemyAcc = (enemyAcc - speedEvade).coerceIn(0.55f, 1.15f)
+
+                            val incoming = e.dps * interval * (if (hasCommander) 1.12f else 1.0f) * enemyAcc.coerceIn(0.55f, 1.12f)
+                            val fireMissile = (e.radius >= 1.25f || e.isDreadnought) && Random.nextFloat() < 0.42f
+                            if (fireMissile) {
+                                val midX = (nx + shipX) * 0.5f + (Random.nextFloat() - 0.5f) * 6f
+                                val midY = (ny + shipY) * 0.5f + 2.0f + Random.nextFloat() * 2.5f
+                                val midZ = (nz + shipZ) * 0.5f + (Random.nextFloat() - 0.5f) * 6f
+                                missiles.add(
+                                    MissileVfx(
+                                        startX = nx, startY = ny, startZ = nz,
+                                        ctrlX = midX, ctrlY = midY, ctrlZ = midZ,
+                                        endX = shipX, endY = shipY, endZ = shipZ,
+                                        r = 1.0f, g = 0.42f, b = 0.18f,
+                                        flightDuration = 0.65f
+                                    )
                                 )
-                            )
-                        } else {
-                            beams.add(
-                                ActiveBeamVfx(
-                                    id = "rat_${e.id}_${tickCounter}",
-                                    fromX = nx, fromY = ny, fromZ = nz,
-                                    toX = shipX, toY = shipY, toZ = shipZ,
-                                    r = 0.98f, g = 0.24f, b = 0.20f,
-                                    width = if (e.isDreadnought) 3.0f else 1.2f, isMining = false, ttl = 0.28f
+                            } else {
+                                val (br, bg, bb) = when (e.weaponDamageType) {
+                                    DamageType.EM -> floatArrayOf(0.35f, 0.78f, 1.0f)
+                                    DamageType.KINETIC -> floatArrayOf(0.95f, 0.85f, 0.40f)
+                                    DamageType.EXPLOSIVE -> floatArrayOf(1.0f, 0.48f, 0.16f)
+                                    else -> floatArrayOf(0.98f, 0.24f, 0.20f)
+                                }
+                                beams.add(
+                                    ActiveBeamVfx(
+                                        id = "rat_${e.id}_${tickCounter}",
+                                        fromX = nx, fromY = ny, fromZ = nz,
+                                        toX = shipX, toY = shipY, toZ = shipZ,
+                                        r = br, g = bg, b = bb,
+                                        width = if (e.isDreadnought) 3.0f else 1.2f, isMining = false, ttl = 0.28f
+                                    )
                                 )
-                            )
-                        }
-                        var rem = incoming
-                        if (nextShield > 0f) {
-                            val absorbed = min(nextShield, rem)
-                            nextShield -= absorbed
-                            rem -= absorbed
-                        }
-                        if (rem > 0f && nextArmor > 0f) {
-                            val absorbed = min(nextArmor, rem)
-                            nextArmor -= absorbed
-                            rem -= absorbed
-                        }
-                        if (rem > 0f) {
-                            nextHull -= rem
-                            if (nextHull <= 0f) {
-                                shipDestroyed = true
+                            }
+                            if (shipSpeed > 15f && Random.nextFloat() > min(0.96f, enemyAcc + 0.22f)) {
+                                floatingTexts.add(FloatingTextVfx(shipX, shipY + 1.4f, shipZ, "EVADED", 0.55f, 0.85f, 0.95f, 0f, 0.75f))
+                            } else {
+                                val shieldMult = when (e.weaponDamageType) {
+                                    DamageType.EM -> 1.15f; DamageType.THERMAL -> 1.04f; DamageType.KINETIC -> 0.92f; DamageType.EXPLOSIVE -> 0.88f
+                                }
+                                val armorMult = when (e.weaponDamageType) {
+                                    DamageType.EM -> 0.88f; DamageType.THERMAL -> 1.04f; DamageType.KINETIC -> 1.12f; DamageType.EXPLOSIVE -> 1.15f
+                                }
+                                var rem = incoming
+                                if (nextShield > 0f) {
+                                    val sd = rem * shieldMult
+                                    val absorbed = min(nextShield, sd)
+                                    nextShield -= absorbed
+                                    rem = ((sd - absorbed) / shieldMult).coerceAtLeast(0f)
+                                }
+                                if (rem > 0f && nextArmor > 0f) {
+                                    val ad = rem * armorMult * (1f + e.armorPenetration * 0.25f)
+                                    val absorbed = min(nextArmor, ad)
+                                    nextArmor -= absorbed
+                                    rem = ((ad - absorbed) / armorMult).coerceAtLeast(0f)
+                                }
+                                if (rem > 0f) {
+                                    nextHull -= rem
+                                    if (nextHull <= 0f) {
+                                        shipDestroyed = true
+                                    }
+                                }
                             }
                         }
                     }
@@ -1777,7 +1975,11 @@ class GameEngine(private val saveManager: SaveStorage) {
                     aiState = aiState, aiTimer = aiTimer, aiStrafeDir = aiStrafeDir,
                     aiFireCooldown = nextCooldown, aiBurstRemaining = aiBurst,
                     aiVertOffset = aiVert, headingYaw = nextYaw, bankRoll = nextBank,
-                    shield = nextShield, aiLastHpRatio = curHpRatio
+                    shield = nextRatShield, aiLastHpRatio = curHpRatio,
+                    lastVx = vx, lastVz = vz,
+                    targetPaintedTimer = nextPainted, sensorDisruptedTimer = nextDisrupted,
+                    ecmJammedTimer = nextJammed, ecmImmunityTimer = nextEcmImm,
+                    ewarCooldown = nextEwarCd, repairCooldown = nextRepCd
                 )
             }
 
@@ -1829,6 +2031,13 @@ class GameEngine(private val saveManager: SaveStorage) {
                 gateCloakRemainingSec = cloakSec,
                 isInCitadelTether = inTether,
                 warpScrambleStrength = scramTotal,
+                playerTargetPaintedTimer = nextPlayerPaintedTimer,
+                playerTargetPaintStrength = nextPlayerPaintedStrength,
+                playerSensorDisruptedTimer = nextPlayerDisruptedTimer,
+                playerSensorDisruptStrength = nextPlayerDisruptStrength,
+                playerEcmJammedTimer = nextPlayerJammedTimer,
+                playerEcmImmunityTimer = nextPlayerEcmImmunityTimer,
+                playerEccmActiveTimer = nextPlayerEccmTimer,
                 inWarpBubble = inBubble,
                 dangerAlertText = alertMsg,
                 wealth = wealth,
@@ -1893,6 +2102,33 @@ class GameEngine(private val saveManager: SaveStorage) {
         }
     }
 
+    private fun computePlayerWeaponAccuracy(
+        s: GameState,
+        def: ModuleDef,
+        rat: SpaceEntity,
+        effectiveDist: Float,
+        effectiveRange: Float
+    ): Pair<Float, String?> {
+        val effectiveSig = rat.signatureRadius * (if (rat.targetPaintedTimer > 0f) (1f + rat.targetPaintStrength) else 1f)
+        val disruptMult = if (s.playerSensorDisruptedTimer > 0f) (1f - s.playerSensorDisruptStrength * 0.75f) else 1f
+        if (def.category == ModuleCategory.MISSILE) {
+            val sigScale = ((effectiveSig / 85f) * 1.08f).coerceIn(0.60f, 1.25f)
+            val mult = sigScale * (disruptMult + 0.15f).coerceIn(0.70f, 1.0f)
+            return Pair(mult, if (sigScale < 0.78f) "GRAZE" else null)
+        }
+        val rangeFactor = if (effectiveDist <= effectiveRange) 1.0f else (1.0f - (effectiveDist - effectiveRange) / 10f).coerceIn(0.35f, 1.0f)
+        val transversal = hypot(rat.lastVx, rat.lastVz)
+        val angular = transversal / effectiveDist.coerceAtLeast(4.5f)
+        val trackingCap = (def.trackingSpeed * (effectiveSig / 75f) * disruptMult).coerceAtLeast(0.15f)
+        val trackRatio = angular / (trackingCap * 0.38f)
+        val hitChance = (rangeFactor * kotlin.math.exp(-0.35f * trackRatio * trackRatio)).coerceIn(0.22f, 0.99f)
+        val roll = Random.nextFloat()
+        if (roll > hitChance) return Pair(0f, "MISS")
+        if (roll > hitChance * 0.72f && trackRatio > 0.65f) return Pair(0.65f, "GRAZE")
+        if (roll < 0.12f * rangeFactor) return Pair(1.28f, "PEN")
+        return Pair(1.0f, null)
+    }
+
     private fun applyDamageToRat(
         entities: MutableList<SpaceEntity>,
         ratId: String,
@@ -1900,7 +2136,10 @@ class GameEngine(private val saveManager: SaveStorage) {
         explosions: MutableList<ExplosionVfx>,
         lockedIds: MutableList<String>,
         floatingTexts: MutableList<FloatingTextVfx>? = null,
-        onShake: ((Float) -> Unit)? = null
+        onShake: ((Float) -> Unit)? = null,
+        damageType: DamageType = DamageType.THERMAL,
+        armorPen: Float = 0.15f,
+        hitLabel: String? = null
     ): SpaceEntity? {
         val idx = entities.indexOfFirst { it.id == ratId }
         if (idx < 0) return null
@@ -1910,7 +2149,40 @@ class GameEngine(private val saveManager: SaveStorage) {
         } else dmg
         val isCrit = !rat.isDreadnought && Random.nextFloat() < 0.12f
         val effectiveDmg = if (isCrit) baseDmg * 1.55f else baseDmg
-        val shownDmg = effectiveDmg.toInt().coerceAtLeast(1)
+
+        var rem = effectiveDmg
+        var totalApplied = 0f
+        var sh = rat.shield
+        var ar = rat.armor
+        var hu = rat.hull
+        if (sh > 0f) {
+            val sResist = rat.getShieldResist(damageType)
+            val eff = rem * (1f - sResist)
+            val a = min(sh, eff)
+            sh -= a
+            totalApplied += a
+            rem = ((eff - a) / (1f - sResist).coerceAtLeast(0.1f)).coerceAtLeast(0f)
+        }
+        if (rem > 0f && ar > 0f) {
+            val aResist = rat.getArmorResist(damageType) * (1f - armorPen.coerceIn(0f, 0.85f))
+            val eff = rem * (1f - aResist)
+            val bleed = eff * armorPen.coerceIn(0f, 0.65f) * 0.18f
+            val a = min(ar, eff - bleed)
+            ar -= a
+            totalApplied += a
+            if (bleed > 0f) {
+                hu -= bleed
+                totalApplied += bleed
+            }
+            rem = ((eff - bleed - a) / (1f - aResist).coerceAtLeast(0.1f)).coerceAtLeast(0f)
+        }
+        if (rem > 0f) {
+            hu -= rem
+            totalApplied += rem
+        }
+
+        val shownDmg = totalApplied.toInt().coerceAtLeast(1)
+        val suffix = if (isCrit) "!" else if (hitLabel != null) " $hitLabel" else ""
         if (floatingTexts != null) {
             if (floatingTexts.size >= 24) floatingTexts.removeAt(0)
             val jx = (Random.nextFloat() - 0.5f) * 1.1f
@@ -1919,7 +2191,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             floatingTexts.add(
                 FloatingTextVfx(
                     rat.x + jx, rat.y + rat.radius * 0.7f + jy, rat.z + jz,
-                    if (isCrit) "-$shownDmg!" else "-$shownDmg",
+                    "-$shownDmg$suffix",
                     if (isCrit) 0.98f else 0.92f,
                     if (isCrit) 0.70f else 0.94f,
                     if (isCrit) 0.25f else 0.96f,
@@ -1928,21 +2200,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             )
         }
         if (isCrit) onShake?.invoke(0.07f)
-
-        var rem = effectiveDmg
-        var sh = rat.shield
-        var ar = rat.armor
-        var hu = rat.hull
-        if (sh > 0f) {
-            val a = min(sh, rem); sh -= a; rem -= a
-        }
-        if (rem > 0f && ar > 0f) {
-            val a = min(ar, rem); ar -= a; rem -= a
-        }
-        if (rem > 0f) {
-            hu -= rem
-        }
-        if (hu <= 0f) {
+        if (sh <= 0f && ar <= 0f && hu <= 0f) {
             entities.removeAt(idx)
             lockedIds.remove(rat.id)
             if (rat.type == EntityType.WARP_BUBBLE) {
@@ -4341,12 +4599,14 @@ class GameEngine(private val saveManager: SaveStorage) {
                         x = 0f, y = 0f, z = -12f, radius = 3.2f
                     )
                 )
-                val count = (3 + (site.difficultyTier / 2).coerceAtMost(2))
-                for (i in 0 until count) {
-                    val angle = (i.toFloat() / count) * (PI * 2f).toFloat()
-                    val dist = 14f + rng.nextFloat() * 5f
+                val wave1Roles = mutableListOf(EnemyRole.INTERCEPTOR, EnemyRole.SKIRMISHER, EnemyRole.BRAWLER)
+                if (site.difficultyTier >= 2) wave1Roles.add(EnemyRole.SNIPER)
+                if (site.difficultyTier >= 3) wave1Roles.add(EnemyRole.EWAR)
+                for (i in wave1Roles.indices) {
+                    val angle = (i.toFloat() / wave1Roles.size) * (PI * 2f).toFloat()
+                    val dist = if (wave1Roles[i] == EnemyRole.SNIPER || wave1Roles[i] == EnemyRole.EWAR) 22f else 16f
                     val ratTier = (site.difficultyTier - 1).coerceAtLeast(1).coerceAtMost(5)
-                    list.add(createPirateRat("rat_${site.id}_w1_$i", ratTier, cos(angle) * dist, sin(angle) * dist - 12f, rng))
+                    list.add(createPirateRat("rat_${site.id}_w1_$i", ratTier, cos(angle) * dist, sin(angle) * dist - 12f, rng, roleOverride = wave1Roles[i]))
                 }
             }
             WarpSiteType.MOON -> {
@@ -4399,16 +4659,16 @@ class GameEngine(private val saveManager: SaveStorage) {
                     )
                 )
                 if (!alreadyOwned) {
-                    val defenders = when {
-                        sys.security <= -0.65 -> 5
-                        sys.security <= 0.0 -> 4
-                        else -> 3
+                    val sovRoles = when {
+                        sys.security <= -0.65 -> listOf(EnemyRole.COMMANDER, EnemyRole.LOGISTICS, EnemyRole.EWAR, EnemyRole.SNIPER, EnemyRole.BRAWLER, EnemyRole.INTERCEPTOR)
+                        else -> listOf(EnemyRole.COMMANDER, EnemyRole.LOGISTICS, EnemyRole.BRAWLER, EnemyRole.SKIRMISHER, EnemyRole.INTERCEPTOR)
                     }
-                    for (i in 0 until defenders) {
-                        val angle = (i.toFloat() / defenders) * (PI * 2f).toFloat()
+                    for (i in sovRoles.indices) {
+                        val angle = (i.toFloat() / sovRoles.size) * (PI * 2f).toFloat()
                         val isApexBoss = sys.id == "apex_throne" && i == 0
                         val defTier = if (isApexBoss) 6 else if (sys.security > 0.0 && i > 0) (site.difficultyTier - 1).coerceAtLeast(3) else site.difficultyTier
-                        list.add(createPirateRat("sov_def_${sys.id}_$i", defTier, cos(angle) * 11f, sin(angle) * 11f - 9f, rng, isApexBoss = isApexBoss))
+                        val role = if (isApexBoss) EnemyRole.DREADNOUGHT else sovRoles[i]
+                        list.add(createPirateRat("sov_def_${sys.id}_$i", defTier, cos(angle) * 14f, sin(angle) * 14f - 9f, rng, isApexBoss = isApexBoss, roleOverride = role))
                     }
                 }
             }
@@ -4516,15 +4776,27 @@ class GameEngine(private val saveManager: SaveStorage) {
         rng: Random,
         isTackler: Boolean = false,
         scram: Int = 0,
-        isApexBoss: Boolean = false
+        isApexBoss: Boolean = false,
+        roleOverride: EnemyRole? = null
     ): SpaceEntity {
+        val role = roleOverride ?: when {
+            isApexBoss -> EnemyRole.DREADNOUGHT
+            isTackler -> EnemyRole.INTERCEPTOR
+            else -> when (rng.nextInt(5)) {
+                0 -> EnemyRole.INTERCEPTOR
+                1 -> EnemyRole.SKIRMISHER
+                2 -> EnemyRole.BRAWLER
+                3 -> EnemyRole.SNIPER
+                else -> if (tier >= 2) EnemyRole.EWAR else EnemyRole.SKIRMISHER
+            }
+        }
         val labelSuffix = if (isTackler) " [Tackler]" else ""
         val seedVal = rng.nextFloat() * 100f
         val strafeDir = if (rng.nextFloat() < 0.5f) -1f else 1f
         val fireCd = 0.8f + rng.nextFloat() * 1.0f
         val vertOff = (rng.nextFloat() - 0.5f) * 4.5f
-        val variant = rng.nextInt(3) // 0=Fang (10), 1=Mantis (9), 2=Ravager (11)
-        return when (tier.coerceIn(1, 6)) {
+        val variant = rng.nextInt(3)
+        val base = when (tier.coerceIn(1, 6)) {
             1 -> SpaceEntity(
                 id,
                 when (variant) { 0 -> "Onyx Fang"; 1 -> "Viper-Bane Mantis"; else -> "Rustclaw Gunship" } + labelSuffix,
@@ -4588,6 +4860,44 @@ class GameEngine(private val saveManager: SaveStorage) {
                 )
             }
         }
+        val sig = when (role) {
+            EnemyRole.INTERCEPTOR -> 38f; EnemyRole.SKIRMISHER -> 62f; EnemyRole.EWAR -> 78f
+            EnemyRole.LOGISTICS -> 95f; EnemyRole.SNIPER -> 88f; EnemyRole.BRAWLER -> 130f
+            EnemyRole.COMMANDER -> 210f; EnemyRole.DREADNOUGHT -> 1400f
+        }
+        val dmgType = when (role) {
+            EnemyRole.INTERCEPTOR, EnemyRole.EWAR -> DamageType.EM
+            EnemyRole.SNIPER, EnemyRole.COMMANDER -> DamageType.KINETIC
+            EnemyRole.BRAWLER -> DamageType.EXPLOSIVE
+            else -> DamageType.THERMAL
+        }
+        val ap = when (role) {
+            EnemyRole.DREADNOUGHT -> 0.45f; EnemyRole.SNIPER -> 0.35f; EnemyRole.COMMANDER -> 0.28f; EnemyRole.BRAWLER -> 0.22f; else -> 0.12f
+        }
+        val roleName = when (role) {
+            EnemyRole.LOGISTICS -> (if (tier >= 4) "Void Logistics Cruiser" else "Syndicate Repair Frigate") + labelSuffix
+            EnemyRole.EWAR -> (if (tier >= 4) "Abyssal Sensor Disruptor" else "Pirate EWAR Jammer") + labelSuffix
+            EnemyRole.SNIPER -> (if (tier >= 4) "Void-Lance Sniper" else "Longbow Rail-Hunter") + labelSuffix
+            EnemyRole.COMMANDER -> "Syndicate Commander$labelSuffix"
+            else -> base.name
+        }
+        val dpsMult = when (role) {
+            EnemyRole.LOGISTICS -> 0.35f; EnemyRole.EWAR -> 0.55f; EnemyRole.SNIPER -> 1.12f; EnemyRole.COMMANDER -> 1.35f; else -> 1.0f
+        }
+        val rngBonus = when (role) {
+            EnemyRole.SNIPER -> 14f; EnemyRole.EWAR -> 10f; EnemyRole.LOGISTICS -> 8f; else -> 0f
+        }
+        return base.copy(
+            name = roleName,
+            role = role,
+            weaponDamageType = dmgType,
+            armorPenetration = ap,
+            signatureRadius = sig,
+            dps = base.dps * dpsMult,
+            attackRangeKm = base.attackRangeKm + rngBonus,
+            ewarCooldown = 2.5f + rng.nextFloat() * 2.5f,
+            repairCooldown = 1.5f + rng.nextFloat() * 1.5f
+        )
     }
 
     fun startNewGame() {

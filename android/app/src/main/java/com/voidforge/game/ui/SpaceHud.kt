@@ -264,6 +264,10 @@ fun SpaceHud(
                 val afkSafe = state.dronesDeployed && afkDef >= afkThreat
                 val statusBadge: Triple<String, Color, Color>? = when {
                     state.dangerAlertText != null -> Triple(state.dangerAlertText, XColors.Red, XColors.RedTint)
+                    state.playerEcmJammedTimer > 0f -> Triple("ECM JAMMED (${state.playerEcmJammedTimer.toInt() + 1}s)", XColors.Cyan, XColors.RedTint)
+                    state.playerSensorDisruptedTimer > 0f -> Triple("SENSORS DISRUPTED (${state.playerSensorDisruptedTimer.toInt() + 1}s)", XColors.OrangeBright, XColors.RedTint)
+                    state.playerTargetPaintedTimer > 0f -> Triple("TARGET PAINTED (${state.playerTargetPaintedTimer.toInt() + 1}s)", XColors.OrangeBright, XColors.RedTint)
+                    state.playerEccmActiveTimer > 0f -> Triple("ECCM COUNTERMEASURES ACTIVE", XColors.Green, XColors.GreenTint)
                     state.isInCitadelTether -> Triple("STARPORT TETHER • SAFE", XColors.Green, XColors.GreenTint)
                     state.gateCloakRemainingSec > 0f -> Triple("GATE CLOAK ${ceil(state.gateCloakRemainingSec).toInt()}s", XColors.Cyan, XColors.CyanTint)
                     inBelt && state.hasMiningModuleFitted() && afkSafe -> Triple("AFK MINING SAFE • DRONES GUARD", XColors.Green, XColors.GreenTint)
@@ -1810,8 +1814,14 @@ private fun OverviewEntityRow(
         )
         Icon(icon, contentDescription = null, tint = dotColor, modifier = Modifier.size(13.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            val rolePrefix = if (entity.type == EntityType.PIRATE_RAT && entity.roleTag.isNotEmpty()) "[${entity.roleTag}] " else ""
+            val ewarSuffix = buildString {
+                if (entity.ecmJammedTimer > 0f) append(" [JAM]")
+                if (entity.targetPaintedTimer > 0f) append(" [PNT]")
+                if (entity.sensorDisruptedTimer > 0f) append(" [DSR]")
+            }
             Text(
-                text = entity.name,
+                text = "$rolePrefix${entity.name}$ewarSuffix",
                 color = XColors.TextPrimary,
                 fontSize = 9.5.sp,
                 fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,

@@ -15,6 +15,17 @@ enum class EntityType {
     LANDMARK
 }
 
+enum class EnemyRole {
+    INTERCEPTOR,
+    SKIRMISHER,
+    SNIPER,
+    BRAWLER,
+    EWAR,
+    LOGISTICS,
+    COMMANDER,
+    DREADNOUGHT
+}
+
 enum class GameplayMode {
     EASY,      // AFK-Friendly: 1.5x income, 0.5x costs, zero ship loss, emergency citadel retreat
     NORMAL,    // Standard Risk: 1.0x income, 1.0x costs, standard world hazards & ship loss
@@ -91,6 +102,10 @@ data class SpaceEntity(
     val isDreadnought: Boolean = false,
     val isAlien: Boolean = false,
     // Tactical NPC AI runtime state
+    val role: EnemyRole = EnemyRole.BRAWLER,
+    val weaponDamageType: DamageType = DamageType.THERMAL,
+    val armorPenetration: Float = 0.15f,
+    val signatureRadius: Float = 85f,
     val aiState: Int = 0, // 0=Intercept, 1=Flank, 2=AttackRun, 3=Evade, 4=Kite
     val aiTimer: Float = 0f,
     val aiStrafeDir: Float = 1f,
@@ -99,8 +114,55 @@ data class SpaceEntity(
     val aiVertOffset: Float = 0f,
     val headingYaw: Float = 0f,
     val bankRoll: Float = 0f,
-    val aiLastHpRatio: Float = 1f
-)
+    val aiLastHpRatio: Float = 1f,
+    val lastVx: Float = 0f,
+    val lastVz: Float = 0f,
+    val targetPaintedTimer: Float = 0f,
+    val targetPaintStrength: Float = 0f,
+    val sensorDisruptedTimer: Float = 0f,
+    val sensorDisruptStrength: Float = 0f,
+    val ecmJammedTimer: Float = 0f,
+    val ecmImmunityTimer: Float = 0f,
+    val ewarCooldown: Float = 3.0f,
+    val repairCooldown: Float = 2.0f
+) {
+    val roleTag: String
+        get() = when (role) {
+            EnemyRole.INTERCEPTOR -> "INT"
+            EnemyRole.SKIRMISHER -> "SKR"
+            EnemyRole.SNIPER -> "SNP"
+            EnemyRole.BRAWLER -> "BRW"
+            EnemyRole.EWAR -> "EWAR"
+            EnemyRole.LOGISTICS -> "LOGI"
+            EnemyRole.COMMANDER -> "CMD"
+            EnemyRole.DREADNOUGHT -> "DREAD"
+        }
+
+    fun getShieldResist(type: DamageType): Float = when {
+        role == EnemyRole.DREADNOUGHT -> 0.25f
+        (role == EnemyRole.SKIRMISHER || role == EnemyRole.SNIPER) && type == DamageType.EM -> 0.10f
+        (role == EnemyRole.SKIRMISHER || role == EnemyRole.SNIPER) && type == DamageType.EXPLOSIVE -> 0.35f
+        (role == EnemyRole.BRAWLER || role == EnemyRole.COMMANDER) && type == DamageType.EM -> 0.05f
+        type == DamageType.EM -> 0.05f
+        type == DamageType.THERMAL -> 0.15f
+        type == DamageType.KINETIC -> 0.20f
+        type == DamageType.EXPLOSIVE -> 0.28f
+        else -> 0.15f
+    }
+
+    fun getArmorResist(type: DamageType): Float = when {
+        role == EnemyRole.DREADNOUGHT -> 0.35f
+        (role == EnemyRole.BRAWLER || role == EnemyRole.LOGISTICS || role == EnemyRole.COMMANDER) && type == DamageType.EM -> 0.38f
+        (role == EnemyRole.BRAWLER || role == EnemyRole.LOGISTICS || role == EnemyRole.COMMANDER) && type == DamageType.THERMAL -> 0.25f
+        (role == EnemyRole.BRAWLER || role == EnemyRole.LOGISTICS || role == EnemyRole.COMMANDER) && type == DamageType.KINETIC -> 0.18f
+        (role == EnemyRole.BRAWLER || role == EnemyRole.LOGISTICS || role == EnemyRole.COMMANDER) && type == DamageType.EXPLOSIVE -> 0.12f
+        type == DamageType.EM -> 0.30f
+        type == DamageType.THERMAL -> 0.20f
+        type == DamageType.KINETIC -> 0.15f
+        type == DamageType.EXPLOSIVE -> 0.10f
+        else -> 0.18f
+    }
+}
 
 data class FittedModuleState(
     val slotIndex: Int,
@@ -298,6 +360,14 @@ data class GameState(
     val gateCloakRemainingSec: Float = 0f,
     val isInCitadelTether: Boolean = false,
     val warpScrambleStrength: Int = 0,
+    // Electronic Warfare & Countermeasures (runtime only)
+    val playerTargetPaintedTimer: Float = 0f,
+    val playerTargetPaintStrength: Float = 0f,
+    val playerSensorDisruptedTimer: Float = 0f,
+    val playerSensorDisruptStrength: Float = 0f,
+    val playerEcmJammedTimer: Float = 0f,
+    val playerEcmImmunityTimer: Float = 0f,
+    val playerEccmActiveTimer: Float = 0f,
     val inWarpBubble: Boolean = false,
     val dangerAlertText: String? = null,
 

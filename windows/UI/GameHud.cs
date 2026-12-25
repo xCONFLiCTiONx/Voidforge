@@ -401,7 +401,11 @@ public sealed class GameHud
                 ? new Vector4(0.96f, 0.30f, 0.30f, 1f)
                 : isSel ? new Vector4(0.98f, 0.68f, 0.25f, 1f) : new Vector4(0.90f, 0.90f, 0.94f, 1f);
             ImGui.PushStyleColor(ImGuiCol.Text, col);
-            if (ImGui.Selectable($"{e.Name} [{d:0.0} km]###lk_{e.Id}", isSel, ImGuiSelectableFlags.None, new Vector2(190f * scale, 0f)))
+            string roleBadge = e.Type == EntityType.PirateRat && !string.IsNullOrEmpty(e.RoleTag) ? $"[{e.RoleTag}] " : "";
+            string ewarTag = (e.TargetPaintedTimer > 0f ? " [PNT]" : "") +
+                             (e.SensorDisruptedTimer > 0f ? " [DSR]" : "") +
+                             (e.EcmJammedTimer > 0f ? " [JAM]" : "");
+            if (ImGui.Selectable($"{roleBadge}{e.Name}{ewarTag} [{d:0.0} km]###lk_{e.Id}", isSel, ImGuiSelectableFlags.None, new Vector2(225f * scale, 0f)))
                 _engine.SelectEntity(e.Id);
             ImGui.PopStyleColor();
 
@@ -635,6 +639,24 @@ public sealed class GameHud
             y += 42f * scale;
         }
 
+        if (s.PlayerEcmJammedTimer > 0f || s.PlayerSensorDisruptedTimer > 0f || s.PlayerTargetPaintedTimer > 0f || s.PlayerEccmActiveTimer > 0f)
+        {
+            var tags = new List<string>();
+            if (s.PlayerEcmJammedTimer > 0f) tags.Add($"ECM JAMMED ({s.PlayerEcmJammedTimer:0.0}s)");
+            if (s.PlayerSensorDisruptedTimer > 0f) tags.Add($"DISRUPTED ({s.PlayerSensorDisruptedTimer:0.0}s)");
+            if (s.PlayerTargetPaintedTimer > 0f) tags.Add($"PAINTED ({s.PlayerTargetPaintedTimer:0.0}s)");
+            if (s.PlayerEccmActiveTimer > 0f) tags.Add($"ECCM ACTIVE ({s.PlayerEccmActiveTimer:0.0}s)");
+            bool onlyEccm = s.PlayerEcmJammedTimer <= 0f && s.PlayerSensorDisruptedTimer <= 0f && s.PlayerTargetPaintedTimer <= 0f;
+            ImGui.SetNextWindowPos(new Vector2(cx, y), ImGuiCond.Always, new Vector2(0.5f, 0f));
+            ImGui.PushStyleColor(ImGuiCol.WindowBg, onlyEccm ? new Vector4(0.06f, 0.22f, 0.16f, 0.92f) : new Vector4(0.24f, 0.08f, 0.28f, 0.94f));
+            ImGui.PushStyleColor(ImGuiCol.Border, onlyEccm ? new Vector4(0.18f, 0.85f, 0.55f, 1f) : new Vector4(0.85f, 0.32f, 0.95f, 1f));
+            ImGui.Begin("##EwarBanner", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
+            UiTextColored(onlyEccm ? new Vector4(0.25f, 0.95f, 0.65f, 1f) : new Vector4(0.96f, 0.55f, 1f, 1f), string.Join("  |  ", tags));
+            ImGui.End();
+            ImGui.PopStyleColor(2);
+            y += 38f * scale;
+        }
+
         if (s.FlightMode != FlightMode.Docked && s.OreHoldUsedM3() >= s.OreHoldCapacityM3() * 0.98)
         {
             float pulse = 0.78f + 0.22f * MathF.Sin(_hudTime * 6f);
@@ -790,7 +812,11 @@ public sealed class GameHud
                 float d = GameEngine.Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z);
                 bool isSel = s.SelectedEntityId == e.Id;
                 bool isLock = s.LockedEntityIds.Contains(e.Id);
-                string extra = e.Type == EntityType.Asteroid ? $" ({e.RemainingUnits})" : (e.IsDreadnought ? " [CAP]" : "");
+                string extra = e.Type == EntityType.Asteroid
+                    ? $" ({e.RemainingUnits})"
+                    : e.Type == EntityType.PirateRat
+                        ? $" [{e.RoleTag}]" + (e.EcmJammedTimer > 0f ? " [JAM]" : (e.TargetPaintedTimer > 0f ? " [PNT]" : ""))
+                        : (e.IsDreadnought ? " [CAP]" : "");
                 var col = GetEntityColor(e);
 
                 var rowStart = ImGui.GetCursorScreenPos();

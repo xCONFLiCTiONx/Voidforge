@@ -21,6 +21,14 @@ public enum ShipClass
 
 public enum ModuleSlotType { High, Mid, Low }
 
+public enum DamageType
+{
+    EM,
+    Thermal,
+    Kinetic,
+    Explosive
+}
+
 public enum ModuleCategory
 {
     MiningLaser,
@@ -41,7 +49,11 @@ public enum ModuleCategory
     SectorClaimLink,
     AutoLoot,
     RiftDrive,
-    JumpPortalDrive
+    JumpPortalDrive,
+    TargetPainter,
+    SensorDisruptor,
+    EcmJammer,
+    EccmArray
 }
 
 public sealed record ModuleDef(
@@ -57,7 +69,10 @@ public sealed record ModuleDef(
     float PowerValue,
     bool RequiresBarge,
     string Description,
-    bool RequiresDreadnought = false
+    bool RequiresDreadnought = false,
+    DamageType DamageType = DamageType.Thermal,
+    float ArmorPenetration = 0.15f,
+    float TrackingSpeed = 1.0f
 );
 
 public sealed record ShipDef(
@@ -115,6 +130,18 @@ public sealed record ShipDef(
         _                       => "Vessel"
     };
 
+    public float BaseSignatureRadius => ShipClass switch
+    {
+        ShipClass.Corvette => 32f,
+        ShipClass.Frigate or ShipClass.MiningFrigate or ShipClass.Explorer => 44f,
+        ShipClass.Destroyer => 72f,
+        ShipClass.Cruiser or ShipClass.MiningBarge => 135f,
+        ShipClass.Battlecruiser or ShipClass.Exhumer => 220f,
+        ShipClass.Battleship or ShipClass.Hauler => 380f,
+        ShipClass.Dreadnought => 1400f,
+        _ => 100f
+    };
+
     public long MineralBuildValue() =>
         MineralBuildCost.Sum(kv => ResourceCatalog.Mineral(kv.Key).BasePrice * kv.Value);
 }
@@ -148,16 +175,20 @@ public static class GameCatalog
         // Combat High Slots
         new("laser_mk1", "Light Pulse Laser I", "PLS1", ModuleSlotType.High, ModuleCategory.Turret,
             12_000L, 3.2f, 10f, 18f, 28f, false,
-            "Rapid-fire pulse laser turret for frigates."),
+            "Rapid-fire EM pulse laser turret. High tracking vs frigates; strong vs shields.",
+            false, DamageType.EM, 0.12f, 1.35f),
         new("rail_mk2", "Medium Railgun II", "RAL2", ModuleSlotType.High, ModuleCategory.Turret,
             420_000L, 4.2f, 24f, 32f, 98f, false,
-            "Long-range magnetic railgun with high volley damage."),
+            "Long-range Kinetic railgun with 35% Armor Penetration and high volley damage.",
+            false, DamageType.Kinetic, 0.35f, 0.78f),
         new("missile_mk2", "Heavy Assault Launcher", "MSL2", ModuleSlotType.High, ModuleCategory.Missile,
             1_850_000L, 5.0f, 16f, 36f, 185f, false,
-            "Guided heavy missiles effective against cruisers and battleships."),
+            "Guided Explosive missiles with 25% Armor Penetration. Scales with target signature radius.",
+            false, DamageType.Explosive, 0.25f, 0.90f),
         new("tachyon_mk3", "Siege Tachyon Beam", "TCH3", ModuleSlotType.High, ModuleCategory.Turret,
             18_000_000L, 6.0f, 65f, 48f, 460f, false,
-            "Capital-grade beam cannon for Void-Sec ratting & conquest."),
+            "Capital-grade EM beam cannon with 28% Armor Penetration for Void-Sec ratting & conquest.",
+            false, DamageType.EM, 0.28f, 0.55f),
 
         // Mid Slots
         new("shield_mk1", "Small Shield Booster", "SHB1", ModuleSlotType.Mid, ModuleCategory.ShieldBooster,
@@ -184,6 +215,18 @@ public static class GameCatalog
         new("claim_link_mk1", "Sector Claim Link", "CLM", ModuleSlotType.Mid, ModuleCategory.SectorClaimLink,
             2_500_000L, 10.0f, 35f, 25f, 2.0f, false,
             "Doubles Border-Sec & Void-Sec sector capture speed on cleared beacons."),
+        new("painter_mk1", "Target Painter I", "PNT1", ModuleSlotType.Mid, ModuleCategory.TargetPainter,
+            165_000L, 6.0f, 18f, 38f, 0.45f, false,
+            "EWAR: Blooms hostile signature radius by +45%, boosting turret tracking and missile damage."),
+        new("disruptor_mk1", "Sensor Disruptor I", "DSR1", ModuleSlotType.Mid, ModuleCategory.SensorDisruptor,
+            210_000L, 6.5f, 22f, 34f, 0.30f, false,
+            "EWAR: Disrupts hostile targeting computers, reducing enemy weapon range and accuracy by 30%."),
+        new("ecm_mk1", "ECM Jammer I", "ECM1", ModuleSlotType.Mid, ModuleCategory.EcmJammer,
+            340_000L, 8.0f, 32f, 32f, 4.5f, false,
+            "EWAR: Multi-spectrum jammer that breaks hostile locks and silences enemy weapons/logistics for 4.5s."),
+        new("eccm_mk1", "ECCM Countermeasure Array", "ECCM", ModuleSlotType.Mid, ModuleCategory.EccmArray,
+            290_000L, 8.0f, 24f, 0f, 0.65f, false,
+            "Countermeasure: Purges active EWAR debuffs on cycle and grants +65% resistance to enemy ECM, painting, and disruption."),
 
         // Low Slots
         new("armor_mk1", "Small Armor Repairer", "ARM1", ModuleSlotType.Low, ModuleCategory.ArmorRepairer,
@@ -206,8 +249,8 @@ public static class GameCatalog
             "Passive: +3 Warp Drive Stability against heavy Void-Sec tacklers."),
         new("capital_siege_mk1", "Capital Siege Lance I", "CSL1", ModuleSlotType.High, ModuleCategory.Turret,
             48_000_000L, 4.5f, 180f, 55f, 2_850f, false,
-            "Capital spinal lance required to breach enemy Dreadnought plating. Dreadnought only.",
-            true),
+            "Capital Thermal spinal lance with 55% Armor Penetration required to breach Dreadnought plating. Dreadnought only.",
+            true, DamageType.Thermal, 0.55f, 0.35f),
         new("rift_drive_mk1", "Xenorift Dimensional Drive", "RIFT", ModuleSlotType.Mid, ModuleCategory.RiftDrive,
             18_000_000L, 0f, 0f, 0f, 1f, false,
             "Opens a portal into Alien Space for massive Xenocrystal and XenoCore rewards. Going AFK guarantees ship loss."),

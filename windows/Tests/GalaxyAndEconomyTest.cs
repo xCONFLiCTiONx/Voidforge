@@ -32,11 +32,27 @@ public class GalaxyAndEconomyTest
     public void Catalog_Has15Ships_26Modules_16Ores_19Skills()
     {
         Assert.Equal(15, GameCatalog.Ships.Count);
-        Assert.Equal(28, GameCatalog.Modules.Count);
+        Assert.Equal(32, GameCatalog.Modules.Count);
         Assert.Equal(16, ResourceCatalog.Ores.Count);
         Assert.Equal(8, ResourceCatalog.Minerals.Count);
         Assert.Equal(19, ResourceCatalog.Skills.Count);
         Assert.Equal(8, ResourceCatalog.Recipes.Count);
+    }
+
+    [Fact]
+    public void TacticalCombat_EwarModules_DamageTypes_AndEnemyRoles_Work()
+    {
+        Assert.True(GameCatalog.ModuleById.ContainsKey("painter_mk1"));
+        Assert.True(GameCatalog.ModuleById.ContainsKey("disruptor_mk1"));
+        Assert.True(GameCatalog.ModuleById.ContainsKey("ecm_mk1"));
+        Assert.True(GameCatalog.ModuleById.ContainsKey("eccm_mk1"));
+        Assert.Equal(DamageType.Kinetic, GameCatalog.ModuleById["rail_mk2"].DamageType);
+        Assert.True(GameCatalog.ModuleById["rail_mk2"].ArmorPenetration >= 0.30f);
+
+        var logi = new SpaceEntity { Role = EnemyRole.Logistics };
+        var brawler = new SpaceEntity { Role = EnemyRole.Brawler };
+        Assert.Equal("LOGI", logi.RoleTag);
+        Assert.True(brawler.GetArmorResist(DamageType.EM) > brawler.GetArmorResist(DamageType.Explosive));
     }
 
     [Fact]

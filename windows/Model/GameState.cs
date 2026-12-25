@@ -20,6 +20,18 @@ public enum EntityType
     Landmark
 }
 
+public enum EnemyRole
+{
+    Interceptor,
+    Skirmisher,
+    Sniper,
+    Brawler,
+    Ewar,
+    Logistics,
+    Commander,
+    Dreadnought
+}
+
 public enum GameplayMode
 {
     Easy,      // AFK-Friendly: 1.5x income, 0.5x costs, zero ship loss, emergency citadel retreat
@@ -141,6 +153,10 @@ public sealed class SpaceEntity
     public bool IsAlien { get; set; }
 
     // Tactical NPC AI runtime state (not persisted)
+    public EnemyRole Role { get; set; } = EnemyRole.Brawler;
+    public DamageType WeaponDamageType { get; set; } = DamageType.Thermal;
+    public float ArmorPenetration { get; set; } = 0.15f;
+    public float SignatureRadius { get; set; } = 85f;
     public int AiState { get; set; } // 0=Intercept, 1=Flank, 2=AttackRun, 3=Evade, 4=Kite
     public float AiTimer { get; set; }
     public float AiStrafeDir { get; set; } = 1f;
@@ -150,6 +166,56 @@ public sealed class SpaceEntity
     public float HeadingYaw { get; set; }
     public float BankRoll { get; set; }
     public float AiLastHpRatio { get; set; } = 1f;
+    public float LastVx { get; set; }
+    public float LastVz { get; set; }
+    public float TargetPaintedTimer { get; set; }
+    public float TargetPaintStrength { get; set; }
+    public float SensorDisruptedTimer { get; set; }
+    public float SensorDisruptStrength { get; set; }
+    public float EcmJammedTimer { get; set; }
+    public float EcmImmunityTimer { get; set; }
+    public float EwarCooldown { get; set; } = 3.0f;
+    public float RepairCooldown { get; set; } = 2.0f;
+
+    public string RoleTag => Role switch
+    {
+        EnemyRole.Interceptor => "INT",
+        EnemyRole.Skirmisher => "SKR",
+        EnemyRole.Sniper => "SNP",
+        EnemyRole.Brawler => "BRW",
+        EnemyRole.Ewar => "EWAR",
+        EnemyRole.Logistics => "LOGI",
+        EnemyRole.Commander => "CMD",
+        EnemyRole.Dreadnought => "DREAD",
+        _ => ""
+    };
+
+    public float GetShieldResist(DamageType type) => (Role, type) switch
+    {
+        (EnemyRole.Skirmisher or EnemyRole.Sniper, DamageType.EM) => 0.10f,
+        (EnemyRole.Skirmisher or EnemyRole.Sniper, DamageType.Explosive) => 0.35f,
+        (EnemyRole.Brawler or EnemyRole.Commander, DamageType.EM) => 0.05f,
+        (EnemyRole.Dreadnought, _) => 0.25f,
+        (_, DamageType.EM) => 0.05f,
+        (_, DamageType.Thermal) => 0.15f,
+        (_, DamageType.Kinetic) => 0.20f,
+        (_, DamageType.Explosive) => 0.28f,
+        _ => 0.15f
+    };
+
+    public float GetArmorResist(DamageType type) => (Role, type) switch
+    {
+        (EnemyRole.Brawler or EnemyRole.Logistics or EnemyRole.Commander, DamageType.EM) => 0.38f,
+        (EnemyRole.Brawler or EnemyRole.Logistics or EnemyRole.Commander, DamageType.Thermal) => 0.25f,
+        (EnemyRole.Brawler or EnemyRole.Logistics or EnemyRole.Commander, DamageType.Kinetic) => 0.18f,
+        (EnemyRole.Brawler or EnemyRole.Logistics or EnemyRole.Commander, DamageType.Explosive) => 0.12f,
+        (EnemyRole.Dreadnought, _) => 0.35f,
+        (_, DamageType.EM) => 0.30f,
+        (_, DamageType.Thermal) => 0.20f,
+        (_, DamageType.Kinetic) => 0.15f,
+        (_, DamageType.Explosive) => 0.10f,
+        _ => 0.18f
+    };
 }
 
 public sealed class FittedModuleState
@@ -418,6 +484,15 @@ public sealed class GameState
     public int WarpScrambleStrength { get; set; }
     public bool InWarpBubble { get; set; }
     public string? DangerAlertText { get; set; }
+
+    // Electronic Warfare & Countermeasures (runtime only)
+    [System.Text.Json.Serialization.JsonIgnore] public float PlayerTargetPaintedTimer { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public float PlayerTargetPaintStrength { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public float PlayerSensorDisruptedTimer { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public float PlayerSensorDisruptStrength { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public float PlayerEcmJammedTimer { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public float PlayerEcmImmunityTimer { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public float PlayerEccmActiveTimer { get; set; }
 
     // Targeting & Scanning
     public string? SelectedEntityId { get; set; }

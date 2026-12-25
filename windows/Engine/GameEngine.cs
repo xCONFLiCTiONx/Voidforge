@@ -1333,6 +1333,23 @@ public sealed class GameEngine
     private void TickModules(GameState s, float dt)
     {
         bool bastionActive = s.Modules.Any(m => m.Active && m.ModuleId == "bastion_mk1");
+        // Tick player EWAR & ECCM timers
+        if (s.FlightMode is FlightMode.Docked or FlightMode.Warping or FlightMode.Jumping)
+        {
+            s.PlayerTargetPaintedTimer = 0f;
+            s.PlayerSensorDisruptedTimer = 0f;
+            s.PlayerEcmJammedTimer = 0f;
+            s.PlayerEccmActiveTimer = 0f;
+        }
+        else
+        {
+            if (s.PlayerTargetPaintedTimer > 0f) s.PlayerTargetPaintedTimer = Math.Max(0f, s.PlayerTargetPaintedTimer - dt);
+            if (s.PlayerSensorDisruptedTimer > 0f) s.PlayerSensorDisruptedTimer = Math.Max(0f, s.PlayerSensorDisruptedTimer - dt);
+            if (s.PlayerEcmJammedTimer > 0f) s.PlayerEcmJammedTimer = Math.Max(0f, s.PlayerEcmJammedTimer - dt);
+            if (s.PlayerEcmImmunityTimer > 0f) s.PlayerEcmImmunityTimer = Math.Max(0f, s.PlayerEcmImmunityTimer - dt);
+            if (s.PlayerEccmActiveTimer > 0f) s.PlayerEccmActiveTimer = Math.Max(0f, s.PlayerEccmActiveTimer - dt);
+        }
+
         float miningSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Mining, 1) - 1) * 0.10f;
         float stripSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.StripMining, 1) - 1) * 0.12f;
         float gunnerySkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Gunnery, 1) - 1) * 0.08f;
@@ -1503,6 +1520,7 @@ public sealed class GameEngine
                 case ModuleCategory.Turret:
                 case ModuleCategory.Missile:
                 {
+                    if (s.PlayerEcmJammedTimer > 0f) break;
                     var rat = m.TargetEntityId != null
                         ? s.Entities.FirstOrDefault(e => e.Id == m.TargetEntityId && IsHostileTarget(e))
                         : null;
@@ -1523,9 +1541,12 @@ public sealed class GameEngine
                     }
                     float dist = Dist(s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z);
                     float effectiveDist = Math.Max(0f, dist - rat.Radius);
-                    if (effectiveDist > def.RangeKm + 6f) break;
+                    float rangeMult = s.PlayerSensorDisruptedTimer > 0f ? (1f - s.PlayerSensorDisruptStrength) : 1f;
+                    float effectiveRange = def.RangeKm * rangeMult;
+                    if (effectiveDist > effectiveRange + 6f) break;
 
-                    float dmg = def.PowerValue * gunnerySkill * (1f + s.ActiveShip.CombatBonusPct / 100f) * dmgBonus;
+                    float baseDmg = def.PowerValue * gunnerySkill * (1f + s.ActiveShip.CombatBonusPct / 100f) * dmgBonus;
+                    var (hitMult, hitLabel) = ComputePlayerWeaponAccuracy(s, def, rat, effectiveDist, effectiveRange);
                     if (def.Category == ModuleCategory.Missile)
                     {
                         // Launch a 3-missile curving salvo with staggered arcs
@@ -1569,7 +1590,7 @@ public sealed class GameEngine
                             _ => (1.0f, 0.28f, 0.18f, 0.20f, 0.28f) // Pulse laser default
                         };
                         UpsertBeam(s, $"wpn_{m.SlotIndex}", s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z, r, g, b, w, false, ttl);
-                        if (def.Id == "rail_mk2")
+                        if (def.Id == "rail_mk2" && hitMult > 0f)
                         {
                             s.Explosions.Add(new ExplosionVfx { X = rat.X, Y = rat.Y, Z = rat.Z, Radius = 0.55f, R = 0.55f, G = 0.92f, B = 1.0f, Age = 0f, MaxAge = 0.20f });
                         }
@@ -1578,7 +1599,75 @@ public sealed class GameEngine
                             AddCameraShake(s, 0.12f);
                         }
                     }
-                    ApplyDamageToRat(s, rat, dmg);
+                    if (hitMult <= 0f)
+                    {
+                        AddFloatingText(s, rat.X, rat.Y + rat.Radius * 0.7f, rat.Z, "MISS", 0.65f, 0.68f, 0.74f, maxAge: 0.75f);
+                    }
+                    else
+                    {
+                        ApplyDamageToRat(s, rat, baseDmg * hitMult, def.DamageType, def.ArmorPenetration, hitLabel);
+                    }
+                    break;
+                }
+
+                case ModuleCategory.TargetPainter:
+                case ModuleCategory.SensorDisruptor:
+                case ModuleCategory.EcmJammer:
+                {
+                    if (s.PlayerEcmJammedTimer > 0f) break;
+                    var rat = ResolveHostileTarget(s, m);
+                    if (rat == null || rat.Type != EntityType.PirateRat) break;
+                    float dist = Math.Max(0f, Dist(s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z) - rat.Radius);
+                    if (dist > def.RangeKm + 4f) break;
+
+                    if (def.Category == ModuleCategory.TargetPainter)
+                    {
+                        rat.TargetPaintedTimer = def.CycleSeconds + 2.0f;
+                        rat.TargetPaintStrength = Math.Max(rat.TargetPaintStrength, def.PowerValue);
+                        UpsertBeam(s, $"ewar_{m.SlotIndex}", s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z,
+                            1.0f, 0.25f, 0.82f, 0.18f, true, 0.65f);
+                        AddFloatingText(s, rat.X, rat.Y + rat.Radius + 0.8f, rat.Z, $"PAINTED +{(int)(def.PowerValue * 100)}%", 1.0f, 0.35f, 0.85f, maxAge: 1.05f);
+                    }
+                    else if (def.Category == ModuleCategory.SensorDisruptor)
+                    {
+                        rat.SensorDisruptedTimer = def.CycleSeconds + 2.0f;
+                        rat.SensorDisruptStrength = Math.Max(rat.SensorDisruptStrength, def.PowerValue);
+                        UpsertBeam(s, $"ewar_{m.SlotIndex}", s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z,
+                            0.55f, 0.35f, 1.0f, 0.18f, true, 0.65f);
+                        AddFloatingText(s, rat.X, rat.Y + rat.Radius + 0.8f, rat.Z, "DISRUPTED", 0.62f, 0.48f, 1.0f, maxAge: 1.05f);
+                    }
+                    else if (def.Category == ModuleCategory.EcmJammer)
+                    {
+                        UpsertBeam(s, $"ewar_{m.SlotIndex}", s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z,
+                            0.20f, 0.92f, 0.98f, 0.22f, true, 0.55f);
+                        float resistChance = rat.IsDreadnought ? 0.75f : (rat.Role == EnemyRole.Commander ? 0.40f : 0.10f);
+                        if (rat.EcmImmunityTimer > 0f || _rng.NextDouble() < resistChance)
+                        {
+                            AddFloatingText(s, rat.X, rat.Y + rat.Radius + 0.8f, rat.Z, "ECM RESIST", 0.65f, 0.72f, 0.80f, maxAge: 0.95f);
+                        }
+                        else
+                        {
+                            rat.EcmJammedTimer = def.PowerValue;
+                            rat.EcmImmunityTimer = def.PowerValue + 5.5f;
+                            AddFloatingText(s, rat.X, rat.Y + rat.Radius + 0.8f, rat.Z, "JAMMED!", 0.22f, 0.95f, 1.0f, isCrit: true, maxAge: 1.15f);
+                            AppendLog($"ECM Jammer locked out {rat.Name} sensors for {def.PowerValue:F1}s!", 0xFF38BDF8);
+                        }
+                    }
+                    break;
+                }
+
+                case ModuleCategory.EccmArray:
+                {
+                    bool purged = s.PlayerTargetPaintedTimer > 0f || s.PlayerSensorDisruptedTimer > 0f || s.PlayerEcmJammedTimer > 0f;
+                    s.PlayerTargetPaintedTimer = 0f;
+                    s.PlayerSensorDisruptedTimer = 0f;
+                    s.PlayerEcmJammedTimer = 0f;
+                    s.PlayerEccmActiveTimer = def.CycleSeconds + 1.5f;
+                    if (purged)
+                    {
+                        AddFloatingText(s, s.ShipX, s.ShipY + 1.8f, s.ShipZ, "ECCM PURGE", 0.25f, 0.95f, 0.75f, maxAge: 1.1f);
+                        AppendLog("ECCM Countermeasures purged hostile EWAR locks!", 0xFF22C55E);
+                    }
                     break;
                 }
 
@@ -1715,12 +1804,16 @@ public sealed class GameEngine
         bool canFireAtPlayer = s.GateCloakRemainingSec <= 0f && !s.IsInCitadelTether &&
                                s.FlightMode != FlightMode.Warping && s.FlightMode != FlightMode.Jumping;
 
-        // Tactical NPC AI: Intercept (0), Flank (1), AttackRun (2), Evade (3), Kite (4)
-        int ratIndex = 0;
-        foreach (var rat in s.Entities)
+        var allRats = s.Entities.Where(e => e.Type == EntityType.PirateRat).ToList();
+        bool hasCommander = allRats.Any(e => e.Role == EnemyRole.Commander && e.EcmJammedTimer <= 0f);
+
+        foreach (var rat in allRats)
         {
-            if (rat.Type != EntityType.PirateRat) continue;
-            ratIndex++;
+            // Tick enemy EWAR timers
+            if (rat.TargetPaintedTimer > 0f) rat.TargetPaintedTimer = Math.Max(0f, rat.TargetPaintedTimer - dt);
+            if (rat.SensorDisruptedTimer > 0f) rat.SensorDisruptedTimer = Math.Max(0f, rat.SensorDisruptedTimer - dt);
+            if (rat.EcmJammedTimer > 0f) rat.EcmJammedTimer = Math.Max(0f, rat.EcmJammedTimer - dt);
+            if (rat.EcmImmunityTimer > 0f) rat.EcmImmunityTimer = Math.Max(0f, rat.EcmImmunityTimer - dt);
 
             float dx = s.ShipX - rat.X;
             float dy = s.ShipY - rat.Y;
@@ -1731,10 +1824,27 @@ public sealed class GameEngine
             float dirY = dy * invDist;
             float dirZ = dz * invDist;
 
-            float optRange = Math.Max(7f, rat.AttackRangeKm * 0.62f);
-            float baseSpd = rat.SpeedMs * 0.0068f; // Slow, deliberate combat movement (no frantic darting)
+            // Role-specific optimal engagement range & speed profile
+            float optRange = rat.Role switch
+            {
+                EnemyRole.Interceptor => Math.Clamp(rat.AttackRangeKm * 0.42f, 6.5f, 10.5f),
+                EnemyRole.Skirmisher => Math.Clamp(rat.AttackRangeKm * 0.65f, 12f, 19f),
+                EnemyRole.Sniper => Math.Clamp(rat.AttackRangeKm * 0.86f, 22f, 34f),
+                EnemyRole.Ewar => Math.Clamp(rat.AttackRangeKm * 0.80f, 18f, 27f),
+                EnemyRole.Logistics => Math.Clamp(rat.AttackRangeKm * 0.78f, 17f, 25f),
+                EnemyRole.Commander => Math.Clamp(rat.AttackRangeKm * 0.65f, 14f, 22f),
+                _ => Math.Max(7f, rat.AttackRangeKm * 0.62f)
+            };
+            float roleSpdFactor = rat.Role switch
+            {
+                EnemyRole.Interceptor => 1.24f,
+                EnemyRole.Skirmisher => 1.08f,
+                EnemyRole.Sniper => 0.92f,
+                EnemyRole.Logistics => 0.95f,
+                _ => 1.0f
+            };
+            float baseSpd = rat.SpeedMs * 0.0068f * roleSpdFactor;
 
-            // Detect sudden damage (kept for telemetry, no frantic juking)
             float maxTotalHp = Math.Max(1f, rat.MaxShield + rat.MaxArmor + rat.MaxHull);
             float curHpRatio = (rat.Shield + rat.Armor + rat.Hull) / maxTotalHp;
             rat.AiLastHpRatio = curHpRatio;
@@ -1742,12 +1852,18 @@ public sealed class GameEngine
             rat.AiTimer -= dt;
             if (rat.AiTimer <= 0f)
             {
-                rat.AiState = dist > rat.AttackRangeKm * 0.95f ? 0 : 1; // 0 = slow approach to range, 1 = slow steady orbit
-                rat.AiTimer = 4.5f + (float)_rng.NextDouble() * 3.5f;
-                rat.AiVertOffset = ((float)_rng.NextDouble() - 0.5f) * 3.2f;
+                rat.AiState = dist > optRange + 5.0f ? 0 : (rat.Role is EnemyRole.Sniper or EnemyRole.Ewar or EnemyRole.Logistics && dist < optRange - 4.0f ? 4 : 1);
+                if (rat.Role == EnemyRole.Skirmisher && _rng.NextDouble() < 0.45)
+                    rat.AiStrafeDir = -rat.AiStrafeDir;
+                if (rat.Role == EnemyRole.Interceptor && dist <= optRange + 4f && _rng.NextDouble() < 0.35)
+                {
+                    rat.AiState = 2; // Aggressive attack run burst
+                    rat.AiBurstRemaining = 2;
+                }
+                rat.AiTimer = (rat.Role == EnemyRole.Interceptor ? 3.0f : 4.5f) + (float)_rng.NextDouble() * 3.0f;
+                rat.AiVertOffset = ((float)_rng.NextDouble() - 0.5f) * (rat.Role == EnemyRole.Interceptor ? 5.0f : 3.2f);
             }
 
-            // Pack flanking spread: tangent vector perpendicular to player direction
             float tanX = -dirZ * rat.AiStrafeDir;
             float tanZ = dirX * rat.AiStrafeDir;
 
@@ -1756,17 +1872,22 @@ public sealed class GameEngine
 
             if (rat.IsDreadnought)
             {
-                // Dreadnoughts are stationary siege platforms that slowly track the player with endless range
                 vx = 0f; vy = 0f; vz = 0f; targetBank = 0f;
                 float desiredYaw = MathF.Atan2(dirX, dirZ);
                 rat.HeadingYaw = NormalizeAngle(rat.HeadingYaw + NormalizeAngle(desiredYaw - rat.HeadingYaw) * Math.Clamp(dt * 0.45f, 0f, 1f));
-                // Capital shield regeneration: default layouts cannot break its tank
                 if (rat.Shield > 0f && rat.Shield < rat.MaxShield)
                     rat.Shield = Math.Min(rat.MaxShield, rat.Shield + rat.MaxShield * 0.012f * dt);
             }
+            else if (rat.AiState == 4)
+            {
+                // Kite away to maintain sniper/EWAR/logistics standoff distance
+                vx = (-dirX * 0.75f + tanX * 0.50f) * baseSpd;
+                vy = Math.Clamp(((s.ShipY + rat.AiVertOffset) - rat.Y) * 0.14f, -0.35f, 0.35f) * baseSpd;
+                vz = (-dirZ * 0.75f + tanZ * 0.50f) * baseSpd;
+                targetBank = rat.AiStrafeDir * 0.16f;
+            }
             else if (rat.AiState == 0)
             {
-                // Slow, steady approach into weapon range without charging straight into the player
                 vx = (dirX * 0.72f + tanX * 0.45f) * baseSpd;
                 vy = (dirY * 0.25f) * baseSpd;
                 vz = (dirZ * 0.72f + tanZ * 0.45f) * baseSpd;
@@ -1774,20 +1895,20 @@ public sealed class GameEngine
             }
             else
             {
-                // Slow, deliberate firing orbit at optimal range (never rushes straight at player)
                 float radial = dist > optRange + 3.0f ? 0.30f : (dist < optRange - 2.5f ? -0.45f : 0.0f);
                 float vertTarget = (s.ShipY + rat.AiVertOffset) - rat.Y;
-                vx = (tanX * 0.82f + dirX * radial) * baseSpd;
-                vy = Math.Clamp(vertTarget * 0.14f, -0.35f, 0.35f) * baseSpd;
-                vz = (tanZ * 0.82f + dirZ * radial) * baseSpd;
-                targetBank = rat.AiStrafeDir * 0.18f;
+                vx = (tanX * 0.85f + dirX * radial) * baseSpd;
+                vy = Math.Clamp(vertTarget * 0.16f, -0.38f, 0.38f) * baseSpd;
+                vz = (tanZ * 0.85f + dirZ * radial) * baseSpd;
+                targetBank = rat.AiStrafeDir * (rat.Role == EnemyRole.Interceptor ? 0.28f : 0.18f);
             }
 
             rat.X += vx * dt;
             rat.Y += vy * dt;
             rat.Z += vz * dt;
+            rat.LastVx = vx;
+            rat.LastVz = vz;
 
-            // Smooth heading & banking for 3D visuals
             float horizSpdSq = vx * vx + vz * vz;
             if (horizSpdSq > 0.0001f)
             {
@@ -1799,19 +1920,99 @@ public sealed class GameEngine
             }
             rat.BankRoll += (targetBank - rat.BankRoll) * Math.Min(1f, dt * 4.0f);
 
+            // If ECM-jammed, enemy cannot fire, use EWAR, or project logistics repairs!
+            if (rat.EcmJammedTimer > 0f) continue;
+
+            // Enemy Logistics & Repair Ship behavior
+            if (rat.Role == EnemyRole.Logistics)
+            {
+                rat.RepairCooldown -= dt;
+                if (rat.RepairCooldown <= 0f)
+                {
+                    rat.RepairCooldown = 2.2f;
+                    var ally = allRats
+                        .Where(a => a.Id != rat.Id && a.Hull > 0f &&
+                                    ((a.Shield < a.MaxShield * 0.96f) || (a.Armor < a.MaxArmor * 0.96f)) &&
+                                    Dist(rat.X, rat.Y, rat.Z, a.X, a.Y, a.Z) <= 38f)
+                        .OrderByDescending(a => a.Role == EnemyRole.Commander ? 1 : 0)
+                        .ThenBy(a => (a.Shield + a.Armor) / Math.Max(1f, a.MaxShield + a.MaxArmor))
+                        .FirstOrDefault();
+                    if (ally != null)
+                    {
+                        float repAmt = 65f + rat.Dps * 2.4f;
+                        float shieldNeed = Math.Max(0f, ally.MaxShield - ally.Shield);
+                        float sRep = Math.Min(shieldNeed, repAmt * 0.6f);
+                        ally.Shield += sRep;
+                        float rem = repAmt - sRep;
+                        float aRep = Math.Min(Math.Max(0f, ally.MaxArmor - ally.Armor), rem);
+                        ally.Armor += aRep;
+                        int totalRep = Math.Max(1, (int)Math.Round(sRep + aRep));
+                        UpsertBeam(s, $"logi_{rat.Id}", rat.X, rat.Y, rat.Z, ally.X, ally.Y, ally.Z,
+                            0.16f, 0.96f, 0.56f, 0.20f, true, 0.75f);
+                        AddFloatingText(s, ally.X, ally.Y + ally.Radius + 0.6f, ally.Z, $"+{totalRep} REP", 0.20f, 0.95f, 0.55f, maxAge: 0.95f);
+                    }
+                }
+            }
+
+            // Enemy EWAR Specialist behavior (Target Painting, Sensor Disruption, ECM)
+            if (rat.Role == EnemyRole.Ewar && canFireAtPlayer)
+            {
+                rat.EwarCooldown -= dt;
+                if (rat.EwarCooldown <= 0f && dist <= 34f)
+                {
+                    rat.EwarCooldown = 5.5f + (float)_rng.NextDouble() * 2.0f;
+                    float eccmResist = s.PlayerEccmActiveTimer > 0f ? 0.65f : 0f;
+                    if (_rng.NextDouble() < eccmResist)
+                    {
+                        AddFloatingText(s, s.ShipX, s.ShipY + 1.8f, s.ShipZ, "ECCM RESIST", 0.25f, 0.95f, 0.75f, maxAge: 0.95f);
+                    }
+                    else
+                    {
+                        double roll = _rng.NextDouble();
+                        if (roll < 0.40)
+                        {
+                            s.PlayerTargetPaintedTimer = 7.0f;
+                            s.PlayerTargetPaintStrength = 0.35f;
+                            UpsertBeam(s, $"rewar_{rat.Id}", rat.X, rat.Y, rat.Z, s.ShipX, s.ShipY, s.ShipZ,
+                                1.0f, 0.25f, 0.82f, 0.16f, true, 0.65f);
+                            AddFloatingText(s, s.ShipX, s.ShipY + 1.8f, s.ShipZ, "TARGET PAINTED!", 1.0f, 0.35f, 0.85f, isPlayerHit: true, maxAge: 1.05f);
+                        }
+                        else if (roll < 0.80 || s.PlayerEcmImmunityTimer > 0f)
+                        {
+                            s.PlayerSensorDisruptedTimer = 7.0f;
+                            s.PlayerSensorDisruptStrength = 0.28f;
+                            UpsertBeam(s, $"rewar_{rat.Id}", rat.X, rat.Y, rat.Z, s.ShipX, s.ShipY, s.ShipZ,
+                                0.55f, 0.35f, 1.0f, 0.16f, true, 0.65f);
+                            AddFloatingText(s, s.ShipX, s.ShipY + 1.8f, s.ShipZ, "SENSORS DISRUPTED!", 0.62f, 0.48f, 1.0f, isPlayerHit: true, maxAge: 1.05f);
+                        }
+                        else
+                        {
+                            s.PlayerEcmJammedTimer = 3.0f;
+                            s.PlayerEcmImmunityTimer = 11.0f;
+                            UpsertBeam(s, $"rewar_{rat.Id}", rat.X, rat.Y, rat.Z, s.ShipX, s.ShipY, s.ShipZ,
+                                0.20f, 0.92f, 0.98f, 0.20f, true, 0.55f);
+                            AddFloatingText(s, s.ShipX, s.ShipY + 1.8f, s.ShipZ, "ECM JAMMED!", 0.22f, 0.95f, 1.0f, isCrit: true, isPlayerHit: true, maxAge: 1.15f);
+                            AppendLog($"WARNING: {rat.Name} jammed your targeting computers for 3.0s!", 0xFF38BDF8);
+                        }
+                    }
+                }
+            }
+
             // Independent per-rat weapon cadence (calibrated to rat.Dps)
             rat.AiFireCooldown -= dt;
-            if (canFireAtPlayer && rat.AiFireCooldown <= 0f && dist <= rat.AttackRangeKm + 6f)
+            float ratRangeMult = rat.SensorDisruptedTimer > 0f ? (1f - rat.SensorDisruptStrength) : 1f;
+            float ratEffRange = rat.AttackRangeKm * ratRangeMult;
+            if (canFireAtPlayer && rat.AiFireCooldown <= 0f && dist <= ratEffRange + 6f)
             {
                 float interval;
                 if (rat.AiState == 2 && rat.AiBurstRemaining > 0)
                 {
                     rat.AiBurstRemaining--;
-                    interval = 0.75f; // Rapid attack-run burst
+                    interval = 0.75f;
                 }
-                else if (rat.AiState == 3)
+                else if (rat.Role == EnemyRole.Sniper)
                 {
-                    interval = 2.0f + (float)_rng.NextDouble() * 0.4f; // Slower while evading
+                    interval = 2.4f + (float)_rng.NextDouble() * 0.5f;
                 }
                 else
                 {
@@ -1819,7 +2020,16 @@ public sealed class GameEngine
                 }
 
                 rat.AiFireCooldown = interval;
-                float dmg = rat.Dps * interval;
+                float dmg = rat.Dps * interval * (hasCommander ? 1.12f : 1.0f);
+
+                // Enemy tracking & accuracy check against player speed/signature
+                float playerSig = s.ActiveShip.BaseSignatureRadius * (s.PlayerTargetPaintedTimer > 0f ? (1f + s.PlayerTargetPaintStrength) : 1f);
+                float enemyAcc = 1.0f;
+                if (rat.SensorDisruptedTimer > 0f) enemyAcc *= (1f - rat.SensorDisruptStrength * 0.85f);
+                if (hasCommander) enemyAcc *= 1.12f;
+                float speedEvade = Math.Clamp((s.ShipSpeedMs / Math.Max(40f, playerSig * 2.4f)) * (rat.Role == EnemyRole.Sniper ? 0.30f : 0.14f), 0f, 0.25f);
+                enemyAcc = Math.Clamp(enemyAcc - speedEvade, 0.55f, 1.15f);
+
                 bool fireMissile = (rat.Radius >= 1.25f || rat.IsDreadnought) && _rng.NextDouble() < 0.42;
                 if (fireMissile)
                 {
@@ -1837,11 +2047,26 @@ public sealed class GameEngine
                 }
                 else
                 {
+                    var (br, bg, bb) = rat.WeaponDamageType switch
+                    {
+                        DamageType.EM => (0.35f, 0.78f, 1.0f),
+                        DamageType.Kinetic => (0.95f, 0.85f, 0.40f),
+                        DamageType.Explosive => (1.0f, 0.48f, 0.16f),
+                        _ => (1.0f, 0.24f, 0.20f)
+                    };
                     UpsertBeam(s, $"rat_{rat.Id}", rat.X, rat.Y, rat.Z, s.ShipX, s.ShipY, s.ShipZ,
-                        1.0f, 0.24f, 0.20f, rat.IsDreadnought ? 0.34f : 0.16f, false, 0.32f);
+                        br, bg, bb, rat.IsDreadnought ? 0.34f : 0.16f, false, 0.32f);
                 }
-                ApplyDamageToPlayer(s, dmg);
-                if (s.FlightMode == FlightMode.Docked) return;
+
+                if (s.ShipSpeedMs > 15f && _rng.NextDouble() > Math.Min(0.96, enemyAcc + 0.22))
+                {
+                    AddFloatingText(s, s.ShipX, s.ShipY + 1.4f, s.ShipZ, "EVADED", 0.55f, 0.85f, 0.95f, maxAge: 0.75f);
+                }
+                else
+                {
+                    ApplyDamageToPlayer(s, dmg * Math.Clamp(enemyAcc, 0.55f, 1.12f), rat.WeaponDamageType, rat.ArmorPenetration);
+                    if (s.FlightMode == FlightMode.Docked) return;
+                }
             }
         }
 
@@ -1926,37 +2151,97 @@ public sealed class GameEngine
         });
     }
 
-    private void ApplyDamageToPlayer(GameState s, float dmg)
+    private (float hitMult, string? label) ComputePlayerWeaponAccuracy(
+        GameState s, ModuleDef def, SpaceEntity rat, float effectiveDist, float effectiveRange)
     {
-        int shown = Math.Max(1, (int)Math.Round(dmg));
+        float effectiveSig = rat.SignatureRadius * (rat.TargetPaintedTimer > 0f ? (1f + rat.TargetPaintStrength) : 1f);
+        float disruptMult = s.PlayerSensorDisruptedTimer > 0f ? (1f - s.PlayerSensorDisruptStrength * 0.75f) : 1f;
+
+        if (def.Category == ModuleCategory.Missile)
+        {
+            // Missiles always hit within range, but scale with target signature radius (Target Painting helps hugely!)
+            float sigScale = Math.Clamp((effectiveSig / 85f) * 1.08f, 0.60f, 1.25f);
+            float mult = sigScale * Math.Clamp(disruptMult + 0.15f, 0.70f, 1.0f);
+            return (mult, sigScale < 0.78f ? "GRAZE" : null);
+        }
+
+        // Turret tracking & range falloff
+        float rangeFactor = effectiveDist <= effectiveRange
+            ? 1.0f
+            : Math.Clamp(1.0f - (effectiveDist - effectiveRange) / 10f, 0.35f, 1.0f);
+
+        float transversal = MathF.Sqrt(rat.LastVx * rat.LastVx + rat.LastVz * rat.LastVz);
+        float angular = transversal / Math.Max(4.5f, effectiveDist);
+        float trackingCap = Math.Max(0.15f, def.TrackingSpeed * (effectiveSig / 75f) * disruptMult);
+        float trackRatio = angular / (trackingCap * 0.38f);
+        float hitChance = Math.Clamp(rangeFactor * MathF.Exp(-0.35f * trackRatio * trackRatio), 0.22f, 0.99f);
+
+        double roll = _rng.NextDouble();
+        if (roll > hitChance)
+            return (0f, "MISS");
+        if (roll > hitChance * 0.72f && trackRatio > 0.65f)
+            return (0.65f, "GRAZE");
+        if (roll < 0.12f * rangeFactor)
+            return (1.28f, "PEN");
+        return (1.0f, null);
+    }
+
+    private void ApplyDamageToPlayer(GameState s, float dmg, DamageType damageType = DamageType.Thermal, float armorPen = 0.15f)
+    {
+        float shieldMult = damageType switch
+        {
+            DamageType.EM => 1.15f,
+            DamageType.Thermal => 1.04f,
+            DamageType.Kinetic => 0.92f,
+            DamageType.Explosive => 0.88f,
+            _ => 1.0f
+        };
+        float armorMult = damageType switch
+        {
+            DamageType.EM => 0.88f,
+            DamageType.Thermal => 1.04f,
+            DamageType.Kinetic => 1.12f,
+            DamageType.Explosive => 1.15f,
+            _ => 1.0f
+        };
+
+        float remaining = dmg;
+        float totalApplied = 0f;
         bool hitHullOrArmor = s.Shield <= 0f;
-        AddCameraShake(s, hitHullOrArmor ? 0.16f : 0.08f);
-        AddFloatingText(s, s.ShipX, s.ShipY + 1.4f, s.ShipZ, $"-{shown}",
-            hitHullOrArmor ? 0.96f : 0.98f, hitHullOrArmor ? 0.30f : 0.55f, hitHullOrArmor ? 0.30f : 0.25f,
-            isPlayerHit: true, maxAge: 0.95f);
 
         if (s.Shield > 0f)
         {
             s.ShieldHitFlash = 1.0f;
-            float absorbed = Math.Min(s.Shield, dmg);
+            float shieldDmg = remaining * shieldMult;
+            float absorbed = Math.Min(s.Shield, shieldDmg);
             s.Shield -= absorbed;
-            dmg -= absorbed;
+            totalApplied += absorbed;
+            remaining = Math.Max(0f, (shieldDmg - absorbed) / shieldMult);
         }
-        if (dmg > 0f && s.Armor > 0f)
+        if (remaining > 0f && s.Armor > 0f)
         {
-            float absorbed = Math.Min(s.Armor, dmg);
+            float armorDmg = remaining * armorMult * (1f + armorPen * 0.25f);
+            float absorbed = Math.Min(s.Armor, armorDmg);
             s.Armor -= absorbed;
-            dmg -= absorbed;
+            totalApplied += absorbed;
+            remaining = Math.Max(0f, (armorDmg - absorbed) / armorMult);
         }
-        if (dmg > 0f)
+        if (remaining > 0f)
         {
-            s.Hull = Math.Max(0f, s.Hull - dmg);
+            s.Hull = Math.Max(0f, s.Hull - remaining);
+            totalApplied += remaining;
             if (s.Hull <= 0f)
                 HandlePodEscape(s);
         }
+
+        int shown = Math.Max(1, (int)Math.Round(totalApplied));
+        AddCameraShake(s, hitHullOrArmor ? 0.16f : 0.08f);
+        AddFloatingText(s, s.ShipX, s.ShipY + 1.4f, s.ShipZ, $"-{shown}",
+            hitHullOrArmor ? 0.96f : 0.98f, hitHullOrArmor ? 0.30f : 0.55f, hitHullOrArmor ? 0.30f : 0.25f,
+            isPlayerHit: true, maxAge: 0.95f);
     }
 
-    private void ApplyDamageToRat(GameState s, SpaceEntity rat, float dmg)
+    private void ApplyDamageToRat(GameState s, SpaceEntity rat, float dmg, DamageType damageType = DamageType.Thermal, float armorPen = 0.15f, string? hitLabel = null)
     {
         bool isCrit = false;
         if (rat.IsDreadnought && s.ActiveShip.ShipClass != ShipClass.Dreadnought)
@@ -1971,10 +2256,43 @@ public sealed class GameEngine
             dmg *= 1.55f;
         }
 
-        int shownDmg = Math.Max(1, (int)Math.Round(dmg));
+        float remaining = dmg;
+        float totalApplied = 0f;
+        if (rat.Shield > 0f)
+        {
+            float sResist = rat.GetShieldResist(damageType);
+            float effDmg = remaining * (1f - sResist);
+            float a = Math.Min(rat.Shield, effDmg);
+            rat.Shield -= a;
+            totalApplied += a;
+            remaining = Math.Max(0f, (effDmg - a) / Math.Max(0.1f, 1f - sResist));
+        }
+        if (remaining > 0f && rat.Armor > 0f)
+        {
+            float aResist = rat.GetArmorResist(damageType) * (1f - Math.Clamp(armorPen, 0f, 0.85f));
+            float effDmg = remaining * (1f - aResist);
+            float bleed = effDmg * Math.Clamp(armorPen, 0f, 0.65f) * 0.18f;
+            float a = Math.Min(rat.Armor, effDmg - bleed);
+            rat.Armor -= a;
+            totalApplied += a;
+            if (bleed > 0f)
+            {
+                rat.Hull = Math.Max(0f, rat.Hull - bleed);
+                totalApplied += bleed;
+            }
+            remaining = Math.Max(0f, (effDmg - bleed - a) / Math.Max(0.1f, 1f - aResist));
+        }
+        if (remaining > 0f)
+        {
+            rat.Hull = Math.Max(0f, rat.Hull - remaining);
+            totalApplied += remaining;
+        }
+
+        int shownDmg = Math.Max(1, (int)Math.Round(totalApplied));
         rat.HitFlash = isCrit ? 1.35f : 1.0f;
+        string suffix = isCrit ? "!" : (hitLabel != null ? $" {hitLabel}" : "");
         AddFloatingText(s, rat.X, rat.Y + rat.Radius * 0.7f, rat.Z,
-            isCrit ? $"-{shownDmg}!" : $"-{shownDmg}",
+            $"-{shownDmg}{suffix}",
             isCrit ? 0.98f : 0.92f, isCrit ? 0.70f : 0.94f, isCrit ? 0.25f : 0.96f,
             isCrit: isCrit, maxAge: isCrit ? 1.15f : 0.92f);
 
@@ -1983,23 +2301,8 @@ public sealed class GameEngine
             AddCameraShake(s, 0.07f);
         }
 
-        if (rat.Shield > 0f)
+        if (rat.Shield <= 0f && rat.Armor <= 0f && rat.Hull <= 0f)
         {
-            float a = Math.Min(rat.Shield, dmg);
-            rat.Shield -= a;
-            dmg -= a;
-        }
-        if (dmg > 0f && rat.Armor > 0f)
-        {
-            float a = Math.Min(rat.Armor, dmg);
-            rat.Armor -= a;
-            dmg -= a;
-        }
-        if (dmg > 0f)
-        {
-            rat.Hull = Math.Max(0f, rat.Hull - dmg);
-            if (rat.Hull <= 0f)
-            {
                 if (rat.Type == EntityType.WarpBubble)
                 {
                     AddCameraShake(s, 0.22f);
@@ -2081,7 +2384,7 @@ public sealed class GameEngine
                     LootCredits = wreckCredits
                 });
 
-                // Multi-wave PvE Anomaly reinforcements: as enemies are cleared, next wave warps in!
+                // Multi-wave PvE Anomaly reinforcements: coordinated multi-role NPC fleets!
                 if (s.CurrentSiteId.StartsWith("anom_"))
                 {
                     int remainingRats = s.Entities.Count(e => e.Type == EntityType.PirateRat);
@@ -2090,19 +2393,27 @@ public sealed class GameEngine
                         s.AnomalyWaveNumber++;
                         var site = s.WarpSites.FirstOrDefault(w => w.Id == s.CurrentSiteId);
                         int siteTier = site?.DifficultyTier ?? 2;
-                        int waveCount = s.AnomalyWaveNumber == s.AnomalyMaxWaves ? 3 + Math.Min(2, siteTier / 2) : 3;
-                        for (int wi = 0; wi < waveCount; wi++)
+                        int wTier = Math.Max(1, Math.Min(5, siteTier + (s.AnomalyWaveNumber - 2)));
+                        bool isFinal = s.AnomalyWaveNumber == s.AnomalyMaxWaves;
+                        var waveRoles = isFinal
+                            ? new List<EnemyRole> { EnemyRole.Commander, EnemyRole.Logistics, EnemyRole.Ewar, EnemyRole.Sniper, EnemyRole.Brawler, EnemyRole.Interceptor }
+                            : new List<EnemyRole> { EnemyRole.Brawler, EnemyRole.Skirmisher, EnemyRole.Interceptor, EnemyRole.Ewar, EnemyRole.Logistics };
+                        if (isFinal && siteTier >= 3)
                         {
-                            float a = (wi / (float)waveCount) * MathF.PI * 2f + (float)_rng.NextDouble() * 0.4f;
-                            bool waveBoss = s.AnomalyWaveNumber == s.AnomalyMaxWaves && wi == 0;
-                            int wTier = Math.Min(5, siteTier + (s.AnomalyWaveNumber - 2));
-                            s.Entities.Add(CreatePirateRat(s.CurrentSystem,
-                                MathF.Cos(a) * 22f, ((float)_rng.NextDouble() - 0.5f) * 3f, MathF.Sin(a) * 22f - 12f,
-                                Math.Max(1, wTier), waveBoss));
+                            waveRoles.Add(EnemyRole.Sniper);
+                            waveRoles.Add(EnemyRole.Interceptor);
                         }
-                        string msg = s.AnomalyWaveNumber == s.AnomalyMaxWaves
-                            ? $"FINAL WAVE ({s.AnomalyWaveNumber}/{s.AnomalyMaxWaves}) — SITE COMMANDER ON GRID!"
-                            : $"WAVE {s.AnomalyWaveNumber}/{s.AnomalyMaxWaves} WARPING IN! Reinforcements detected!";
+                        for (int wi = 0; wi < waveRoles.Count; wi++)
+                        {
+                            float a = (wi / (float)waveRoles.Count) * MathF.PI * 2f + (float)_rng.NextDouble() * 0.35f;
+                            float spawnDist = waveRoles[wi] is EnemyRole.Sniper or EnemyRole.Ewar or EnemyRole.Logistics ? 27f : 20f;
+                            s.Entities.Add(CreatePirateRatWithRole(s.CurrentSystem,
+                                MathF.Cos(a) * spawnDist, ((float)_rng.NextDouble() - 0.5f) * 3f, MathF.Sin(a) * spawnDist - 12f,
+                                wTier, waveRoles[wi]));
+                        }
+                        string msg = isFinal
+                            ? $"FINAL WAVE ({s.AnomalyWaveNumber}/{s.AnomalyMaxWaves}) — COORDINATED FLEET & COMMANDER ON GRID!"
+                            : $"WAVE {s.AnomalyWaveNumber}/{s.AnomalyMaxWaves} — EWAR & LOGISTICS WING WARPING IN!";
                         AppendLog(msg, 0xFFFAAD3F);
                         ShowToast(msg);
                     }
@@ -2137,7 +2448,6 @@ public sealed class GameEngine
                     }
                 }
                 _dirty = true;
-            }
         }
     }
 
@@ -4965,13 +5275,16 @@ public sealed class GameEngine
                     X = 0f, Y = 0f, Z = -12f,
                     Radius = 3.2f
                 });
-                // Wave 1 of 3: Initial escort wing (reinforcements warp in as you clear them)
-                int wave1Count = 3 + Math.Min(2, site.DifficultyTier / 2);
-                for (int i = 0; i < wave1Count; i++)
+                // Wave 1 of 3: Initial coordinated vanguard wing
+                var wave1Roles = new List<EnemyRole> { EnemyRole.Interceptor, EnemyRole.Skirmisher, EnemyRole.Brawler };
+                if (site.DifficultyTier >= 2) wave1Roles.Add(EnemyRole.Sniper);
+                if (site.DifficultyTier >= 3) wave1Roles.Add(EnemyRole.Ewar);
+                for (int i = 0; i < wave1Roles.Count; i++)
                 {
-                    float a = (i / (float)wave1Count) * MathF.PI * 2f;
+                    float a = (i / (float)wave1Roles.Count) * MathF.PI * 2f;
                     int tier = Math.Max(1, site.DifficultyTier - 1);
-                    list.Add(CreatePirateRat(sys, MathF.Cos(a) * 18f, ((float)r.NextDouble() - 0.5f) * 3f, MathF.Sin(a) * 18f - 12f, tier, false));
+                    float dist = wave1Roles[i] is EnemyRole.Sniper or EnemyRole.Ewar ? 24f : 18f;
+                    list.Add(CreatePirateRatWithRole(sys, MathF.Cos(a) * dist, ((float)r.NextDouble() - 0.5f) * 3f, MathF.Sin(a) * dist - 12f, tier, wave1Roles[i]));
                 }
                 break;
             }
@@ -5024,12 +5337,15 @@ public sealed class GameEngine
                 if (sov == null)
                 {
                     bool deepVoid = sys.Security <= -0.65;
-                    int defCount = deepVoid ? 5 : 4;
-                    for (int i = 0; i < defCount; i++)
+                    var sovRoles = deepVoid
+                        ? new[] { EnemyRole.Commander, EnemyRole.Logistics, EnemyRole.Ewar, EnemyRole.Sniper, EnemyRole.Brawler, EnemyRole.Interceptor }
+                        : new[] { EnemyRole.Commander, EnemyRole.Logistics, EnemyRole.Brawler, EnemyRole.Skirmisher, EnemyRole.Interceptor };
+                    for (int i = 0; i < sovRoles.Length; i++)
                     {
-                        float a = i * (MathF.PI * 2f / defCount);
-                        bool isBoss = (i == 0);
-                        list.Add(CreatePirateRat(sys, MathF.Cos(a) * 16f, 1.5f, -16f + MathF.Sin(a) * 16f, deepVoid ? 3 : 2, isBoss));
+                        float a = i * (MathF.PI * 2f / sovRoles.Length);
+                        bool isDreadBoss = (i == 0 && sys.Id == "apex_throne");
+                        var role = isDreadBoss ? EnemyRole.Dreadnought : sovRoles[i];
+                        list.Add(CreatePirateRatWithRole(sys, MathF.Cos(a) * 18f, 1.5f, -16f + MathF.Sin(a) * 18f, deepVoid ? 3 : 2, role));
                     }
                 }
                 break;
@@ -5162,9 +5478,25 @@ public sealed class GameEngine
 
     private SpaceEntity CreatePirateRat(StarSystemDef sys, float x, float y, float z, int tier, bool isBoss)
     {
-        // Strict Dreadnought law: ONLY the final boss in Apex Throne is a Dreadnought!
-        bool isDread = isBoss && sys.Id == "apex_throne";
-        if (isDread)
+        if (isBoss && sys.Id == "apex_throne")
+            return CreatePirateRatWithRole(sys, x, y, z, tier, EnemyRole.Dreadnought);
+        if (isBoss)
+            return CreatePirateRatWithRole(sys, x, y, z, tier, EnemyRole.Commander);
+
+        var role = _rng.Next(5) switch
+        {
+            0 => EnemyRole.Interceptor,
+            1 => EnemyRole.Skirmisher,
+            2 => EnemyRole.Brawler,
+            3 => EnemyRole.Sniper,
+            _ => sys.Security <= 0.4 ? EnemyRole.Ewar : EnemyRole.Skirmisher
+        };
+        return CreatePirateRatWithRole(sys, x, y, z, tier, role);
+    }
+
+    private SpaceEntity CreatePirateRatWithRole(StarSystemDef sys, float x, float y, float z, int tier, EnemyRole role)
+    {
+        if (role == EnemyRole.Dreadnought)
         {
             float capScale = 1f + Math.Max(0f, (float)(-0.65 - sys.Security)) * 2.2f;
             return new SpaceEntity
@@ -5172,6 +5504,10 @@ public sealed class GameEngine
                 Id = $"dread_{Guid.NewGuid():N}"[..12],
                 Name = sys.Id == "apex_throne" ? "Voidforge Sovereign Dreadnought" : "Abyssal Dreadnought",
                 Type = EntityType.PirateRat,
+                Role = EnemyRole.Dreadnought,
+                WeaponDamageType = DamageType.Thermal,
+                ArmorPenetration = 0.45f,
+                SignatureRadius = 1400f,
                 IsDreadnought = true,
                 X = x, Y = y, Z = z,
                 Radius = 5.4f,
@@ -5186,47 +5522,123 @@ public sealed class GameEngine
             };
         }
 
+        bool isBoss = role == EnemyRole.Commander;
         float danger = sys.Security >= 0.5
             ? Math.Max(0.45f, (float)(1.25 - sys.Security))
             : sys.Security >= 0.1
                 ? (float)(1.85 - sys.Security * 0.9)
                 : (float)(2.45 - sys.Security * 1.35);
         float mult = danger * (1f + (tier - 1) * 0.45f) * (isBoss ? 2.15f : 1f);
-        // Roll distinct enemy archetype so every grid has visual & tactical variety!
-        // Archetype 0: Twin-Mandible Fang Interceptor (ship_10) — fast, aggressive diver
-        // Archetype 1: Mantis Scythe Hunter (ship_9) — agile flanker/kiter
-        // Archetype 2: Hammerhead Ravager Gunship (ship_11) — tankier, longer range
-        int archetype = isBoss ? 2 : _rng.Next(3);
-        int shapeId = archetype switch { 0 => 10, 1 => 9, _ => 11 };
-        float hpMult = archetype == 2 ? 1.22f : (archetype == 0 ? 0.88f : 1.0f);
-        float spdMult = archetype == 0 ? 1.18f : (archetype == 1 ? 1.10f : 0.86f);
-        float rngBonus = archetype == 2 ? 4f : (archetype == 1 ? 2f : 0f);
-        float radBase = isBoss ? 2.8f : (archetype == 2 ? 1.75f : (archetype == 1 ? 1.55f : 1.40f));
 
-        string name = isBoss
-            ? "Syndicate Commander"
-            : (sys.Security >= 0.5
-                ? archetype switch { 0 => "Onyx Fang", 1 => "Viper-Bane Mantis", _ => "Rustclaw Gunship" }
-                : sys.Security >= 0.1
-                    ? archetype switch { 0 => "Cinder Fang", 1 => "Razor Mantis", _ => "Blood-Iron Ravager" }
-                    : archetype switch { 0 => "Obsidian Stalker", 1 => "Abyssal Mantis", _ => "Void-Reaver Cruiser" });
+        int shapeId = role switch
+        {
+            EnemyRole.Interceptor => 10,
+            EnemyRole.Skirmisher or EnemyRole.Ewar => 9,
+            EnemyRole.Logistics => 6,
+            _ => 11
+        };
+        float hpMult = role switch
+        {
+            EnemyRole.Interceptor => 0.78f,
+            EnemyRole.Sniper => 0.85f,
+            EnemyRole.Ewar => 0.88f,
+            EnemyRole.Logistics => 1.05f,
+            EnemyRole.Brawler => 1.25f,
+            EnemyRole.Commander => 1.35f,
+            _ => 1.0f
+        };
+        float spdMult = role switch
+        {
+            EnemyRole.Interceptor => 1.28f,
+            EnemyRole.Skirmisher => 1.12f,
+            EnemyRole.Ewar => 1.02f,
+            EnemyRole.Logistics => 0.96f,
+            EnemyRole.Sniper => 0.90f,
+            EnemyRole.Brawler => 0.84f,
+            _ => 0.92f
+        };
+        float dpsRoleMult = role switch
+        {
+            EnemyRole.Logistics => 0.35f,
+            EnemyRole.Ewar => 0.55f,
+            EnemyRole.Interceptor => 0.88f,
+            EnemyRole.Sniper => 1.12f,
+            EnemyRole.Brawler => 1.05f,
+            _ => 1.0f
+        };
+        float rngBonus = role switch
+        {
+            EnemyRole.Sniper => 14f,
+            EnemyRole.Ewar => 10f,
+            EnemyRole.Logistics => 8f,
+            EnemyRole.Brawler => 3f,
+            EnemyRole.Skirmisher => 2f,
+            _ => 0f
+        };
+        float sigRadius = role switch
+        {
+            EnemyRole.Interceptor => 38f,
+            EnemyRole.Skirmisher => 62f,
+            EnemyRole.Ewar => 78f,
+            EnemyRole.Logistics => 95f,
+            EnemyRole.Sniper => 88f,
+            EnemyRole.Brawler => 130f,
+            EnemyRole.Commander => 210f,
+            _ => 85f
+        };
+        var dmgType = role switch
+        {
+            EnemyRole.Interceptor => DamageType.EM,
+            EnemyRole.Skirmisher => DamageType.Thermal,
+            EnemyRole.Sniper => DamageType.Kinetic,
+            EnemyRole.Brawler => DamageType.Explosive,
+            EnemyRole.Ewar => DamageType.EM,
+            EnemyRole.Logistics => DamageType.Thermal,
+            EnemyRole.Commander => DamageType.Kinetic,
+            _ => DamageType.Thermal
+        };
+        float armorPen = role switch
+        {
+            EnemyRole.Sniper => 0.35f,
+            EnemyRole.Commander => 0.28f,
+            EnemyRole.Brawler => 0.22f,
+            _ => 0.12f
+        };
+        float radBase = isBoss ? 2.8f : role switch
+        {
+            EnemyRole.Brawler => 1.75f,
+            EnemyRole.Logistics or EnemyRole.Sniper => 1.60f,
+            EnemyRole.Skirmisher or EnemyRole.Ewar => 1.50f,
+            _ => 1.35f
+        };
 
-        // Calibrated DPS progression:
-        // - Core-Sec (0.5..1.0): 21.5..24 DPS -> Drifter Mk I MUST run both shield + armor rep; Sifter/Viper survive with 1 shield.
-        // - Border-Sec (0.1..0.4): 28..38 DPS -> Requires dual shields, shield + armor rep, shield_mk2, or stronger ship.
-        // - Void-Sec (<= 0.0): 46..85+ DPS -> Requires heavy active tanking and upgraded hulls.
+        string name = role switch
+        {
+            EnemyRole.Commander => "Syndicate Commander",
+            EnemyRole.Logistics => sys.Security <= 0.0 ? "Void Logistics Cruiser" : "Syndicate Repair Frigate",
+            EnemyRole.Ewar => sys.Security <= 0.0 ? "Abyssal Sensor Disruptor" : "Pirate EWAR Jammer",
+            EnemyRole.Sniper => sys.Security <= 0.0 ? "Void-Lance Sniper" : "Longbow Rail-Hunter",
+            EnemyRole.Interceptor => sys.Security >= 0.5 ? "Onyx Fang" : (sys.Security >= 0.1 ? "Cinder Fang" : "Obsidian Stalker"),
+            EnemyRole.Skirmisher => sys.Security >= 0.5 ? "Viper-Bane Mantis" : (sys.Security >= 0.1 ? "Razor Mantis" : "Abyssal Mantis"),
+            _ => sys.Security >= 0.5 ? "Rustclaw Gunship" : (sys.Security >= 0.1 ? "Blood-Iron Ravager" : "Void-Reaver Cruiser")
+        };
+
         float dpsBase = sys.Security >= 0.5
             ? 21.5f + (float)(1.0 - sys.Security) * 5.0f
             : sys.Security >= 0.1
                 ? 28.0f + (float)(0.4 - sys.Security) * 30.0f
                 : 46.0f + (float)(-sys.Security) * 42.0f;
-        float ratDps = dpsBase * (1f + (tier - 1) * 0.32f) * (isBoss ? 1.85f : 1f);
+        float ratDps = dpsBase * (1f + (tier - 1) * 0.32f) * (isBoss ? 1.85f : 1f) * dpsRoleMult;
 
         return new SpaceEntity
         {
             Id = $"rat_{Guid.NewGuid():N}"[..12],
             Name = name,
             Type = EntityType.PirateRat,
+            Role = role,
+            WeaponDamageType = dmgType,
+            ArmorPenetration = armorPen,
+            SignatureRadius = sigRadius,
             IsDreadnought = false,
             X = x, Y = y, Z = z,
             Radius = radBase,
@@ -5235,13 +5647,15 @@ public sealed class GameEngine
             Hull = 190f * mult * hpMult, MaxHull = 190f * mult * hpMult,
             Dps = ratDps,
             AttackRangeKm = (isBoss ? 28f : 20f) + rngBonus,
-            BountyCr = (long)(12_000L * mult * sys.MarketPriceMultiplier),
+            BountyCr = (long)(12_000L * mult * sys.MarketPriceMultiplier * (role is EnemyRole.Logistics or EnemyRole.Ewar ? 1.25f : 1f)),
             SpeedMs = (isBoss ? 155f : 235f) * spdMult,
             ShipShapeId = shapeId,
             Seed = (float)(_rng.NextDouble() * 100.0),
             AiStrafeDir = _rng.NextDouble() < 0.5 ? -1f : 1f,
             AiFireCooldown = 0.8f + (float)_rng.NextDouble() * 1.0f,
-            AiVertOffset = ((float)_rng.NextDouble() - 0.5f) * 6f
+            AiVertOffset = ((float)_rng.NextDouble() - 0.5f) * 6f,
+            EwarCooldown = 2.5f + (float)_rng.NextDouble() * 2.5f,
+            RepairCooldown = 1.5f + (float)_rng.NextDouble() * 1.5f
         };
     }
 
