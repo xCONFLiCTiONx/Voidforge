@@ -5132,6 +5132,7 @@ public sealed class GameHud
 
     private int _portraitTexId = -1;
     private bool _portraitLoadAttempted;
+    private string? _pendingDeleteProfileId;
 
     private int EnsurePortraitTexture()
     {
@@ -5642,13 +5643,35 @@ public sealed class GameHud
             ImGui.SameLine();
             if (DangerSmallButton($"DEL##del_{prof.ProfileId}"))
             {
-                _engine.DeleteProfile(prof.ProfileId);
+                _pendingDeleteProfileId = prof.ProfileId;
             }
             ImGui.Separator();
         }
         ImGui.EndChild();
         ImGui.PopStyleVar();
         ImGui.PopStyleColor();
+
+        if (!string.IsNullOrEmpty(_pendingDeleteProfileId))
+        {
+            ImGui.Spacing();
+            ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(0.20f, 0.06f, 0.06f, 0.96f));
+            ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.937f, 0.267f, 0.267f, 0.90f));
+            ImGui.BeginChild("##confirm_del_prof", new Vector2(innerW, 68f * scale), ImGuiChildFlags.Borders);
+            UiTextColored(new Vector4(0.937f, 0.267f, 0.267f, 1f), $"ARE YOU SURE YOU WANT TO DELETE PILOT \"{_pendingDeleteProfileId}\"?");
+            UiTextDisabled("This permanently deletes the local save file and cannot be undone.");
+            if (ImGui.Button("Cancel##cancel_del_prof", new Vector2(100f * scale, 0f)))
+            {
+                _pendingDeleteProfileId = null;
+            }
+            ImGui.SameLine(0f, 10f * scale);
+            if (DangerSmallButton("YES, DELETE PILOT##confirm_del_prof_yes"))
+            {
+                _engine.DeleteProfile(_pendingDeleteProfileId);
+                _pendingDeleteProfileId = null;
+            }
+            ImGui.EndChild();
+            ImGui.PopStyleColor(2);
+        }
 
         // Inline Create New Pilot Save
         float newBtnW = 132f * scale;

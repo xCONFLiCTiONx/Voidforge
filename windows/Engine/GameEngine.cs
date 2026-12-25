@@ -4925,6 +4925,7 @@ public sealed class GameEngine
             s.ShipSpeedMs = 45f;
             _beltRatRespawnTimer = 24f;
             SpawnAlienWave(s, 1);
+            DeduplicateFleetHullShapes(s.Entities);
 
             AppendLog("XENORIFT BREACHED! Massive rewards ahead — DO NOT GO AFK OR YOU WILL DIE!", 0xFFEF4444);
             ShowToast("Entered Alien Space! Keep moving & watch shields!");
@@ -6772,6 +6773,11 @@ public sealed class GameEngine
             }
         }
 
+        if (site.Id.StartsWith("anom_", StringComparison.Ordinal))
+        {
+            list.RemoveAll(e => e.Type == EntityType.NpcMiner || (e.Type == EntityType.NpcAlly && !e.IsWingman) || e.IsPolice);
+        }
+        DeduplicateFleetHullShapes(list);
         return list;
     }
 
@@ -7508,48 +7514,96 @@ public sealed class GameEngine
 
     private void SpawnAlliedHelp(GameState s, int teamSize = 2)
     {
-        int existingAllies = s.Entities.Count(e => e.Type == EntityType.NpcAlly);
-        int maxAllies = 10;
+        int existingAllies = s.Entities.Count(e => e.Type == EntityType.NpcAlly && !e.IsWingman);
+        int maxAllies = 8;
         int toSpawn = Math.Min(teamSize, maxAllies - existingAllies);
         if (toSpawn <= 0) return;
 
-        string aid = Guid.NewGuid().ToString("N")[..5];
-        string[] names =
+        bool policeOnGrid = s.Entities.Any(e => e.IsPolice);
+        bool dreadNeeded = policeOnGrid || s.Entities.Any(e => e.IsDreadnought);
+        if (policeOnGrid && !_stationWarActive)
         {
-            "Cmdr. Vance (Defense Fleet)",
-            "Lt. Reyes (Heavy Response)",
-            "Sgt. Kael (Interceptor Wing)",
-            "Capt. Mira (Vanguard Wing)",
-            "Ens. Torin (Sentinel Escort)",
-            "Lt. Orlov (Aegis Striker)",
-            "Cmdr. Sora (Valkyrie Wing)",
-            "Sgt. Jax (Rapid Response)"
+            // Calling merc help against AEGIS Police = permanent police strike + endless war until warp-out!
+            RecordFriendlyCrime(s, killed: false);
+            _stationWarActive = true;
+            _stationWarSiteId = s.CurrentSiteId;
+            _stationWarReinforceTimer = 2.0f;
+            AppendLog("[LOCAL] AEGIS Fleet Command: ILLEGAL MERCENARY INTERVENTION! Police strike logged — ALL AEGIS units, hold the grid!", 0xFFEF4444);
+        }
+
+        string aid = Guid.NewGuid().ToString("N")[..5];
+        var usedShapes = s.Entities
+            .Where(e => e.Type == EntityType.NpcAlly && !e.IsWingman && !e.IsDreadnought)
+            .Select(e => e.ShipShapeId)
+            .ToHashSet();
+
+        (int Shape, string Role, float Radius, float Shield, float Armor, float Hull, float Dps, float Speed)[] classes =
+        {
+            (0, "Defense Tackler",        0.95f,  2_800f,  2_200f,  1_800f,  95f, 340f),
+            (1, "Defense Interdictor",    1.15f,  3_600f,  3_000f,  2_400f, 125f, 290f),
+            (2, "Defense Destroyer",      1.40f,  5_200f,  4_400f,  3_600f, 165f, 245f),
+            (3, "Defense Cruiser",        1.75f,  8_500f,  7_200f,  5_800f, 210f, 205f),
+            (4, "Defense Battlecruiser",  2.15f, 13_500f, 11_000f,  9_000f, 275f, 175f),
+            (6, "Defense Heavy Striker",  1.60f,  7_400f,  6_200f,  5_000f, 195f, 225f),
+            (7, "Defense Recon",          1.20f,  4_200f,  3_400f,  2_800f, 140f, 305f)
         };
+
         for (int i = 0; i < toSpawn; i++)
         {
+            var available = classes.Where(c => !usedShapes.Contains(c.Shape)).ToList();
+            var cls = available.Count > 0 ? available[_rng.Next(available.Count)] : classes[(existingAllies + i) % classes.Length];
+            usedShapes.Add(cls.Shape);
+
             float ang = (existingAllies + i) * 1.35f + 0.4f;
-            float rad = 13f + ((existingAllies + i) % 3) * 3.5f;
+            float rad = 14f + ((existingAllies + i) % 3) * 4.0f;
             float ax = s.ShipX + MathF.Cos(ang) * rad;
             float ay = s.ShipY + 1.5f + ((i % 2) * 1.2f);
             float az = s.ShipZ + MathF.Sin(ang) * rad;
             var ally = new SpaceEntity
             {
                 Id = $"npc_ally_{aid}_{i}",
-                Name = names[(existingAllies + i) % names.Length],
+                Name = $"{cls.Role} {existingAllies + i + 1}",
                 Type = EntityType.NpcAlly,
                 X = ax, Y = ay, Z = az,
-                Radius = 1.9f,
-                ShipShapeId = 5,
-                Shield = 120_000f, MaxShield = 120_000f,
-                Armor = 100_000f, MaxArmor = 100_000f,
-                Hull = 90_000f, MaxHull = 90_000f,
-                Dps = 3_600f,
-                SpeedMs = 310f,
+                Radius = cls.Radius,
+                ShipShapeId = cls.Shape,
+                Shield = cls.Shield, MaxShield = cls.Shield,
+                Armor = cls.Armor, MaxArmor = cls.Armor,
+                Hull = cls.Hull, MaxHull = cls.Hull,
+                Dps = cls.Dps,
+                SpeedMs = cls.Speed,
                 AttackRangeKm = 45f
             };
             ConfigureWarpIn(s, ally, ax, ay, az, 1.7f + i * 0.25f);
             s.Entities.Add(ally);
         }
+
+        // Spawn 1 stationary long-range Allied Dreadnought ONLY if the situation calls for it
+        if (dreadNeeded && !s.Entities.Any(e => e.Type == EntityType.NpcAlly && e.IsDreadnought))
+        {
+            float dx = s.ShipX - 58f;
+            float dz = s.ShipZ + 44f;
+            var dread = new SpaceEntity
+            {
+                Id = $"npc_ally_dread_{aid}",
+                Name = "Mercenary Siege Dreadnought",
+                Type = EntityType.NpcAlly,
+                IsDreadnought = true,
+                X = dx, Y = s.ShipY + 4f, Z = dz,
+                Radius = 4.4f,
+                ShipShapeId = 5,
+                Shield = 24_000f, MaxShield = 24_000f,
+                Armor = 24_000f, MaxArmor = 24_000f,
+                Hull = 20_000f, MaxHull = 20_000f,
+                Dps = 280f,
+                SpeedMs = 24f,
+                AttackRangeKm = 95f
+            };
+            ConfigureWarpIn(s, dread, dx, s.ShipY + 4f, dz, 2.0f);
+            s.Entities.Add(dread);
+            AppendLog("[LOCAL] Mercenary Siege Dreadnought: Cyno locked — entering long-range siege to back you up!", 0xFF22C55E);
+        }
+
         _allyCleanupTimer = 0f;
     }
 
@@ -7704,6 +7758,30 @@ public sealed class GameEngine
         var unused = SubcapHullShapes.Where(id => !used.Contains(id)).ToList();
         if (unused.Count > 0) return unused[_rng.Next(unused.Count)];
         return SubcapHullShapes[_rng.Next(SubcapHullShapes.Length)];
+    }
+
+    private void DeduplicateFleetHullShapes(List<SpaceEntity> entities)
+    {
+        var usedByFaction = new Dictionary<int, HashSet<int>>();
+        foreach (var e in entities)
+        {
+            if (e.Type != EntityType.PirateRat || e.IsDreadnought) continue;
+            int factionKey = e.IsPolice ? 1 : (e.IsAlien ? 2 : 0);
+            if (!usedByFaction.TryGetValue(factionKey, out var used))
+            {
+                used = new HashSet<int>();
+                usedByFaction[factionKey] = used;
+            }
+            if (!used.Add(e.ShipShapeId))
+            {
+                var unused = SubcapHullShapes.Where(id => !used.Contains(id)).ToList();
+                if (unused.Count > 0)
+                {
+                    e.ShipShapeId = unused[_rng.Next(unused.Count)];
+                    used.Add(e.ShipShapeId);
+                }
+            }
+        }
     }
 
     private void SpawnStationWarWave(GameState s, bool spawnPolice, bool spawnGankers)

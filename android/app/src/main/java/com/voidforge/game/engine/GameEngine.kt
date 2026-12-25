@@ -5938,6 +5938,10 @@ class GameEngine(private val saveManager: SaveStorage) {
                 }
             }
         }
+        if (site.id.startsWith("anom_")) {
+            list.removeAll { it.type == EntityType.NPC_MINER || (it.type == EntityType.NPC_ALLY && !it.isWingman) || it.isPolice }
+        }
+        deduplicateFleetHullShapes(list)
         return list
     }
 
@@ -6276,38 +6280,75 @@ class GameEngine(private val saveManager: SaveStorage) {
     }
 
     private fun spawnAlliedHelp(entities: MutableList<SpaceEntity>, explosions: MutableList<ExplosionVfx>, sx: Float, sy: Float, sz: Float, teamSize: Int = 2) {
-        val existing = entities.count { it.type == EntityType.NPC_ALLY }
-        val toSpawn = minOf(teamSize, 10 - existing)
+        val existing = entities.count { it.type == EntityType.NPC_ALLY && !it.isWingman }
+        val toSpawn = minOf(teamSize, 8 - existing)
         if (toSpawn <= 0) return
+
+        val policeOnGrid = entities.any { it.isPolice }
+        val dreadNeeded = policeOnGrid || entities.any { it.isDreadnought }
+        if (policeOnGrid && !stationWarActive) {
+            stationWarActive = true
+            stationWarSiteId = liveState.currentSiteId
+            stationWarReinforceTimer = 2.0f
+        }
+
         val aid = System.currentTimeMillis().toString().takeLast(5)
-        val names = listOf(
-            "Cmdr. Vance (Defense Fleet)",
-            "Lt. Reyes (Heavy Response)",
-            "Sgt. Kael (Interceptor Wing)",
-            "Capt. Mira (Vanguard Wing)",
-            "Ens. Torin (Sentinel Escort)",
-            "Lt. Orlov (Aegis Striker)",
-            "Cmdr. Sora (Valkyrie Wing)",
-            "Sgt. Jax (Rapid Response)"
+        val usedShapes = entities
+            .filter { it.type == EntityType.NPC_ALLY && !it.isWingman && !it.isDreadnought }
+            .map { it.shipShapeId }
+            .toMutableSet()
+
+        data class AllyClass(val shape: Int, val role: String, val radius: Float, val sh: Float, val ar: Float, val hu: Float, val dps: Float, val spd: Float)
+        val classes = listOf(
+            AllyClass(0, "Defense Tackler",       0.95f,  2_800f,  2_200f,  1_800f,  95f, 340f),
+            AllyClass(1, "Defense Interdictor",   1.15f,  3_600f,  3_000f,  2_400f, 125f, 290f),
+            AllyClass(2, "Defense Destroyer",     1.40f,  5_200f,  4_400f,  3_600f, 165f, 245f),
+            AllyClass(3, "Defense Cruiser",       1.75f,  8_500f,  7_200f,  5_800f, 210f, 205f),
+            AllyClass(4, "Defense Battlecruiser", 2.15f, 13_500f, 11_000f,  9_000f, 275f, 175f),
+            AllyClass(6, "Defense Heavy Striker", 1.60f,  7_400f,  6_200f,  5_000f, 195f, 225f),
+            AllyClass(7, "Defense Recon",         1.20f,  4_200f,  3_400f,  2_800f, 140f, 305f)
         )
+
         for (i in 0 until toSpawn) {
+            val available = classes.filter { it.shape !in usedShapes }
+            val cls = if (available.isNotEmpty()) available[Random.nextInt(available.size)] else classes[(existing + i) % classes.size]
+            usedShapes.add(cls.shape)
+
             val ang = (existing + i) * 1.35f + 0.4f
-            val rad = 13f + ((existing + i) % 3) * 3.5f
+            val rad = 14f + ((existing + i) % 3) * 4.0f
             val ax = sx + cos(ang) * rad
             val ay = sy + 1.5f + ((i % 2) * 1.2f)
             val az = sz + sin(ang) * rad
             val ally = SpaceEntity(
                 id = "npc_ally_${aid}_$i",
-                name = names[(existing + i) % names.size],
+                name = "${cls.role} ${existing + i + 1}",
                 type = EntityType.NPC_ALLY,
                 x = ax, y = ay, z = az,
-                radius = 1.9f, shipShapeId = 5,
-                shield = 120_000f, maxShield = 120_000f,
-                armor = 100_000f, maxArmor = 100_000f,
-                hull = 90_000f, maxHull = 90_000f,
-                dps = 3_600f, speedMs = 310f, attackRangeKm = 45f
+                radius = cls.radius, shipShapeId = cls.shape,
+                shield = cls.sh, maxShield = cls.sh,
+                armor = cls.ar, maxArmor = cls.ar,
+                hull = cls.hu, maxHull = cls.hu,
+                dps = cls.dps, speedMs = cls.spd, attackRangeKm = 45f
             )
             entities.add(configureWarpIn(ally, ax, ay, az, 1.7f + i * 0.25f))
+        }
+
+        if (dreadNeeded && entities.none { it.type == EntityType.NPC_ALLY && it.isDreadnought }) {
+            val dx = sx - 58f
+            val dz = sz + 44f
+            val dread = SpaceEntity(
+                id = "npc_ally_dread_$aid",
+                name = "Mercenary Siege Dreadnought",
+                type = EntityType.NPC_ALLY,
+                isDreadnought = true,
+                x = dx, y = sy + 4f, z = dz,
+                radius = 4.4f, shipShapeId = 5,
+                shield = 24_000f, maxShield = 24_000f,
+                armor = 24_000f, maxArmor = 24_000f,
+                hull = 20_000f, maxHull = 20_000f,
+                dps = 280f, speedMs = 24f, attackRangeKm = 95f
+            )
+            entities.add(configureWarpIn(dread, dx, sy + 4f, dz, 2.0f))
         }
         allyCleanupTimer = 0f
     }
@@ -6376,6 +6417,24 @@ class GameEngine(private val saveManager: SaveStorage) {
             .toSet()
         val unused = subcapHullShapes.filter { it !in used }
         return if (unused.isNotEmpty()) unused[Random.nextInt(unused.size)] else subcapHullShapes[Random.nextInt(subcapHullShapes.size)]
+    }
+
+    private fun deduplicateFleetHullShapes(entities: MutableList<SpaceEntity>) {
+        val usedByFaction = mutableMapOf<Int, MutableSet<Int>>()
+        for (i in entities.indices) {
+            val e = entities[i]
+            if (e.type != EntityType.PIRATE_RAT || e.isDreadnought) continue
+            val factionKey = if (e.isPolice) 1 else if (e.isAlien) 2 else 0
+            val used = usedByFaction.getOrPut(factionKey) { mutableSetOf() }
+            if (!used.add(e.shipShapeId)) {
+                val unused = subcapHullShapes.filter { it !in used }
+                if (unused.isNotEmpty()) {
+                    val picked = unused[Random.nextInt(unused.size)]
+                    entities[i] = e.copy(shipShapeId = picked)
+                    used.add(picked)
+                }
+            }
+        }
     }
 
     private fun spawnStationWarWave(
