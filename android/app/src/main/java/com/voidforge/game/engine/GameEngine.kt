@@ -43,6 +43,9 @@ class GameEngine(private val saveManager: SaveStorage) {
     private var allyHelpActive = false
     private var allyReinforceTimer = 0f
     private var allyReinforceWavesSpawned = 0
+    private var stationWarActive = false
+    private var stationWarSiteId: String? = null
+    private var stationWarReinforceTimer = 0f
     private var npcWarpOutSfxCounter = 0
     private var minerUnderAttackRewardPending = false
     private val attackedFriendlyIds = mutableSetOf<String>()
@@ -6292,6 +6295,105 @@ class GameEngine(private val saveManager: SaveStorage) {
         return sqrt(dx * dx + dy * dy + dz * dz)
     }
 
+    private fun startStationUndockWar(
+        s: GameState,
+        entities: MutableList<SpaceEntity>,
+        logs: List<CombatLogEntry>
+    ): List<CombatLogEntry> {
+        if (stationWarActive && stationWarSiteId == s.currentSiteId) return logs
+        stationWarActive = true
+        stationWarSiteId = s.currentSiteId
+        stationWarReinforceTimer = 1.5f
+        var outLogs = appendLog(logs, "[LOCAL] AEGIS Fleet Command: RED ALERT! Cartel gank fleet on station undock! Cyno lit — ALL AEGIS capitals and subcaps, JUMP JUMP JUMP!", 0xFF38BDF8)
+        outLogs = appendLog(outLogs, "[LOCAL] Vex \"Reaper\" Kane: OH SHIT, AEGIS LIT A CYNO! ALL CARTEL DREADNOUGHTS AND FLEETS — COUNTER-DROP ON STATION UNDOCK! BURN THEM ALL!", 0xFFEF4444)
+        return spawnStationWarWave(s, entities, outLogs, spawnPolice = true, spawnGankers = true)
+    }
+
+    private fun spawnStationWarWave(
+        s: GameState,
+        entities: MutableList<SpaceEntity>,
+        logs: List<CombatLogEntry>,
+        spawnPolice: Boolean,
+        spawnGankers: Boolean
+    ): List<CombatLogEntry> {
+        val station = entities.firstOrNull { it.type == EntityType.STATION }
+        val bx = station?.x ?: s.shipX
+        val by = station?.y ?: s.shipY
+        val bz = (station?.z ?: s.shipZ) + 18f
+        val tag = System.currentTimeMillis().toString()
+        var outLogs = logs
+
+        if (spawnPolice) {
+            val polCount = entities.count { it.isPolice }
+            val toAdd = (7 - polCount).coerceIn(0, 3)
+            val roles = listOf("INTERCEPTOR", "GUNNER", "BATTLECRUISER")
+            for (i in 0 until toAdd) {
+                val role = roles[Random.nextInt(roles.size)]
+                val a = Random.nextDouble() * Math.PI * 2.0
+                val r = 14f + Random.nextFloat() * 14f
+                val px = bx + cos(a).toFloat() * r
+                val pz = bz + sin(a).toFloat() * r
+                entities.add(createPoliceShip("war_pol_${tag}_$i", "AEGIS War $role", role, px, by + Random.nextInt(-3, 4), pz))
+                npcWarpInSfxCounter++
+            }
+            if (entities.none { it.isPolice && it.isDreadnought }) {
+                entities.add(
+                    SpaceEntity(
+                        id = "war_pol_dread_$tag", name = "AEGIS Sovereign Dreadnought", type = EntityType.PIRATE_RAT,
+                        isPolice = true, policeRole = "DREADNOUGHT", isDreadnought = true, shipShapeId = 5,
+                        x = bx - 16f, y = by + 2f, z = bz + 12f, radius = 4.4f,
+                        shield = 22_000f, maxShield = 22_000f, armor = 22_000f, maxArmor = 22_000f, hull = 18_000f, maxHull = 18_000f,
+                        dps = 260f, speedMs = 95f, scramStrength = 0
+                    )
+                )
+                npcWarpInSfxCounter++
+                outLogs = appendLog(outLogs, "[LOCAL] AEGIS Sovereign Dreadnought: Cyno lock acquired — siege green on station undock!", 0xFF38BDF8)
+            }
+        }
+
+        if (spawnGankers) {
+            val gankCount = entities.count { it.isGanker }
+            val toAdd = (7 - gankCount).coerceIn(0, 3)
+            for (i in 0 until toAdd) {
+                val tier = Random.nextInt(3)
+                val a = Random.nextDouble() * Math.PI * 2.0
+                val r = 16f + Random.nextFloat() * 14f
+                val gx = bx + cos(a).toFloat() * r
+                val gz = bz + sin(a).toFloat() * r
+                val name = when (tier) { 0 -> "Cartel War Interceptor"; 1 -> "Cartel War Brawler"; else -> "Cartel War Battlecruiser" }
+                entities.add(
+                    SpaceEntity(
+                        id = "war_gank_${tag}_$i", name = name, type = EntityType.PIRATE_RAT,
+                        isGanker = true, gankerRole = "WAR",
+                        x = gx, y = by + Random.nextInt(-3, 4), z = gz, radius = if (tier == 2) 2.1f else if (tier == 1) 1.4f else 0.9f,
+                        shield = if (tier == 2) 6200f else if (tier == 1) 1800f else 500f,
+                        maxShield = if (tier == 2) 6200f else if (tier == 1) 1800f else 500f,
+                        armor = if (tier == 2) 5000f else if (tier == 1) 1400f else 350f,
+                        maxArmor = if (tier == 2) 5000f else if (tier == 1) 1400f else 350f,
+                        hull = if (tier == 2) 3800f else if (tier == 1) 1100f else 260f,
+                        maxHull = if (tier == 2) 3800f else if (tier == 1) 1100f else 260f,
+                        dps = if (tier == 2) 140f else if (tier == 1) 65f else 30f, speedMs = if (tier == 0) 290f else 165f
+                    )
+                )
+                npcWarpInSfxCounter++
+            }
+            if (entities.none { it.isGanker && it.isDreadnought }) {
+                entities.add(
+                    SpaceEntity(
+                        id = "war_gank_dread_$tag", name = "Cartel Reaper Dreadnought", type = EntityType.PIRATE_RAT,
+                        isGanker = true, gankerRole = "DREADNOUGHT", isDreadnought = true, shipShapeId = 5,
+                        x = bx + 16f, y = by + 2f, z = bz + 12f, radius = 4.4f,
+                        shield = 22_000f, maxShield = 22_000f, armor = 22_000f, maxArmor = 22_000f, hull = 18_000f, maxHull = 18_000f,
+                        dps = 260f, speedMs = 95f
+                    )
+                )
+                npcWarpInSfxCounter++
+                outLogs = appendLog(outLogs, "[LOCAL] Cartel Reaper Dreadnought: Counter-cyno hot! Siege cycle active — melt those AEGIS bastards!", 0xFFEF4444)
+            }
+        }
+        return outLogs
+    }
+
     private fun tickNpcMinersAndAllies(
         entities: MutableList<SpaceEntity>,
         beams: MutableList<ActiveBeamVfx>,
@@ -6451,6 +6553,78 @@ class GameEngine(private val saveManager: SaveStorage) {
         }
 
         // 4. Allied Response Ships & AEGIS Gate Police hunt and destroy non-police hostiles on grid
+        val stationEntity = entities.firstOrNull { it.type == EntityType.STATION }
+        if (stationWarActive) {
+            if (liveState.flightMode == FlightMode.DOCKED || liveState.currentSiteId != stationWarSiteId || stationEntity == null) {
+                stationWarActive = false
+                stationWarSiteId = null
+            } else {
+                stationWarReinforceTimer -= dt
+                if (stationWarReinforceTimer <= 0f) {
+                    stationWarReinforceTimer = 4.5f
+                    val polCount = entities.count { it.isPolice }
+                    val gankCount = entities.count { it.isGanker }
+                    val needPol = polCount < 6 || entities.none { it.isPolice && it.isDreadnought }
+                    val needGank = gankCount < 6 || entities.none { it.isGanker && it.isDreadnought }
+                    if (needPol || needGank) {
+                        val beforeSize = outLogs.size
+                        val tmpLogs = spawnStationWarWave(liveState, entities, emptyList(), spawnPolice = needPol, spawnGankers = needGank)
+                        for (entry in tmpLogs) outLogs.add(entry.message to entry.colorHex)
+                        if (outLogs.size == beforeSize) { /* no-op */ }
+                    }
+                }
+                val polList = entities.filter { it.isPolice && it.hull > 0f }
+                val gankIndices = entities.indices.filter { entities[it].isGanker && entities[it].hull > 0f }
+                if (polList.isNotEmpty() && gankIndices.isNotEmpty()) {
+                    for (gi in gankIndices) {
+                        if (gi >= entities.size) continue
+                        val g = entities[gi]
+                        val target = polList.minByOrNull { hypot(g.x - it.x, g.z - it.z) } ?: continue
+                        val dx = target.x - g.x; val dy = target.y - g.y; val dz = target.z - g.z
+                        val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
+                        var nx = g.x; var ny = g.y; var nz = g.z; var nyaw = g.headingYaw
+                        if (dist > 11f) {
+                            val spd = (g.speedMs.coerceAtLeast(140f) / 50f) * dt
+                            nx += (dx / dist) * spd; ny += (dy / dist) * spd * 0.4f; nz += (dz / dist) * spd
+                            nyaw = atan2(dx, dz)
+                        }
+                        var cd = g.aiFireCooldown - dt
+                        if (cd <= 0f && dist <= 44f) {
+                            cd = if (g.isDreadnought) 1.15f else 0.95f
+                            beams.add(
+                                ActiveBeamVfx(
+                                    id = "war_g_${g.id}_$tickCounter",
+                                    fromX = nx, fromY = ny, fromZ = nz,
+                                    toX = target.x, toY = target.y, toZ = target.z,
+                                    r = 1.0f, g = 0.25f, b = 0.18f, width = if (g.isDreadnought) 4.0f else 2.0f, isMining = false, ttl = 0.45f
+                                )
+                            )
+                            applyDamageToRat(entities, target.id, maxOf(75f, g.dps * 1.3f), explosions, lockedIds, damageType = DamageType.THERMAL, armorPen = 0.30f, hitLabel = "ALLY")
+                        }
+                        if (gi < entities.size && entities[gi].id == g.id) {
+                            entities[gi] = g.copy(x = nx, y = ny, z = nz, headingYaw = nyaw, aiFireCooldown = cd)
+                        }
+                    }
+                }
+            }
+        }
+        // Station defensive cannons fire directly on nearby NPC gankers
+        if (stationEntity != null && npcMinerBeamTimer <= dt) {
+            val nearestGanker = entities
+                .filter { it.isGanker && it.hull > 0f }
+                .minByOrNull { hypot(stationEntity.x - it.x, stationEntity.z - it.z) }
+            if (nearestGanker != null && hypot(stationEntity.x - nearestGanker.x, stationEntity.z - nearestGanker.z) <= 65f) {
+                beams.add(
+                    ActiveBeamVfx(
+                        id = "station_def_gun_$tickCounter",
+                        fromX = stationEntity.x, fromY = stationEntity.y + 3f, fromZ = stationEntity.z,
+                        toX = nearestGanker.x, toY = nearestGanker.y, toZ = nearestGanker.z,
+                        r = 0.22f, g = 0.85f, b = 1.0f, width = 3.8f, isMining = false, ttl = 0.45f
+                    )
+                )
+                applyDamageToRat(entities, nearestGanker.id, 220f, explosions, lockedIds, damageType = DamageType.EM, armorPen = 0.35f, hitLabel = "ALLY")
+            }
+        }
         val hostiles = entities.filter { (it.type == EntityType.PIRATE_RAT && !it.isPolice) || (it.type == EntityType.WARP_BUBBLE && it.isGanker) }
         val policeIndices = entities.indices.filter { entities[it].type == EntityType.PIRATE_RAT && entities[it].isPolice }
         if (policeIndices.isNotEmpty() && hostiles.isNotEmpty() && liveState.getRegionStanding() >= 0) {
@@ -7181,9 +7355,15 @@ class GameEngine(private val saveManager: SaveStorage) {
                         } else if (s.isInCitadelTether) {
                             logs = appendLog(logs, "[LOCAL] Vex \"Reaper\" Kane: Hiding on station tether, coward?! Step off that tether and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444)
                             spawnGankSquad(entities, explosions, s.shipX, s.shipY, s.shipZ, null)
+                            if (entities.any { it.type == EntityType.STATION }) {
+                                logs = startStationUndockWar(s, entities, logs)
+                            }
                         } else {
                             logs = appendLog(logs, "[LOCAL] Vex \"Reaper\" Kane: That's it, motherfucker! Boys, bubble and warp-scram this bastard! I will fucking destroy your ship and sell the scraps!", 0xFFEF4444)
                             spawnGankSquad(entities, explosions, s.shipX, s.shipY, s.shipZ, null)
+                            if (entities.any { it.type == EntityType.STATION }) {
+                                logs = startStationUndockWar(s, entities, logs)
+                            }
                         }
                     }
                 } else if (minerUnderAttackRewardPending && (lower.contains("omw") || lower.contains("coming") || lower.contains("on my way") || lower.contains("got you") || lower.contains("hold on"))) {

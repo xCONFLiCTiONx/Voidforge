@@ -149,3 +149,14 @@ When loading existing save data with advanced ships, Voidforge automatically gra
 - **Rolling Backups**: The server maintains up to 50 rolling save revisions per pilot profile.
 - **Guaranteed Exit Sync**: Clicking **"EXIT TO DESKTOP"** or closing the app synchronously saves local progress to disk and pushes the latest save envelope to your server before application shutdown.
 - **Prominent Settings UI**: Clean Settings overlay featuring a top green **`SAVE & SYNC PROGRESS NOW`** button with full height fit (`0.92f`) and unique ImGui string IDs.
+
+
+## 10. Secret Chat Easter Eggs (Undocumented In-Game)
+
+- **Station Undock Fleet War (EVE Online Cyno Escalation Easter Egg)**:
+  - **Trigger**: Undock at any Starport/Station and cuss or talk trash in Local chat twice.
+  - **Escalation**: On the first taunt, **Vex "Reaper" Kane** warns you to shut up. On the second taunt, Vex drops a Cartel gank squad and bubble on you — and because it happens at a Station undock, **AEGIS Fleet Command** lights a cyno and warps in an AEGIS defense fleet while Vex counter-drops Cartel reinforcements.
+  - **Ongoing Capital War**: Mixed subcaps (Interceptors, Gunners/Brawlers, Battlecruisers) and **Dreadnoughts** (**AEGIS Sovereign Dreadnought** vs. **Cartel Reaper Dreadnought**) warp in and trade fire right outside the station, while the **Station's defensive cannons** also blast nearby gankers. Both sides continuously reinforce in a balanced fight for as long as you stay on grid watching (safe on Citadel tether!), ending only when you warp out, dock, or quit.
+- **Emergency Defense Fleet Callout**: Typing distress keywords (`"help"`, `"mayday"`, `"killing me"`, `"police"`, `"concord"`, `"send help"`, `"im dying"`) in Local chat while hostiles are on grid summons an Allied Defense Fleet wing (and reinforcing waves) to help clear the grid.
+- **NPC Miner Rescue Callout**: Replying `"omw"`, `"coming"`, `"on my way"`, `"got you"`, or `"hold on"` when an NPC miner is under attack by ambient gankers triggers live radio chatter from the miner; eliminating the gankers awards a 250,000 Cr gratitude payout.
+- **Docked Trader Haggling**: While docked, using the haggle phrases or negotiating in chat with dock traders dynamically adjusts their offers.

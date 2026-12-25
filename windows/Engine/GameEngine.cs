@@ -46,6 +46,9 @@ public sealed class GameEngine
     private bool _allyHelpActive;
     private float _allyReinforceTimer;
     private int _allyReinforceWavesSpawned;
+    private bool _stationWarActive;
+    private string? _stationWarSiteId;
+    private float _stationWarReinforceTimer;
     private bool _dirty;
     private bool _syncDirty;
     private bool _initialSyncDone;
@@ -7527,9 +7530,186 @@ public sealed class GameEngine
         _allyCleanupTimer = 0f;
     }
 
+    private void StartStationUndockWar(GameState s)
+    {
+        if (_stationWarActive && _stationWarSiteId == s.CurrentSiteId) return;
+        _stationWarActive = true;
+        _stationWarSiteId = s.CurrentSiteId;
+        _stationWarReinforceTimer = 1.5f;
+        AppendLog("[LOCAL] AEGIS Fleet Command: RED ALERT! Cartel gank fleet on station undock! Cyno lit — ALL AEGIS capitals and subcaps, JUMP JUMP JUMP!", 0xFF38BDF8);
+        AppendLog("[LOCAL] Vex \"Reaper\" Kane: OH SHIT, AEGIS LIT A CYNO! ALL CARTEL DREADNOUGHTS AND FLEETS — COUNTER-DROP ON STATION UNDOCK! BURN THEM ALL!", 0xFFEF4444);
+        ShowToast("STATION UNDOCK FLEET WAR ERUPTED!");
+        SpawnStationWarWave(s, spawnPolice: true, spawnGankers: true);
+    }
+
+    private void SpawnStationWarWave(GameState s, bool spawnPolice, bool spawnGankers)
+    {
+        var station = s.Entities.FirstOrDefault(e => e.Type == EntityType.Station);
+        float bx = station?.X ?? s.ShipX;
+        float by = station?.Y ?? s.ShipY;
+        float bz = (station?.Z ?? s.ShipZ) + 18f;
+        string tag = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString();
+
+        if (spawnPolice)
+        {
+            int polCount = s.Entities.Count(e => e.IsPolice);
+            int toAdd = Math.Clamp(7 - polCount, 0, 3);
+            string[] roles = { "INTERCEPTOR", "GUNNER", "BATTLECRUISER" };
+            for (int i = 0; i < toAdd; i++)
+            {
+                string role = roles[_rng.Next(roles.Length)];
+                float a = (float)(_rng.NextDouble() * Math.PI * 2.0);
+                float r = 14f + (float)_rng.NextDouble() * 14f;
+                float px = bx + MathF.Cos(a) * r;
+                float pz = bz + MathF.Sin(a) * r;
+                var pol = CreatePoliceShip($"war_pol_{tag}_{i}", $"AEGIS War {role}", role, px, by + (_rng.Next(-3, 4)), pz);
+                ConfigureWarpIn(s, pol, px, pol.Y, pz, 1.2f + i * 0.2f);
+                s.Entities.Add(pol);
+            }
+            if (!s.Entities.Any(e => e.IsPolice && e.IsDreadnought))
+            {
+                float dx = bx - 16f;
+                float dz = bz + 12f;
+                var dread = new SpaceEntity
+                {
+                    Id = $"war_pol_dread_{tag}", Name = "AEGIS Sovereign Dreadnought", Type = EntityType.PirateRat,
+                    IsPolice = true, PoliceRole = "DREADNOUGHT", IsDreadnought = true, ShipShapeId = 5,
+                    X = dx, Y = by + 2f, Z = dz, Radius = 4.4f,
+                    Shield = 22_000f, MaxShield = 22_000f, Armor = 22_000f, MaxArmor = 22_000f, Hull = 18_000f, MaxHull = 18_000f,
+                    Dps = 260f, SpeedMs = 95f, ScramStrength = 0
+                };
+                ConfigureWarpIn(s, dread, dx, by + 2f, dz, 1.7f);
+                s.Entities.Add(dread);
+                AppendLog("[LOCAL] AEGIS Sovereign Dreadnought: Cyno lock acquired — siege green on station undock!", 0xFF38BDF8);
+            }
+        }
+
+        if (spawnGankers)
+        {
+            int gankCount = s.Entities.Count(e => e.IsGanker);
+            int toAdd = Math.Clamp(7 - gankCount, 0, 3);
+            for (int i = 0; i < toAdd; i++)
+            {
+                int tier = _rng.Next(3);
+                float a = (float)(_rng.NextDouble() * Math.PI * 2.0);
+                float r = 16f + (float)_rng.NextDouble() * 14f;
+                float gx = bx + MathF.Cos(a) * r;
+                float gz = bz + MathF.Sin(a) * r;
+                string name = tier == 0 ? "Cartel War Interceptor" : tier == 1 ? "Cartel War Brawler" : "Cartel War Battlecruiser";
+                var g = new SpaceEntity
+                {
+                    Id = $"war_gank_{tag}_{i}", Name = name, Type = EntityType.PirateRat,
+                    IsGanker = true, GankerRole = "WAR",
+                    X = gx, Y = by + (_rng.Next(-3, 4)), Z = gz, Radius = tier == 2 ? 2.1f : tier == 1 ? 1.4f : 0.9f,
+                    Shield = tier == 2 ? 6200f : tier == 1 ? 1800f : 500f,
+                    MaxShield = tier == 2 ? 6200f : tier == 1 ? 1800f : 500f,
+                    Armor = tier == 2 ? 5000f : tier == 1 ? 1400f : 350f,
+                    MaxArmor = tier == 2 ? 5000f : tier == 1 ? 1400f : 350f,
+                    Hull = tier == 2 ? 3800f : tier == 1 ? 1100f : 260f,
+                    MaxHull = tier == 2 ? 3800f : tier == 1 ? 1100f : 260f,
+                    Dps = tier == 2 ? 140f : tier == 1 ? 65f : 30f, SpeedMs = tier == 0 ? 290f : 165f
+                };
+                ConfigureWarpIn(s, g, gx, g.Y, gz, 1.2f + i * 0.2f);
+                s.Entities.Add(g);
+            }
+            if (!s.Entities.Any(e => e.IsGanker && e.IsDreadnought))
+            {
+                float dx = bx + 16f;
+                float dz = bz + 12f;
+                var dread = new SpaceEntity
+                {
+                    Id = $"war_gank_dread_{tag}", Name = "Cartel Reaper Dreadnought", Type = EntityType.PirateRat,
+                    IsGanker = true, GankerRole = "DREADNOUGHT", IsDreadnought = true, ShipShapeId = 5,
+                    X = dx, Y = by + 2f, Z = dz, Radius = 4.4f,
+                    Shield = 22_000f, MaxShield = 22_000f, Armor = 22_000f, MaxArmor = 22_000f, Hull = 18_000f, MaxHull = 18_000f,
+                    Dps = 260f, SpeedMs = 95f
+                };
+                ConfigureWarpIn(s, dread, dx, by + 2f, dz, 1.7f);
+                s.Entities.Add(dread);
+                AppendLog("[LOCAL] Cartel Reaper Dreadnought: Counter-cyno hot! Siege cycle active — melt those AEGIS bastards!", 0xFFEF4444);
+            }
+        }
+    }
+
+    private void TickStationWar(GameState s, float dt)
+    {
+        var station = s.Entities.FirstOrDefault(e => e.Type == EntityType.Station);
+        if (s.CurrentSiteId != _stationWarSiteId || station == null)
+        {
+            _stationWarActive = false;
+            _stationWarSiteId = null;
+            return;
+        }
+
+        // Continuous balanced reinforcements while player watches the station undock war
+        _stationWarReinforceTimer -= dt;
+        if (_stationWarReinforceTimer <= 0f)
+        {
+            _stationWarReinforceTimer = 4.5f;
+            int polCount = s.Entities.Count(e => e.IsPolice);
+            int gankCount = s.Entities.Count(e => e.IsGanker);
+            bool needPol = polCount < 6 || !s.Entities.Any(e => e.IsPolice && e.IsDreadnought);
+            bool needGank = gankCount < 6 || !s.Entities.Any(e => e.IsGanker && e.IsDreadnought);
+            if (needPol || needGank)
+            {
+                SpawnStationWarWave(s, spawnPolice: needPol, spawnGankers: needGank);
+            }
+        }
+
+        // Gankers actively engage AEGIS Police ships in the war
+        var policeList = s.Entities.Where(e => e.IsPolice && e.Hull > 0f).ToList();
+        var gankerList = s.Entities.Where(e => e.IsGanker && e.Hull > 0f).ToList();
+        if (policeList.Count > 0 && gankerList.Count > 0)
+        {
+            foreach (var g in gankerList)
+            {
+                var target = policeList.OrderBy(p => Dist(g.X, g.Y, g.Z, p.X, p.Y, p.Z)).First();
+                float dist = Dist(g.X, g.Y, g.Z, target.X, target.Y, target.Z);
+                if (dist > 11f)
+                {
+                    float spd = (Math.Max(140f, g.SpeedMs) / 50f) * dt;
+                    g.X += ((target.X - g.X) / dist) * spd;
+                    g.Y += ((target.Y - g.Y) / dist) * spd * 0.4f;
+                    g.Z += ((target.Z - g.Z) / dist) * spd;
+                    g.HeadingYaw = MathF.Atan2(target.X - g.X, target.Z - g.Z);
+                }
+                g.AiFireCooldown -= dt;
+                if (g.AiFireCooldown <= 0f && dist <= 44f)
+                {
+                    g.AiFireCooldown = g.IsDreadnought ? 1.15f : 0.95f;
+                    UpsertBeam(s, $"war_g_{g.Id}", g.X, g.Y, g.Z, target.X, target.Y, target.Z,
+                        1.0f, 0.25f, 0.18f, g.IsDreadnought ? 0.55f : 0.22f, false, 0.45f);
+                    ApplyDamageToRat(s, target, Math.Max(75f, g.Dps * 1.3f), DamageType.Thermal, 0.30f, "ALLY");
+                }
+            }
+        }
+
+        // Station defensive cannons fire directly on nearby NPC gankers!
+        if (gankerList.Count > 0 && _npcMinerBeamTimer <= dt)
+        {
+            var nearestGanker = gankerList.OrderBy(g => Dist(station.X, station.Y, station.Z, g.X, g.Y, g.Z)).First();
+            if (Dist(station.X, station.Y, station.Z, nearestGanker.X, nearestGanker.Y, nearestGanker.Z) <= 65f)
+            {
+                UpsertBeam(s, "station_def_gun", station.X, station.Y + 3f, station.Z, nearestGanker.X, nearestGanker.Y, nearestGanker.Z,
+                    0.22f, 0.85f, 1.0f, 0.48f, false, 0.45f);
+                ApplyDamageToRat(s, nearestGanker, 220f, DamageType.EM, 0.35f, "ALLY");
+            }
+        }
+    }
+
     private void TickNpcMinersAndAllies(GameState s, float dt)
     {
-        if (s.FlightMode == FlightMode.Docked) return;
+        if (s.FlightMode == FlightMode.Docked)
+        {
+            _stationWarActive = false;
+            _stationWarSiteId = null;
+            return;
+        }
+
+        if (_stationWarActive)
+        {
+            TickStationWar(s, dt);
+        }
 
         // 1. Subtle mining beams & periodic warp-in / warp-out cycle for outer-rim NPC miners
         // At -5 standing, ALL NPCs (miners, allies, etc.) fire on the player unless tethered!
@@ -8413,13 +8593,27 @@ public sealed class GameEngine
                         {
                             AppendLog("[LOCAL] Vex \"Reaper\" Kane: Hiding on station tether, coward?! Step off that tether and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444);
                             SpawnGankSquad(s, s.ShipX, s.ShipY, s.ShipZ, targetEntityId: null);
-                            ShowToast("GANK SQUAD DROPPED — SAFE ON TETHER!");
+                            if (s.Entities.Any(e => e.Type == EntityType.Station))
+                            {
+                                StartStationUndockWar(s);
+                            }
+                            else
+                            {
+                                ShowToast("GANK SQUAD DROPPED — SAFE ON TETHER!");
+                            }
                         }
                         else
                         {
                             AppendLog("[LOCAL] Vex \"Reaper\" Kane: That's it, motherfucker! Boys, bubble and warp-scram this bastard! I will fucking destroy your ship and sell the scraps!", 0xFFEF4444);
                             SpawnGankSquad(s, s.ShipX, s.ShipY, s.ShipZ, targetEntityId: null);
-                            ShowToast("GANK SQUAD DROPPED ON YOU!");
+                            if (s.Entities.Any(e => e.Type == EntityType.Station))
+                            {
+                                StartStationUndockWar(s);
+                            }
+                            else
+                            {
+                                ShowToast("GANK SQUAD DROPPED ON YOU!");
+                            }
                         }
                     }
                     return;
