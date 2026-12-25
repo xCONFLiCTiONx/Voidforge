@@ -66,6 +66,7 @@ class GameEngine(private val saveManager: SaveStorage) {
     private val gameJolt = GameJoltClient()
     private var trophyEvalTimer = 0f
     private var gameJoltPingTimer = 0f
+    private var gameJoltScoreSyncTimer = 0f
     private var trophyToastTtl = 0f
     private val trophyToastQueue = ArrayDeque<Pair<String, TrophyDifficulty>>()
 
@@ -904,6 +905,11 @@ class GameEngine(private val saveManager: SaveStorage) {
                 if (gameJoltPingTimer >= 30.0f) {
                     gameJoltPingTimer = 0f
                     scope.launch(Dispatchers.IO) { gameJolt.pingSession() }
+                }
+                gameJoltScoreSyncTimer += dt
+                if (gameJoltScoreSyncTimer >= 60.0f) {
+                    gameJoltScoreSyncTimer = 0f
+                    syncGameJoltScores(force = false)
                 }
             }
 
@@ -8366,6 +8372,56 @@ class GameEngine(private val saveManager: SaveStorage) {
                     gameJoltStatusText = msg,
                     statusToast = if (ok) "Game Jolt connected: $u" else s.statusToast
                 )
+            }
+            _state.value = updated
+            if (ok) {
+                syncGameJoltScores(force = true)
+                fetchGameJoltScores(updated.gameJoltSelectedBoardId)
+            }
+        }
+    }
+
+    fun syncGameJoltScores(force: Boolean = false) {
+        if (!gameJolt.isAuthenticated) return
+        val cur = _liveState.value
+        val payload = ScoreboardCatalog.all.mapNotNull { def ->
+            val (sort, display) = ScoreboardCatalog.evaluate(def.id, cur)
+            if (sort > 0L) Triple(def, sort, display) else null
+        }
+        if (payload.isEmpty()) return
+        val boardId = cur.gameJoltSelectedBoardId
+        scope.launch(Dispatchers.IO) {
+            val count = gameJolt.syncAllScores(payload, force)
+            if (count > 0 && force) {
+                val updated = _liveState.updateAndGet { s ->
+                    s.copy(statusToast = "Synced $count Game Jolt score${if (count == 1) "" else "s"}")
+                }
+                _state.value = updated
+                fetchGameJoltScores(boardId)
+            }
+        }
+    }
+
+    fun fetchGameJoltScores(boardId: String) {
+        val targetId = boardId.ifBlank { "net_worth" }
+        val loading = _liveState.updateAndGet { s ->
+            s.copy(
+                gameJoltSelectedBoardId = targetId,
+                gameJoltScoresLoading = true,
+                gameJoltScoresStatus = "Loading scores..."
+            )
+        }
+        _state.value = loading
+        scope.launch(Dispatchers.IO) {
+            val (ok, msg, entries) = gameJolt.fetchScores(targetId, 25)
+            val updated = _liveState.updateAndGet { s ->
+                if (s.gameJoltSelectedBoardId.equals(targetId, ignoreCase = true)) {
+                    s.copy(
+                        gameJoltScores = entries,
+                        gameJoltScoresLoading = false,
+                        gameJoltScoresStatus = if (ok) msg else "Error: $msg"
+                    )
+                } else s
             }
             _state.value = updated
         }

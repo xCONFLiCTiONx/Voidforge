@@ -84,3 +84,57 @@ object TrophyCatalog {
         else -> false
     }
 }
+
+data class ScoreboardDef(
+    val id: String,
+    val name: String,
+    val description: String,
+    val isPrimary: Boolean = false,
+    val gameJoltTableId: Int? = null
+)
+
+data class ScoreboardEntry(
+    val rank: Int,
+    val playerName: String,
+    val scoreText: String,
+    val sortValue: Long,
+    val storedAt: String
+)
+
+object ScoreboardCatalog {
+    val all: List<ScoreboardDef> = listOf(
+        ScoreboardDef("net_worth", "Net Worth", "Total empire net worth in Credits (CR).", isPrimary = true),
+        ScoreboardDef("pirates_destroyed", "Pirates Destroyed", "Total pirate vessels destroyed."),
+        ScoreboardDef("ore_mined", "Ore Mined", "Total asteroid ore mined (m3)."),
+        ScoreboardDef("stashes_cracked", "Stashes Cracked", "Total hidden stashes cracked."),
+        ScoreboardDef("systems_conquered", "Systems Conquered", "Total star systems conquered.")
+    )
+
+    val byId: Map<String, ScoreboardDef> = all.associateBy { it.id.lowercase() }
+
+    private fun fmt(v: Long): String = "%,d".format(v)
+
+    fun evaluate(boardId: String, s: GameState): Pair<Long, String> = when (boardId.lowercase()) {
+        "net_worth" -> {
+            val v = maxOf(0L, s.estimateNetWorth())
+            v to "${fmt(v)} CR"
+        }
+        "pirates_destroyed" -> {
+            val v = maxOf(0L, s.wealth.totalRatsDestroyed.toLong())
+            v to "${fmt(v)} Pirates"
+        }
+        "ore_mined" -> {
+            val v = maxOf(0L, s.wealth.totalOreMinedM3.toLong())
+            v to "${fmt(v)} m3"
+        }
+        "stashes_cracked" -> {
+            val v = maxOf(0L, s.wealth.totalStashesCracked.toLong())
+            v to "${fmt(v)} Stashes"
+        }
+        "systems_conquered" -> {
+            val v = maxOf(0L, s.conqueredSystems.size.toLong())
+            v to "${fmt(v)} Systems"
+        }
+        else -> 0L to "0"
+    }
+}

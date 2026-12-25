@@ -19,6 +19,7 @@ public sealed class GameEngine
     private readonly Queue<(string Title, TrophyDifficulty Difficulty)> _trophyToastQueue = new();
     private float _trophyEvalTimer;
     private float _gameJoltPingTimer;
+    private float _gameJoltScoreSyncTimer;
 
     public GameState State { get; private set; }
 
@@ -307,10 +308,17 @@ public sealed class GameEngine
         _ = Task.Run(async () =>
         {
             var (ok, msg) = await _gameJolt.SignInAsync(user, token, key, unlocked);
+            string boardId;
             lock (_lock)
             {
                 State.GameJoltConnected = ok;
                 State.GameJoltStatusText = msg;
+                boardId = State.GameJoltSelectedBoardId;
+            }
+            if (ok)
+            {
+                SyncGameJoltScores(force: true);
+                FetchGameJoltScores(boardId);
             }
         });
     }
@@ -336,15 +344,22 @@ public sealed class GameEngine
         _ = Task.Run(async () =>
         {
             var (ok, msg) = await _gameJolt.SignInAsync(u, t, k, unlocked);
+            string boardId;
             lock (_lock)
             {
                 State.GameJoltConnected = ok;
                 State.GameJoltStatusText = msg;
+                boardId = State.GameJoltSelectedBoardId;
                 if (ok)
                 {
                     State.StatusToast = $"Game Jolt connected: {u}";
                     State.StatusToastTtl = 3.5f;
                 }
+            }
+            if (ok)
+            {
+                SyncGameJoltScores(force: true);
+                FetchGameJoltScores(boardId);
             }
         });
     }
@@ -357,6 +372,63 @@ public sealed class GameEngine
             State.GameJoltStatusText = "Not signed in";
         }
         _ = Task.Run(() => _gameJolt.SignOutAsync());
+    }
+
+    public void SyncGameJoltScores(bool force = false)
+    {
+        if (!_gameJolt.IsAuthenticated) return;
+        var payload = new List<(ScoreboardDef Def, long Sort, string Display)>();
+        string boardId;
+        lock (_lock)
+        {
+            boardId = State.GameJoltSelectedBoardId;
+            foreach (var def in ScoreboardCatalog.All)
+            {
+                var (sort, display) = ScoreboardCatalog.Evaluate(def.Id, State);
+                if (sort > 0)
+                    payload.Add((def, sort, display));
+            }
+        }
+        if (payload.Count == 0) return;
+
+        _ = Task.Run(async () =>
+        {
+            int count = await _gameJolt.SyncAllScoresAsync(payload, force);
+            if (count > 0 && force)
+            {
+                lock (_lock)
+                {
+                    State.StatusToast = $"Synced {count} Game Jolt score{(count == 1 ? "" : "s")}";
+                    State.StatusToastTtl = 3.0f;
+                }
+                FetchGameJoltScores(boardId);
+            }
+        });
+    }
+
+    public void FetchGameJoltScores(string boardId)
+    {
+        string targetId = string.IsNullOrWhiteSpace(boardId) ? "net_worth" : boardId;
+        lock (_lock)
+        {
+            State.GameJoltSelectedBoardId = targetId;
+            State.GameJoltScoresLoading = true;
+            State.GameJoltScoresStatus = "Loading scores...";
+        }
+
+        _ = Task.Run(async () =>
+        {
+            var (ok, msg, entries) = await _gameJolt.FetchScoresAsync(targetId, 25);
+            lock (_lock)
+            {
+                if (string.Equals(State.GameJoltSelectedBoardId, targetId, StringComparison.OrdinalIgnoreCase))
+                {
+                    State.GameJoltScores = entries;
+                    State.GameJoltScoresLoading = false;
+                    State.GameJoltScoresStatus = ok ? msg : $"Error: {msg}";
+                }
+            }
+        });
     }
 
     public void ShutdownGameJolt()
@@ -1107,6 +1179,12 @@ public sealed class GameEngine
                 {
                     _gameJoltPingTimer = 0f;
                     _ = Task.Run(() => _gameJolt.PingSessionAsync());
+                }
+                _gameJoltScoreSyncTimer += dt;
+                if (_gameJoltScoreSyncTimer >= 60.0f)
+                {
+                    _gameJoltScoreSyncTimer = 0f;
+                    SyncGameJoltScores(force: false);
                 }
             }
 

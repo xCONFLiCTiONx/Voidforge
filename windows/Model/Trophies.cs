@@ -93,3 +93,44 @@ public static class TrophyCatalog
         _ => false
     };
 }
+
+public sealed record ScoreboardDef(
+    string Id,
+    string Name,
+    string Description,
+    bool IsPrimary = false,
+    int? GameJoltTableId = null
+);
+
+public sealed record ScoreboardEntry(
+    int Rank,
+    string PlayerName,
+    string ScoreText,
+    long SortValue,
+    string StoredAt
+);
+
+public static class ScoreboardCatalog
+{
+    public static readonly IReadOnlyList<ScoreboardDef> All = new List<ScoreboardDef>
+    {
+        new("net_worth", "Net Worth", "Total empire net worth in Credits (CR).", IsPrimary: true),
+        new("pirates_destroyed", "Pirates Destroyed", "Total pirate vessels destroyed."),
+        new("ore_mined", "Ore Mined", "Total asteroid ore mined (m3)."),
+        new("stashes_cracked", "Stashes Cracked", "Total hidden stashes cracked."),
+        new("systems_conquered", "Systems Conquered", "Total star systems conquered.")
+    };
+
+    public static readonly IReadOnlyDictionary<string, ScoreboardDef> ById =
+        All.ToDictionary(b => b.Id, StringComparer.OrdinalIgnoreCase);
+
+    public static (long Sort, string Display) Evaluate(string boardId, GameState s) => boardId switch
+    {
+        "net_worth" => (Math.Max(0L, s.EstimateNetWorth()), $"{Math.Max(0L, s.EstimateNetWorth()):N0} CR"),
+        "pirates_destroyed" => (Math.Max(0L, s.Wealth.TotalRatsDestroyed), $"{Math.Max(0L, s.Wealth.TotalRatsDestroyed):N0} Pirates"),
+        "ore_mined" => (Math.Max(0L, (long)s.Wealth.TotalOreMinedM3), $"{Math.Max(0L, (long)s.Wealth.TotalOreMinedM3):N0} m3"),
+        "stashes_cracked" => (Math.Max(0L, s.Wealth.TotalStashesCracked), $"{Math.Max(0L, s.Wealth.TotalStashesCracked):N0} Stashes"),
+        "systems_conquered" => (Math.Max(0L, s.ConqueredSystems.Count), $"{Math.Max(0L, s.ConqueredSystems.Count):N0} Systems"),
+        _ => (0L, "0")
+    };
+}

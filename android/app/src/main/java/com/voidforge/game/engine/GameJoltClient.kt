@@ -1,5 +1,8 @@
 package com.voidforge.game.engine
 
+import com.voidforge.game.model.ScoreboardCatalog
+import com.voidforge.game.model.ScoreboardDef
+import com.voidforge.game.model.ScoreboardEntry
 import com.voidforge.game.model.TrophyCatalog
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -24,6 +27,9 @@ class GameJoltClient {
 
     private val remoteTrophyIdsByTitle = ConcurrentHashMap<String, Int>()
     private val remoteAchievedIds = ConcurrentHashMap.newKeySet<Int>()
+    private val remoteTableIdsByName = ConcurrentHashMap<String, Int>()
+    private val lastSubmittedScores = ConcurrentHashMap<String, Long>()
+    @Volatile private var primaryTableId: Int? = null
 
     @Volatile var isAuthenticated = false
         private set
@@ -71,6 +77,7 @@ class GameJoltClient {
         sessionOpen = sessOk
 
         fetchRemoteTrophies()
+        fetchScoreboardTables()
 
         var synced = 0
         for (localId in locallyUnlockedIds) {
@@ -123,6 +130,102 @@ class GameJoltClient {
         return false
     }
 
+    fun fetchScoreboardTables() {
+        if (privateKey.isEmpty()) return
+        val (ok, _, root) = getJson("scores/tables/?game_id=${enc(gameId)}")
+        if (!ok || root == null) return
+
+        remoteTableIdsByName.clear()
+        primaryTableId = null
+
+        val resp = root.optJSONObject("response") ?: return
+        val arr = resp.optJSONArray("tables") ?: return
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val id = item.optString("id", "0").toIntOrNull() ?: item.optInt("id", 0)
+            val name = item.optString("name", "").trim()
+            val primaryRaw = item.optString("primary", "0")
+            val isPrimary = primaryRaw == "1" || primaryRaw.equals("true", ignoreCase = true)
+            if (id > 0) {
+                if (name.isNotEmpty()) remoteTableIdsByName[name.lowercase()] = id
+                if (isPrimary || primaryTableId == null) primaryTableId = id
+            }
+        }
+    }
+
+    private fun resolveTableId(def: ScoreboardDef): Int? {
+        if (def.gameJoltTableId != null && def.gameJoltTableId > 0) return def.gameJoltTableId
+        val mapped = remoteTableIdsByName[def.name.lowercase()]
+        if (mapped != null && mapped > 0) return mapped
+        if (def.isPrimary && primaryTableId != null && primaryTableId!! > 0) return primaryTableId
+        return null
+    }
+
+    fun submitScore(def: ScoreboardDef, sortValue: Long, displayScore: String, force: Boolean = false): Boolean {
+        if (!isAuthenticated || sortValue <= 0L) return false
+        if (remoteTableIdsByName.isEmpty() && primaryTableId == null) fetchScoreboardTables()
+
+        val tableId = resolveTableId(def) ?: return false
+        if (tableId <= 0) return false
+        if (!force && lastSubmittedScores[def.id.lowercase()] == sortValue) return false
+
+        val (ok, _, _) = getJson(
+            "scores/add/?game_id=${enc(gameId)}" +
+                "&username=${enc(username)}" +
+                "&user_token=${enc(userToken)}" +
+                "&score=${enc(displayScore)}" +
+                "&sort=$sortValue" +
+                "&table_id=$tableId"
+        )
+        if (ok) {
+            lastSubmittedScores[def.id.lowercase()] = sortValue
+            return true
+        }
+        return false
+    }
+
+    fun syncAllScores(scores: List<Triple<ScoreboardDef, Long, String>>, force: Boolean = false): Int {
+        if (!isAuthenticated) return 0
+        if (remoteTableIdsByName.isEmpty() && primaryTableId == null) fetchScoreboardTables()
+
+        var submitted = 0
+        for ((def, sort, display) in scores) {
+            if (submitScore(def, sort, display, force)) submitted++
+        }
+        return submitted
+    }
+
+    fun fetchScores(boardId: String, limit: Int = 25): Triple<Boolean, String, List<ScoreboardEntry>> {
+        if (privateKey.isEmpty()) return Triple(false, "Private key not configured", emptyList())
+        val def = ScoreboardCatalog.byId[boardId.lowercase()]
+            ?: return Triple(false, "Unknown scoreboard", emptyList())
+
+        if (remoteTableIdsByName.isEmpty() && primaryTableId == null) fetchScoreboardTables()
+        val tableId = resolveTableId(def)
+            ?: return Triple(false, "Scoreboard '${def.name}' not created on Game Jolt yet", emptyList())
+
+        val clamped = limit.coerceIn(1, 100)
+        val (ok, msg, root) = getJson("scores/?game_id=${enc(gameId)}&table_id=$tableId&limit=$clamped")
+        if (!ok || root == null) return Triple(false, msg, emptyList())
+
+        val list = mutableListOf<ScoreboardEntry>()
+        val resp = root.optJSONObject("response")
+        val arr = resp?.optJSONArray("scores")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val user = item.optString("user", "").trim()
+                val guest = item.optString("guest", "").trim()
+                val player = user.ifEmpty { guest.ifEmpty { "Pilot" } }
+                val scoreText = item.optString("score", "")
+                val sortVal = item.optString("sort", "0").toLongOrNull() ?: item.optLong("sort", 0L)
+                val stored = item.optString("stored", "")
+                list.add(ScoreboardEntry(i + 1, player, scoreText, sortVal, stored))
+            }
+        }
+        return Triple(true, if (list.isNotEmpty()) "Loaded ${list.size} scores" else "No scores recorded yet", list)
+    }
+
     fun pingSession() {
         if (!isAuthenticated || !sessionOpen) return
         getJson("sessions/ping/?game_id=${enc(gameId)}&username=${enc(username)}&user_token=${enc(userToken)}&status=active")
@@ -138,6 +241,9 @@ class GameJoltClient {
         sessionOpen = false
         remoteTrophyIdsByTitle.clear()
         remoteAchievedIds.clear()
+        remoteTableIdsByName.clear()
+        lastSubmittedScores.clear()
+        primaryTableId = null
         statusText = "Not signed in"
     }
 

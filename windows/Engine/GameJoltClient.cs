@@ -27,12 +27,16 @@ public sealed class GameJoltClient
 
     private readonly Dictionary<string, int> _remoteTrophyIdsByTitle = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<int> _remoteAchievedIds = new();
+    private readonly Dictionary<string, int> _remoteTableIdsByName = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, long> _lastSubmittedScores = new(StringComparer.OrdinalIgnoreCase);
+    private int? _primaryTableId;
 
     public bool IsAuthenticated { get; private set; }
     public bool SessionOpen { get; private set; }
     public string StatusText { get; private set; } = "Not signed in";
     public string SignedInUsername => IsAuthenticated ? _username : "";
     public int RemoteTrophyCount => _remoteTrophyIdsByTitle.Count;
+    public int RemoteTableCount => _remoteTableIdsByName.Count;
 
     public static string ResolvePrivateKey(GameSettings settings)
     {
@@ -104,8 +108,9 @@ public sealed class GameJoltClient
             $"sessions/open/?game_id={Uri.EscapeDataString(_gameId)}&username={Uri.EscapeDataString(_username)}&user_token={Uri.EscapeDataString(_userToken)}");
         SessionOpen = sessOk;
 
-        // Fetch trophies from Game Jolt dashboard to map titles -> numeric trophy_ids
+        // Fetch trophies & scoreboard tables from Game Jolt dashboard
         await FetchRemoteTrophiesAsync();
+        await FetchScoreboardTablesAsync();
 
         // Sync any already-unlocked local trophies
         int synced = 0;
@@ -185,6 +190,148 @@ public sealed class GameJoltClient
         return false;
     }
 
+    public async Task FetchScoreboardTablesAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_privateKey)) return;
+        var (ok, _, root) = await GetJsonAsync($"scores/tables/?game_id={Uri.EscapeDataString(_gameId)}");
+        if (!ok || root == null) return;
+
+        _remoteTableIdsByName.Clear();
+        _primaryTableId = null;
+
+        if (root.Value.TryGetProperty("response", out var resp) &&
+            resp.TryGetProperty("tables", out var tables) &&
+            tables.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in tables.EnumerateArray())
+            {
+                int id = ParseIntProp(item, "id");
+                string name = item.TryGetProperty("name", out var nProp) ? (nProp.GetString() ?? "").Trim() : "";
+                bool isPrimary = false;
+                if (item.TryGetProperty("primary", out var pProp))
+                {
+                    isPrimary = pProp.ValueKind == JsonValueKind.True ||
+                                (pProp.ValueKind == JsonValueKind.String && (pProp.GetString() == "1" || string.Equals(pProp.GetString(), "true", StringComparison.OrdinalIgnoreCase))) ||
+                                (pProp.ValueKind == JsonValueKind.Number && pProp.TryGetInt32(out int pi) && pi == 1);
+                }
+                if (id > 0)
+                {
+                    if (!string.IsNullOrEmpty(name))
+                        _remoteTableIdsByName[name] = id;
+                    if (isPrimary || _primaryTableId == null)
+                        _primaryTableId = id;
+                }
+            }
+        }
+    }
+
+    private int? ResolveTableId(ScoreboardDef def)
+    {
+        if (def.GameJoltTableId is > 0) return def.GameJoltTableId;
+        if (_remoteTableIdsByName.TryGetValue(def.Name, out int mapped) && mapped > 0) return mapped;
+        if (def.IsPrimary && _primaryTableId is > 0) return _primaryTableId;
+        return null;
+    }
+
+    public async Task<bool> SubmitScoreAsync(ScoreboardDef def, long sortValue, string displayScore, bool force = false)
+    {
+        if (!IsAuthenticated || sortValue <= 0) return false;
+        if (_remoteTableIdsByName.Count == 0 && _primaryTableId == null)
+            await FetchScoreboardTablesAsync();
+
+        int? tableId = ResolveTableId(def);
+        if (tableId == null || tableId <= 0) return false;
+
+        if (!force && _lastSubmittedScores.TryGetValue(def.Id, out long prev) && prev == sortValue)
+            return false;
+
+        var (ok, _, _) = await GetJsonAsync(
+            $"scores/add/?game_id={Uri.EscapeDataString(_gameId)}" +
+            $"&username={Uri.EscapeDataString(_username)}" +
+            $"&user_token={Uri.EscapeDataString(_userToken)}" +
+            $"&score={Uri.EscapeDataString(displayScore)}" +
+            $"&sort={sortValue}" +
+            $"&table_id={tableId.Value}");
+
+        if (ok)
+        {
+            _lastSubmittedScores[def.Id] = sortValue;
+            return true;
+        }
+        return false;
+    }
+
+    public async Task<int> SyncAllScoresAsync(IReadOnlyList<(ScoreboardDef Def, long Sort, string Display)> scores, bool force = false)
+    {
+        if (!IsAuthenticated) return 0;
+        if (_remoteTableIdsByName.Count == 0 && _primaryTableId == null)
+            await FetchScoreboardTablesAsync();
+
+        int submitted = 0;
+        foreach (var (def, sort, display) in scores)
+        {
+            if (await SubmitScoreAsync(def, sort, display, force))
+                submitted++;
+        }
+        return submitted;
+    }
+
+    public async Task<(bool Ok, string Message, List<ScoreboardEntry> Entries)> FetchScoresAsync(string boardId, int limit = 25)
+    {
+        var list = new List<ScoreboardEntry>();
+        if (string.IsNullOrWhiteSpace(_privateKey))
+            return (false, "Private key not configured", list);
+
+        if (!ScoreboardCatalog.ById.TryGetValue(boardId, out var def))
+            return (false, "Unknown scoreboard", list);
+
+        if (_remoteTableIdsByName.Count == 0 && _primaryTableId == null)
+            await FetchScoreboardTablesAsync();
+
+        int? tableId = ResolveTableId(def);
+        if (tableId == null || tableId <= 0)
+            return (false, $"Scoreboard '{def.Name}' not created on Game Jolt yet", list);
+
+        var (ok, msg, root) = await GetJsonAsync(
+            $"scores/?game_id={Uri.EscapeDataString(_gameId)}&table_id={tableId.Value}&limit={Math.Clamp(limit, 1, 100)}");
+        if (!ok || root == null)
+            return (false, msg, list);
+
+        if (root.Value.TryGetProperty("response", out var resp) &&
+            resp.TryGetProperty("scores", out var scores) &&
+            scores.ValueKind == JsonValueKind.Array)
+        {
+            int rank = 1;
+            foreach (var item in scores.EnumerateArray())
+            {
+                string user = item.TryGetProperty("user", out var uProp) ? (uProp.GetString() ?? "").Trim() : "";
+                string guest = item.TryGetProperty("guest", out var gProp) ? (gProp.GetString() ?? "").Trim() : "";
+                string player = !string.IsNullOrEmpty(user) ? user : (!string.IsNullOrEmpty(guest) ? guest : "Pilot");
+                string scoreText = item.TryGetProperty("score", out var sProp) ? (sProp.GetString() ?? "") : "";
+                long sortVal = ParseLongProp(item, "sort");
+                string stored = item.TryGetProperty("stored", out var stProp) ? (stProp.GetString() ?? "") : "";
+                list.Add(new ScoreboardEntry(rank++, player, scoreText, sortVal, stored));
+            }
+        }
+        return (true, list.Count > 0 ? $"Loaded {list.Count} scores" : "No scores recorded yet", list);
+    }
+
+    private static int ParseIntProp(JsonElement item, string propName)
+    {
+        if (!item.TryGetProperty(propName, out var p)) return 0;
+        if (p.ValueKind == JsonValueKind.Number && p.TryGetInt32(out int v)) return v;
+        if (p.ValueKind == JsonValueKind.String && int.TryParse(p.GetString(), out int sv)) return sv;
+        return 0;
+    }
+
+    private static long ParseLongProp(JsonElement item, string propName)
+    {
+        if (!item.TryGetProperty(propName, out var p)) return 0;
+        if (p.ValueKind == JsonValueKind.Number && p.TryGetInt64(out long v)) return v;
+        if (p.ValueKind == JsonValueKind.String && long.TryParse(p.GetString(), out long sv)) return sv;
+        return 0;
+    }
+
     public async Task PingSessionAsync()
     {
         if (!IsAuthenticated || !SessionOpen) return;
@@ -207,6 +354,9 @@ public sealed class GameJoltClient
         SessionOpen = false;
         _remoteTrophyIdsByTitle.Clear();
         _remoteAchievedIds.Clear();
+        _remoteTableIdsByName.Clear();
+        _lastSubmittedScores.Clear();
+        _primaryTableId = null;
         StatusText = "Not signed in";
     }
 

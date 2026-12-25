@@ -6441,6 +6441,8 @@ public sealed class GameHud
         ImGui.PopStyleColor(2);
     }
 
+    private int _trophyOverlayTab; // 0 = Trophies, 1 = Scoreboards
+
     private void DrawTrophiesOverlay(GameState s, int width, int height, float scale)
     {
         float modalW = MathF.Min(width - 80f * scale, 980f * scale);
@@ -6451,7 +6453,7 @@ public sealed class GameHud
         ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.953f, 0.502f, 0.125f, 0.75f));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 12f * scale);
 
-        if (ImGui.Begin("TROPHIES & GAME JOLT##TrophiesOverlay",
+        if (ImGui.Begin("TROPHIES & SCOREBOARDS##TrophiesOverlay",
             ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoMove |
             ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
@@ -6459,16 +6461,29 @@ public sealed class GameHud
             int totalCount = TrophyCatalog.All.Count;
             float frac = totalCount > 0 ? (float)unlockedCount / totalCount : 0f;
 
-            UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"VOIDFORGE TROPHIES  —  {unlockedCount} / {totalCount} UNLOCKED");
+            UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"VOIDFORGE  —  {unlockedCount} / {totalCount} TROPHIES");
             ImGui.SameLine();
             UiTextColored(s.GameJoltConnected ? new Vector4(0.133f, 0.773f, 0.369f, 1f) : new Vector4(0.631f, 0.631f, 0.667f, 1f),
                 $"   |   Game Jolt (#{TrophyCatalog.GameJoltGameId}): {s.GameJoltStatusText}");
 
-            var style = ImGui.GetStyle();
-            float buttonsW = ImGui.CalcTextSize("GJ SETTINGS").X + ImGui.CalcTextSize("CLOSE").X
-                + style.FramePadding.X * 4f + style.ItemSpacing.X * 2f + 8f * scale;
-            float barW = MathF.Max(120f * scale, ImGui.GetContentRegionAvail().X - buttonsW);
-            ImGui.ProgressBar(frac, new Vector2(barW, 18f * scale), $"{(int)(frac * 100)}%");
+            // Tab selector + action buttons
+            ImGui.PushStyleColor(ImGuiCol.Button, _trophyOverlayTab == 0 ? new Vector4(0.953f, 0.502f, 0.125f, 1f) : new Vector4(0.15f, 0.15f, 0.18f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Text, _trophyOverlayTab == 0 ? new Vector4(0.07f, 0.07f, 0.08f, 1f) : new Vector4(0.90f, 0.90f, 0.92f, 1f));
+            if (ImGui.SmallButton($"TROPHIES ({unlockedCount}/{totalCount})"))
+                _trophyOverlayTab = 0;
+            ImGui.PopStyleColor(2);
+
+            ImGui.SameLine();
+            ImGui.PushStyleColor(ImGuiCol.Button, _trophyOverlayTab == 1 ? new Vector4(0.953f, 0.502f, 0.125f, 1f) : new Vector4(0.15f, 0.15f, 0.18f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Text, _trophyOverlayTab == 1 ? new Vector4(0.07f, 0.07f, 0.08f, 1f) : new Vector4(0.90f, 0.90f, 0.92f, 1f));
+            if (ImGui.SmallButton("SCOREBOARDS"))
+            {
+                _trophyOverlayTab = 1;
+                if (!s.GameJoltScoresLoading && s.GameJoltScores.Count == 0)
+                    _engine.FetchGameJoltScores(s.GameJoltSelectedBoardId);
+            }
+            ImGui.PopStyleColor(2);
+
             ImGui.SameLine();
             if (ImGui.SmallButton("GJ SETTINGS"))
                 _engine.SetOverlay(ActiveOverlay.Settings);
@@ -6479,47 +6494,130 @@ public sealed class GameHud
             ImGui.Separator();
             ImGui.Spacing();
 
-            if (ImGui.BeginChild("##TrophyList", new Vector2(0, 0), ImGuiChildFlags.None))
+            if (_trophyOverlayTab == 0)
             {
-                foreach (var def in TrophyCatalog.All)
+                ImGui.ProgressBar(frac, new Vector2(-1f, 16f * scale), $"{(int)(frac * 100)}%");
+                ImGui.Spacing();
+
+                if (ImGui.BeginChild("##TrophyList", new Vector2(0, 0), ImGuiChildFlags.None))
                 {
-                    bool unlocked = s.UnlockedTrophyIds.Contains(def.Id);
-                    var tierCol = TrophyTierColor(def.Difficulty);
-
-                    ImGui.PushStyleColor(ImGuiCol.ChildBg, unlocked
-                        ? new Vector4(0.11f, 0.12f, 0.14f, 0.98f)
-                        : new Vector4(0.085f, 0.085f, 0.098f, 0.90f));
-                    ImGui.PushStyleColor(ImGuiCol.Border, unlocked
-                        ? new Vector4(tierCol.X, tierCol.Y, tierCol.Z, 0.65f)
-                        : new Vector4(0.17f, 0.17f, 0.20f, 0.7f));
-                    ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 8f * scale);
-
-                    if (ImGui.BeginChild($"##tr_{def.Id}", new Vector2(0, 0),
-                        ImGuiChildFlags.Borders | ImGuiChildFlags.AutoResizeY,
-                        ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+                    foreach (var def in TrophyCatalog.All)
                     {
-                        UiTextColored(unlocked ? tierCol : new Vector4(0.45f, 0.45f, 0.50f, 1f),
-                            $"[{def.Difficulty.ToString().ToUpperInvariant()}]");
-                        ImGui.SameLine();
-                        UiTextColored(unlocked ? new Vector4(0.96f, 0.96f, 0.97f, 1f) : new Vector4(0.62f, 0.62f, 0.67f, 1f),
-                            def.Title);
-                        ImGui.SameLine();
-                        UiTextDisabled($"({def.Category})");
-                        ImGui.SameLine();
-                        UiTextColored(unlocked ? new Vector4(0.133f, 0.773f, 0.369f, 1f) : new Vector4(0.45f, 0.45f, 0.50f, 1f),
-                            unlocked ? "  [UNLOCKED]" : "  [LOCKED]");
+                        bool unlocked = s.UnlockedTrophyIds.Contains(def.Id);
+                        var tierCol = TrophyTierColor(def.Difficulty);
 
-                        ImGui.PushTextWrapPos(0f);
-                        UiTextDisabled(def.Description);
-                        ImGui.PopTextWrapPos();
+                        ImGui.PushStyleColor(ImGuiCol.ChildBg, unlocked
+                            ? new Vector4(0.11f, 0.12f, 0.14f, 0.98f)
+                            : new Vector4(0.085f, 0.085f, 0.098f, 0.90f));
+                        ImGui.PushStyleColor(ImGuiCol.Border, unlocked
+                            ? new Vector4(tierCol.X, tierCol.Y, tierCol.Z, 0.65f)
+                            : new Vector4(0.17f, 0.17f, 0.20f, 0.7f));
+                        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 8f * scale);
+
+                        if (ImGui.BeginChild($"##tr_{def.Id}", new Vector2(0, 0),
+                            ImGuiChildFlags.Borders | ImGuiChildFlags.AutoResizeY,
+                            ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+                        {
+                            UiTextColored(unlocked ? tierCol : new Vector4(0.45f, 0.45f, 0.50f, 1f),
+                                $"[{def.Difficulty.ToString().ToUpperInvariant()}]");
+                            ImGui.SameLine();
+                            UiTextColored(unlocked ? new Vector4(0.96f, 0.96f, 0.97f, 1f) : new Vector4(0.62f, 0.62f, 0.67f, 1f),
+                                def.Title);
+                            ImGui.SameLine();
+                            UiTextDisabled($"({def.Category})");
+                            ImGui.SameLine();
+                            UiTextColored(unlocked ? new Vector4(0.133f, 0.773f, 0.369f, 1f) : new Vector4(0.45f, 0.45f, 0.50f, 1f),
+                                unlocked ? "  [UNLOCKED]" : "  [LOCKED]");
+
+                            ImGui.PushTextWrapPos(0f);
+                            UiTextDisabled(def.Description);
+                            ImGui.PopTextWrapPos();
+                        }
+                        ImGui.EndChild();
+                        ImGui.PopStyleVar();
+                        ImGui.PopStyleColor(2);
+                        ImGui.Spacing();
                     }
-                    ImGui.EndChild();
-                    ImGui.PopStyleVar();
-                    ImGui.PopStyleColor(2);
-                    ImGui.Spacing();
                 }
+                ImGui.EndChild();
             }
-            ImGui.EndChild();
+            else
+            {
+                // Scoreboard selector row
+                for (int i = 0; i < ScoreboardCatalog.All.Count; i++)
+                {
+                    var b = ScoreboardCatalog.All[i];
+                    if (i > 0) ImGui.SameLine();
+                    bool sel = string.Equals(s.GameJoltSelectedBoardId, b.Id, StringComparison.OrdinalIgnoreCase);
+                    ImGui.PushStyleColor(ImGuiCol.Button, sel ? new Vector4(0.953f, 0.502f, 0.125f, 1f) : new Vector4(0.15f, 0.15f, 0.18f, 1f));
+                    ImGui.PushStyleColor(ImGuiCol.Text, sel ? new Vector4(0.07f, 0.07f, 0.08f, 1f) : new Vector4(0.88f, 0.88f, 0.92f, 1f));
+                    if (ImGui.SmallButton(b.Name))
+                        _engine.FetchGameJoltScores(b.Id);
+                    ImGui.PopStyleColor(2);
+                }
+
+                var activeBoard = ScoreboardCatalog.ById.TryGetValue(s.GameJoltSelectedBoardId, out var found)
+                    ? found : ScoreboardCatalog.All[0];
+                var (_, myDisplay) = ScoreboardCatalog.Evaluate(activeBoard.Id, s);
+
+                ImGui.Spacing();
+                UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"YOUR SCORE: {myDisplay}");
+                ImGui.SameLine();
+                UiTextDisabled($"  —  {activeBoard.Description}");
+
+                if (s.GameJoltConnected)
+                {
+                    if (ImGui.SmallButton("SYNC MY SCORES"))
+                        _engine.SyncGameJoltScores(force: true);
+                    ImGui.SameLine();
+                }
+                if (ImGui.SmallButton("REFRESH"))
+                    _engine.FetchGameJoltScores(activeBoard.Id);
+                ImGui.SameLine();
+                UiTextDisabled(s.GameJoltScoresLoading ? "Loading..." : s.GameJoltScoresStatus);
+
+                ImGui.Spacing();
+                if (ImGui.BeginChild("##ScoreboardList", new Vector2(0, 0), ImGuiChildFlags.Borders))
+                {
+                    if (s.GameJoltScores.Count == 0)
+                    {
+                        UiTextDisabled(s.GameJoltScoresLoading
+                            ? "Fetching Game Jolt scoreboard..."
+                            : "No scores yet. Sign in to Game Jolt and click SYNC MY SCORES!");
+                    }
+                    else if (ImGui.BeginTable("##GjScoresTable", 4,
+                        ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp))
+                    {
+                        ImGui.TableSetupColumn("RANK", ImGuiTableColumnFlags.WidthFixed, 56f * scale);
+                        ImGui.TableSetupColumn("PILOT", ImGuiTableColumnFlags.WidthStretch, 1.5f);
+                        ImGui.TableSetupColumn("SCORE", ImGuiTableColumnFlags.WidthStretch, 1.2f);
+                        ImGui.TableSetupColumn("RECORDED", ImGuiTableColumnFlags.WidthStretch, 1.0f);
+                        ImGui.TableHeadersRow();
+
+                        string myUser = s.Settings.GameJoltUsername ?? "";
+                        foreach (var entry in s.GameJoltScores)
+                        {
+                            bool isMe = !string.IsNullOrWhiteSpace(myUser) &&
+                                        string.Equals(entry.PlayerName, myUser, StringComparison.OrdinalIgnoreCase);
+                            var rowCol = isMe
+                                ? new Vector4(0.953f, 0.502f, 0.125f, 1f)
+                                : (entry.Rank <= 3 ? new Vector4(0.98f, 0.78f, 0.20f, 1f) : new Vector4(0.92f, 0.92f, 0.95f, 1f));
+
+                            ImGui.TableNextRow();
+                            ImGui.TableNextColumn();
+                            UiTextColored(rowCol, $"#{entry.Rank}");
+                            ImGui.TableNextColumn();
+                            UiTextColored(rowCol, entry.PlayerName);
+                            ImGui.TableNextColumn();
+                            UiTextColored(rowCol, entry.ScoreText);
+                            ImGui.TableNextColumn();
+                            UiTextDisabled(entry.StoredAt);
+                        }
+                        ImGui.EndTable();
+                    }
+                }
+                ImGui.EndChild();
+            }
         }
         ImGui.End();
         ImGui.PopStyleVar();

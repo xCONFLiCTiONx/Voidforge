@@ -760,6 +760,10 @@ public sealed class GameState
     [System.Text.Json.Serialization.JsonIgnore] public float TrophyToastTtl { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public string GameJoltStatusText { get; set; } = "Not signed in";
     [System.Text.Json.Serialization.JsonIgnore] public bool GameJoltConnected { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public string GameJoltSelectedBoardId { get; set; } = "net_worth";
+    [System.Text.Json.Serialization.JsonIgnore] public List<ScoreboardEntry> GameJoltScores { get; set; } = new();
+    [System.Text.Json.Serialization.JsonIgnore] public bool GameJoltScoresLoading { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public string GameJoltScoresStatus { get; set; } = "";
     public long SaveUpdatedAtMs { get; set; }
     public int SyncRevision { get; set; }
     public string SyncStatusText { get; set; } = "Not configured";

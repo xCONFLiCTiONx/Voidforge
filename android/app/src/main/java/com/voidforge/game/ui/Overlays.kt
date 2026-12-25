@@ -4629,6 +4629,7 @@ private fun TrophiesOverlay(state: GameState, engine: GameEngine) {
     var gjToken by remember { mutableStateOf(state.settings.gameJoltToken) }
     var gjKey by remember { mutableStateOf(state.settings.gameJoltPrivateKey) }
     var showGjLogin by remember { mutableStateOf(false) }
+    var activeTab by remember { mutableStateOf(0) } // 0 = Trophies, 1 = Scoreboards
 
     val unlockedCount = state.unlockedTrophyIds.size
     val totalCount = TrophyCatalog.all.size
@@ -4642,7 +4643,7 @@ private fun TrophiesOverlay(state: GameState, engine: GameEngine) {
         ) {
             Column {
                 Text(
-                    "VOIDFORGE TROPHIES  —  $unlockedCount / $totalCount",
+                    "VOIDFORGE  —  $unlockedCount / $totalCount TROPHIES",
                     color = XColors.Orange,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.ExtraBold
@@ -4653,19 +4654,48 @@ private fun TrophiesOverlay(state: GameState, engine: GameEngine) {
                     fontSize = 10.sp
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { showGjLogin = !showGjLogin },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(
+                    onClick = { activeTab = 0 },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (activeTab == 0) XColors.Orange else XColors.RaisedDark,
+                        contentColor = if (activeTab == 0) XColors.BgDark else XColors.TextPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier.height(30.dp),
                     shape = RoundedCornerShape(6.dp)
                 ) {
-                    Text(if (showGjLogin) "HIDE GJ" else "GAME JOLT", fontSize = 10.sp, color = XColors.OrangeBright)
+                    Text("TROPHIES", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                Button(
+                    onClick = {
+                        activeTab = 1
+                        if (!state.gameJoltScoresLoading && state.gameJoltScores.isEmpty()) {
+                            engine.fetchGameJoltScores(state.gameJoltSelectedBoardId)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (activeTab == 1) XColors.Orange else XColors.RaisedDark,
+                        contentColor = if (activeTab == 1) XColors.BgDark else XColors.TextPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.height(30.dp),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text("SCORES", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = { showGjLogin = !showGjLogin },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.height(30.dp),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(if (showGjLogin) "HIDE GJ" else "GJ", fontSize = 10.sp, color = XColors.OrangeBright)
                 }
                 Button(
                     onClick = { engine.setOverlay(ActiveOverlay.NONE) },
                     colors = ButtonDefaults.buttonColors(containerColor = XColors.RaisedDark, contentColor = XColors.TextPrimary),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier.height(30.dp),
                     shape = RoundedCornerShape(6.dp)
                 ) {
@@ -4675,13 +4705,15 @@ private fun TrophiesOverlay(state: GameState, engine: GameEngine) {
         }
 
         Spacer(Modifier.height(6.dp))
-        LinearProgressIndicator(
-            progress = { frac },
-            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-            color = XColors.Orange,
-            trackColor = XColors.RaisedDark
-        )
-        Spacer(Modifier.height(8.dp))
+        if (activeTab == 0) {
+            LinearProgressIndicator(
+                progress = { frac },
+                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                color = XColors.Orange,
+                trackColor = XColors.RaisedDark
+            )
+            Spacer(Modifier.height(8.dp))
+        }
 
         if (showGjLogin) {
             Column(
@@ -4726,51 +4758,163 @@ private fun TrophiesOverlay(state: GameState, engine: GameEngine) {
             Spacer(Modifier.height(8.dp))
         }
 
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            items(TrophyCatalog.all) { def ->
-                val unlocked = state.unlockedTrophyIds.contains(def.id)
-                val tierCol = when (def.difficulty) {
-                    TrophyDifficulty.Bronze -> Color(0xFFCC8040)
-                    TrophyDifficulty.Silver -> Color(0xFFC2CCD9)
-                    TrophyDifficulty.Gold -> Color(0xFFFAC733)
-                    TrophyDifficulty.Platinum -> Color(0xFF59DCFF)
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(if (unlocked) XColors.CardDark else XColors.BgDark.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                        .border(1.dp, if (unlocked) tierCol.copy(alpha = 0.65f) else XColors.BorderDark, RoundedCornerShape(8.dp))
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "[${def.difficulty.name.uppercase()}]",
-                                color = if (unlocked) tierCol else XColors.TextMuted,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                def.title,
-                                color = if (unlocked) XColors.TextPrimary else XColors.TextMuted,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text("(${def.category})", color = XColors.TextMuted, fontSize = 10.sp)
-                        }
-                        Text(def.description, color = XColors.TextMuted, fontSize = 10.5.sp)
+        if (activeTab == 0) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(TrophyCatalog.all) { def ->
+                    val unlocked = state.unlockedTrophyIds.contains(def.id)
+                    val tierCol = when (def.difficulty) {
+                        TrophyDifficulty.Bronze -> Color(0xFFCC8040)
+                        TrophyDifficulty.Silver -> Color(0xFFC2CCD9)
+                        TrophyDifficulty.Gold -> Color(0xFFFAC733)
+                        TrophyDifficulty.Platinum -> Color(0xFF59DCFF)
                     }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(if (unlocked) XColors.CardDark else XColors.BgDark.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .border(1.dp, if (unlocked) tierCol.copy(alpha = 0.65f) else XColors.BorderDark, RoundedCornerShape(8.dp))
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "[${def.difficulty.name.uppercase()}]",
+                                    color = if (unlocked) tierCol else XColors.TextMuted,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    def.title,
+                                    color = if (unlocked) XColors.TextPrimary else XColors.TextMuted,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text("(${def.category})", color = XColors.TextMuted, fontSize = 10.sp)
+                            }
+                            Text(def.description, color = XColors.TextMuted, fontSize = 10.5.sp)
+                        }
+                        Text(
+                            if (unlocked) "UNLOCKED" else "LOCKED",
+                            color = if (unlocked) XColors.Green else XColors.TextMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+        } else {
+            // Scoreboards tab
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                for (b in ScoreboardCatalog.all) {
+                    val sel = state.gameJoltSelectedBoardId.equals(b.id, ignoreCase = true)
+                    Button(
+                        onClick = { engine.fetchGameJoltScores(b.id) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (sel) XColors.Orange else XColors.RaisedDark,
+                            contentColor = if (sel) XColors.BgDark else XColors.TextPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(28.dp),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(b.name, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+
+            val activeBoard = ScoreboardCatalog.byId[state.gameJoltSelectedBoardId.lowercase()] ?: ScoreboardCatalog.all.first()
+            val (_, myDisplay) = ScoreboardCatalog.evaluate(activeBoard.id, state)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("YOUR SCORE: $myDisplay", color = XColors.Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        if (unlocked) "UNLOCKED" else "LOCKED",
-                        color = if (unlocked) XColors.Green else XColors.TextMuted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        if (state.gameJoltScoresLoading) "Loading..." else state.gameJoltScoresStatus.ifBlank { activeBoard.description },
+                        color = XColors.TextMuted,
+                        fontSize = 10.sp
                     )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (state.gameJoltConnected) {
+                        Button(
+                            onClick = { engine.syncGameJoltScores(force = true) },
+                            colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = XColors.BgDark),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.height(28.dp),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text("SYNC", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { engine.fetchGameJoltScores(activeBoard.id) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.height(28.dp),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text("REFRESH", fontSize = 10.sp, color = XColors.TextPrimary)
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (state.gameJoltScores.isEmpty()) {
+                    item {
+                        Text(
+                            if (state.gameJoltScoresLoading) "Fetching Game Jolt scoreboard..."
+                            else "No scores yet. Sign in to Game Jolt and tap SYNC!",
+                            color = XColors.TextMuted,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
+                } else {
+                    items(state.gameJoltScores) { entry ->
+                        val isMe = state.settings.gameJoltUsername.isNotBlank() &&
+                            entry.playerName.equals(state.settings.gameJoltUsername, ignoreCase = true)
+                        val rowCol = when {
+                            isMe -> XColors.Orange
+                            entry.rank <= 3 -> Color(0xFFFAC733)
+                            else -> XColors.TextPrimary
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(XColors.CardDark, RoundedCornerShape(6.dp))
+                                .border(1.dp, if (isMe) XColors.Orange.copy(alpha = 0.6f) else XColors.BorderDark, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("#${entry.rank}", color = rowCol, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(entry.playerName, color = rowCol, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(entry.scoreText, color = rowCol, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                if (entry.storedAt.isNotBlank()) {
+                                    Text(entry.storedAt, color = XColors.TextMuted, fontSize = 9.sp)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
