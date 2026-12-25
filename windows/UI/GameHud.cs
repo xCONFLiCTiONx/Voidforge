@@ -65,7 +65,6 @@ public sealed class GameHud
 
     public event Action? ToggleFullscreenRequested;
     public event Action? ExitRequested;
-    public event Action<float>? ZoomRequested;
     public event Action? ResetCameraRequested;
 
     public void OpenEntityContextMenu(string entityId)

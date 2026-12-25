@@ -131,7 +131,6 @@ public sealed class VoidforgeWindow : GameWindow
         _hud = new GameHud(_engine);
         _hud.ToggleFullscreenRequested += ToggleFullscreen;
         _hud.ExitRequested += Close;
-        _hud.ZoomRequested += delta => _renderer.ZoomCamera(delta);
         _hud.ResetCameraRequested += () => _renderer.ResetCamera();
     }
 
