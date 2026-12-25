@@ -3953,12 +3953,39 @@ public sealed class GameEngine
     public bool DeleteProfile(string profileId)
     {
         var clean = SaveManager.SanitizeProfileId(profileId);
-        bool deleted = _saveManager.DeleteProfile(clean);
-        if (deleted && string.Equals(State.Settings.SyncProfileId, clean, StringComparison.OrdinalIgnoreCase))
+        lock (_lock)
         {
-            SelectAndLoadProfile("default");
+            bool wasActive = string.Equals(State.Settings.SyncProfileId, clean, StringComparison.OrdinalIgnoreCase);
+            bool wasOnLogin = State.ShowLoginScreen;
+            bool deleted = _saveManager.DeleteProfile(clean);
+            if (!deleted) return false;
+
+            if (wasActive)
+            {
+                var remaining = _saveManager.ListLocalProfiles();
+                var nextId = remaining.FirstOrDefault(p => !string.Equals(p.ProfileId, clean, StringComparison.OrdinalIgnoreCase))?.ProfileId ?? "default";
+                var settings = _saveManager.LoadSettings();
+                settings.SyncProfileId = nextId;
+                _saveManager.SaveSettings(settings);
+
+                var loaded = _saveManager.Load(nextId);
+                bool isFresh = loaded == null;
+                var baseState = loaded ?? new GameState
+                {
+                    Credits = 5_000L,
+                    CurrentSystemId = "helios_prime",
+                    HomeCitadelSystemId = "helios_prime",
+                    ActiveShipId = "corvette_drifter",
+                    Settings = settings
+                };
+                State = HydrateShipAndSystem(baseState, warpToBeltOnFreshStart: isFresh);
+                State.Settings.SyncProfileId = nextId;
+                State.ShowLoginScreen = wasOnLogin;
+            }
+
+            ShowToast($"Deleted pilot profile '{clean}'");
+            return true;
         }
-        return deleted;
     }
 
     public void CheckDailyLoginBonus()
