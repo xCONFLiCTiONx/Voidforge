@@ -465,37 +465,6 @@ public sealed class GameHud
             ? $"HOLD FULL: {holdUsed:0}/{holdCap:0} m3 (100%)"
             : $"Hold: {holdUsed:0.0}/{holdCap:0} m3 ({(int)(holdPct * 100)}%)");
 
-        ImGui.Spacing();
-        if (ImGui.Button("MAP")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.StarMap ? ActiveOverlay.None : ActiveOverlay.StarMap); }
-        ImGui.SameLine();
-        if (ImGui.Button("SKILLS")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Skills ? ActiveOverlay.None : ActiveOverlay.Skills); }
-        ImGui.SameLine();
-        if (ImGui.Button("MOONS")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Moons ? ActiveOverlay.None : ActiveOverlay.Moons); }
-        ImGui.SameLine();
-        if (ImGui.Button("SOV")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Conquest ? ActiveOverlay.None : ActiveOverlay.Conquest); }
-        ImGui.SameLine();
-        if (ImGui.Button("CARGO")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Cargo ? ActiveOverlay.None : ActiveOverlay.Cargo); }
-        ImGui.SameLine();
-        if (ImGui.Button("MINING")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.MiningGuide ? ActiveOverlay.None : ActiveOverlay.MiningGuide); }
-        ImGui.SameLine();
-        if (ImGui.Button("WEALTH")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Wealth ? ActiveOverlay.None : ActiveOverlay.Wealth); }
-        ImGui.SameLine();
-        if (ImGui.Button("SCAN")) { _engine.TriggerSystemScan(); }
-        ImGui.SameLine();
-        if (s.FlightMode == FlightMode.Docked)
-        {
-            if (OrangeButton("STATION")) { _engine.SetOverlay(ActiveOverlay.Station); }
-            ImGui.SameLine();
-            if (ImGui.Button("UNDOCK")) { _engine.Undock(); }
-        }
-        else
-        {
-            string dockLbl = s.IsInCitadelTether ? "DOCK" : "DOCK STARPORT";
-            if (OrangeButton(dockLbl)) { _engine.DockAtCurrentStation(); }
-        }
-        ImGui.SameLine();
-        if (ImGui.Button("SETTINGS")) { _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Settings ? ActiveOverlay.None : ActiveOverlay.Settings); }
-
         // Always allow F10 to open/close Settings even if HUD is heavily scaled
         if (ImGui.IsKeyPressed(ImGuiKey.F10, false))
         {
@@ -524,6 +493,100 @@ public sealed class GameHud
         }
 
         ImGui.End();
+
+        // Vertical Left-Side Navigation Rail (context-aware: Docked vs Undocked)
+        DrawLeftNavRail(s, scale, height);
+    }
+
+    private void DrawLeftNavRail(GameState s, float scale, int height)
+    {
+        float railW = 108f * scale;
+        float btnH = 28f * scale;
+        var btnSize = new Vector2(railW - 16f * scale, btnH);
+
+        ImGui.SetNextWindowPos(new Vector2(14f * scale, height * 0.46f), ImGuiCond.Always, new Vector2(0f, 0.5f));
+        ImGui.SetNextWindowBgAlpha(0.86f);
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.082f, 0.082f, 0.094f, 0.92f));
+        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.173f, 0.173f, 0.200f, 0.95f));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 10f * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(8f * scale, 8f * scale));
+        ImGui.Begin("##LeftNavRail",
+            ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize |
+            ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBringToFrontOnFocus);
+
+        bool docked = s.FlightMode == FlightMode.Docked;
+        UiTextColored(docked ? new Vector4(0.98f, 0.68f, 0.25f, 1f) : new Vector4(0.22f, 0.74f, 0.97f, 1f),
+            docked ? "  DOCKED" : "  IN SPACE");
+        ImGui.Separator();
+
+        void RailTab(string label, ActiveOverlay target)
+        {
+            bool active = s.ActiveOverlay == target;
+            if (active)
+            {
+                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
+            }
+            if (ImGui.Button(label, btnSize))
+                _engine.SetOverlay(active ? ActiveOverlay.None : target);
+            if (active) ImGui.PopStyleColor(3);
+        }
+
+        if (docked)
+        {
+            // Docked mode: Station Services & Undock first, then empire/planning tabs
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
+            if (ImGui.Button("STATION", btnSize))
+                _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Station ? ActiveOverlay.None : ActiveOverlay.Station);
+            ImGui.PopStyleColor(3);
+
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.08f, 0.34f, 0.18f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.13f, 0.52f, 0.28f, 1f));
+            if (ImGui.Button("UNDOCK", btnSize))
+                _engine.Undock();
+            ImGui.PopStyleColor(2);
+
+            ImGui.Separator();
+            RailTab("SKILLS", ActiveOverlay.Skills);
+            RailTab("MINING", ActiveOverlay.MiningGuide);
+            RailTab("MOONS", ActiveOverlay.Moons);
+            RailTab("SOV", ActiveOverlay.Conquest);
+            RailTab("WEALTH", ActiveOverlay.Wealth);
+            RailTab("MAP", ActiveOverlay.StarMap);
+        }
+        else
+        {
+            // Undocked mode: Dock, Scan & Cargo first, then navigation/empire tabs
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
+            string dockLbl = s.IsInCitadelTether ? "DOCK" : "DOCK PORT";
+            if (ImGui.Button(dockLbl, btnSize))
+                _engine.DockAtCurrentStation();
+            ImGui.PopStyleColor(3);
+
+            if (ImGui.Button("SCAN", btnSize))
+                _engine.TriggerSystemScan();
+
+            RailTab("CARGO", ActiveOverlay.Cargo);
+            ImGui.Separator();
+            RailTab("MAP", ActiveOverlay.StarMap);
+            RailTab("MINING", ActiveOverlay.MiningGuide);
+            RailTab("SKILLS", ActiveOverlay.Skills);
+            RailTab("MOONS", ActiveOverlay.Moons);
+            RailTab("SOV", ActiveOverlay.Conquest);
+            RailTab("WEALTH", ActiveOverlay.Wealth);
+        }
+
+        ImGui.Separator();
+        RailTab("SETTINGS", ActiveOverlay.Settings);
+
+        ImGui.End();
+        ImGui.PopStyleVar(2);
+        ImGui.PopStyleColor(2);
     }
 
     private void DrawTopCenterBanners(GameState s, int width, float scale)
