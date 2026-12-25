@@ -48,6 +48,19 @@ public sealed class GameHud
     private int _tradeSubTab;
     private string? _tradeFilterShipId; // null = current active ship
     private int _frostbiteTexId;
+    private static bool _uiKitLoaded;
+    private static int _uiModalFrameTexId;
+    private static int _uiIconCargoTexId;
+    private static int _uiIconSkillsTexId;
+
+    private static void EnsureUiKitLoaded()
+    {
+        if (_uiKitLoaded) return;
+        _uiKitLoaded = true;
+        _uiModalFrameTexId = TextureLoader.LoadPngTexture(Path.Combine("Assets", "UI", "ui_modal_frame.png"), out _, out _);
+        _uiIconCargoTexId = TextureLoader.LoadPngTexture(Path.Combine("Assets", "UI", "icon_cargo.png"), out _, out _);
+        _uiIconSkillsTexId = TextureLoader.LoadPngTexture(Path.Combine("Assets", "UI", "icon_skills.png"), out _, out _);
+    }
     private int _frostbiteTexW;
     private int _frostbiteTexH;
     private bool _frostbiteTexTried;
@@ -3936,6 +3949,7 @@ public sealed class GameHud
     private void DrawSkillsOverlay(GameState s, int width, int height, float scale)
     {
         BeginCenteredModal($"NEURAL SKILL TRAINING ({s.ActiveTrainings.Count}/{s.MaxConcurrentSkillTrainings()} SLOTS)", width, height, 0.90f, 0.88f);
+        if (_uiIconSkillsTexId != 0) { ImGui.Image((IntPtr)_uiIconSkillsTexId, new Vector2(22f * scale, 22f * scale)); ImGui.SameLine(); }
         if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
         ImGui.SameLine();
         bool autoTrain = s.Settings.AutoTrainSkills;
@@ -4226,6 +4240,7 @@ public sealed class GameHud
     private void DrawShipCargoHoldOverlay(GameState s, int width, int height, float scale)
     {
         BeginCenteredModal("SHIP CARGO HOLD", width, height, 0.68f, 0.72f);
+        if (_uiIconCargoTexId != 0) { ImGui.Image((IntPtr)_uiIconCargoTexId, new Vector2(22f * scale, 22f * scale)); ImGui.SameLine(); }
         if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
         ImGui.SameLine();
         if (ImGui.Button("ALL ASSETS")) _cargoShowAllAssetsInSpace = true;
@@ -4363,6 +4378,7 @@ public sealed class GameHud
         }
 
         BeginCenteredModal("ASSETS & INVENTORY MANAGER", width, height, 0.84f, 0.82f);
+        if (_uiIconCargoTexId != 0) { ImGui.Image((IntPtr)_uiIconCargoTexId, new Vector2(22f * scale, 22f * scale)); ImGui.SameLine(); }
         if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
         if (!isDocked)
         {
@@ -5153,6 +5169,19 @@ public sealed class GameHud
         // Subtle glow shadow behind title
         dl.AddText(ImGui.GetFont(), titleFontSz, titlePos + new Vector2(0f, 1.5f * scale), 0x442080F3, title);
         dl.AddText(ImGui.GetFont(), titleFontSz, titlePos, 0xFF2080F3, title);
+        ImGui.Dummy(new Vector2(innerW, titleSz.Y + 6f * scale));
+
+        // Login Bonus Callout Banner
+        var bonusMin = ImGui.GetCursorScreenPos();
+        float bonusH = 44f * scale;
+        dl.AddRectFilled(bonusMin, new Vector2(bonusMin.X + innerW, bonusMin.Y + bonusH), 0xDD1A140A, 8f * scale);
+        dl.AddRect(bonusMin, new Vector2(bonusMin.X + innerW, bonusMin.Y + bonusH), 0xCC2080F3, 8f * scale, ImDrawFlags.None, 1.2f);
+        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 5f * scale);
+        ImGui.Indent(10f * scale);
+        UiTextColored(new Vector4(1.0f, 0.80f, 0.22f, 1f), "★ LOGIN BONUS: +5.00M CR ON FIRST LOGIN + INSURED STARTER SHIPS!");
+        UiTextColored(new Vector4(0.45f, 0.88f, 1.0f, 1f), "Consecutive Daily Login: +1M CR Day 2, +2M Day 3, growing +1M CR each day!");
+        ImGui.Unindent(10f * scale);
+        ImGui.SetCursorScreenPos(new Vector2(bonusMin.X, bonusMin.Y + bonusH + 6f * scale));
         ImGui.Dummy(new Vector2(innerW, titleSz.Y + 4f * scale));
 
         // Subtitle
@@ -5324,51 +5353,70 @@ public sealed class GameHud
         }
 
         bool showFrostbite = offer.GrantsFrostbiteGift || offer.DayStreak <= 1;
+        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(1.0f, 0.72f, 0.18f, 0.95f));
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.075f, 0.082f, 0.115f, 0.97f));
         BeginCenteredModal(
-            showFrostbite ? "★ LIMITED-TIME TESTING BONUS — FROSTBITE CRYO-BARGE ★" : "DAILY PILOT SUPPLY DROP",
+            showFrostbite ? "★ EXCLUSIVE TESTER REWARD & LOGIN BONUS ★" : $"★ DAILY LOGIN REWARDS — DAY {offer.DayStreak} STREAK ★",
             width, height,
-            showFrostbite ? 0.56f : 0.44f,
-            showFrostbite ? 0.74f : 0.44f);
+            showFrostbite ? 0.58f : 0.48f,
+            showFrostbite ? 0.78f : 0.52f);
+
+        var dl = ImGui.GetWindowDrawList();
+        var availW = ImGui.GetContentRegionAvail().X;
+
+        // Vibrant Gold/Orange Hero Banner
+        var bMin = ImGui.GetCursorScreenPos();
+        float bH = 48f * scale;
+        dl.AddRectFilledMultiColor(bMin, new Vector2(bMin.X + availW, bMin.Y + bH), 0xEE2B1606, 0xEE18283B, 0xEE121E2E, 0xEE221105);
+        dl.AddRect(bMin, new Vector2(bMin.X + availW, bMin.Y + bH), 0xFF22A8F5, 8f * scale, ImDrawFlags.None, 1.5f);
+        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 6f * scale);
+        ImGui.Indent(12f * scale);
+        UiTextColored(new Vector4(1.0f, 0.84f, 0.25f, 1f),
+            offer.DayStreak == 1
+                ? "FIRST LOGIN BONUS: +5.00M CREDITS + FULLY INSURED STARTER SHIPS!"
+                : $"DAY {offer.DayStreak} CONSECUTIVE LOGIN STREAK: +{GameEngine.FormatCr(offer.CreditsReward)}!");
+        UiTextColored(new Vector4(0.45f, 0.90f, 1.0f, 1f),
+            "Streak Schedule: Day 1 = 5M CR  |  Day 2 = +1M CR  |  Day 3 = +2M CR  |  +1M CR every consecutive day!");
+        ImGui.Unindent(12f * scale);
+        ImGui.SetCursorScreenPos(new Vector2(bMin.X, bMin.Y + bH + 8f * scale));
 
         if (showFrostbite)
         {
             UiTextColored(new Vector4(0.22f, 0.85f, 1.0f, 1f), "RARE EARLY-TESTER REWARD — NOT FREE FOREVER!");
             UiTextColoredWrapped(new Vector4(0.95f, 0.96f, 0.98f, 1f),
-                "Thank you for logging in to play Voidforge during testing! As an exclusive limited-time bonus for early testers, the Frostbite Cryo-Barge (4.2M Cr value) has been permanently added to your hangar.");
+                "Thank you for logging in to play Voidforge during testing! The Frostbite Cryo-Barge (4.62M Cr value, FULLY INSURED) has been permanently added to your hangar.");
             ImGui.Spacing();
 
             if (_frostbiteTexId != 0 && _frostbiteTexW > 0 && _frostbiteTexH > 0)
             {
-                float availW = ImGui.GetContentRegionAvail().X;
-                float imgW = Math.Min(availW, 560f * scale);
+                float imgW = Math.Min(availW, 520f * scale);
                 float imgH = imgW * (_frostbiteTexH / (float)_frostbiteTexW);
                 float padX = Math.Max(0f, (availW - imgW) * 0.5f);
                 if (padX > 0f) ImGui.SetCursorPosX(ImGui.GetCursorPosX() + padX);
                 ImGui.Image((IntPtr)_frostbiteTexId, new Vector2(imgW, imgH));
                 ImGui.Spacing();
             }
-            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"PLUS DAILY LOGIN SUPPLY DROP — DAY {offer.DayStreak} STREAK");
         }
         else
         {
-            UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"DAILY LOGIN BONUS — DAY {offer.DayStreak} STREAK");
-            UiTextWrapped(offer.Summary);
+            UiTextColoredWrapped(new Vector4(0.92f, 0.94f, 0.98f, 1f), offer.Summary);
         }
 
         ImGui.Separator();
-        UiBulletText($"Credits: +{GameEngine.FormatCr(offer.CreditsReward)}");
+        UiTextColored(new Vector4(1.0f, 0.82f, 0.24f, 1f), $"  ★ CREDITS REWARD: +{GameEngine.FormatCr(offer.CreditsReward)}");
         foreach (var kv in offer.MineralsReward)
-            UiBulletText($"{ResourceCatalog.Mineral(kv.Key).DisplayName}: +{kv.Value:N0} -> Station Hangar");
+            UiTextColored(new Vector4(0.32f, 0.84f, 1.0f, 1f), $"  ◆ {ResourceCatalog.Mineral(kv.Key).DisplayName}: +{kv.Value:N0} -> Station Hangar");
         foreach (var kv in offer.LootReward)
-            UiBulletText($"{ResourceCatalog.Loot(kv.Key).DisplayName}: +{kv.Value:N0} -> Station Hangar");
+            UiTextColored(new Vector4(0.78f, 0.52f, 1.0f, 1f), $"  ✦ {ResourceCatalog.Loot(kv.Key).DisplayName}: +{kv.Value:N0} -> Station Hangar");
         if (offer.GrantsFreeInsurance)
-            UiTextColored(new Vector4(0.20f, 0.90f, 0.48f, 1f), "★ DAY 7 BONUS: FREE HULL INSURANCE APPLIED TO ACTIVE SHIP!");
+            UiTextColored(new Vector4(0.20f, 0.92f, 0.50f, 1f), "  ★ DAY 7 BONUS: FREE HULL INSURANCE APPLIED TO ACTIVE SHIP!");
         ImGui.Spacing();
-        if (OrangeButton(showFrostbite ? "CLAIM FROSTBITE TESTING BONUS & SUPPLY DROP" : "CLAIM SUPPLY DROP"))
+        if (OrangeButton(showFrostbite ? "CLAIM 5M LOGIN BONUS & FROSTBITE REWARD" : $"CLAIM DAY {offer.DayStreak} REWARDS (+{GameEngine.FormatCr(offer.CreditsReward)})"))
         {
             _engine.ClaimDailyLoginBonus();
         }
         ImGui.End();
+        ImGui.PopStyleColor(2);
     }
 
     private void DrawAlienWarningModal(int width, int height, float scale)
@@ -5525,9 +5573,16 @@ public sealed class GameHud
 
     private static void BeginCenteredModal(string title, int width, int height, float wPct, float hPct)
     {
+        EnsureUiKitLoaded();
         ImGui.SetNextWindowPos(new Vector2(width * 0.5f, height * 0.5f), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
         ImGui.SetNextWindowSize(new Vector2(width * wPct, height * hPct), ImGuiCond.Always);
         ImGui.Begin(title, ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove);
+        if (_uiModalFrameTexId != 0)
+        {
+            var pMin = ImGui.GetWindowPos();
+            var pMax = pMin + ImGui.GetWindowSize();
+            ImGui.GetWindowDrawList().AddImage((IntPtr)_uiModalFrameTexId, pMin, pMax, Vector2.Zero, Vector2.One, 0x3AFFFFFF);
+        }
     }
 
     private static bool OrangeButton(string label)

@@ -4805,6 +4805,101 @@ class GameEngine(private val saveManager: SaveStorage) {
 
     // === SKILLS & SETTINGS ===
 
+    fun checkDailyLoginBonus() {
+        updateAction { s ->
+            val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }.format(java.util.Date())
+            if (s.lastLoginBonusDate == today || s.pendingLoginBonus != null) return@updateAction s
+            val yesterday = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }.format(java.util.Date(System.currentTimeMillis() - 86_400_000L))
+            val nextDay = if (s.lastLoginBonusDate == yesterday) s.loginStreakDays + 1 else 1
+            val creditsReward = if (nextDay == 1) 5_000_000L else (nextDay - 1) * 1_000_000L
+            val cycleDay = ((nextDay - 1) % 7) + 1
+            val offer = when (cycleDay) {
+                1 -> LoginBonusOffer(
+                    dayStreak = nextDay, creditsReward = creditsReward,
+                    mineralsReward = mapOf(MineralType.FERRITE to 8_000, MineralType.PYROCLITE to 2_000),
+                    lootReward = mapOf(LootItemType.SALVAGE_ALLOY to 2),
+                    summary = if (nextDay == 1)
+                        "FIRST LOGIN WELCOME BONUS: +5.00M Cr & fully insured starter ships! Log in tomorrow for +1.00M Cr — growing +1.00M Cr every consecutive day!"
+                    else
+                        "Day $nextDay Supply Drop: +${formatCr(creditsReward)} & core minerals (grows +1.00M Cr every consecutive day!)."
+                )
+                2 -> LoginBonusOffer(
+                    dayStreak = nextDay, creditsReward = creditsReward,
+                    mineralsReward = mapOf(MineralType.FERRITE to 15_000, MineralType.PYROCLITE to 4_000),
+                    lootReward = mapOf(LootItemType.OPTICAL_CIRCUIT to 2),
+                    summary = "Day $nextDay Supply Drop: +${formatCr(creditsReward)} & Optical Circuits."
+                )
+                3 -> LoginBonusOffer(
+                    dayStreak = nextDay, creditsReward = creditsReward,
+                    mineralsReward = mapOf(MineralType.FERRITE to 25_000, MineralType.CORUNDUM to 3_000),
+                    lootReward = mapOf(LootItemType.ANCIENT_CORE to 1),
+                    summary = "Day $nextDay Reserve Drop: +${formatCr(creditsReward)} & Ancient Relic Core."
+                )
+                4 -> LoginBonusOffer(
+                    dayStreak = nextDay, creditsReward = creditsReward,
+                    mineralsReward = mapOf(MineralType.FERRITE to 40_000, MineralType.CRYOLITE to 1_200),
+                    lootReward = mapOf(LootItemType.ANCIENT_CORE to 2),
+                    summary = "Day $nextDay Heavy Cache: +${formatCr(creditsReward)} & Cryolite stockpile."
+                )
+                5 -> LoginBonusOffer(
+                    dayStreak = nextDay, creditsReward = creditsReward,
+                    mineralsReward = mapOf(MineralType.NEBULITE to 500),
+                    lootReward = mapOf(LootItemType.FACTION_DATACORE to 1),
+                    summary = "Day $nextDay Vanguard Crate: +${formatCr(creditsReward)} & Faction Datacore."
+                )
+                6 -> LoginBonusOffer(
+                    dayStreak = nextDay, creditsReward = creditsReward,
+                    mineralsReward = mapOf(MineralType.AETHERIUM to 250),
+                    lootReward = mapOf(LootItemType.COVERT_CHIP to 1),
+                    summary = "Day $nextDay Apex Crate: +${formatCr(creditsReward)} & Covert Nexus Chip."
+                )
+                else -> LoginBonusOffer(
+                    dayStreak = nextDay, creditsReward = creditsReward,
+                    mineralsReward = mapOf(MineralType.ASTRALITE to 150),
+                    lootReward = mapOf(LootItemType.XENO_CORE to 1),
+                    grantsFreeInsurance = true,
+                    summary = "Day $nextDay Grand Supply Drop: +${formatCr(creditsReward)}, XenoCore & FREE Hull Insurance!"
+                )
+            }
+            s.copy(pendingLoginBonus = offer)
+        }
+    }
+
+    fun claimDailyLoginBonus() {
+        updateAndPersist { s ->
+            val offer = s.pendingLoginBonus ?: return@updateAndPersist s
+            val nextMin = s.hangarMinerals.toMutableMap()
+            offer.mineralsReward.forEach { (k, v) -> nextMin[k] = (nextMin[k] ?: 0) + v }
+            val nextLoot = s.hangarLoot.toMutableMap()
+            offer.lootReward.forEach { (k, v) -> nextLoot[k] = (nextLoot[k] ?: 0) + v }
+            val nextInsured = if (offer.grantsFreeInsurance && s.activeShipId != "corvette_drifter")
+                s.insuredShipIds + s.activeShipId else s.insuredShipIds
+            val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }.format(java.util.Date())
+            val yesterday = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }.format(java.util.Date(System.currentTimeMillis() - 86_400_000L))
+            val newStreak = if (s.lastLoginBonusDate == yesterday) s.loginStreakDays + 1 else offer.dayStreak
+            s.copy(
+                credits = s.credits + offer.creditsReward,
+                hangarMinerals = nextMin,
+                hangarLoot = nextLoot,
+                insuredShipIds = nextInsured,
+                loginStreakDays = newStreak,
+                lastLoginBonusDate = today,
+                pendingLoginBonus = null,
+                wealth = s.wealth.copy(sessionEarnedCr = s.wealth.sessionEarnedCr + offer.creditsReward),
+                statusToast = "Claimed Day ${offer.dayStreak} Login Bonus (+${formatCr(offer.creditsReward)})!",
+                logs = appendLog(s.logs, "DAILY SUPPLY CLAIMED (Day ${offer.dayStreak}): +${formatCr(offer.creditsReward)} deposited to Hangar!", 0xFF22C55E)
+            )
+        }
+    }
+
     fun setAutoTrainSkills(enabled: Boolean) {
         updateAndPersist { s ->
             s.copy(

@@ -905,15 +905,15 @@ public class GalaxyAndEconomyTest
         Assert.Contains(s.Modules, m => m.ModuleId == "ice_harvester_mk1");
         Assert.NotNull(s.PendingLoginBonus);
         Assert.False(s.PendingLoginBonus!.GrantsFrostbiteGift);
-        Assert.Equal(1_000_000L, s.PendingLoginBonus!.CreditsReward);
+        Assert.Equal(5_000_000L, s.PendingLoginBonus!.CreditsReward);
 
-        // Consecutive days scale by +1,000,000 Cr per day
+        // Consecutive days: Day 2 = 1M Cr, growing +1M Cr each consecutive day
         engine.ClaimDailyLoginBonus();
         s.LastLoginBonusDate = DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-dd");
         engine.CheckDailyLoginBonus();
         Assert.NotNull(s.PendingLoginBonus);
         Assert.Equal(2, s.PendingLoginBonus!.DayStreak);
-        Assert.Equal(2_000_000L, s.PendingLoginBonus!.CreditsReward);
+        Assert.Equal(1_000_000L, s.PendingLoginBonus!.CreditsReward);
 
         // Ice field is immediately available in Helios Prime (first system)
         Assert.Contains(s.WarpSites, w => w.Type == WarpSiteType.IceField);

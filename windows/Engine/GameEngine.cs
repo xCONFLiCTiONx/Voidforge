@@ -4156,7 +4156,7 @@ public sealed class GameEngine
 
         var yesterday = DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-dd");
         int nextDay = s.LastLoginBonusDate == yesterday ? (s.LoginStreakDays + 1) : 1;
-        long creditsReward = nextDay * 1_000_000L;
+        long creditsReward = nextDay == 1 ? 5_000_000L : (nextDay - 1) * 1_000_000L;
         int cycleDay = ((nextDay - 1) % 7) + 1;
 
         var offer = cycleDay switch
@@ -4166,7 +4166,9 @@ public sealed class GameEngine
                 DayStreak = nextDay, CreditsReward = creditsReward,
                 MineralsReward = new() { [MineralType.Ferrite] = 8_000, [MineralType.Pyroclite] = 2_000 },
                 LootReward = new() { [LootItemType.SalvageAlloy] = 2 },
-                Summary = $"Day {nextDay} Supply Drop: +{FormatCr(creditsReward)} & core minerals (+1.00M Cr per consecutive day!)."
+                Summary = nextDay == 1
+                    ? "FIRST LOGIN WELCOME BONUS: +5.00M Cr & fully insured starter ships! Log in tomorrow for +1.00M Cr — growing +1.00M Cr every consecutive day!"
+                    : $"Day {nextDay} Supply Drop: +{FormatCr(creditsReward)} & core minerals (grows +1.00M Cr every consecutive day!)."
             },
             2 => new LoginBonusOffer
             {

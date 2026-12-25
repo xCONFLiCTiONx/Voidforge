@@ -686,7 +686,7 @@ public sealed class GameState
     public OfflineProgressSummary? OfflineSummary { get; set; }
 
     // Insurance, Login Bonus, Mining Ambush & Alien Space
-    public HashSet<string> InsuredShipIds { get; set; } = new();
+    public HashSet<string> InsuredShipIds { get; set; } = new() { "barge_frostbite", "corvette_drifter" };
     public bool AutoInsureShips { get; set; } = true;
     public string LastLoginBonusDate { get; set; } = "";
     public int LoginStreakDays { get; set; }

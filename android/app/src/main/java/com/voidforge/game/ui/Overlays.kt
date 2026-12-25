@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
@@ -149,6 +150,67 @@ fun OverlayHost(state: GameState, engine: GameEngine) {
         return
     }
 
+    // 3D Blender UI modal frame overlay + Daily Login Rewards popup
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val modalFrameBmp = remember(ctx) {
+        try {
+            ctx.assets.open("ui/ui_modal_frame.png").use { android.graphics.BitmapFactory.decodeStream(it)?.asImageBitmap() }
+        } catch (_: Throwable) { null }
+    }
+
+    val pendingBonus = state.pendingLoginBonus
+    if (pendingBonus != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xD805070C))
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            TacticalGlassSurface(
+                cornerRadius = 14.dp,
+                accentColor = Color(0xFFFFB82E),
+                topGlowAlpha = 0.7f,
+                modifier = Modifier.fillMaxWidth(0.86f)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (pendingBonus.dayStreak == 1) "★ FIRST LOGIN BONUS — +5.00M CR! ★" else "★ DAILY LOGIN REWARDS — DAY ${pendingBonus.dayStreak} STREAK ★",
+                        color = Color(0xFFFFD13B),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Streak Schedule: Day 1 = 5M CR | Day 2 = +1M CR | Day 3 = +2M CR | +1M CR every consecutive day!",
+                        color = XColors.Cyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(pendingBonus.summary, color = XColors.TextPrimary, fontSize = 11.sp)
+                    Text("★ CREDITS: +${formatCr(pendingBonus.creditsReward)}", color = Color(0xFFFFD13B), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                    pendingBonus.mineralsReward.forEach { (m, qty) ->
+                        Text("◆ ${m.displayName}: +$qty -> Station Hangar", color = XColors.Cyan, fontSize = 11.sp)
+                    }
+                    pendingBonus.lootReward.forEach { (l, qty) ->
+                        Text("✦ ${l.displayName}: +$qty -> Station Hangar", color = XColors.Purple, fontSize = 11.sp)
+                    }
+                    if (pendingBonus.grantsFreeInsurance) {
+                        Text("★ DAY 7 BONUS: FREE HULL INSURANCE APPLIED!", color = XColors.Green, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = { engine.claimDailyLoginBonus() },
+                        modifier = Modifier.fillMaxWidth().height(42.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = Color(0xFF0A0D14)),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("CLAIM DAY ${pendingBonus.dayStreak} REWARDS (+${formatCr(pendingBonus.creditsReward)})", fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        }
+        return
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -162,18 +224,29 @@ fun OverlayHost(state: GameState, engine: GameEngine) {
             topGlowAlpha = 0.55f,
             modifier = Modifier.fillMaxSize()
         ) {
-            when (state.activeOverlay) {
-                ActiveOverlay.STAR_MAP -> StarMapOverlay(state, engine)
-                ActiveOverlay.MOONS -> MoonFarmingOverlay(state, engine)
-                ActiveOverlay.CONQUEST -> ConquestOverlay(state, engine)
-                ActiveOverlay.SKILLS -> SkillsOverlay(state, engine)
-                ActiveOverlay.WEALTH -> WealthOverlay(state, engine)
-                ActiveOverlay.CARGO -> CargoOverlay(state, engine)
-                ActiveOverlay.MINING_GUIDE -> MiningGuideOverlay(state, engine)
-                ActiveOverlay.CONTRACTS -> ContractsOverlay(state, engine)
-                ActiveOverlay.SETTINGS -> SettingsOverlay(state, engine)
-                ActiveOverlay.VICTORY -> VictoryOverlay(state, engine)
-                else -> {}
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (modalFrameBmp != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = modalFrameBmp,
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                        alpha = 0.24f,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                when (state.activeOverlay) {
+                    ActiveOverlay.STAR_MAP -> StarMapOverlay(state, engine)
+                    ActiveOverlay.MOONS -> MoonFarmingOverlay(state, engine)
+                    ActiveOverlay.CONQUEST -> ConquestOverlay(state, engine)
+                    ActiveOverlay.SKILLS -> SkillsOverlay(state, engine)
+                    ActiveOverlay.WEALTH -> WealthOverlay(state, engine)
+                    ActiveOverlay.CARGO -> CargoOverlay(state, engine)
+                    ActiveOverlay.MINING_GUIDE -> MiningGuideOverlay(state, engine)
+                    ActiveOverlay.CONTRACTS -> ContractsOverlay(state, engine)
+                    ActiveOverlay.SETTINGS -> SettingsOverlay(state, engine)
+                    ActiveOverlay.VICTORY -> VictoryOverlay(state, engine)
+                    else -> {}
+                }
             }
         }
     }
@@ -2448,6 +2521,8 @@ private fun ShipCargoHoldOverlay(
 ) {
     val categories = listOf("ALL", "ORES", "MOON ORES", "LOOT")
     var selectedCat by remember { mutableStateOf("ALL") }
+    var shipSortCol by remember { mutableIntStateOf(4) } // 0=Item, 1=Type, 2=Qty, 3=Vol, 4=Value
+    var shipSortAsc by remember { mutableStateOf(false) }
 
     val usedM3 = state.oreHoldUsedM3()
     val capM3 = state.oreHoldCapacityM3()
@@ -2474,7 +2549,20 @@ private fun ShipCargoHoldOverlay(
 
     val filtered = shipRows
         .filter { selectedCat == "ALL" || it.category == selectedCat }
-        .sortedWith(compareByDescending<ShipCargoRow> { it.totalValue }.thenBy { it.name })
+        .let { list ->
+            when (shipSortCol to shipSortAsc) {
+                0 to true -> list.sortedBy { it.name }
+                0 to false -> list.sortedByDescending { it.name }
+                1 to true -> list.sortedWith(compareBy<ShipCargoRow> { it.category }.thenByDescending { it.totalValue })
+                1 to false -> list.sortedWith(compareByDescending<ShipCargoRow> { it.category }.thenByDescending { it.totalValue })
+                2 to true -> list.sortedBy { it.qty }
+                2 to false -> list.sortedByDescending { it.qty }
+                3 to true -> list.sortedBy { it.volumeM3 }
+                3 to false -> list.sortedByDescending { it.volumeM3 }
+                4 to true -> list.sortedBy { it.totalValue }
+                else -> list.sortedWith(compareByDescending<ShipCargoRow> { it.totalValue }.thenBy { it.name })
+            }
+        }
     val totalVal = filtered.sumOf { it.totalValue }
     val totalUnits = filtered.sumOf { it.qty }
 
@@ -2547,6 +2635,27 @@ private fun ShipCargoHoldOverlay(
                 ) {
                     Text(cat, color = if (active) Color(0xFF0A0D14) else XColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                 }
+            }
+        }
+
+        // Clickable Sortable Column Headers (Ship Cargo Hold)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            listOf(0 to "ITEM", 1 to "TYPE", 2 to "QTY", 3 to "VOL", 4 to "VALUE").forEach { (col, lbl) ->
+                val active = shipSortCol == col
+                val arrow = if (active) (if (shipSortAsc) " ▲" else " ▼") else ""
+                Text(
+                    text = "$lbl$arrow",
+                    color = if (active) XColors.Cyan else XColors.TextMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.clickable {
+                        if (shipSortCol == col) shipSortAsc = !shipSortAsc
+                        else { shipSortCol = col; shipSortAsc = (col == 0 || col == 1) }
+                    }
+                )
             }
         }
 
@@ -2739,6 +2848,26 @@ private fun CargoOverlay(state: GameState, engine: GameEngine) {
                     .padding(horizontal = 10.dp, vertical = 10.dp)
             ) {
                 Text("SORT: ${sortLabels[sortIdx]}", color = XColors.Cyan, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+
+        // Clickable Sortable Column Headers (Assets & Inventory)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            listOf(2 to "ITEM", 4 to "LOCATION", 3 to "QTY", 0 to "VALUE").forEach { (mode, lbl) ->
+                val active = sortIdx == mode || (mode == 0 && sortIdx == 1)
+                val arrow = if (active) (if (sortIdx == 1 || sortIdx == 2) " ▲" else " ▼") else ""
+                Text(
+                    text = "$lbl$arrow",
+                    color = if (active) XColors.OrangeBright else XColors.TextMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.clickable {
+                        sortIdx = if (mode == 0 && sortIdx == 0) 1 else mode
+                    }
+                )
             }
         }
 

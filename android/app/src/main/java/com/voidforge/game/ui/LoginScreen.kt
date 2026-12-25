@@ -92,10 +92,37 @@ fun LoginScreen(
                     }
                 }
 
+                // Login Bonus Callout Banner
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xDD1A140A),
+                    border = BorderStroke(1.dp, XColors.Orange.copy(alpha = 0.8f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "★ LOGIN BONUS: +5.00M CR ON FIRST LOGIN + INSURED STARTER SHIPS!",
+                            color = Color(0xFFFFD13B),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Consecutive Daily Login: +1M CR Day 2, +2M Day 3, growing +1M CR each day!",
+                            color = XColors.Cyan,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
                 // Primary Continue / Enter Space CTA
                 Button(
                     onClick = {
                         engine.setGameplayMode(selectedMode)
+                        engine.checkDailyLoginBonus()
                         onEnterGame()
                     },
                     modifier = Modifier

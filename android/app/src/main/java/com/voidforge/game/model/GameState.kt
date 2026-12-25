@@ -444,9 +444,18 @@ data class AgentContract(
     val completed: Boolean get() = currentAmount >= targetAmount
 }
 
+data class LoginBonusOffer(
+    val dayStreak: Int,
+    val creditsReward: Long,
+    val mineralsReward: Map<MineralType, Int> = emptyMap(),
+    val lootReward: Map<LootItemType, Int> = emptyMap(),
+    val grantsFreeInsurance: Boolean = false,
+    val summary: String = ""
+)
+
 data class GameState(
     val gameplayMode: GameplayMode = GameplayMode.NORMAL,
-    val credits: Long = 5_000L,
+    val credits: Long = 5_000_000L,
     val currentSystemId: String = "helios_prime",
     val homeCitadelSystemId: String = "helios_prime",
     val currentSiteId: String = "station_helios_prime",
@@ -567,7 +576,10 @@ data class GameState(
     val offlineSummary: OfflineProgressSummary? = null,
 
     // Wealth, Logs, UI, Insurance & Cloud Sync
-    val insuredShipIds: Set<String> = emptySet(),
+    val insuredShipIds: Set<String> = setOf("barge_frostbite", "corvette_drifter"),
+    val loginStreakDays: Int = 0,
+    val lastLoginBonusDate: String = "",
+    val pendingLoginBonus: LoginBonusOffer? = null,
     val autoInsureShips: Boolean = true,
     val inAlienSpace: Boolean = false,
     val anomalyWaveNumber: Int = 1,
