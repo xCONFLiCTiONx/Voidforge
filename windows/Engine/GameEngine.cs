@@ -25,7 +25,7 @@ public sealed class GameEngine
     private float _passiveTickTimer;
     private float _syncDebounceTimer;
     private int _npcProvocationLevel;
-    private float _ambientGankTimer = 50f;
+    private float _ambientGankTimer = 210f;
     private float _allyCleanupTimer;
     private float _npcMinerBeamTimer;
     private bool _minerUnderAttackRewardPending;
@@ -3453,6 +3453,22 @@ public sealed class GameEngine
         s.FlightMode = FlightMode.Idle;
         s.InWarpBubble = s.Entities.Any(e => e.Type == EntityType.WarpBubble &&
             Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z) <= e.BubbleRadius);
+        if (dest.Type is WarpSiteType.AsteroidBelt or WarpSiteType.IceField)
+        {
+            var greeter = s.Entities.FirstOrDefault(e => e.Type == EntityType.NpcMiner);
+            if (greeter != null)
+            {
+                string[] greetings =
+                {
+                    "o7 Welcome to the field, pilot! Watch your overview for red gankers—if they jump you, just type \"help\" in chat and defense fleet will warp in!",
+                    "o7 Fly safe out here! Red gank squads drop on miners every now and then. Just say \"help\" in local if you need backup!",
+                    "o7 Good to see another ship on grid. Keep an eye out for Vex's red gankers—type \"help\" in chat anytime if you get tackled!"
+                };
+                AppendLog($"[LOCAL] {greeter.Name}: {greetings[_rng.Next(greetings.Length)]}", 0xFFFAAD3F);
+            }
+            // Randomize rare ganker pop-in timer on belt arrival (3 to 7 minutes)
+            _ambientGankTimer = 180f + (float)_rng.NextDouble() * 240f;
+        }
 
         if (dest.Type == WarpSiteType.Station && s.AutoDockOnArrival)
         {
@@ -6417,7 +6433,7 @@ public sealed class GameEngine
             _ambientGankTimer -= dt;
             if (_ambientGankTimer <= 0f)
             {
-                _ambientGankTimer = 85f + (float)_rng.NextDouble() * 45f;
+                _ambientGankTimer = 240f + (float)_rng.NextDouble() * 240f;
                 var victim = miners[_rng.Next(miners.Count)];
                 victim.Shield = victim.MaxShield;
                 victim.Armor = victim.MaxArmor;

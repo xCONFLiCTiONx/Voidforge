@@ -36,7 +36,7 @@ class GameEngine(private val saveManager: SaveStorage) {
     private var ratBeamTimer = 0f
     private var ratBeamSlot = 0
     private var npcProvocationLevel = 0
-    private var ambientGankTimer = 50f
+    private var ambientGankTimer = 210f
     private var allyCleanupTimer = 0f
     private var npcMinerBeamTimer = 0f
     private var minerUnderAttackRewardPending = false
@@ -2887,10 +2887,23 @@ class GameEngine(private val saveManager: SaveStorage) {
         val entities = generateEntitiesForSite(s.currentSystem, site, s.conqueredSystems[s.currentSystemId])
         val spawnZ = 3.5f + landingRange * 0.65f
         val rangeSuffix = if (landingRange > 0.5f) " (${landingRange.toInt()} km)" else ""
+        val greeter = if (site.type == WarpSiteType.ASTEROID_BELT || site.type == WarpSiteType.ICE_FIELD) {
+            entities.firstOrNull { it.type == EntityType.NPC_MINER }
+        } else null
+        val arrivalLogs = if (greeter != null) {
+            ambientGankTimer = 180f + Random.nextFloat() * 240f
+            val greetings = listOf(
+                "o7 Welcome to the field, pilot! Watch your overview for red gankers—if they jump you, just type \"help\" in chat and defense fleet will warp in!",
+                "o7 Fly safe out here! Red gank squads drop on miners every now and then. Just say \"help\" in local if you need backup!",
+                "o7 Good to see another ship on grid. Keep an eye out for Vex's red gankers—type \"help\" in chat anytime if you get tackled!"
+            )
+            appendLog(s.logs, "[LOCAL] ${greeter.name}: ${greetings[Random.nextInt(greetings.size)]}", 0xFFFAAD3F)
+        } else s.logs
         val arrived = s.copy(
             currentSiteId = site.id,
             currentSiteName = site.name,
             entities = entities,
+            logs = arrivalLogs,
             flightMode = FlightMode.IDLE,
             shipX = 0f, shipY = 0f, shipZ = spawnZ, shipSpeedMs = 0f,
             alignProgress = 0f,
@@ -5216,7 +5229,7 @@ class GameEngine(private val saveManager: SaveStorage) {
         if (miners.isNotEmpty() && entities.none { it.type == EntityType.PIRATE_RAT && it.isGanker }) {
             ambientGankTimer -= dt
             if (ambientGankTimer <= 0f) {
-                ambientGankTimer = 85f + Random.nextFloat() * 45f
+                ambientGankTimer = 240f + Random.nextFloat() * 240f
                 val victim = miners[Random.nextInt(miners.size)]
                 spawnGankSquad(entities, victim.x, victim.y, victim.z, victim.id)
                 minerUnderAttackRewardPending = true
