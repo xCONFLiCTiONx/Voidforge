@@ -128,6 +128,45 @@ public sealed class GameHud
         // 3. Top-Center Status / Warp / Danger Banner
         DrawTopCenterBanners(s, width, scale);
 
+        // One-time AEGIS Police Standing Jump Warning Modal
+        if (!string.IsNullOrEmpty(s.PendingPoliceWarningSystemId))
+        {
+            string targetName = GalaxyMap.SystemById.TryGetValue(s.PendingPoliceWarningSystemId, out var ts) ? ts.Name : s.PendingPoliceWarningSystemId;
+            string regionName = s.PendingPoliceWarningRegion ?? "this region";
+            int polScore = s.PendingPoliceWarningStanding;
+            ImGui.SetNextWindowPos(new Vector2(width * 0.5f, height * 0.5f), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
+            ImGui.SetNextWindowSize(new Vector2(460f * scale, 0f), ImGuiCond.Always);
+            ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.08f, 0.08f, 0.10f, 0.96f));
+            ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.937f, 0.267f, 0.267f, 0.90f));
+            if (ImGui.Begin("AEGIS POLICE WARNING##PoliceJumpWarn", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoMove))
+            {
+                UiTextColored(new Vector4(0.937f, 0.267f, 0.267f, 1f), $"HOSTILE POLICE STANDING IN {regionName.ToUpperInvariant()} ({polScore:+0;-0;0})");
+                ImGui.Spacing();
+                ImGui.TextWrapped($"You are about to jump into {targetName}, where your police security score is {polScore} (below 0). AEGIS Police will immediately attack you on arrival!");
+                ImGui.Spacing();
+                ImGui.TextWrapped("Are you sure you want to proceed?");
+                ImGui.Spacing();
+                UiTextColored(new Vector4(0.980f, 0.678f, 0.247f, 1f), "Note: This is a one-time warning. Always check your police security score before entering a system with valuables.");
+                ImGui.Spacing();
+                ImGui.Separator();
+                ImGui.Spacing();
+                if (ImGui.Button("Cancel##PolWarnCancel", new Vector2(120f * scale, 30f * scale)))
+                {
+                    _engine.CancelPoliceWarningJump();
+                }
+                ImGui.SameLine(0f, 12f * scale);
+                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.75f, 0.16f, 0.16f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.90f, 0.22f, 0.22f, 1f));
+                if (ImGui.Button("Jump Anyway##PolWarnConfirm", new Vector2(150f * scale, 30f * scale)))
+                {
+                    _engine.ConfirmPoliceWarningJump();
+                }
+                ImGui.PopStyleColor(2);
+                ImGui.End();
+            }
+            ImGui.PopStyleColor(2);
+        }
+
         // 4. Locked Target Cards (EVE-style horizontal target strip)
         if (s.FlightMode != FlightMode.Docked && s.ActiveOverlay == ActiveOverlay.None && s.LockedEntityIds.Count > 0)
         {
@@ -464,6 +503,14 @@ public sealed class GameHud
             _                    => new Vector4(0.937f, 0.267f, 0.267f, 1f)
         };
         UiTextColored(secCol, $"[{sys.SecurityBandLabel} {GameEngine.FormatSec(sys.Security)}]");
+        ImGui.SameLine();
+        int polRating = s.GetRegionStanding(sys.Region);
+        var polCol = polRating < 0
+            ? new Vector4(0.937f, 0.267f, 0.267f, 1f)
+            : polRating == 0
+                ? new Vector4(0.980f, 0.678f, 0.247f, 1f)
+                : new Vector4(0.133f, 0.773f, 0.369f, 1f);
+        UiTextColored(polCol, $"[POL {polRating:+0;-0;0}]");
         ImGui.SameLine();
         UiTextDisabled($"({sys.Region})  |  {width}x{height} @ {fps:0} FPS");
 

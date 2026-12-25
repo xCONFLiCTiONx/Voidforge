@@ -1914,7 +1914,7 @@ public sealed class GameEngine
 
     private void TickDrones(GameState s, float dt)
     {
-        if (!s.DronesDeployed || s.ActiveShip.DroneBandwidth <= 0) return;
+        if (!s.DronesDeployed || s.ActiveShip.DroneBandwidth <= 0 || s.GateCloakRemainingSec > 0f) return;
         if (s.FlightMode is FlightMode.Warping or FlightMode.Jumping) return;
         _droneFireTimer += dt;
         if (_droneFireTimer < 2.0f) return;
@@ -4021,11 +4021,44 @@ public sealed class GameEngine
         }
     }
 
+    public void ConfirmPoliceWarningJump()
+    {
+        var s = State;
+        string? targetId = s.PendingPoliceWarningSystemId;
+        s.HasSeenPoliceStandingJumpWarning = true;
+        s.PendingPoliceWarningSystemId = null;
+        s.PendingPoliceWarningRegion = null;
+        s.PendingPoliceWarningStanding = 0;
+        _dirty = true;
+        if (!string.IsNullOrEmpty(targetId))
+        {
+            InitiateGateJump(s, targetId);
+        }
+    }
+
+    public void CancelPoliceWarningJump()
+    {
+        var s = State;
+        s.PendingPoliceWarningSystemId = null;
+        s.PendingPoliceWarningRegion = null;
+        s.PendingPoliceWarningStanding = 0;
+    }
+
     private void InitiateGateJump(GameState s, string targetSystemId)
     {
         if (s.InAlienSpace) { ShowToast("Exit Xenorift before using Jump Gates."); return; }
         if (s.FlightMode == FlightMode.Jumping) return;
         if (!GalaxyMap.SystemById.TryGetValue(targetSystemId, out var targetSys)) return;
+
+        // One-time modal warning before jumping into a policed system where regional police score < 0
+        int targetPoliceScore = s.GetRegionStanding(targetSys.Region);
+        if (targetSys.Security >= 0.1 && targetPoliceScore < 0 && !s.HasSeenPoliceStandingJumpWarning)
+        {
+            s.PendingPoliceWarningSystemId = targetSystemId;
+            s.PendingPoliceWarningRegion = targetSys.Region;
+            s.PendingPoliceWarningStanding = targetPoliceScore;
+            return;
+        }
 
         // Ship-to-System Security Warning before jumping through Stargate
         if (targetSys.Security < s.ActiveShip.RecommendedMinSecurity)

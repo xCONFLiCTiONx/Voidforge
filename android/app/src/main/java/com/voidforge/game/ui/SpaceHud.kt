@@ -133,6 +133,59 @@ fun SpaceHud(
                     }
                 }
             // === LEFT COLUMN: TELEMETRY POD + STATUS PILL + 2-COLUMN NEOCOM RAIL + CHAT/LOG (NEVER OVERLAPS) ===
+            val warnSysId = state.pendingPoliceWarningSystemId
+            if (!warnSysId.isNullOrEmpty()) {
+                val targetName = GalaxyMap.systemById[warnSysId]?.name ?: warnSysId
+                val regionName = state.pendingPoliceWarningRegion ?: "this region"
+                val polScore = state.pendingPoliceWarningStanding
+                AlertDialog(
+                    onDismissRequest = { engine.cancelPoliceWarningJump() },
+                    containerColor = XColors.CardDark,
+                    titleContentColor = XColors.Red,
+                    textContentColor = XColors.TextPrimary,
+                    title = {
+                        Text(
+                            text = "AEGIS POLICE WARNING",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                            color = XColors.Red
+                        )
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "You are about to jump into $targetName ($regionName), where your police security score is $polScore (below 0). AEGIS Police will immediately attack you on arrival!",
+                                fontSize = 12.sp,
+                                color = XColors.TextPrimary
+                            )
+                            Text(
+                                text = "Are you sure you want to proceed?",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = XColors.TextPrimary
+                            )
+                            Text(
+                                text = "This is a one-time warning — always check your police security score before entering a system with valuables.",
+                                fontSize = 11.sp,
+                                color = XColors.Amber
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = { engine.confirmPoliceWarningJump() },
+                            colors = ButtonDefaults.buttonColors(containerColor = XColors.Red, contentColor = XColors.TextPrimary)
+                        ) {
+                            Text("Jump Anyway", fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        OutlinedButton(onClick = { engine.cancelPoliceWarningJump() }) {
+                            Text("Cancel", color = XColors.TextMuted)
+                        }
+                    }
+                )
+            }
             Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -203,6 +256,29 @@ fun SpaceHud(
                                         fontSize = 7.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 0.3.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                                val polRating = state.getRegionStanding(state.currentSystem.region)
+                                val polColor = when {
+                                    polRating < 0 -> XColors.Red
+                                    polRating == 0 -> XColors.Amber
+                                    else -> XColors.Green
+                                }
+                                val polText = if (polRating > 0) "POL +$polRating" else "POL $polRating"
+                                Box(
+                                    modifier = Modifier
+                                        .background(polColor.copy(alpha = 0.18f), RoundedCornerShape(3.dp))
+                                        .border(0.8.dp, polColor.copy(alpha = 0.70f), RoundedCornerShape(3.dp))
+                                        .padding(horizontal = 3.5.dp, vertical = 0.5.dp)
+                                ) {
+                                    Text(
+                                        text = polText,
+                                        color = polColor,
+                                        fontSize = 7.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        style = TnumStyle,
                                         maxLines = 1,
                                         softWrap = false
                                     )

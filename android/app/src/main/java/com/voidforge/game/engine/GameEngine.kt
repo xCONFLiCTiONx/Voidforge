@@ -1719,7 +1719,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             }
 
             // Drones assist (attack locked/nearby rats OR mine selected/locked/nearest asteroid every 2.0s)
-            if (s.dronesDeployed && s.activeShip.droneBandwidth > 0) {
+            if (s.dronesDeployed && s.activeShip.droneBandwidth > 0 && !isCloaked) {
                 droneAttackTimer += dt
                 if (droneAttackTimer >= 2.0f) {
                     droneAttackTimer = 0f
@@ -3295,8 +3295,39 @@ class GameEngine(private val saveManager: SaveStorage) {
         return arrived
     }
 
+    fun confirmPoliceWarningJump() {
+        updateAndPersist { s ->
+            val targetId = s.pendingPoliceWarningSystemId
+            val cleared = s.copy(
+                hasSeenPoliceStandingJumpWarning = true,
+                pendingPoliceWarningSystemId = null,
+                pendingPoliceWarningRegion = null,
+                pendingPoliceWarningStanding = 0
+            )
+            if (!targetId.isNullOrEmpty()) initiateGateJump(cleared, targetId) else cleared
+        }
+    }
+
+    fun cancelPoliceWarningJump() {
+        updateAction { s ->
+            s.copy(
+                pendingPoliceWarningSystemId = null,
+                pendingPoliceWarningRegion = null,
+                pendingPoliceWarningStanding = 0
+            )
+        }
+    }
+
     private fun initiateGateJump(s: GameState, targetSystemId: String): GameState {
         val destSys = GalaxyMap.systemById[targetSystemId] ?: return s
+        val targetPoliceScore = s.getRegionStanding(destSys.region)
+        if (destSys.security >= 0.1 && targetPoliceScore < 0 && !s.hasSeenPoliceStandingJumpWarning) {
+            return s.copy(
+                pendingPoliceWarningSystemId = targetSystemId,
+                pendingPoliceWarningRegion = destSys.region,
+                pendingPoliceWarningStanding = targetPoliceScore
+            )
+        }
         if (destSys.security < s.activeShip.recommendedMinSecurity) {
             val nowMs = System.currentTimeMillis()
             if (warnedGateTargetSystemId != targetSystemId || nowMs > warnedGateExpiresAtMs) {

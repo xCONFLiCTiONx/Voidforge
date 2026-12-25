@@ -658,6 +658,11 @@ public sealed class GameState
     public Dictionary<string, MoonExtractorState> MoonExtractors { get; set; } = new();
     public Dictionary<string, ConqueredSystemState> ConqueredSystems { get; set; } = new();
     public Dictionary<string, int> RegionStandings { get; set; } = new();
+    public bool HasSeenPoliceStandingJumpWarning { get; set; } = false;
+
+    [System.Text.Json.Serialization.JsonIgnore] public string? PendingPoliceWarningSystemId { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public string? PendingPoliceWarningRegion { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public int PendingPoliceWarningStanding { get; set; }
 
     public int GetRegionStanding(string? region = null)
     {
