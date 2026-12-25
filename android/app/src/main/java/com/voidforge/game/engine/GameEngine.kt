@@ -6362,23 +6362,31 @@ class GameEngine(private val saveManager: SaveStorage) {
         updateAndPersist { s -> s.copy(playerPortraitId = portraitId.coerceIn(0, 7)) }
     }
 
-    fun hireOrSwitchWingman(gender: String, portraitId: Int? = null) {
+    fun hireWingmanById(candidateIndex: Int) {
         updateAndPersist { s ->
-            val isMale = gender.equals("Male", ignoreCase = true)
-            val name = if (isMale) "Kaelen Voss" else "Sera Vance"
-            val pid = portraitId?.coerceIn(0, 7) ?: if (isMale) 1 else 4
+            val idx = candidateIndex.coerceIn(0, 3)
+            val (name, gender, pid, spec) = when (idx) {
+                0 -> listOf("Kaelen Voss", "Male", "0", "+2 Gunnery & +15% Combat DPS")
+                1 -> listOf("Dax Mercer",  "Male", "1", "+2 Mining & +18% Ore Yield")
+                2 -> listOf("Sera Vance",  "Female", "4", "+2 Drones & +15% Shield/Tank")
+                else -> listOf("Nyla Corvus", "Female", "5", "+2 Navigation & +20% Bounty Payout")
+            }
             val cleanedEntities = s.entities.filterNot { it.isWingman }
             s.copy(
                 wingmanHired = true,
-                wingmanGender = if (isMale) "Male" else "Female",
+                wingmanGender = gender,
                 wingmanName = name,
-                wingmanPortraitId = pid,
+                wingmanPortraitId = pid.toInt(),
                 wingmanRunStartCredits = s.credits,
                 entities = cleanedEntities,
                 statusToast = "Contracted Wingman: $name",
-                logs = appendLog(s.logs, "[LOCAL] $name (Wingman): Contract signed. I'll match your hull and watch your back — small cut after each run, long-term payout.", 0xFF22C55E)
+                logs = appendLog(s.logs, "[LOCAL] $name (Wingman): Contract signed ($spec). I'll match your hull & skills and watch your back.", 0xFF22C55E)
             )
         }
+    }
+
+    fun hireOrSwitchWingman(gender: String, portraitId: Int? = null) {
+        hireWingmanById(if (gender.equals("Male", ignoreCase = true)) 0 else 2)
     }
 
     fun dismissWingman() {

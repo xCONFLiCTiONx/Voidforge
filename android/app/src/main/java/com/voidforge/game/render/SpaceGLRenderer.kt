@@ -931,7 +931,7 @@ class SpaceGLRenderer(
                         }
                     }
                     EntityType.NPC_ALLY -> {
-                        val aMesh = shipMeshes[5] ?: pirateCruiserMesh
+                        val aMesh = shipMeshes[e.shipShapeId] ?: shipMeshes[5] ?: pirateCruiserMesh
                         val aScale = e.radius * 0.68f
                         drawPbrMesh(
                             mesh = aMesh,
@@ -941,8 +941,12 @@ class SpaceGLRenderer(
                             sunX = sx, sunY = sy, sunZ = sz,
                             nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
                             eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-                            tintR = 0.22f, tintG = 0.34f, tintB = 0.40f,
-                            accentR = 0.20f, accentG = 0.96f, accentB = 0.62f,
+                            tintR = if (e.isWingman) 0.38f else 0.22f,
+                            tintG = if (e.isWingman) 0.24f else 0.34f,
+                            tintB = if (e.isWingman) 0.18f else 0.40f,
+                            accentR = if (e.isWingman) 1.00f else 0.20f,
+                            accentG = if (e.isWingman) 0.68f else 0.96f,
+                            accentB = if (e.isWingman) 0.20f else 0.62f,
                             matType = 0,
                             timeSec = timeSec
                         )

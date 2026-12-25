@@ -766,7 +766,10 @@ public sealed class SpaceRenderer : IDisposable
                 var model = Matrix4.CreateScale(e.Radius * 0.68f)
                           * Matrix4.CreateRotationY(e.HeadingYaw)
                           * Matrix4.CreateTranslation(pos);
-                DrawPbr(_shipMeshes[5], model, new Vector3(0.22f, 0.34f, 0.40f), new Vector3(0.20f, 0.96f, 0.62f),
+                var mesh = _shipMeshes[Math.Clamp(e.ShipShapeId, 0, _shipMeshes.Length - 1)];
+                var tint = e.IsWingman ? new Vector3(0.38f, 0.24f, 0.18f) : new Vector3(0.22f, 0.34f, 0.40f);
+                var accent = e.IsWingman ? new Vector3(1.00f, 0.68f, 0.20f) : new Vector3(0.20f, 0.96f, 0.62f);
+                DrawPbr(mesh, model, tint, accent,
                     0.85f, 0.28f, false, e.HitFlash, 1f, nebulaCol, sunDir);
                 break;
             }

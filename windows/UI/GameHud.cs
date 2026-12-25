@@ -482,6 +482,18 @@ public sealed class GameHud
         ImGui.SetNextWindowBgAlpha(0.84f);
         ImGui.Begin("##TopLeftHud", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBringToFrontOnFocus);
 
+        // Small clickable Pilot Portrait (+ Wingman Portrait if hired) in top-left corner
+        float hudPortSize = 26f * scale;
+        DrawPortraitTile(s.PlayerPortraitId, hudPortSize, false, "hud_pilot_port", () => _engine.SetOverlay(ActiveOverlay.Settings));
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Click to edit Pilot Portrait & Wingman");
+        if (s.WingmanHired)
+        {
+            ImGui.SameLine(0f, 4f * scale);
+            DrawPortraitTile(s.WingmanPortraitId, hudPortSize, false, "hud_wm_port", () => _engine.SetOverlay(ActiveOverlay.Settings));
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip($"Wingman: {s.WingmanName} (Rank {s.WingmanLoyaltyRank}/10)");
+        }
+        ImGui.SameLine(0f, 8f * scale);
+
         UiTextColored(new Vector4(0.000f, 0.471f, 0.831f, 1f), "VOIDFORGE");
         ImGui.SameLine();
         var modeCol = s.GameplayMode switch
@@ -5133,6 +5145,7 @@ public sealed class GameHud
     private int _portraitTexId = -1;
     private bool _portraitLoadAttempted;
     private string? _pendingDeleteProfileId;
+    private int _selectedWingmanPreview = 0;
 
     private int EnsurePortraitTexture()
     {
@@ -5236,28 +5249,41 @@ public sealed class GameHud
             DrawPortraitTile(pid, pSize, s.PlayerPortraitId == pid, $"p_port_{pid}", () => _engine.SetPlayerPortrait(pid));
         }
         ImGui.Spacing();
-        if (s.WingmanHired)
+        UiTextDisabled("Contract Wingman (click a portrait to inspect matched skills & hire — 1 active max):");
+        (string Name, string Gender, int PortraitId, string Role, string Bonus, SkillType BonusSkill)[] wmCandidates =
         {
-            int cutPct = (int)Math.Round(s.WingmanCutRate * 100.0);
-            int bonusPct = (int)Math.Round((s.WingmanBonusMultiplier - 1.0) * 100.0);
-            DrawPortraitTile(s.WingmanPortraitId, 52f * scale, true, "wm_active_port", () => { });
-            ImGui.SameLine(0f, 10f * scale);
-            ImGui.BeginGroup();
-            UiTextColored(new Vector4(0.133f, 0.773f, 0.369f, 1f), $"ACTIVE WINGMAN: {s.WingmanName} ({s.WingmanGender}) — Loyalty Rank {s.WingmanLoyaltyRank}/10");
-            UiTextDisabled($"Bonus: +{bonusPct}% Yield/Combat  |  Contract Cut: {cutPct}% (paid on dock)  |  Runs: {s.WingmanRunsCompleted}  |  Paid: {GameEngine.FormatCr(s.WingmanTotalPaidCr)}");
-            if (ImGui.Button("Switch to Male (Kaelen Voss)##wm_m")) _engine.HireOrSwitchWingman("Male");
-            ImGui.SameLine();
-            if (ImGui.Button("Switch to Female (Sera Vance)##wm_f")) _engine.HireOrSwitchWingman("Female");
-            ImGui.SameLine();
-            if (ImGui.Button("End Contract##wm_dismiss")) _engine.DismissWingman();
-            ImGui.EndGroup();
+            ("Kaelen Voss", "Male",   0, "Combat Specialist",     "+2 Gunnery & +15% Combat DPS",       SkillType.Gunnery),
+            ("Dax Mercer",  "Male",   1, "Industrial Specialist", "+2 Mining & +18% Ore Yield",         SkillType.Mining),
+            ("Sera Vance",  "Female", 4, "Tactical Specialist",   "+2 Drone Ops & +15% Shield/Tank",    SkillType.DroneOps),
+            ("Nyla Corvus", "Female", 5, "Recon Specialist",      "+2 Exploration & +20% Bounty Payout", SkillType.Exploration)
+        };
+        for (int ci = 0; ci < wmCandidates.Length; ci++)
+        {
+            if (ci > 0) ImGui.SameLine(0f, 8f * scale);
+            int capIdx = ci;
+            bool isSel = _selectedWingmanPreview == capIdx;
+            DrawPortraitTile(wmCandidates[ci].PortraitId, pSize, isSel, $"wm_cand_{capIdx}", () => _selectedWingmanPreview = capIdx);
+        }
+        var selWm = wmCandidates[Math.Clamp(_selectedWingmanPreview, 0, wmCandidates.Length - 1)];
+        bool isCurrentActive = s.WingmanHired && string.Equals(s.WingmanName, selWm.Name, StringComparison.OrdinalIgnoreCase);
+        int baseSkillLv = s.SkillLevels.GetValueOrDefault(selWm.BonusSkill);
+        int matchedSkillLv = baseSkillLv + 2;
+        int cutPct = (int)Math.Round((s.WingmanHired ? s.WingmanCutRate : 0.08) * 100.0);
+        ImGui.Spacing();
+        UiTextColored(isCurrentActive ? new Vector4(0.133f, 0.773f, 0.369f, 1f) : new Vector4(0.95f, 0.95f, 0.97f, 1f),
+            $"{selWm.Name} ({selWm.Gender}) — {selWm.Role}{(isCurrentActive ? $"  [ACTIVE • Rank {s.WingmanLoyaltyRank}/10]" : "")}");
+        UiTextDisabled($"Skills: Matches yours + {selWm.BonusSkill} Lv {matchedSkillLv} (yours: Lv {baseSkillLv})  |  Bonus: {selWm.Bonus}");
+        UiTextDisabled($"Contract Cut: {cutPct}% of run profit (paid on dock)  |  Long-term Loyalty scales up to Rank 10");
+        if (!isCurrentActive)
+        {
+            if (GreenButton($"{(s.WingmanHired ? "SWITCH CONTRACT TO" : "HIRE")} {selWm.Name.ToUpperInvariant()}##wm_hire_sel"))
+                _engine.HireWingmanById(_selectedWingmanPreview);
         }
         else
         {
-            UiTextDisabled("No active Wingman (1 max). Hire a contracted Wingman to match your hull & skills, watch your back, and earn long-term bonuses:");
-            if (ImGui.Button("Contract Male Wingman (Kaelen Voss)##wm_hire_m")) _engine.HireOrSwitchWingman("Male");
-            ImGui.SameLine();
-            if (ImGui.Button("Contract Female Wingman (Sera Vance)##wm_hire_f")) _engine.HireOrSwitchWingman("Female");
+            UiTextColored(new Vector4(0.133f, 0.773f, 0.369f, 1f), $"Runs: {s.WingmanRunsCompleted}  |  Total Paid: {GameEngine.FormatCr(s.WingmanTotalPaidCr)}");
+            ImGui.SameLine(0f, 12f * scale);
+            if (DangerSmallButton("END CONTRACT##wm_dismiss")) _engine.DismissWingman();
         }
         ImGui.Separator();
         ImGui.SameLine();
@@ -5630,6 +5656,16 @@ public sealed class GameHud
             bool isActive = string.Equals(prof.ProfileId, s.Settings.SyncProfileId, StringComparison.OrdinalIgnoreCase);
             string shipName = GameCatalog.ShipById.TryGetValue(prof.ActiveShipId, out var sd) ? sd.Name : prof.ActiveShipId;
             string sysName = GalaxyMap.SystemById.TryGetValue(prof.CurrentSystemId, out var sys) ? sys.Name : prof.CurrentSystemId;
+            if (isActive)
+            {
+                DrawPortraitTile(s.PlayerPortraitId, 24f * scale, true, $"lp_port_{prof.ProfileId}", () => { });
+                if (s.WingmanHired)
+                {
+                    ImGui.SameLine(0f, 4f * scale);
+                    DrawPortraitTile(s.WingmanPortraitId, 24f * scale, false, $"lp_wm_{prof.ProfileId}", () => { });
+                }
+                ImGui.SameLine(0f, 6f * scale);
+            }
             UiTextColored(isActive ? new Vector4(0.20f, 0.90f, 0.48f, 1f) : new Vector4(0.95f, 0.95f, 0.96f, 1f),
                 $"{(isActive ? "★ " : "• ")}{prof.ProfileId}");
             ImGui.SameLine();

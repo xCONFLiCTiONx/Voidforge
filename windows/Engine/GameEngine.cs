@@ -7610,24 +7610,41 @@ public sealed class GameEngine
     public void SetPlayerPortrait(int portraitId)
     {
         State.PlayerPortraitId = Math.Clamp(portraitId, 0, 7);
+        State.SaveUpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         _dirty = true;
+        _syncDirty = true;
+        SaveNow();
+    }
+
+    public void HireWingmanById(int candidateIndex)
+    {
+        var s = State;
+        int idx = Math.Clamp(candidateIndex, 0, 3);
+        (string Name, string Gender, int PortraitId, string Specialty) = idx switch
+        {
+            0 => ("Kaelen Voss", "Male", 0, "+2 Gunnery & +15% Combat DPS"),
+            1 => ("Dax Mercer",  "Male", 1, "+2 Mining & +18% Ore Yield"),
+            2 => ("Sera Vance",  "Female", 4, "+2 Drones & +15% Shield/Tank"),
+            _ => ("Nyla Corvus", "Female", 5, "+2 Navigation & +20% Bounty Payout")
+        };
+        s.WingmanHired = true;
+        s.WingmanGender = Gender;
+        s.WingmanName = Name;
+        s.WingmanPortraitId = PortraitId;
+        s.WingmanRunStartCredits = s.Credits;
+        s.Entities.RemoveAll(e => e.IsWingman);
+        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Contract signed ({Specialty}). I'll match your hull & skills and watch your back.", 0xFF22C55E);
+        ShowToast($"Contracted Wingman: {s.WingmanName}");
+        s.SaveUpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        _dirty = true;
+        _syncDirty = true;
+        SaveNow();
     }
 
     public void HireOrSwitchWingman(string gender, int? portraitId = null)
     {
-        var s = State;
         bool isMale = string.Equals(gender, "Male", StringComparison.OrdinalIgnoreCase);
-        s.WingmanHired = true;
-        s.WingmanGender = isMale ? "Male" : "Female";
-        s.WingmanName = isMale ? "Kaelen Voss" : "Sera Vance";
-        s.WingmanPortraitId = portraitId.HasValue
-            ? Math.Clamp(portraitId.Value, 0, 7)
-            : (isMale ? 1 : 4);
-        s.WingmanRunStartCredits = s.Credits;
-        s.Entities.RemoveAll(e => e.IsWingman);
-        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Contract signed. I'll match your hull and watch your back — small cut after each run, long-term payout.", 0xFF22C55E);
-        ShowToast($"Contracted Wingman: {s.WingmanName}");
-        _dirty = true;
+        HireWingmanById(isMale ? 0 : 2);
     }
 
     public void DismissWingman()
@@ -7639,7 +7656,10 @@ public sealed class GameEngine
         s.Entities.RemoveAll(e => e.IsWingman);
         AppendLog($"[LOCAL] {prevName}: Contract closed. Fly safe out there.", 0xFFA1A1AA);
         ShowToast($"Wingman contract ended: {prevName}");
+        s.SaveUpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         _dirty = true;
+        _syncDirty = true;
+        SaveNow();
     }
 
     private void SettleWingmanRunOnDock(GameState s)

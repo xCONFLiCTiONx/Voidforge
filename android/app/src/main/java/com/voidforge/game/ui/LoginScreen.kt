@@ -9,6 +9,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,6 +55,47 @@ fun LoginScreen(
                     fontWeight = FontWeight.Black,
                     letterSpacing = 3.sp
                 )
+                val loginCtx = androidx.compose.ui.platform.LocalContext.current
+                val loginPortraits = remember(loginCtx) {
+                    runCatching {
+                        val bmp = android.graphics.BitmapFactory.decodeResource(loginCtx.resources, com.voidforge.game.R.drawable.portraits)
+                        if (bmp != null) {
+                            val tw = bmp.width / 4; val th = bmp.height / 2
+                            (0 until 8).map { idx ->
+                                android.graphics.Bitmap.createBitmap(bmp, (idx % 4) * tw, (idx / 4) * th, tw, th).asImageBitmap()
+                            }
+                        } else emptyList()
+                    }.getOrDefault(emptyList())
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val pIdx = state.playerPortraitId.coerceIn(0, 7)
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.5.dp, XColors.OrangeBright, RoundedCornerShape(8.dp))
+                    ) {
+                        if (pIdx < loginPortraits.size) {
+                            androidx.compose.foundation.Image(bitmap = loginPortraits[pIdx], contentDescription = "Pilot", modifier = Modifier.fillMaxSize())
+                        }
+                    }
+                    if (state.wingmanHired) {
+                        val wIdx = state.wingmanPortraitId.coerceIn(0, 7)
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(1.5.dp, XColors.Green, RoundedCornerShape(8.dp))
+                        ) {
+                            if (wIdx < loginPortraits.size) {
+                                androidx.compose.foundation.Image(bitmap = loginPortraits[wIdx], contentDescription = state.wingmanName, modifier = Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+                }
                 Text(
                     text = "${state.activeShip.name} • ${formatCr(state.credits)} • ${state.currentSystem.name}",
                     color = XColors.TextMuted,

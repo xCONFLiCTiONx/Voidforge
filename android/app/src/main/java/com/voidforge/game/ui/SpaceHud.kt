@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -209,11 +210,51 @@ fun SpaceHud(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
+                            val hudCtx = androidx.compose.ui.platform.LocalContext.current
+                            val hudPortraits = remember(hudCtx) {
+                                runCatching {
+                                    val bmp = android.graphics.BitmapFactory.decodeResource(hudCtx.resources, com.voidforge.game.R.drawable.portraits)
+                                    if (bmp != null) {
+                                        val tw = bmp.width / 4; val th = bmp.height / 2
+                                        (0 until 8).map { idx ->
+                                            android.graphics.Bitmap.createBitmap(bmp, (idx % 4) * tw, (idx / 4) * th, tw, th).asImageBitmap()
+                                        }
+                                    } else emptyList()
+                                }.getOrDefault(emptyList())
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
+                                val pIdx = state.playerPortraitId.coerceIn(0, 7)
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(XColors.RaisedDark)
+                                        .border(1.dp, XColors.OrangeBright, RoundedCornerShape(4.dp))
+                                        .clickable { engine.setOverlay(ActiveOverlay.SETTINGS) }
+                                ) {
+                                    if (pIdx < hudPortraits.size) {
+                                        androidx.compose.foundation.Image(bitmap = hudPortraits[pIdx], contentDescription = "Pilot", modifier = Modifier.fillMaxSize())
+                                    }
+                                }
+                                if (state.wingmanHired) {
+                                    val wIdx = state.wingmanPortraitId.coerceIn(0, 7)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(XColors.RaisedDark)
+                                            .border(1.dp, XColors.Green, RoundedCornerShape(4.dp))
+                                            .clickable { engine.setOverlay(ActiveOverlay.SETTINGS) }
+                                    ) {
+                                        if (wIdx < hudPortraits.size) {
+                                            androidx.compose.foundation.Image(bitmap = hudPortraits[wIdx], contentDescription = state.wingmanName, modifier = Modifier.fillMaxSize())
+                                        }
+                                    }
+                                }
                                 Box(
                                     modifier = Modifier
                                         .background(secColor.copy(alpha = 0.20f), RoundedCornerShape(4.dp))

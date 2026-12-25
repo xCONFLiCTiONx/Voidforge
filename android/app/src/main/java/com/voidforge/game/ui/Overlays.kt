@@ -3206,46 +3206,60 @@ private fun SettingsOverlay(state: GameState, engine: GameEngine) {
                             }
                         }
                     }
-                    if (state.wingmanHired) {
-                        val cutPct = kotlin.math.round(state.wingmanCutRate * 100.0).toInt()
-                        val bonusPct = kotlin.math.round((state.wingmanBonusMultiplier - 1.0) * 100.0).toInt()
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val wpIdx = state.wingmanPortraitId.coerceIn(0, 7)
+                    var selectedWmPreview by remember { mutableIntStateOf(0) }
+                    data class WmCandidate(val name: String, val gender: String, val portraitId: Int, val role: String, val bonus: String, val bonusSkill: SkillType)
+                    val wmCandidates = listOf(
+                        WmCandidate("Kaelen Voss", "Male",   0, "Combat Specialist",     "+2 Gunnery & +15% Combat DPS",       SkillType.GUNNERY),
+                        WmCandidate("Dax Mercer",  "Male",   1, "Industrial Specialist", "+2 Mining & +18% Ore Yield",         SkillType.MINING),
+                        WmCandidate("Sera Vance",  "Female", 4, "Tactical Specialist",   "+2 Drone Ops & +15% Shield/Tank",     SkillType.DRONE_OPS),
+                        WmCandidate("Nyla Corvus", "Female", 5, "Recon Specialist",      "+2 Exploration & +20% Bounty Payout", SkillType.EXPLORATION)
+                    )
+                    Text("Contract Wingman (tap a portrait to inspect & hire — 1 active max)", color = XColors.TextMuted, fontSize = 9.5.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        wmCandidates.forEachIndexed { idx, cand ->
+                            val isSel = selectedWmPreview == idx
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(42.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .border(1.5.dp, XColors.Green, RoundedCornerShape(8.dp))
+                                    .background(XColors.RaisedDark)
+                                    .border(if (isSel) 2.dp else 1.dp, if (isSel) XColors.Green else XColors.BorderDark, RoundedCornerShape(8.dp))
+                                    .clickable { selectedWmPreview = idx },
+                                contentAlignment = Alignment.Center
                             ) {
-                                if (wpIdx < portraitTiles.size) {
+                                if (cand.portraitId < portraitTiles.size) {
                                     androidx.compose.foundation.Image(
-                                        bitmap = portraitTiles[wpIdx],
-                                        contentDescription = state.wingmanName,
+                                        bitmap = portraitTiles[cand.portraitId],
+                                        contentDescription = cand.name,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
                             }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("${state.wingmanName} (${state.wingmanGender}) — Loyalty Rank ${state.wingmanLoyaltyRank}/10", color = XColors.Green, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                                Text("+$bonusPct% Yield/Combat • $cutPct% Cut on Dock • ${state.wingmanRunsCompleted} Runs • Paid ${formatCr(state.wingmanTotalPaidCr)}", color = XColors.TextMuted, fontSize = 9.sp)
-                            }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(onClick = { engine.hireOrSwitchWingman("Male") }) { Text("Male (Kaelen)", fontSize = 9.5.sp) }
-                            OutlinedButton(onClick = { engine.hireOrSwitchWingman("Female") }) { Text("Female (Sera)", fontSize = 9.5.sp) }
-                            OutlinedButton(onClick = { engine.dismissWingman() }) { Text("End Contract", color = XColors.Red, fontSize = 9.5.sp) }
-                        }
-                    } else {
-                        Text("Contract 1 Wingman to match your hull & skills, watch your back, and earn long-term loyalty bonuses.", color = XColors.TextMuted, fontSize = 9.5.sp)
+                    }
+                    val selWm = wmCandidates[selectedWmPreview.coerceIn(0, wmCandidates.lastIndex)]
+                    val isCurrentActive = state.wingmanHired && state.wingmanName.equals(selWm.name, ignoreCase = true)
+                    val baseLv = state.skillLevels[selWm.bonusSkill] ?: 0
+                    val matchedLv = baseLv + 2
+                    val cutPct = kotlin.math.round((if (state.wingmanHired) state.wingmanCutRate else 0.08) * 100.0).toInt()
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = "${selWm.name} (${selWm.gender}) — ${selWm.role}" + if (isCurrentActive) " [ACTIVE • Rank ${state.wingmanLoyaltyRank}/10]" else "",
+                            color = if (isCurrentActive) XColors.Green else XColors.TextPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text("Skills: Matches yours + ${selWm.bonusSkill.name} Lv $matchedLv (yours: Lv $baseLv) • ${selWm.bonus}", color = XColors.TextMuted, fontSize = 9.sp)
+                        Text("Contract Cut: $cutPct% on dock • Long-term Loyalty up to Rank 10", color = XColors.TextMuted, fontSize = 9.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { engine.hireOrSwitchWingman("Male") },
-                                colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = XColors.TextPrimary)
-                            ) { Text("Hire Kaelen (Male)", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
-                            Button(
-                                onClick = { engine.hireOrSwitchWingman("Female") },
-                                colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = XColors.TextPrimary)
-                            ) { Text("Hire Sera (Female)", fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                            if (!isCurrentActive) {
+                                Button(
+                                    onClick = { engine.hireWingmanById(selectedWmPreview) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = XColors.Green, contentColor = XColors.BgDark)
+                                ) { Text(if (state.wingmanHired) "SWITCH TO ${selWm.name.uppercase()}" else "HIRE ${selWm.name.uppercase()}", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold) }
+                            } else {
+                                OutlinedButton(onClick = { engine.dismissWingman() }) { Text("END CONTRACT", color = XColors.Red, fontSize = 9.5.sp) }
+                            }
                         }
                     }
                 }
