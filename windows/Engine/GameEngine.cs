@@ -40,7 +40,8 @@ public sealed class GameEngine
             Credits = 5_000L,
             CurrentSystemId = "helios_prime",
             HomeCitadelSystemId = "helios_prime",
-            ActiveShipId = "corvette_drifter",
+            ActiveShipId = "barge_frostbite",
+            FlightMode = FlightMode.Docked,
             Settings = _saveManager.LoadSettings()
         };
 
@@ -54,7 +55,7 @@ public sealed class GameEngine
             // Ensure player has at least Lv 1 piloting skill for any hull they already own (never force Lv 5)
             foreach (var ownedId in State.OwnedShipIds)
             {
-                if (ownedId != "corvette_drifter" && GameCatalog.ShipById.TryGetValue(ownedId, out var ownedShip))
+                if (ownedId != "corvette_drifter" && ownedId != "barge_frostbite" && GameCatalog.ShipById.TryGetValue(ownedId, out var ownedShip))
                 {
                     var req = ownedShip.RequiredPilotingSkill;
                     if (State.SkillLevels.GetValueOrDefault(req, 0) < 1)
@@ -65,8 +66,9 @@ public sealed class GameEngine
         }
         else
         {
-            AppendLog("Welcome to Voidforge! Systems online in Helios Prime.", 0xFFFAAD3F);
-            AppendLog("Left-drag space to orbit camera, Scroll to zoom, Click/Right-click targets, F to burn forward.", 0xFF38BDF8);
+            CheckDailyLoginBonusLocked(State);
+            AppendLog("Welcome to Voidforge! Your gifted Frostbite Cryo-Barge is ready in the Helios Prime hangar.", 0xFFFAAD3F);
+            AppendLog("Undock and warp to the Helios Prime Glacial Ice Field to start ice mining immediately!", 0xFF38BDF8);
         }
     }
 
@@ -113,12 +115,12 @@ public sealed class GameEngine
         s.Capacitor = s.MaxCapacitor;
 
         var sov = s.ConqueredSystems.GetValueOrDefault(s.CurrentSystemId);
-        s.WarpSites = GenerateSitesForSystem(s.CurrentSystem, sov);
+        s.WarpSites = GenerateSitesForSystem(s.CurrentSystem, sov, s.DiscoveredSiteIds);
 
         WarpSite startSite;
         if (warpToBeltOnFreshStart)
         {
-            startSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.AsteroidBelt) ?? s.WarpSites[0];
+            startSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station) ?? s.WarpSites[0];
         }
         else if (!string.IsNullOrWhiteSpace(s.CurrentSiteId))
         {
@@ -140,7 +142,7 @@ public sealed class GameEngine
 
         bool isStation = startSite.Type == WarpSiteType.Station;
         bool isBelt = startSite.Type == WarpSiteType.AsteroidBelt;
-        bool restoredDocked = !warpToBeltOnFreshStart && s.FlightMode == FlightMode.Docked && isStation;
+        bool restoredDocked = (warpToBeltOnFreshStart && isStation) || (!warpToBeltOnFreshStart && s.FlightMode == FlightMode.Docked && isStation);
         var stationEntity = isStation ? s.Entities.FirstOrDefault(e => e.Type == EntityType.Station) : null;
 
         s.FlightMode = restoredDocked ? FlightMode.Docked : (isBelt ? FlightMode.Orbit : FlightMode.Idle);
@@ -1599,6 +1601,7 @@ public sealed class GameEngine
                             s.Entities.Remove(w);
                             s.LockedEntityIds.Remove(w.Id);
                             if (s.SelectedEntityId == w.Id) s.SelectedEntityId = null;
+                            TryRollRareJackpot(s, isStash: false);
                         }
                         s.Credits += totalCr;
                         s.Wealth.LifetimeRattingCr += totalCr;
@@ -2144,7 +2147,7 @@ public sealed class GameEngine
             // Easy Mode AFK Protection: Emergency warp field saves pilot, ship, fittings, and cargo!
             s.CurrentSystemId = s.HomeCitadelSystemId;
             var sovEasy = s.ConqueredSystems.GetValueOrDefault(s.CurrentSystemId);
-            s.WarpSites = GenerateSitesForSystem(s.CurrentSystem, sovEasy);
+            s.WarpSites = GenerateSitesForSystem(s.CurrentSystem, sovEasy, s.DiscoveredSiteIds);
             var hubStation = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station) ?? s.WarpSites[0];
             s.CurrentSiteId = hubStation.Id;
             s.CurrentSiteName = hubStation.Name;
@@ -2185,7 +2188,7 @@ public sealed class GameEngine
 
         s.CurrentSystemId = s.HomeCitadelSystemId;
         var sov = s.ConqueredSystems.GetValueOrDefault(s.CurrentSystemId);
-        s.WarpSites = GenerateSitesForSystem(s.CurrentSystem, sov);
+        s.WarpSites = GenerateSitesForSystem(s.CurrentSystem, sov, s.DiscoveredSiteIds);
         var station = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station) ?? s.WarpSites[0];
         s.CurrentSiteId = station.Id;
         s.CurrentSiteName = station.Name;
@@ -2558,13 +2561,23 @@ public sealed class GameEngine
 
     private void RevealHiddenStashes(GameState s)
     {
+        bool isExplorer = s.ActiveShip.ShipClass == ShipClass.Explorer;
         int newStashes = 0;
+        int hiddenRemaining = 0;
         foreach (var site in s.WarpSites)
         {
             if (!site.Discovered)
             {
-                site.Discovered = true;
-                newStashes++;
+                if (isExplorer)
+                {
+                    site.Discovered = true;
+                    s.DiscoveredSiteIds.Add(site.Id);
+                    newStashes++;
+                }
+                else
+                {
+                    hiddenRemaining++;
+                }
             }
         }
         int newMoons = 0;
@@ -2575,12 +2588,34 @@ public sealed class GameEngine
         if (newStashes > 0 || newMoons > 0)
         {
             AppendLog($"Scan complete: revealed {newStashes} hidden site(s), surveyed {newMoons} moon(s)!", 0xFF22C55E);
-            ShowToast($"Scan found {newStashes} stash(es), {newMoons} moon(s)!");
+            ShowToast($"Scan found {newStashes} hidden site(s), {newMoons} moon(s)!");
             _dirty = true;
+        }
+        else if (hiddenRemaining > 0)
+        {
+            AppendLog($"System scan detected {hiddenRemaining} unresolved deep-space signature(s). Pilot an Explorer ship (Specter) to reveal them!", 0xFFFAAD3F);
+            ShowToast("Hidden signatures require an Explorer ship (Specter) to scan!");
         }
         else
         {
             ShowToast("System scan complete — all signatures known.");
+        }
+    }
+
+    private void TryRollRareJackpot(GameState s, bool isStash)
+    {
+        s.Wealth.TotalLootDrops++;
+        // 1 in 100 rare 10,000,000 Cr drop, gated until player has received at least 10 loot drops first
+        if (s.Wealth.TotalLootDrops >= 10 && _rng.Next(100) == 0)
+        {
+            const long jackpot = 10_000_000L;
+            s.Credits += jackpot;
+            s.Wealth.SessionEarnedCr += jackpot;
+            if (isStash) s.Wealth.LifetimeStashCr += jackpot;
+            else s.Wealth.LifetimeRattingCr += jackpot;
+            AppendLog($"RARE JACKPOT DROP! Recovered {FormatCr(jackpot)} Encrypted Vault Key!", 0xFFFFD700);
+            ShowToast("RARE 10,000,000 CR JACKPOT DROP!");
+            _dirty = true;
         }
     }
 
@@ -2636,6 +2671,7 @@ public sealed class GameEngine
                         }
                         s.Entities.Remove(e);
                         AppendLog($"Salvaged {e.Name} (+{FormatCr(e.LootCredits)}).", 0xFF22C55E);
+                        TryRollRareJackpot(s, isStash: false);
                         _dirty = true;
                     }
                     else
@@ -2668,6 +2704,7 @@ public sealed class GameEngine
                             s.Entities.Remove(e);
                             AppendLog($"Cracked {e.Name}! Recovered {FormatCr(cr)} & rare salvage.", 0xFFC084FC);
                             ShowToast($"Vault cracked! +{FormatCr(cr)}");
+                            TryRollRareJackpot(s, isStash: true);
                             _dirty = true;
                         }
                         else
@@ -3051,7 +3088,7 @@ public sealed class GameEngine
             s.AutopilotActive = false;
 
         var sov = s.ConqueredSystems.GetValueOrDefault(sys.Id);
-        s.WarpSites = GenerateSitesForSystem(sys, sov);
+        s.WarpSites = GenerateSitesForSystem(sys, sov, s.DiscoveredSiteIds);
         var entryGateSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Stargate && w.TargetSystemId == fromSystemId)
                             ?? s.WarpSites[0];
         s.CurrentSiteId = entryGateSite.Id;
@@ -3431,7 +3468,8 @@ public sealed class GameEngine
                 DayStreak = 1, CreditsReward = 125_000L,
                 MineralsReward = new() { [MineralType.Ferrite] = 8_000, [MineralType.Pyroclite] = 2_000 },
                 LootReward = new() { [LootItemType.SalvageAlloy] = 2 },
-                Summary = "Day 1 Care Package: +125,000 Cr, core minerals & salvage."
+                GrantsFrostbiteGift = true,
+                Summary = "Day 1 Welcome Gift: Frostbite Cryo-Barge (Ice Mining Ready in Hangar!) + 125,000 Cr & core minerals."
             },
             2 => new LoginBonusOffer
             {
@@ -3493,6 +3531,12 @@ public sealed class GameEngine
                 s.HangarMinerals[kv.Key] = s.HangarMinerals.GetValueOrDefault(kv.Key, 0) + kv.Value;
             foreach (var kv in offer.LootReward)
                 s.HangarLoot[kv.Key] = s.HangarLoot.GetValueOrDefault(kv.Key, 0) + kv.Value;
+            if (offer.GrantsFrostbiteGift)
+            {
+                s.OwnedShipIds.Add("barge_frostbite");
+                if (!s.ShipFittings.ContainsKey("barge_frostbite") && GameCatalog.ShipById.TryGetValue("barge_frostbite", out var frostbite))
+                    s.ShipFittings["barge_frostbite"] = frostbite.DefaultModules.ToList();
+            }
             if (offer.GrantsFreeInsurance && s.ActiveShipId != "corvette_drifter")
                 s.InsuredShipIds.Add(s.ActiveShipId);
 
@@ -3612,7 +3656,7 @@ public sealed class GameEngine
         s.AlienWaveNumber = 0;
         s.CurrentSystemId = retSys;
         var sov = s.ConqueredSystems.GetValueOrDefault(retSys);
-        s.WarpSites = GenerateSitesForSystem(s.CurrentSystem, sov);
+        s.WarpSites = GenerateSitesForSystem(s.CurrentSystem, sov, s.DiscoveredSiteIds);
         var site = (!string.IsNullOrWhiteSpace(s.ReturnSiteId) ? s.WarpSites.FirstOrDefault(w => w.Id == s.ReturnSiteId) : null)
                    ?? s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station)
                    ?? s.WarpSites[0];
@@ -3982,7 +4026,7 @@ public sealed class GameEngine
             var s = State;
             if (!GameCatalog.ShipById.TryGetValue(shipId, out var ship)) return;
             if (s.OwnedShipIds.Contains(shipId)) { SwitchShipInternal(s, shipId); return; }
-            if (shipId != "corvette_drifter")
+            if (shipId != "corvette_drifter" && shipId != "barge_frostbite")
             {
                 int reqLvl = s.SkillLevels.GetValueOrDefault(ship.RequiredPilotingSkill, 0);
                 if (reqLvl < 1)
@@ -4080,7 +4124,7 @@ public sealed class GameEngine
     private void SwitchShipInternal(GameState s, string shipId)
     {
         if (!s.OwnedShipIds.Contains(shipId) || !GameCatalog.ShipById.TryGetValue(shipId, out var ship)) return;
-        if (shipId != "corvette_drifter")
+        if (shipId != "corvette_drifter" && shipId != "barge_frostbite")
         {
             int reqLvl = s.SkillLevels.GetValueOrDefault(ship.RequiredPilotingSkill, 0);
             if (reqLvl < 1)
@@ -4620,20 +4664,29 @@ public sealed class GameEngine
     {
         lock (_lock)
         {
-            State = new GameState
+            var fresh = new GameState
             {
+                Credits = 5_000L,
+                CurrentSystemId = "helios_prime",
+                HomeCitadelSystemId = "helios_prime",
+                ActiveShipId = "barge_frostbite",
+                FlightMode = FlightMode.Docked,
+                Settings = State.Settings,
                 LastActiveAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 SaveUpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
+            State = HydrateShipAndSystem(fresh, warpToBeltOnFreshStart: true);
+            InitStationHangars(State);
+            CheckDailyLoginBonusLocked(State);
             _saveManager.Save(State);
             _dirty = true;
-            ShowToast("New game started!");
+            ShowToast("New game started! Your gifted Frostbite Cryo-Barge is ready in the hangar.");
         }
     }
 
     // ===================== WORLD GENERATION =====================
 
-    private List<WarpSite> GenerateSitesForSystem(StarSystemDef sys, ConqueredSystemState? sov)
+    private List<WarpSite> GenerateSitesForSystem(StarSystemDef sys, ConqueredSystemState? sov, HashSet<string>? discoveredSiteIds = null)
     {
         var sites = new List<WarpSite>();
         float baseAngle = sys.SunAngleRad;
@@ -4673,8 +4726,7 @@ public sealed class GameEngine
             });
         }
 
-        // Subzero Cryo Ice Field
-        if (sys.Security <= 0.8)
+        // Subzero Cryo Ice Field (available in every system including Helios Prime for immediate Frostbite ice mining)
         {
             float a = baseAngle - 2.15f;
             float r = 16.8f;
@@ -4708,20 +4760,31 @@ public sealed class GameEngine
             });
         }
 
-        // Hidden Relic/Data Stash (discovered by System Scan)
+        // 5 Hidden Deep-Space Sites (only revealed by scanning with an Explorer ship; stay on HUD permanently once scanned)
+        string[] hiddenNames =
         {
-            float a = baseAngle + 3.1f;
-            float r = 19.5f;
+            "Ancient Relic Vault",
+            "Derelict Freighter Cache",
+            "Encrypted Sleeper Archive",
+            "Collapsed Vault Beacon",
+            "Hidden Syndicate Dead-Drop"
+        };
+        for (int i = 1; i <= hiddenNames.Length; i++)
+        {
+            string siteId = $"stash_{sys.Id}_{i}";
+            float a = baseAngle + 2.85f + (i - 1) * 0.42f;
+            float r = 18.0f + i * 2.1f;
             sites.Add(new WarpSite
             {
-                Id = $"stash_{sys.Id}_1",
-                Name = "Ancient Relic Vault",
+                Id = siteId,
+                Name = hiddenNames[i - 1],
                 Type = WarpSiteType.StashSite,
-                Subtitle = "Hidden Signal — Scan to Reveal",
+                Subtitle = $"Hidden Signal • Tier {i} Multi-Million Vault",
                 DistanceAu = r,
                 SystemX = MathF.Cos(a) * r,
                 SystemZ = MathF.Sin(a) * r,
-                Discovered = false
+                DifficultyTier = i,
+                Discovered = discoveredSiteIds != null && discoveredSiteIds.Contains(siteId)
             });
         }
 
@@ -4922,18 +4985,20 @@ public sealed class GameEngine
                 {
                     var loot = new Dictionary<LootItemType, int>
                     {
-                        [LootItemType.OpticalCircuit] = 1 + r.Next(2),
-                        [sys.Security <= 0.0 ? LootItemType.CovertChip : LootItemType.AncientCore] = 1
+                        [LootItemType.AncientCore] = 2 + r.Next(3),
+                        [LootItemType.FactionDatacore] = 1 + r.Next(2),
+                        [LootItemType.CovertChip] = (sys.Security <= 0.2 || site.DifficultyTier >= 4) ? (1 + r.Next(2)) : 1
                     };
+                    long baseCacheCr = 420_000L + site.DifficultyTier * 140_000L;
                     list.Add(new SpaceEntity
                     {
                         Id = $"vault_{i}",
-                        Name = i == 0 ? "Ancient Relic Vault" : $"Encrypted Data Cache {i}",
+                        Name = i == 0 ? $"{site.Name} Core" : $"Encrypted Vault Cache {i}",
                         Type = EntityType.Stash,
                         X = (i - 1) * 11f, Y = (i == 1 ? 2.5f : -1.5f), Z = -14f,
                         Radius = 1.8f,
                         LootItems = loot,
-                        LootCredits = (long)(35_000L * sys.MarketPriceMultiplier * (2.2 - sys.Security))
+                        LootCredits = (long)(baseCacheCr * sys.MarketPriceMultiplier * (1.6 - sys.Security * 0.45))
                     });
                 }
                 break;
@@ -5501,7 +5566,7 @@ public sealed class GameEngine
             SwitchActiveStationHangar(s, prevSysId, destSys.Id);
 
             var sov = s.ConqueredSystems.GetValueOrDefault(destSys.Id);
-            s.WarpSites = GenerateSitesForSystem(destSys, sov);
+            s.WarpSites = GenerateSitesForSystem(destSys, sov, s.DiscoveredSiteIds);
             var stationSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station) ?? s.WarpSites[0];
             s.CurrentSiteId = stationSite.Id;
             s.CurrentSiteName = stationSite.Name;

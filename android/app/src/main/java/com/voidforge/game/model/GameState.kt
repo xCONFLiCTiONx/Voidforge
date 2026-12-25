@@ -209,7 +209,8 @@ data class WealthStats(
     val sessionStartMs: Long = System.currentTimeMillis(),
     val totalOreMinedM3: Double = 0.0,
     val totalRatsDestroyed: Int = 0,
-    val totalStashesCracked: Int = 0
+    val totalStashesCracked: Int = 0,
+    val totalLootDrops: Int = 0
 )
 
 data class GameSettings(
@@ -252,17 +253,18 @@ data class GameState(
     val homeCitadelSystemId: String = "helios_prime",
     val currentSiteId: String = "station_helios_prime",
     val currentSiteName: String = "Helios Prime Starforge",
-    val activeShipId: String = "corvette_drifter",
-    val ownedShipIds: Set<String> = setOf("corvette_drifter"),
+    val activeShipId: String = "barge_frostbite",
+    val ownedShipIds: Set<String> = setOf("barge_frostbite", "corvette_drifter"),
     val ownedModuleIds: List<String> = emptyList(),
     val shipFittings: Map<String, List<String>> = mapOf(
+        "barge_frostbite" to GameCatalog.shipById["barge_frostbite"]!!.defaultModules,
         "corvette_drifter" to GameCatalog.shipById["corvette_drifter"]!!.defaultModules
     ),
     val modules: List<FittedModuleState> = emptyList(),
     val dronesDeployed: Boolean = true,
 
     // Ship live telemetry
-    val flightMode: FlightMode = FlightMode.IDLE,
+    val flightMode: FlightMode = FlightMode.DOCKED,
     val shipX: Float = 0f,
     val shipY: Float = 0f,
     val shipZ: Float = 0f,
@@ -342,6 +344,7 @@ data class GameState(
     val activeTrainings: List<SkillTrainingState> = emptyList(),
     val manufacturingJobs: List<ManufacturingJob> = emptyList(),
     val scannedMoonIds: Set<String> = emptySet(),
+    val discoveredSiteIds: Set<String> = emptySet(),
     val moonExtractors: Map<String, MoonExtractorState> = emptyMap(),
     val conqueredSystems: Map<String, ConqueredSystemState> = emptyMap(),
 

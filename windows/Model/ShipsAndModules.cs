@@ -224,11 +224,17 @@ public static class GameCatalog
 
     public static readonly IReadOnlyList<ShipDef> Ships = new List<ShipDef>
     {
+        new("barge_frostbite", "Frostbite Cryo-Barge", ShipClass.MiningBarge, 4_200_000L,
+            1_450f, 1_200f, 1_100f, 350f, 30f, 220f, 3.8f, 8_500.0, 2, 3, 3, 3, 4, 0f, 50f, 0f, 13,
+            new[] { "ice_harvester_mk1", "ice_harvester_mk1", "shield_mk1", "auto_loot_mk1", "ab_mk1", "mlu_mk1" },
+            new Dictionary<MineralType, int> { [MineralType.Ferrite] = 160_000, [MineralType.Pyroclite] = 34_000, [MineralType.Corundum] = 8_500, [MineralType.Cryolite] = 2_200 },
+            "Gifted subzero Cryo-Barge fitted with dual Cryo Harvesting Beams and an 8,500 m3 insulated ice hold. Fast shortcut to earn your next ship.", 3.8f, 0, SkillType.IndustrialPiloting),
+
         new("corvette_drifter", "Drifter Mk I", ShipClass.Corvette, 0L,
             220f, 180f, 160f, 220f, 18f, 310f, 4.5f, 180.0, 2, 2, 1, 1, 2, 0f, 0f, 0f, 0,
             new[] { "miner_mk1", "laser_mk1", "shield_mk1", "armor_mk1" },
             new Dictionary<MineralType, int>(),
-            "Starter utility scout with active shield & armor defense. Keep both defense modules active against hostiles.", 2.2f, 0),
+            "Basic station-gifted utility scout.", 2.2f, 0),
 
         new("miner_prospector", "Sifter", ShipClass.MiningFrigate, 350_000L,
             480f, 360f, 320f, 240f, 32f, 280f, 4.2f, 1_500.0, 3, 2, 3, 2, 2, 25f, 0f, 0f, 1,
@@ -246,7 +252,7 @@ public static class GameCatalog
             580f, 460f, 400f, 320f, 24f, 490f, 6.5f, 450.0, 4, 2, 3, 2, 2, 0f, 0f, 60f, 6,
             new[] { "laser_mk1", "miner_mk2", "analyzer_mk1", "auto_loot_mk1", "ab_mk1", "shield_mk1" },
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 45_000, [MineralType.Pyroclite] = 12_500, [MineralType.Corundum] = 4_500, [MineralType.Cryolite] = 950 },
-            "Fast covert exploration frigate. Rapid system scanning and +60% stash value.", 1.8f, 2),
+            "Covert exploration frigate. Reveals 5 hidden multi-million Cr sites per system that stay on your HUD for any ship.", 1.8f, 2),
 
         new("miner_harvester", "Harvester Mk II", ShipClass.MiningFrigate, 2_400_000L,
             920f, 720f, 600f, 380f, 30f, 260f, 4.0f, 4_200.0, 4, 3, 3, 2, 2, 45f, 0f, 0f, 1,
@@ -271,12 +277,6 @@ public static class GameCatalog
             new[] { "strip_mk1", "strip_mk1", "shield_mk2", "auto_loot_mk1", "cap_mk1", "mlu_mk1", "mlu_mk1" },
             new Dictionary<MineralType, int> { [MineralType.Ferrite] = 460_000, [MineralType.Pyroclite] = 112_000, [MineralType.Corundum] = 34_000, [MineralType.Cryolite] = 11_200, [MineralType.Nebulite] = 3_000 },
             "Armored Harvest Barge with dual Plasma Bores, 4 defense drones, and a 24,000 m3 hold.", 4.0f, 0, SkillType.IndustrialPiloting),
-
-        new("barge_frostbite", "Frostbite Cryo-Barge", ShipClass.MiningBarge, 4_200_000L,
-            1_450f, 1_200f, 1_100f, 350f, 30f, 220f, 3.8f, 8_500.0, 2, 3, 3, 3, 4, 0f, 50f, 0f, 13,
-            new[] { "ice_harvester_mk1", "ice_harvester_mk1", "shield_mk1", "auto_loot_mk1", "ab_mk1", "mlu_mk1" },
-            new Dictionary<MineralType, int> { [MineralType.Ferrite] = 160_000, [MineralType.Pyroclite] = 34_000, [MineralType.Corundum] = 8_500, [MineralType.Cryolite] = 2_200 },
-            "Specialized subzero Cryo-Barge fitted with dual Cryo Harvesting Beams and an 8,500 m3 insulated ice hold.", 3.8f, 0, SkillType.IndustrialPiloting),
 
         new("combat_valkyrie", "Corsair", ShipClass.Cruiser, 24_000_000L,
             4_800f, 3_900f, 3_400f, 1_100f, 30f, 265f, 3.6f, 450.0, 5, 4, 3, 4, 3, 0f, 55f, 0f, 4,

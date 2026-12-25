@@ -76,7 +76,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             val patched = s.skillLevels.toMutableMap()
             for (ownedId in s.ownedShipIds) {
                 val ownedShip = GameCatalog.shipById[ownedId] ?: continue
-                if (ownedId != "corvette_drifter" && (patched[ownedShip.requiredPilotingSkill] ?: 0) < 1) {
+                if (ownedId != "corvette_drifter" && ownedId != "barge_frostbite" && (patched[ownedShip.requiredPilotingSkill] ?: 0) < 1) {
                     patched[ownedShip.requiredPilotingSkill] = 1
                 }
             }
@@ -113,7 +113,7 @@ class GameEngine(private val saveManager: SaveStorage) {
         val shieldBonus = 1f + ((base.skillLevels[SkillType.SHIELD_OPS] ?: 1) - 1) * 0.08f
         val armorBonus = 1f + ((base.skillLevels[SkillType.ARMOR_OPS] ?: 1) - 1) * 0.08f
         val capBonus = 1f + ((base.skillLevels[SkillType.CAPACITOR] ?: 1) - 1) * 0.08f
-        val sites = generateSitesForSystem(base.currentSystem, base.conqueredSystems[base.currentSystemId])
+        val sites = generateSitesForSystem(base.currentSystem, base.conqueredSystems[base.currentSystemId], base.discoveredSiteIds)
 
         // Restore the ship's last site & position on reload (so AFK miners stay right in the asteroid belt!)
         val stationSite = sites.firstOrNull { it.type == WarpSiteType.STATION } ?: sites.first()
@@ -125,7 +125,7 @@ class GameEngine(private val saveManager: SaveStorage) {
         val entities = generateEntitiesForSite(base.currentSystem, restoredSite, base.conqueredSystems[base.currentSystemId])
         val isStation = restoredSite.type == WarpSiteType.STATION
         val isBelt = restoredSite.type == WarpSiteType.ASTEROID_BELT
-        val restoredDocked = !warpToBeltOnFreshStart && base.flightMode == FlightMode.DOCKED && isStation
+        val restoredDocked = (warpToBeltOnFreshStart && isStation) || (!warpToBeltOnFreshStart && base.flightMode == FlightMode.DOCKED && isStation)
         val restoredMode = when {
             restoredDocked -> FlightMode.DOCKED
             isBelt && (base.afkMiningActive || base.flightMode == FlightMode.ORBIT) -> FlightMode.ORBIT
@@ -1371,15 +1371,21 @@ class GameEngine(private val saveManager: SaveStorage) {
                                     val np = (stash.crackProgress + boost).coerceAtMost(1f)
                                     if (np >= 1f) {
                                         val reward = crackStashReward(stash, s, lootHold)
-                                        credits += reward.credits
+                                        val nextDrops = wealth.totalLootDrops + 1
+                                        val jackpot = rollRareJackpot(nextDrops)
+                                        credits += reward.credits + jackpot
                                         wealth = wealth.copy(
-                                            lifetimeStashCr = wealth.lifetimeStashCr + reward.credits,
-                                            sessionEarnedCr = wealth.sessionEarnedCr + reward.credits,
-                                            totalStashesCracked = wealth.totalStashesCracked + 1
+                                            lifetimeStashCr = wealth.lifetimeStashCr + reward.credits + jackpot,
+                                            sessionEarnedCr = wealth.sessionEarnedCr + reward.credits + jackpot,
+                                            totalStashesCracked = wealth.totalStashesCracked + 1,
+                                            totalLootDrops = nextDrops
                                         )
                                         entities.removeAt(idx)
                                         lockedIds.remove(stash.id)
                                         logs = appendLog(logs, "Cracked ${stash.name}! ${reward.summary}", 0xFFFAAD3F)
+                                        if (jackpot > 0L) {
+                                            logs = appendLog(logs, "RARE JACKPOT DROP! Recovered ${formatCr(jackpot)} Encrypted Vault Key!", 0xFFFFD700)
+                                        }
                                     } else {
                                         entities[idx] = stash.copy(crackProgress = np)
                                     }
@@ -1432,7 +1438,21 @@ class GameEngine(private val saveManager: SaveStorage) {
                                 entities.removeAll { it.type == EntityType.WRECK }
                                 lockedIds.removeAll { id -> wrecks.any { it.id == id } }
                                 if (selectedId in wrecks.map { it.id }) selectedId = null
-                                credits += totalCr
+                                var jackpotTotal = 0L
+                                var drops = wealth.totalLootDrops
+                                repeat(lootedCount) {
+                                    drops++
+                                    jackpotTotal += rollRareJackpot(drops)
+                                }
+                                credits += totalCr + jackpotTotal
+                                wealth = wealth.copy(
+                                    lifetimeRattingCr = wealth.lifetimeRattingCr + jackpotTotal,
+                                    sessionEarnedCr = wealth.sessionEarnedCr + jackpotTotal,
+                                    totalLootDrops = drops
+                                )
+                                if (jackpotTotal > 0L) {
+                                    logs = appendLog(logs, "RARE JACKPOT DROP! Recovered ${formatCr(jackpotTotal)} Encrypted Vault Key!", 0xFFFFD700)
+                                }
                                 wealth = wealth.copy(
                                     lifetimeRattingCr = wealth.lifetimeRattingCr + totalCr,
                                     sessionEarnedCr = wealth.sessionEarnedCr + totalCr
@@ -1992,7 +2012,7 @@ class GameEngine(private val saveManager: SaveStorage) {
 
     private fun handlePodEscape(s: GameState, logs: List<CombatLogEntry>): GameState {
         val home = GalaxyMap.systemById[s.homeCitadelSystemId] ?: GalaxyMap.systemById["helios_prime"]!!
-        val sites = generateSitesForSystem(home, s.conqueredSystems[home.id])
+        val sites = generateSitesForSystem(home, s.conqueredSystems[home.id], s.discoveredSiteIds)
         val station = sites.first { it.type == WarpSiteType.STATION }
         pendingWarpSite = null
         pendingJumpSystemId = null
@@ -2295,29 +2315,45 @@ class GameEngine(private val saveManager: SaveStorage) {
         }
     }
 
+    private fun rollRareJackpot(totalLootDropsAfter: Int): Long {
+        return if (totalLootDropsAfter >= 10 && Random.nextInt(100) == 0) 10_000_000L else 0L
+    }
+
     private fun revealHiddenStashes(s: GameState): GameState {
+        val isExplorer = s.activeShip.shipClass == ShipClass.EXPLORER
         var foundCount = 0
+        var hiddenRemaining = 0
+        val newlyDiscovered = mutableSetOf<String>()
         val updatedSites = s.warpSites.map { site ->
             if (!site.discovered) {
-                foundCount++
-                site.copy(discovered = true)
+                if (isExplorer) {
+                    foundCount++
+                    newlyDiscovered.add(site.id)
+                    site.copy(discovered = true)
+                } else {
+                    hiddenRemaining++
+                    site
+                }
             } else site
         }
         val newlyScannedMoons = s.currentSystem.moons.map { it.id }.filter { it !in s.scannedMoonIds }
         val msg = when {
             foundCount > 0 && newlyScannedMoons.isNotEmpty() ->
-                "Scan complete! Found $foundCount hidden stash(es) and surveyed ${newlyScannedMoons.size} moon(s)!"
+                "Scan complete! Found $foundCount hidden site(s) and surveyed ${newlyScannedMoons.size} moon(s)!"
             foundCount > 0 ->
-                "Scan complete! Uncovered $foundCount hidden stash site(s) in Warp menu!"
+                "Scan complete! Uncovered $foundCount hidden site(s) in Warp menu!"
             newlyScannedMoons.isNotEmpty() ->
                 "Scan complete! Surveyed ${newlyScannedMoons.size} extractable moon(s)!"
+            hiddenRemaining > 0 ->
+                "Detected $hiddenRemaining hidden signature(s). Pilot an Explorer ship (Specter) to reveal them!"
             else ->
                 "Scan complete. No new signatures in ${s.currentSystem.name}."
         }
         return s.copy(
             warpSites = updatedSites,
             scannedMoonIds = s.scannedMoonIds + newlyScannedMoons,
-            logs = appendLog(s.logs, msg, 0xFF22C55E)
+            discoveredSiteIds = s.discoveredSiteIds + newlyDiscovered,
+            logs = appendLog(s.logs, msg, if (hiddenRemaining > 0 && foundCount == 0) 0xFFFAAD3F else 0xFF22C55E)
         )
     }
 
@@ -2329,17 +2365,24 @@ class GameEngine(private val saveManager: SaveStorage) {
                     val lootHold = s.lootHold.toMutableMap()
                     entity.lootItems.forEach { (item, qty) -> lootHold[item] = (lootHold[item] ?: 0) + qty }
                     val cr = entity.lootCredits
+                    val nextDrops = s.wealth.totalLootDrops + 1
+                    val jackpot = rollRareJackpot(nextDrops)
                     val itemText = entity.lootItems.entries.joinToString(", ") { "${it.value}x ${it.key.displayName}" }
+                    var logs = appendLog(s.logs, "Looted wreck: +${formatCr(cr)} ${if (itemText.isNotEmpty()) "& $itemText" else ""}", 0xFFFAAD3F)
+                    if (jackpot > 0L) {
+                        logs = appendLog(logs, "RARE JACKPOT DROP! Recovered ${formatCr(jackpot)} Encrypted Vault Key!", 0xFFFFD700)
+                    }
                     s.copy(
-                        credits = s.credits + cr,
+                        credits = s.credits + cr + jackpot,
                         lootHold = lootHold,
                         entities = s.entities.filterNot { it.id == entityId },
                         lockedEntityIds = s.lockedEntityIds - entityId,
                         wealth = s.wealth.copy(
-                            lifetimeRattingCr = s.wealth.lifetimeRattingCr + cr,
-                            sessionEarnedCr = s.wealth.sessionEarnedCr + cr
+                            lifetimeRattingCr = s.wealth.lifetimeRattingCr + cr + jackpot,
+                            sessionEarnedCr = s.wealth.sessionEarnedCr + cr + jackpot,
+                            totalLootDrops = nextDrops
                         ),
-                        logs = appendLog(s.logs, "Looted wreck: +${formatCr(cr)} ${if (itemText.isNotEmpty()) "& $itemText" else ""}", 0xFFFAAD3F)
+                        logs = logs
                     )
                 }
                 EntityType.STASH -> {
@@ -2351,17 +2394,24 @@ class GameEngine(private val saveManager: SaveStorage) {
                     if (np >= 1f) {
                         val lootHold = s.lootHold.toMutableMap()
                         val reward = crackStashReward(entity, s, lootHold)
+                        val nextDrops = s.wealth.totalLootDrops + 1
+                        val jackpot = rollRareJackpot(nextDrops)
+                        var logs = appendLog(s.logs, "Cracked ${entity.name}! ${reward.summary}", 0xFFFAAD3F)
+                        if (jackpot > 0L) {
+                            logs = appendLog(logs, "RARE JACKPOT DROP! Recovered ${formatCr(jackpot)} Encrypted Vault Key!", 0xFFFFD700)
+                        }
                         s.copy(
-                            credits = s.credits + reward.credits,
+                            credits = s.credits + reward.credits + jackpot,
                             lootHold = lootHold,
                             entities = s.entities.filterNot { it.id == entityId },
                             lockedEntityIds = s.lockedEntityIds - entityId,
                             wealth = s.wealth.copy(
-                                lifetimeStashCr = s.wealth.lifetimeStashCr + reward.credits,
-                                sessionEarnedCr = s.wealth.sessionEarnedCr + reward.credits,
-                                totalStashesCracked = s.wealth.totalStashesCracked + 1
+                                lifetimeStashCr = s.wealth.lifetimeStashCr + reward.credits + jackpot,
+                                sessionEarnedCr = s.wealth.sessionEarnedCr + reward.credits + jackpot,
+                                totalStashesCracked = s.wealth.totalStashesCracked + 1,
+                                totalLootDrops = nextDrops
                             ),
-                            logs = appendLog(s.logs, "Cracked ${entity.name}! ${reward.summary}", 0xFFFAAD3F)
+                            logs = logs
                         )
                     } else {
                         val list = s.entities.toMutableList()
@@ -2567,7 +2617,7 @@ class GameEngine(private val saveManager: SaveStorage) {
         val prevSystemId = s.currentSystemId
         val nextSys = GalaxyMap.systemById[nextId] ?: return s.copy(flightMode = FlightMode.IDLE)
         val sov = s.conqueredSystems[nextSys.id]
-        val sites = generateSitesForSystem(nextSys, sov)
+        val sites = generateSitesForSystem(nextSys, sov, s.discoveredSiteIds)
         // Arrive at the return Stargate facing into the new system!
         val arrivalGate = sites.firstOrNull { it.type == WarpSiteType.STARGATE && it.targetSystemId == prevSystemId }
             ?: sites.firstOrNull { it.type == WarpSiteType.STARGATE }
@@ -3238,7 +3288,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             val retSys = if (!s.returnSystemId.isNullOrBlank() && GalaxyMap.systemById.containsKey(s.returnSystemId)) s.returnSystemId else s.currentSystemId
             val sysDef = GalaxyMap.systemById[retSys] ?: s.currentSystem
             val sov = s.conqueredSystems[retSys]
-            val sites = generateSitesForSystem(sysDef, sov)
+            val sites = generateSitesForSystem(sysDef, sov, s.discoveredSiteIds)
             val site = (if (!s.returnSiteId.isNullOrBlank()) sites.firstOrNull { it.id == s.returnSiteId } else null)
                 ?: sites.firstOrNull { it.type == WarpSiteType.STATION }
                 ?: sites.firstOrNull()
@@ -3332,7 +3382,7 @@ class GameEngine(private val saveManager: SaveStorage) {
         updateAndPersist { s ->
             val ship = GameCatalog.shipById[shipId] ?: return@updateAndPersist s
             if (shipId in s.ownedShipIds) return@updateAndPersist switchShipInternal(s, shipId)
-            if (shipId != "corvette_drifter") {
+            if (shipId != "corvette_drifter" && shipId != "barge_frostbite") {
                 val reqLvl = s.skillLevels[ship.requiredPilotingSkill] ?: 0
                 if (reqLvl < 1) {
                     val skName = ship.requiredPilotingSkill.displayName
@@ -3410,7 +3460,7 @@ class GameEngine(private val saveManager: SaveStorage) {
     private fun switchShipInternal(s: GameState, shipId: String): GameState {
         if (shipId !in s.ownedShipIds) return s
         val ship = GameCatalog.shipById[shipId] ?: return s
-        if (shipId != "corvette_drifter") {
+        if (shipId != "corvette_drifter" && shipId != "barge_frostbite") {
             val lvl = s.skillLevels[ship.requiredPilotingSkill] ?: 0
             if (lvl < 1) {
                 val skName = ship.requiredPilotingSkill.displayName
@@ -3695,7 +3745,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             val destHangar = savedHangars[destSys.id] ?: StationHangarStorage()
 
             val sov = s.conqueredSystems[destSys.id]
-            val sites = generateSitesForSystem(destSys, sov)
+            val sites = generateSitesForSystem(destSys, sov, s.discoveredSiteIds)
             val stationSite = sites.firstOrNull { it.type == WarpSiteType.STATION } ?: sites.first()
             val entities = generateEntitiesForSite(destSys, stationSite, sov)
             val citadel = entities.firstOrNull { it.type == EntityType.STATION }
@@ -3982,7 +4032,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 return@updateAndPersist s.copy(logs = appendLog(s.logs, "Need ${formatCr(cost)} to build $label.", 0xFFEF4444))
             }
             val nextConq = s.conqueredSystems + (systemId to nextCs)
-            val sites = if (s.currentSystemId == systemId) generateSitesForSystem(s.currentSystem, nextCs) else s.warpSites
+            val sites = if (s.currentSystemId == systemId) generateSitesForSystem(s.currentSystem, nextCs, s.discoveredSiteIds) else s.warpSites
             s.copy(
                 credits = s.credits - cost,
                 conqueredSystems = nextConq,
@@ -4051,7 +4101,11 @@ class GameEngine(private val saveManager: SaveStorage) {
 
     // === PROCEDURAL SITE & ENTITY GENERATION ===
 
-    private fun generateSitesForSystem(sys: StarSystemDef, sov: ConqueredSystemState?): List<WarpSite> {
+    private fun generateSitesForSystem(
+        sys: StarSystemDef,
+        sov: ConqueredSystemState?,
+        discoveredSiteIds: Set<String> = emptySet()
+    ): List<WarpSite> {
         val list = mutableListOf<WarpSite>()
         val stName = sys.stationName ?: "${sys.name} Starport"
         list.add(WarpSite("station_${sys.id}", stName, WarpSiteType.STATION, "Safe Tether • Dock, Market, Refine, Shipyard", 2.2f))
@@ -4067,17 +4121,15 @@ class GameEngine(private val saveManager: SaveStorage) {
                 )
             )
         }
-        if (sys.security <= 0.8) {
-            list.add(
-                WarpSite(
-                    id = "ice_${sys.id}_1",
-                    name = "${sys.name} Glacial Ice Field",
-                    type = WarpSiteType.ICE_FIELD,
-                    subtitle = "Subzero Ice Monoliths • Cold Arctic Space Fog",
-                    distanceAu = 16.8f
-                )
+        list.add(
+            WarpSite(
+                id = "ice_${sys.id}_1",
+                name = "${sys.name} Glacial Ice Field",
+                type = WarpSiteType.ICE_FIELD,
+                subtitle = "Subzero Ice Monoliths • Cold Arctic Space Fog",
+                distanceAu = 16.8f
             )
-        }
+        )
         val anomTiers = when (sys.securityBand) {
             SecurityBand.HIGH_SEC -> listOf("Pirate Hideout [Small]" to 1, "Pirate Refuge [Medium]" to 2)
             SecurityBand.LOW_SEC -> listOf(
@@ -4112,29 +4164,29 @@ class GameEngine(private val saveManager: SaveStorage) {
                 )
             )
         }
-        // Hidden stashes (2 per system — revealed via SCAN button!)
-        list.add(
-            WarpSite(
-                id = "stash_${sys.id}_1",
-                name = if (sys.security <= 0.0) "Covert Relic Vault" else "Derelict Data Cache",
-                type = WarpSiteType.STASH_SITE,
-                subtitle = "Hidden Signature • Loot & Salvage",
-                distanceAu = 11.4f,
-                difficultyTier = if (sys.security <= 0.0) 3 else if (sys.security <= 0.4) 2 else 1,
-                discovered = false
-            )
+        // 5 Hidden Deep-Space Sites (only revealed by scanning with an Explorer ship; stay on HUD permanently once scanned)
+        val hiddenNames = listOf(
+            "Ancient Relic Vault",
+            "Derelict Freighter Cache",
+            "Encrypted Sleeper Archive",
+            "Collapsed Vault Beacon",
+            "Hidden Syndicate Dead-Drop"
         )
-        list.add(
-            WarpSite(
-                id = "stash_${sys.id}_2",
-                name = if (sys.security <= -0.5) "Ancient Smuggler Stash" else "Abandoned Cargo Pocket",
-                type = WarpSiteType.STASH_SITE,
-                subtitle = "Hidden Signature • Rare Stash",
-                distanceAu = 14.8f,
-                difficultyTier = if (sys.security <= -0.5) 4 else if (sys.security <= 0.4) 2 else 1,
-                discovered = false
+        hiddenNames.forEachIndexed { idx, siteName ->
+            val tier = idx + 1
+            val siteId = "stash_${sys.id}_$tier"
+            list.add(
+                WarpSite(
+                    id = siteId,
+                    name = siteName,
+                    type = WarpSiteType.STASH_SITE,
+                    subtitle = "Hidden Signal • Tier $tier Multi-Million Vault",
+                    distanceAu = 18.0f + tier * 2.1f,
+                    difficultyTier = tier,
+                    discovered = siteId in discoveredSiteIds
+                )
             )
-        )
+        }
         if (sys.isConquerable) {
             val isLowSec = sys.security > 0.0
             list.add(
@@ -4315,15 +4367,15 @@ class GameEngine(private val saveManager: SaveStorage) {
                     val angle = -1.2f + i * 1.2f
                     val dist = 8f + i * 2.5f
                     val loot = mutableMapOf<LootItemType, Int>()
-                    loot[LootItemType.OPTICAL_CIRCUIT] = rng.nextInt(1, 2 + site.difficultyTier)
-                    if (site.difficultyTier >= 2) loot[LootItemType.ANCIENT_CORE] = rng.nextInt(1, 2)
-                    if (site.difficultyTier >= 3) loot[LootItemType.FACTION_DATACORE] = 1
-                    if (site.difficultyTier >= 4) loot[LootItemType.COVERT_CHIP] = 1
-                    val cr = (4_500L * site.difficultyTier * site.difficultyTier) + rng.nextLong(1_000L, 6_000L)
+                    loot[LootItemType.ANCIENT_CORE] = rng.nextInt(2, 5)
+                    loot[LootItemType.FACTION_DATACORE] = rng.nextInt(1, 3)
+                    loot[LootItemType.COVERT_CHIP] = if (sys.security <= 0.2 || site.difficultyTier >= 4) rng.nextInt(1, 3) else 1
+                    val baseCacheCr = 420_000L + site.difficultyTier * 140_000L
+                    val cr = (baseCacheCr * sys.marketPriceMultiplier * (1.6 - sys.security * 0.45)).toLong()
                     list.add(
                         SpaceEntity(
                             id = "stash_${site.id}_$i",
-                            name = "${site.name} #${i + 1}",
+                            name = if (i == 0) "${site.name} Core" else "Encrypted Vault Cache $i",
                             type = EntityType.STASH,
                             x = cos(angle) * dist,
                             y = (rng.nextFloat() - 0.5f) * 2f,
@@ -4547,7 +4599,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 lastActiveAtMs = now,
                 saveUpdatedAtMs = now
             )
-            hydrateShipAndSystem(fresh, warpToBeltOnFreshStart = false)
+            hydrateShipAndSystem(fresh, warpToBeltOnFreshStart = true)
         }
     }
 

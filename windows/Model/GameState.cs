@@ -272,6 +272,7 @@ public sealed class LoginBonusOffer
     public Dictionary<MineralType, int> MineralsReward { get; set; } = new();
     public Dictionary<LootItemType, int> LootReward { get; set; } = new();
     public bool GrantsFreeInsurance { get; set; }
+    public bool GrantsFrostbiteGift { get; set; }
     public string Summary { get; set; } = "";
 }
 
@@ -303,6 +304,7 @@ public sealed class WealthStats
     public double TotalOreMinedM3 { get; set; }
     public int TotalRatsDestroyed { get; set; }
     public int TotalStashesCracked { get; set; }
+    public int TotalLootDrops { get; set; }
 }
 
 public sealed class GameSettings
@@ -345,18 +347,19 @@ public sealed class GameState
     public string HomeCitadelSystemId { get; set; } = "helios_prime";
     public string CurrentSiteId { get; set; } = "station_helios_prime";
     public string CurrentSiteName { get; set; } = "Helios Prime Starforge";
-    public string ActiveShipId { get; set; } = "corvette_drifter";
-    public HashSet<string> OwnedShipIds { get; set; } = new() { "corvette_drifter" };
+    public string ActiveShipId { get; set; } = "barge_frostbite";
+    public HashSet<string> OwnedShipIds { get; set; } = new() { "barge_frostbite", "corvette_drifter" };
     public List<string> OwnedModuleIds { get; set; } = new();
     public Dictionary<string, List<string>> ShipFittings { get; set; } = new()
     {
+        ["barge_frostbite"] = GameCatalog.ShipById["barge_frostbite"].DefaultModules.ToList(),
         ["corvette_drifter"] = GameCatalog.ShipById["corvette_drifter"].DefaultModules.ToList()
     };
     public List<FittedModuleState> Modules { get; set; } = new();
     public bool DronesDeployed { get; set; } = true;
 
     // Live ship telemetry
-    public FlightMode FlightMode { get; set; } = FlightMode.Idle;
+    public FlightMode FlightMode { get; set; } = FlightMode.Docked;
     public float ShipX { get; set; }
     public float ShipY { get; set; }
     public float ShipZ { get; set; }
@@ -456,6 +459,7 @@ public sealed class GameState
     public List<SkillTrainingState> ActiveTrainings { get; set; } = new();
     public List<ManufacturingJob> ManufacturingJobs { get; set; } = new();
     public HashSet<string> ScannedMoonIds { get; set; } = new();
+    public HashSet<string> DiscoveredSiteIds { get; set; } = new();
     public Dictionary<string, MoonExtractorState> MoonExtractors { get; set; } = new();
     public Dictionary<string, ConqueredSystemState> ConqueredSystems { get; set; } = new();
     public List<AgentContract> Contracts { get; set; } = new();

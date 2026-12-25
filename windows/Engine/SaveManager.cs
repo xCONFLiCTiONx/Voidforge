@@ -123,6 +123,7 @@ public sealed class SaveManager
         public List<SkillTrainingState> ActiveTrainings { get; set; } = new();
         public List<ManufacturingJob> ManufacturingJobs { get; set; } = new();
         public HashSet<string> ScannedMoonIds { get; set; } = new();
+        public HashSet<string> DiscoveredSiteIds { get; set; } = new();
         public Dictionary<string, MoonExtractorState> MoonExtractors { get; set; } = new();
         public Dictionary<string, ConqueredSystemState> ConqueredSystems { get; set; } = new();
         public List<AgentContract> Contracts { get; set; } = new();
@@ -298,6 +299,7 @@ public sealed class SaveManager
             ActiveTrainings = payload.ActiveTrainings ?? new(),
             ManufacturingJobs = payload.ManufacturingJobs ?? new(),
             ScannedMoonIds = payload.ScannedMoonIds ?? new(),
+            DiscoveredSiteIds = payload.DiscoveredSiteIds ?? new(),
             MoonExtractors = payload.MoonExtractors ?? new(),
             ConqueredSystems = payload.ConqueredSystems ?? new(),
             Contracts = payload.Contracts ?? new(),
@@ -369,6 +371,7 @@ public sealed class SaveManager
                 ActiveTrainings = new List<SkillTrainingState>(s.ActiveTrainings),
                 ManufacturingJobs = new List<ManufacturingJob>(s.ManufacturingJobs),
                 ScannedMoonIds = new HashSet<string>(s.ScannedMoonIds),
+                DiscoveredSiteIds = new HashSet<string>(s.DiscoveredSiteIds),
                 MoonExtractors = new Dictionary<string, MoonExtractorState>(s.MoonExtractors),
                 ConqueredSystems = new Dictionary<string, ConqueredSystemState>(s.ConqueredSystems),
                 Contracts = new List<AgentContract>(s.Contracts),
@@ -494,6 +497,7 @@ public sealed class SaveManager
         }
         root["manufacturingJobs"] = jobsArr;
         root["scannedMoonIds"] = ToStringArray(state.ScannedMoonIds);
+        root["discoveredSiteIds"] = ToStringArray(state.DiscoveredSiteIds);
 
         var moonArr = new JsonArray();
         foreach (var ex in state.MoonExtractors.Values)
@@ -539,7 +543,8 @@ public sealed class SaveManager
             ["lifetimeIndustryCr"] = state.Wealth.LifetimeIndustryCr,
             ["totalOreMinedM3"] = state.Wealth.TotalOreMinedM3,
             ["totalRatsDestroyed"] = state.Wealth.TotalRatsDestroyed,
-            ["totalStashesCracked"] = state.Wealth.TotalStashesCracked
+            ["totalStashesCracked"] = state.Wealth.TotalStashesCracked,
+            ["totalLootDrops"] = state.Wealth.TotalLootDrops
         };
 
         if (includeSettings)
@@ -674,6 +679,15 @@ public sealed class SaveManager
                     if (!string.IsNullOrWhiteSpace(id)) scannedMoons.Add(id);
                 }
             }
+            var discoveredSites = new HashSet<string>();
+            if (root["discoveredSiteIds"] is JsonArray discArr)
+            {
+                foreach (var item in discArr)
+                {
+                    var id = item?.GetValue<string>();
+                    if (!string.IsNullOrWhiteSpace(id)) discoveredSites.Add(id);
+                }
+            }
 
             var extractors = new Dictionary<string, MoonExtractorState>();
             void ReadExtractorObj(JsonObject o, string? fallbackId = null)
@@ -744,6 +758,7 @@ public sealed class SaveManager
                 wealth.TotalOreMinedM3 = GetDouble(wObj["totalOreMinedM3"]);
                 wealth.TotalRatsDestroyed = GetInt(wObj["totalRatsDestroyed"]);
                 wealth.TotalStashesCracked = GetInt(wObj["totalStashesCracked"]);
+                wealth.TotalLootDrops = GetInt(wObj["totalLootDrops"]);
             }
 
             var rawSysId = GetString(root["currentSystemId"], "helios_prime");
@@ -799,6 +814,7 @@ public sealed class SaveManager
                 ActiveTrainings = trainings,
                 ManufacturingJobs = mfgJobs,
                 ScannedMoonIds = scannedMoons,
+                DiscoveredSiteIds = discoveredSites,
                 MoonExtractors = extractors,
                 ConqueredSystems = conquered,
                 Wealth = wealth,
@@ -851,6 +867,7 @@ public sealed class SaveManager
             HangarMoonOres = MergeMapMax(a.HangarMoonOres, b.HangarMoonOres),
             HangarLoot = MergeMapMax(a.HangarLoot, b.HangarLoot),
             ScannedMoonIds = a.ScannedMoonIds.Union(b.ScannedMoonIds).ToHashSet(),
+            DiscoveredSiteIds = a.DiscoveredSiteIds.Union(b.DiscoveredSiteIds).ToHashSet(),
             Contracts = primary.Contracts.Count > 0 ? primary.Contracts : a.Contracts,
             CompletedContractsCount = Math.Max(a.CompletedContractsCount, b.CompletedContractsCount),
             AgentStanding = Math.Max(a.AgentStanding, b.AgentStanding),
@@ -943,7 +960,8 @@ public sealed class SaveManager
             SessionStartMs = Math.Min(a.Wealth.SessionStartMs, b.Wealth.SessionStartMs),
             TotalOreMinedM3 = Math.Max(a.Wealth.TotalOreMinedM3, b.Wealth.TotalOreMinedM3),
             TotalRatsDestroyed = Math.Max(a.Wealth.TotalRatsDestroyed, b.Wealth.TotalRatsDestroyed),
-            TotalStashesCracked = Math.Max(a.Wealth.TotalStashesCracked, b.Wealth.TotalStashesCracked)
+            TotalStashesCracked = Math.Max(a.Wealth.TotalStashesCracked, b.Wealth.TotalStashesCracked),
+            TotalLootDrops = Math.Max(a.Wealth.TotalLootDrops, b.Wealth.TotalLootDrops)
         };
 
         return merged;

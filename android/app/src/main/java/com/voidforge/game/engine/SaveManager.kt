@@ -115,6 +115,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                 })
 
                 put("scannedMoonIds", JSONArray(state.scannedMoonIds.toList()))
+                put("discoveredSiteIds", JSONArray(state.discoveredSiteIds.toList()))
                 put("moonExtractors", JSONArray().apply {
                     state.moonExtractors.values.forEach { ex ->
                         put(JSONObject().apply {
@@ -154,6 +155,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                     put("totalOreMinedM3", state.wealth.totalOreMinedM3)
                     put("totalRatsDestroyed", state.wealth.totalRatsDestroyed)
                     put("totalStashesCracked", state.wealth.totalStashesCracked)
+                    put("totalLootDrops", state.wealth.totalLootDrops)
                 })
 
                 if (includeSettings) {
@@ -258,6 +260,10 @@ class SaveManager(private val context: Context) : SaveStorage {
                 root.optJSONArray("scannedMoonIds")?.let { arr ->
                     for (i in 0 until arr.length()) scannedMoons.add(arr.getString(i))
                 }
+                val discoveredSites = mutableSetOf<String>()
+                root.optJSONArray("discoveredSiteIds")?.let { arr ->
+                    for (i in 0 until arr.length()) discoveredSites.add(arr.getString(i))
+                }
 
                 val extractors = mutableMapOf<String, MoonExtractorState>()
                 root.optJSONArray("moonExtractors")?.let { arr ->
@@ -308,7 +314,8 @@ class SaveManager(private val context: Context) : SaveStorage {
                         sessionStartMs = System.currentTimeMillis(),
                         totalOreMinedM3 = wObj.optDouble("totalOreMinedM3", 0.0),
                         totalRatsDestroyed = wObj.optInt("totalRatsDestroyed", 0),
-                        totalStashesCracked = wObj.optInt("totalStashesCracked", 0)
+                        totalStashesCracked = wObj.optInt("totalStashesCracked", 0),
+                        totalLootDrops = wObj.optInt("totalLootDrops", 0)
                     )
                 } else WealthStats()
 
@@ -382,6 +389,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                     activeTrainings = trainings,
                     manufacturingJobs = mfgJobs,
                     scannedMoonIds = scannedMoons,
+                    discoveredSiteIds = discoveredSites,
                     moonExtractors = extractors,
                     conqueredSystems = conquered,
                     wealth = wealth,
@@ -460,7 +468,8 @@ class SaveManager(private val context: Context) : SaveStorage {
                 sessionStartMs = minOf(a.wealth.sessionStartMs, b.wealth.sessionStartMs),
                 totalOreMinedM3 = maxOf(a.wealth.totalOreMinedM3, b.wealth.totalOreMinedM3),
                 totalRatsDestroyed = maxOf(a.wealth.totalRatsDestroyed, b.wealth.totalRatsDestroyed),
-                totalStashesCracked = maxOf(a.wealth.totalStashesCracked, b.wealth.totalStashesCracked)
+                totalStashesCracked = maxOf(a.wealth.totalStashesCracked, b.wealth.totalStashesCracked),
+                totalLootDrops = maxOf(a.wealth.totalLootDrops, b.wealth.totalLootDrops)
             )
 
             return primary.copy(
@@ -479,6 +488,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                 activeTrainings = mergedTrainings,
                 manufacturingJobs = mergedJobs,
                 scannedMoonIds = a.scannedMoonIds + b.scannedMoonIds,
+                discoveredSiteIds = a.discoveredSiteIds + b.discoveredSiteIds,
                 moonExtractors = mergedMoons,
                 conqueredSystems = mergedConquered,
                 wealth = mergedWealth,

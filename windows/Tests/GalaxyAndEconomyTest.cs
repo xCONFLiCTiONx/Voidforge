@@ -238,6 +238,7 @@ public class GalaxyAndEconomyTest
     {
         var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
+        engine.SwitchShip("corvette_drifter");
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
         // Ensure we are in a High-Sec belt (Helios Prime is 0.9 High-Sec)
@@ -260,6 +261,7 @@ public class GalaxyAndEconomyTest
     {
         var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
+        engine.SwitchShip("corvette_drifter");
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
         var belt = s.WarpSites.First(w => w.Type == WarpSiteType.AsteroidBelt);
@@ -469,6 +471,7 @@ public class GalaxyAndEconomyTest
     {
         var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
+        engine.SwitchShip("corvette_drifter");
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
         s.Entities.Clear();
@@ -690,6 +693,7 @@ public class GalaxyAndEconomyTest
     {
         var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
+        engine.SwitchShip("corvette_drifter");
         s.Credits = 5_000_000L;
         int startVault = s.OwnedModuleIds.Count;
 
@@ -851,5 +855,65 @@ public class GalaxyAndEconomyTest
         Assert.Equal(-0.7, sys07.Security, 2);
         Assert.True(sys06.Security > -0.65, "Eclipse Basin (-0.6) should NOT trigger Dreadnought threshold");
         Assert.True(sys07.Security <= -0.65, "Acheron Deep (-0.7) SHOULD trigger Dreadnought threshold");
+    }
+
+    [Fact]
+    public void Frostbite_GiftedOnNewGame_DockedInHangar_AtTopOfCatalog_AndIceFieldInHeliosPrime()
+    {
+        Assert.Equal("barge_frostbite", GameCatalog.Ships[0].Id);
+
+        var engine = new GameEngine(persistToDisk: false);
+        var s = engine.State;
+        Assert.Equal("barge_frostbite", s.ActiveShipId);
+        Assert.Contains("barge_frostbite", s.OwnedShipIds);
+        Assert.Contains("corvette_drifter", s.OwnedShipIds);
+        Assert.Equal(FlightMode.Docked, s.FlightMode);
+        Assert.Equal("helios_prime", s.CurrentSystemId);
+        Assert.Equal("station_helios_prime", s.CurrentSiteId);
+        Assert.Contains(s.Modules, m => m.ModuleId == "ice_harvester_mk1");
+        Assert.NotNull(s.PendingLoginBonus);
+        Assert.True(s.PendingLoginBonus!.GrantsFrostbiteGift);
+
+        // Ice field is immediately available in Helios Prime (first system)
+        Assert.Contains(s.WarpSites, w => w.Type == WarpSiteType.IceField);
+    }
+
+    [Fact]
+    public void Explorer_Reveals5HiddenMultiMillionSites_PersistingAcrossShipSwitches()
+    {
+        var engine = new GameEngine(persistToDisk: false);
+        var s = engine.State;
+        engine.Undock();
+
+        // 5 hidden stash sites exist and start undiscovered
+        var hidden = s.WarpSites.Where(w => w.Type == WarpSiteType.StashSite).ToList();
+        Assert.Equal(5, hidden.Count);
+        Assert.All(hidden, w => Assert.False(w.Discovered));
+
+        // Scanning with non-Explorer ship (Frostbite) does NOT reveal hidden sites
+        engine.TriggerSystemScan();
+        for (int i = 0; i < 60 && s.ScanWaveProgress >= 0f; i++) engine.Tick(0.1f);
+        Assert.All(s.WarpSites.Where(w => w.Type == WarpSiteType.StashSite), w => Assert.False(w.Discovered));
+
+        // Switch to Explorer (Specter) and scan -> reveals all 5 hidden sites
+        s.Credits = 5_000_000L;
+        s.SkillLevels[SkillType.FrigatePiloting] = 1;
+        engine.BuyShip("explorer_specter");
+        engine.TriggerSystemScan();
+        for (int i = 0; i < 60 && s.ScanWaveProgress >= 0f; i++) engine.Tick(0.1f);
+        Assert.All(s.WarpSites.Where(w => w.Type == WarpSiteType.StashSite), w => Assert.True(w.Discovered));
+        Assert.Equal(5, s.DiscoveredSiteIds.Count);
+
+        // Switch back to Frostbite -> discovered sites stay visible on HUD and can be warped to
+        engine.SwitchShip("barge_frostbite");
+        var firstHidden = s.WarpSites.First(w => w.Type == WarpSiteType.StashSite);
+        Assert.True(firstHidden.Discovered);
+        engine.WarpToSite(firstHidden.Id, 0f);
+        for (int i = 0; i < 300 && s.FlightMode != FlightMode.Idle; i++) engine.Tick(0.1f);
+        Assert.Equal(firstHidden.Id, s.CurrentSiteId);
+
+        // Total stash value in a hidden site is worth millions
+        long totalSiteCr = s.Entities.Where(e => e.Type == EntityType.Stash).Sum(e => e.LootCredits);
+        Assert.True(totalSiteCr >= 1_500_000L, $"Expected multi-million hidden site, got {totalSiteCr}");
     }
 }

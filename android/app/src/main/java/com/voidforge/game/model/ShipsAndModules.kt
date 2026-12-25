@@ -238,13 +238,24 @@ object GameCatalog {
 
     val ships: List<ShipDef> = listOf(
         ShipDef(
+            id = "barge_frostbite", name = "Frostbite Cryo-Barge", shipClass = ShipClass.MINING_BARGE,
+            price = 4_200_000L, maxShield = 1_450f, maxArmor = 1_200f, maxHull = 1_100f,
+            maxCap = 350f, capRechargeSec = 30f, maxSpeedMs = 220f, warpSpeedAu = 3.8f,
+            oreHoldM3 = 8_500.0, maxTargets = 4, highSlots = 2, midSlots = 3, lowSlots = 3,
+            droneBandwidth = 3, miningBonusPct = 50f, hullShapeId = 13,
+            defaultModules = listOf("ice_harvester_mk1", "ice_harvester_mk1", "shield_mk1", "auto_loot_mk1", "ab_mk1", "mlu_mk1"),
+            mineralBuildCost = mapOf(MineralType.FERRITE to 160_000, MineralType.PYROCLITE to 34_000, MineralType.CORUNDUM to 8_500, MineralType.CRYOLITE to 2_200),
+            description = "Gifted subzero Cryo-Barge fitted with dual Cryo Harvesting Beams and an 8,500 m³ insulated ice hold. Fast shortcut to earn your next ship.",
+            alignTimeSec = 3.8f, baseWarpStability = 0, requiredPilotingSkill = SkillType.INDUSTRIAL_PILOTING
+        ),
+        ShipDef(
             id = "corvette_drifter", name = "Drifter Mk I", shipClass = ShipClass.Scout,
             price = 0L, maxShield = 220f, maxArmor = 180f, maxHull = 160f,
             maxCap = 220f, capRechargeSec = 18f, maxSpeedMs = 310f, warpSpeedAu = 4.5f,
             oreHoldM3 = 180.0, maxTargets = 2, highSlots = 2, midSlots = 1, lowSlots = 1,
             droneBandwidth = 2, miningBonusPct = 0f, combatBonusPct = 0f, hullShapeId = 0,
             defaultModules = listOf("miner_mk1", "laser_mk1", "shield_mk1", "armor_mk1"),
-            description = "Starter utility Scout with active shield & armor defense. Keep both defense modules active against hostiles.",
+            description = "Basic station-gifted utility scout.",
             alignTimeSec = 2.2f, baseWarpStability = 0, requiredPilotingSkill = SkillType.FRIGATE_PILOTING
         ),
         ShipDef(
@@ -277,7 +288,7 @@ object GameCatalog {
             droneBandwidth = 2, scanBonusPct = 60f, hullShapeId = 6,
             defaultModules = listOf("laser_mk1", "miner_mk2", "analyzer_mk1", "auto_loot_mk1", "ab_mk1", "shield_mk1"),
             mineralBuildCost = mapOf(MineralType.FERRITE to 45_000, MineralType.PYROCLITE to 12_500, MineralType.CORUNDUM to 4_500, MineralType.CRYOLITE to 950),
-            description = "Fast covert exploration frigate. Rapid system scanning and +60% stash value.",
+            description = "Covert exploration frigate. Reveals 5 hidden multi-million Cr sites per system that stay on your HUD for any ship.",
             alignTimeSec = 1.8f, baseWarpStability = 2, requiredPilotingSkill = SkillType.FRIGATE_PILOTING
         ),
         ShipDef(
@@ -323,17 +334,6 @@ object GameCatalog {
             mineralBuildCost = mapOf(MineralType.FERRITE to 460_000, MineralType.PYROCLITE to 112_000, MineralType.CORUNDUM to 34_000, MineralType.CRYOLITE to 11_200, MineralType.NEBULITE to 3_000),
             description = "Armored Harvest Barge with dual Plasma Bores, 4 defense drones, and a 24,000 m³ hold.",
             alignTimeSec = 4.0f, baseWarpStability = 0, requiredPilotingSkill = SkillType.INDUSTRIAL_PILOTING
-        ),
-        ShipDef(
-            id = "barge_frostbite", name = "Frostbite Cryo-Barge", shipClass = ShipClass.MINING_BARGE,
-            price = 4_200_000L, maxShield = 1_450f, maxArmor = 1_200f, maxHull = 1_100f,
-            maxCap = 350f, capRechargeSec = 30f, maxSpeedMs = 220f, warpSpeedAu = 3.8f,
-            oreHoldM3 = 8_500.0, maxTargets = 4, highSlots = 2, midSlots = 3, lowSlots = 3,
-            droneBandwidth = 3, miningBonusPct = 50f, hullShapeId = 13,
-            defaultModules = listOf("ice_harvester_mk1", "ice_harvester_mk1", "shield_mk1", "auto_loot_mk1", "ab_mk1", "mlu_mk1"),
-            mineralBuildCost = mapOf(MineralType.FERRITE to 160_000, MineralType.PYROCLITE to 34_000, MineralType.CORUNDUM to 8_500, MineralType.CRYOLITE to 2_200),
-            description = "Specialized subzero Cryo-Barge fitted with dual Cryo Harvesting Beams and an 8,500 m³ insulated ice hold.",
-            alignTimeSec = 3.8f, baseWarpStability = 0, requiredPilotingSkill = SkillType.INDUSTRIAL_PILOTING
         ),
         ShipDef(
             id = "combat_valkyrie", name = "Corsair", shipClass = ShipClass.CRUISER,
