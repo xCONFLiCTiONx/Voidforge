@@ -49,6 +49,8 @@ public sealed class GameEngine
     private bool _stationWarActive;
     private string? _stationWarSiteId;
     private float _stationWarReinforceTimer;
+    private string? _wingmanLastSiteId;
+    private float _wingmanWarpDelay;
     private bool _dirty;
     private bool _syncDirty;
     private bool _initialSyncDone;
@@ -7710,15 +7712,25 @@ public sealed class GameEngine
 
     private void TickWingman(GameState s, float dt)
     {
-        if (!s.WingmanHired || s.FlightMode == FlightMode.Docked)
+        if (!s.WingmanHired || s.FlightMode == FlightMode.Docked || s.FlightMode == FlightMode.Warping || s.FlightMode == FlightMode.Jumping)
         {
             s.Entities.RemoveAll(e => e.IsWingman);
+            _wingmanLastSiteId = null;
             return;
+        }
+        if (_wingmanLastSiteId != s.CurrentSiteId)
+        {
+            _wingmanLastSiteId = s.CurrentSiteId;
+            _wingmanWarpDelay = 1.6f; // Wingman warps in right AFTER you arrive!
+            s.Entities.RemoveAll(e => e.IsWingman);
         }
         var wm = s.Entities.FirstOrDefault(e => e.IsWingman);
         if (wm == null)
         {
+            _wingmanWarpDelay -= dt;
+            if (_wingmanWarpDelay > 0f) return;
             int gunSkill = s.SkillLevels.GetValueOrDefault(SkillType.Gunnery);
+            float gx = s.ShipX + 14f, gy = s.ShipY + 1.5f, gz = s.ShipZ - 10f;
             wm = new SpaceEntity
             {
                 Id = "wingman_ship",
@@ -7726,7 +7738,7 @@ public sealed class GameEngine
                 Type = EntityType.NpcAlly,
                 IsWingman = true,
                 ShipShapeId = s.ActiveShip.HullShapeId,
-                X = s.ShipX + 7f, Y = s.ShipY + 1f, Z = s.ShipZ - 5f,
+                X = gx, Y = gy, Z = gz,
                 Radius = Math.Max(0.9f, s.ActiveShip.HullShapeId >= 5 ? 2.4f : 1.1f),
                 Shield = s.MaxShield, MaxShield = s.MaxShield,
                 Armor = s.MaxArmor, MaxArmor = s.MaxArmor,
@@ -7734,33 +7746,52 @@ public sealed class GameEngine
                 Dps = (float)(38.0 * s.WingmanBonusMultiplier * (1.0 + gunSkill * 0.14)),
                 SpeedMs = Math.Max(190f, s.ActiveShip.MaxSpeedMs)
             };
+            ConfigureWarpIn(s, wm, gx, gy, gz, 1.75f);
             s.Entities.Add(wm);
         }
         else
         {
+            if (wm.AiState == 4) // Warping in behind you!
+            {
+                wm.AiTimer += dt;
+                float u = Math.Clamp(wm.AiTimer / Math.Max(0.2f, wm.WarpDuration), 0f, 1f);
+                float inv = 1f - u;
+                float ease = 1f - inv * inv * inv;
+                wm.X = wm.WarpStartX + (wm.TrafficGoalX - wm.WarpStartX) * ease;
+                wm.Y = wm.WarpStartY + (wm.TrafficGoalY - wm.WarpStartY) * ease;
+                wm.Z = wm.WarpStartZ + (wm.TrafficGoalZ - wm.WarpStartZ) * ease;
+                wm.WarpVisualProgress = MathF.Sin(u * MathF.PI);
+                if (u >= 1f) { wm.X = wm.TrafficGoalX; wm.Y = wm.TrafficGoalY; wm.Z = wm.TrafficGoalZ; wm.AiState = 0; wm.WarpVisualProgress = 0f; }
+                return;
+            }
             // Keep Wingman hull & skills synced to player's current ship and skills!
             wm.ShipShapeId = s.ActiveShip.HullShapeId;
             wm.MaxShield = s.MaxShield;
             wm.MaxArmor = s.MaxArmor;
             wm.MaxHull = s.MaxHull;
             wm.Dps = (float)(38.0 * s.WingmanBonusMultiplier * (1.0 + s.SkillLevels.GetValueOrDefault(SkillType.Gunnery) * 0.14));
-            // Smoothly escort player's starboard wing
-            float tx = s.ShipX + 7.5f;
-            float ty = s.ShipY + 1.0f;
-            float tz = s.ShipZ - 5.5f;
-            float dist = Dist(wm.X, wm.Y, wm.Z, tx, ty, tz);
-            if (dist > 35f)
-            {
-                wm.X = tx; wm.Y = ty; wm.Z = tz;
-            }
-            else if (dist > 1.5f)
-            {
-                float spd = (Math.Max(200f, wm.SpeedMs) / 42f) * dt;
-                wm.X += ((tx - wm.X) / dist) * Math.Min(dist, spd);
-                wm.Y += ((ty - wm.Y) / dist) * Math.Min(dist, spd);
-                wm.Z += ((tz - wm.Z) / dist) * Math.Min(dist, spd);
-                wm.HeadingYaw = MathF.Atan2(tx - wm.X, tz - wm.Z);
-            }
+            // Natural nearby tactical orbit (not on a rigid leash!)
+            float dist = Dist(wm.X, wm.Y, wm.Z, s.ShipX, s.ShipY, s.ShipZ);
+            float orbitDist = 16f;
+            float dx = (s.ShipX - wm.X) / Math.Max(0.01f, dist);
+            float dy = (s.ShipY - wm.Y) / Math.Max(0.01f, dist);
+            float dz = (s.ShipZ - wm.Z) / Math.Max(0.01f, dist);
+            float tanX = -dz, tanZ = dx;
+            float radial = dist > orbitDist + 6f ? 0.85f : (dist < orbitDist - 4f ? -0.45f : 0.0f);
+            float tanWeight = dist <= orbitDist + 14f ? 0.85f : 0.25f;
+            float vx = dx * radial + tanX * tanWeight;
+            float vz = dz * radial + tanZ * tanWeight;
+            float vLen = MathF.Sqrt(vx * vx + vz * vz);
+            if (vLen > 0.01f) { vx /= vLen; vz /= vLen; }
+            float spd = (Math.Max(180f, wm.SpeedMs) / 48f) * dt;
+            wm.X += vx * spd;
+            wm.Y += dy * spd * 0.35f;
+            wm.Z += vz * spd;
+            float desiredYaw = MathF.Atan2(vx, vz);
+            float yawDiff = desiredYaw - wm.HeadingYaw;
+            while (yawDiff > MathF.PI) yawDiff -= MathF.Tau;
+            while (yawDiff < -MathF.PI) yawDiff += MathF.Tau;
+            wm.HeadingYaw += yawDiff * Math.Min(1f, dt * 3.5f);
             // Assist against any hostile pirates when player is not gate-cloaked
             if (s.GateCloakRemainingSec <= 0f)
             {

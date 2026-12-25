@@ -638,6 +638,22 @@ class SpaceGLRenderer(
                 matType = 4,
                 timeSec = timeSec
             )
+            if (state.wingmanHired) {
+                val wmMesh = shipMeshes[state.activeShip.hullShapeId] ?: shipMeshes[0] ?: pirateCruiserMesh
+                drawPbrMesh(
+                    mesh = wmMesh,
+                    x = renderShipX + 4.6f, y = renderShipY, z = renderShipZ - 2.0f,
+                    scaleX = 0.92f, scaleY = 0.92f, scaleZ = 0.92f,
+                    rotY = -0.25f,
+                    sunX = 0.25f, sunY = 0.90f, sunZ = 0.35f,
+                    nr = 0.48f, ng = 0.52f, nb = 0.62f,
+                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                    tintR = 0.38f, tintG = 0.24f, tintB = 0.18f,
+                    accentR = 1.00f, accentG = 0.68f, accentB = 0.20f,
+                    matType = 0,
+                    timeSec = timeSec
+                )
+            }
         }
         val shipMesh = shipMeshes[state.activeShip.hullShapeId] ?: shipMeshes[0]!!
         val shipScale = when (state.activeShip.hullShapeId) {

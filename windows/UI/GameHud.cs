@@ -523,8 +523,7 @@ public sealed class GameHud
                 ? new Vector4(0.980f, 0.678f, 0.247f, 1f)
                 : new Vector4(0.133f, 0.773f, 0.369f, 1f);
         UiTextColored(polCol, $"[POL {polRating:+0;-0;0}]");
-        ImGui.SameLine();
-        UiTextDisabled($"({sys.Region})  |  {width}x{height} @ {fps:0} FPS");
+        UiTextDisabled($"{sys.Region}  |  {width}x{height} @ {fps:0} FPS");
 
         UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), $"{GameEngine.FormatCr(s.Credits)}");
         ImGui.SameLine();

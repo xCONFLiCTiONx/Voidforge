@@ -454,6 +454,16 @@ public sealed class SpaceRenderer : IDisposable
             {
                 RenderPlayerShip(s, nebulaCol, sunDir, warpFactor);
             }
+            else if (s.WingmanHired && !s.ShowLoginScreen)
+            {
+                // Wingman ship parked in adjacent Dockyard Hangar Bay (matching player's hull in crimson/gold livery)
+                var wmMesh = _shipMeshes[Math.Clamp(s.ActiveShip.HullShapeId, 0, _shipMeshes.Length - 1)];
+                var wmModel = Matrix4.CreateScale(0.92f)
+                            * Matrix4.CreateRotationY(-0.25f)
+                            * Matrix4.CreateTranslation(shipPos + new Vector3(4.6f, 0f, -2.0f));
+                DrawPbr(wmMesh, wmModel, new Vector3(0.38f, 0.24f, 0.18f), new Vector3(1.00f, 0.68f, 0.20f),
+                    0.85f, 0.28f, false, 0f, 1f, nebulaCol, sunDir);
+            }
 
             // 5. Additive VFX (Beams, Citadel Safe Tether, Explosions, Scan Wave, Warp Bubbles, Space Dust)
             RenderVfx(s, shipPos, warpFactor, hideEntitiesInHyperspace, entityOffset);

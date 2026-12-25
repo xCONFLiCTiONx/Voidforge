@@ -46,6 +46,8 @@ class GameEngine(private val saveManager: SaveStorage) {
     private var stationWarActive = false
     private var stationWarSiteId: String? = null
     private var stationWarReinforceTimer = 0f
+    private var wingmanLastSiteId: String? = null
+    private var wingmanWarpDelay = 0f
     private var npcWarpOutSfxCounter = 0
     private var minerUnderAttackRewardPending = false
     private val attackedFriendlyIds = mutableSetOf<String>()
@@ -6875,20 +6877,27 @@ class GameEngine(private val saveManager: SaveStorage) {
             }
         }
 
-        // Wingman escort & combat support (matches player's hull & skills, never cleaned up by allyCleanupTimer)
-        if (liveState.wingmanHired && liveState.flightMode != FlightMode.DOCKED) {
+        // Wingman escort & combat support (warps in right AFTER player arrives, orbits naturally nearby!)
+        if (liveState.wingmanHired && liveState.flightMode != FlightMode.DOCKED && liveState.flightMode != FlightMode.WARPING && liveState.flightMode != FlightMode.JUMPING) {
+            if (wingmanLastSiteId != liveState.currentSiteId) {
+                wingmanLastSiteId = liveState.currentSiteId
+                wingmanWarpDelay = 1.6f
+                entities.removeAll { it.isWingman }
+            }
             val wmIdx = entities.indexOfFirst { it.isWingman }
             val gunSkill = liveState.skillLevels[SkillType.GUNNERY] ?: 0
             val wmDps = (38.0 * liveState.wingmanBonusMultiplier * (1.0 + gunSkill * 0.14)).toFloat()
             if (wmIdx < 0) {
-                entities.add(
-                    SpaceEntity(
+                wingmanWarpDelay -= dt
+                if (wingmanWarpDelay <= 0f) {
+                    val gx = shipX + 14f; val gy = shipY + 1.5f; val gz = shipZ - 10f
+                    val wmShip = SpaceEntity(
                         id = "wingman_ship",
                         name = "${liveState.wingmanName} (Wingman)",
                         type = EntityType.NPC_ALLY,
                         isWingman = true,
                         shipShapeId = liveState.activeShip.hullShapeId,
-                        x = shipX + 7f, y = shipY + 1f, z = shipZ - 5f,
+                        x = gx, y = gy, z = gz,
                         radius = if (liveState.activeShip.hullShapeId >= 5) 2.4f else 1.1f,
                         shield = liveState.maxShield, maxShield = liveState.maxShield,
                         armor = liveState.maxArmor, maxArmor = liveState.maxArmor,
@@ -6896,21 +6905,38 @@ class GameEngine(private val saveManager: SaveStorage) {
                         dps = wmDps,
                         speedMs = liveState.activeShip.maxSpeedMs.coerceAtLeast(190f)
                     )
-                )
+                    entities.add(configureWarpIn(wmShip, gx, gy, gz, 1.75f))
+                }
             } else {
                 val wm = entities[wmIdx]
-                val tx = shipX + 7.5f; val ty = shipY + 1.0f; val tz = shipZ - 5.5f
-                val dx = tx - wm.x; val dy = ty - wm.y; val dz = tz - wm.z
-                val dist = sqrt(dx * dx + dy * dy + dz * dz)
-                var nx = wm.x; var ny = wm.y; var nz = wm.z; var nyaw = wm.headingYaw
-                if (dist > 35f) {
-                    nx = tx; ny = ty; nz = tz
-                } else if (dist > 1.5f) {
-                    val spd = (wm.speedMs.coerceAtLeast(200f) / 42f) * dt
-                    val step = min(dist, spd)
-                    nx += (dx / dist) * step; ny += (dy / dist) * step; nz += (dz / dist) * step
-                    nyaw = atan2(dx, dz)
-                }
+                if (wm.aiState == 4) {
+                    val nt = wm.aiTimer + dt
+                    val u = (nt / wm.warpDuration.coerceAtLeast(0.2f)).coerceIn(0f, 1f)
+                    val inv = 1f - u; val ease = 1f - inv * inv * inv
+                    val wx = wm.warpStartX + (wm.trafficGoalX - wm.warpStartX) * ease
+                    val wy = wm.warpStartY + (wm.trafficGoalY - wm.warpStartY) * ease
+                    val wz = wm.warpStartZ + (wm.trafficGoalZ - wm.warpStartZ) * ease
+                    entities[wmIdx] = if (u >= 1f) wm.copy(x = wm.trafficGoalX, y = wm.trafficGoalY, z = wm.trafficGoalZ, aiState = 0, warpVisualProgress = 0f)
+                    else wm.copy(x = wx, y = wy, z = wz, aiTimer = nt, warpVisualProgress = sin(u * PI.toFloat()))
+                } else {
+                val dx = shipX - wm.x; val dy = shipY - wm.y; val dz = shipZ - wm.z
+                val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
+                val orbitDist = 16f
+                val dirX = dx / dist; val dirY = dy / dist; val dirZ = dz / dist
+                val tanX = -dirZ; val tanZ = dirX
+                val radial = if (dist > orbitDist + 6f) 0.85f else if (dist < orbitDist - 4f) -0.45f else 0.0f
+                val tanWeight = if (dist <= orbitDist + 14f) 0.85f else 0.25f
+                var vx = dirX * radial + tanX * tanWeight
+                var vz = dirZ * radial + tanZ * tanWeight
+                val vLen = sqrt(vx * vx + vz * vz)
+                if (vLen > 0.01f) { vx /= vLen; vz /= vLen }
+                val spd = (wm.speedMs.coerceAtLeast(180f) / 48f) * dt
+                val nx = wm.x + vx * spd; val ny = wm.y + dirY * spd * 0.35f; val nz = wm.z + vz * spd
+                val desiredYaw = atan2(vx, vz)
+                var yawDiff = desiredYaw - wm.headingYaw
+                while (yawDiff > PI.toFloat()) yawDiff -= (PI * 2.0).toFloat()
+                while (yawDiff < -PI.toFloat()) yawDiff += (PI * 2.0).toFloat()
+                val nyaw = wm.headingYaw + yawDiff * min(1f, dt * 3.5f)
                 var cd = wm.aiFireCooldown - dt
                 if (liveState.gateCloakRemainingSec <= 0f && cd <= 0f) {
                     val hostile = entities
@@ -6935,6 +6961,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                         maxShield = liveState.maxShield, maxArmor = liveState.maxArmor, maxHull = liveState.maxHull,
                         dps = wmDps, x = nx, y = ny, z = nz, headingYaw = nyaw, aiFireCooldown = cd
                     )
+                }
                 }
             }
         }

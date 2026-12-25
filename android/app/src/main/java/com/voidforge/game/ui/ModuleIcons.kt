@@ -22,6 +22,7 @@ internal fun moduleAccentColor(category: ModuleCategory): Color = when (category
     ModuleCategory.ICE_HARVESTING    -> Color(0xFF66E0FF)
     ModuleCategory.TURRET            -> Color(0xFFF54D42)
     ModuleCategory.MISSILE           -> Color(0xFFFA702E)
+    ModuleCategory.SMARTBOMB         -> Color(0xFFFFB020)
     ModuleCategory.SHIELD_BOOSTER    -> Color(0xFF3DC7FF)
     ModuleCategory.ARMOR_REPAIRER    -> Color(0xFF33DB75)
     ModuleCategory.AFTERBURNER       -> Color(0xFFFA9F33)
@@ -113,7 +114,7 @@ internal fun ModuleVectorIcon(
                 drawCircle(tint, radius = r * 0.18f, center = c)
             }
 
-            ModuleCategory.MISSILE -> {
+            ModuleCategory.MISSILE, ModuleCategory.SMARTBOMB -> {
                 // Bold angled rocket / missile with nosecone, fins, and exhaust
                 drawLine(tint, Offset(c.x - r * 0.48f, c.y + r * 0.48f), Offset(c.x + r * 0.44f, c.y - r * 0.44f), strokeWidth = sw * 2.2f, cap = StrokeCap.Round)
                 val nose = Path().apply {
