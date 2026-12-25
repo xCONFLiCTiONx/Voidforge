@@ -2370,8 +2370,174 @@ private data class AssetItemRow(
     val modCat: ModuleCategory? = null
 )
 
+private data class ShipCargoRow(
+    val key: String,
+    val name: String,
+    val category: String,
+    val qty: Int,
+    val volumeM3: Double,
+    val totalValue: Long,
+    val color: Color
+)
+
+@Composable
+private fun ShipCargoHoldOverlay(
+    state: GameState,
+    engine: GameEngine,
+    onShowAllAssets: () -> Unit
+) {
+    val categories = listOf("ALL", "ORES", "MOON ORES", "LOOT")
+    var selectedCat by remember { mutableStateOf("ALL") }
+
+    val usedM3 = state.oreHoldUsedM3()
+    val capM3 = state.oreHoldCapacityM3()
+    val pct = if (capM3 > 0.0) (usedM3 / capM3).coerceIn(0.0, 1.0) else 0.0
+    val barColor = when {
+        pct >= 0.90 -> XColors.Red
+        pct >= 0.75 -> XColors.Orange
+        else -> XColors.Cyan
+    }
+
+    val shipRows = remember(state.oreHold, state.moonHold, state.lootHold) {
+        buildList {
+            state.oreHold.filterValues { it > 0 }.forEach { (ore, qty) ->
+                add(ShipCargoRow("s_ore_${ore.name}", ore.displayName, "ORES", qty, ore.volumeM3 * qty, ore.basePrice * qty, Color(ore.colorHex)))
+            }
+            state.moonHold.filterValues { it > 0 }.forEach { (m, qty) ->
+                add(ShipCargoRow("s_moon_${m.name}", m.displayName, "MOON ORES", qty, m.volumeM3 * qty, m.basePrice * qty, Color(m.colorHex)))
+            }
+            state.lootHold.filterValues { it > 0 }.forEach { (l, qty) ->
+                add(ShipCargoRow("s_loot_${l.name}", l.displayName, "LOOT", qty, 2.0 * qty, l.basePrice * qty, Color(l.colorHex)))
+            }
+        }
+    }
+
+    val filtered = shipRows
+        .filter { selectedCat == "ALL" || it.category == selectedCat }
+        .sortedWith(compareByDescending<ShipCargoRow> { it.totalValue }.thenBy { it.name })
+    val totalVal = filtered.sumOf { it.totalValue }
+    val totalUnits = filtered.sumOf { it.qty }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        OverlayHeader(
+            title = "SHIP CARGO HOLD",
+            subtitle = "${state.activeShip.name} (${state.activeShip.shipClass.name}) • ${filtered.size} types ($totalUnits units) • Est. ${formatCr(totalVal)}",
+            credits = state.credits,
+            icon = Icons.Rounded.Inventory2,
+            onClose = { engine.setOverlay(ActiveOverlay.NONE) }
+        )
+
+        // Visual Capacity Bar + All Assets toggle
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "HOLD CAPACITY: ${"%.1f".format(usedM3)} / ${"%.1f".format(capM3)} m³ (${(pct * 100.0).toInt()}%)",
+                    color = barColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(XColors.RaisedDark)
+                        .border(1.dp, XColors.Orange.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                        .clickable { onShowAllAssets() }
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text("ALL ASSETS", color = XColors.OrangeBright, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+            Spacer(Modifier.height(5.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Color(0xFF0A0D14))
+                    .border(1.dp, XColors.BorderDark, RoundedCornerShape(5.dp))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(pct.toFloat())
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(barColor)
+                )
+            }
+        }
+
+        // Category Filter Chips
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(categories) { cat ->
+                val active = selectedCat == cat
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (active) XColors.Cyan else XColors.RaisedDark)
+                        .border(1.dp, if (active) XColors.Cyan else XColors.BorderDark, RoundedCornerShape(6.dp))
+                        .clickable { selectedCat = cat }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(cat, color = if (active) Color(0xFF0A0D14) else XColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (filtered.isEmpty()) {
+                item {
+                    TacticalGlassSurface(cornerRadius = 10.dp) {
+                        Text(
+                            text = if (shipRows.isEmpty())
+                                "Ship cargo hold is empty. Mine asteroids, harvest moons, or loot wrecks in space."
+                            else
+                                "No ${selectedCat.lowercase()} currently in ship cargo hold.",
+                            color = XColors.TextMuted,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                }
+            }
+            items(filtered, key = { it.key }) { row ->
+                TacticalGlassSurface(cornerRadius = 8.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(row.name, color = row.color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("${row.category} • x${row.qty} • ${"%.1f".format(row.volumeM3)} m³", color = XColors.TextMuted, fontSize = 10.sp)
+                        }
+                        Text(formatCr(row.totalValue), color = XColors.OrangeBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun CargoOverlay(state: GameState, engine: GameEngine) {
+    val isDocked = state.flightMode == FlightMode.DOCKED
+    var showAllAssetsInSpace by remember(isDocked) { mutableStateOf(false) }
+
+    if (!isDocked && !showAllAssetsInSpace) {
+        ShipCargoHoldOverlay(state, engine, onShowAllAssets = { showAllAssetsInSpace = true })
+        return
+    }
+
     val categories = listOf("ALL", "MODULES", "ORES", "MINERALS", "MOON", "LOOT", "SHIPS")
     val sortLabels = listOf("VALUE ↓", "VALUE ↑", "NAME A-Z", "QTY ↓", "CATEGORY")
     var selectedCat by remember { mutableStateOf("ALL") }
@@ -2435,7 +2601,6 @@ private fun CargoOverlay(state: GameState, engine: GameEngine) {
         }
     }
     val totalVal = filtered.sumOf { it.totalValue }
-    val isDocked = state.flightMode == FlightMode.DOCKED
 
     Column(modifier = Modifier.fillMaxSize()) {
         OverlayHeader(
@@ -2445,6 +2610,24 @@ private fun CargoOverlay(state: GameState, engine: GameEngine) {
             icon = Icons.Rounded.Inventory2,
             onClose = { engine.setOverlay(ActiveOverlay.NONE) }
         )
+
+        if (!isDocked) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(XColors.RaisedDark)
+                        .border(1.dp, XColors.Cyan.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                        .clickable { showAllAssetsInSpace = false }
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text("SHIP CARGO VIEW", color = XColors.Cyan, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
 
         // Category Filter Chips
         LazyRow(

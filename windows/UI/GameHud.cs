@@ -592,12 +592,14 @@ public sealed class GameHud
             ? new Vector4(0.133f, 0.85f, 0.42f, 1f)
             : (needsAcceptContract ? new Vector4(0.953f, 0.55f, 0.16f, 1f) : null);
         Vector4? skillsGlow = needsSkillTrain ? new Vector4(0.953f, 0.55f, 0.16f, 1f) : null;
+        double cargoRatio = s.OreHoldCapacityM3() > 0 ? Math.Clamp(s.OreHoldUsedM3() / s.OreHoldCapacityM3(), 0.0, 1.0) : 0.0;
+        int cargoPctInt = (int)Math.Round(cargoRatio * 100.0);
         Vector4? cargoGlow = cargoNearlyFull ? new Vector4(0.96f, 0.40f, 0.18f, 1f) : null;
         string contractsLbl = readyContracts > 0 ? $"CONTRACTS ({readyContracts})" : "CONTRACTS";
 
         if (docked)
         {
-            // Docked mode: Station Services & Undock first, then empire/planning tabs
+            // Docked mode: Station Services & Undock first, then All Cargo & empire/planning tabs
             ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
             ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
             ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
@@ -614,6 +616,15 @@ public sealed class GameHud
             ImGui.PopStyleColor(2);
 
             ImGui.Separator();
+            // Docked Cargo button: opens full Assets & Inventory Manager (amber/station style)
+            bool dockedCargoActive = s.ActiveOverlay == ActiveOverlay.Cargo;
+            ImGui.PushStyleColor(ImGuiCol.Button, dockedCargoActive ? new Vector4(0.953f, 0.502f, 0.125f, 1f) : new Vector4(0.26f, 0.19f, 0.09f, 0.95f));
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, dockedCargoActive ? new Vector4(0.980f, 0.678f, 0.247f, 1f) : new Vector4(0.38f, 0.27f, 0.12f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Text, dockedCargoActive ? new Vector4(0.07f, 0.07f, 0.08f, 1f) : new Vector4(0.98f, 0.78f, 0.42f, 1f));
+            if (ImGui.Button("ALL CARGO", btnSize))
+                _engine.SetOverlay(dockedCargoActive ? ActiveOverlay.None : ActiveOverlay.Cargo);
+            ImGui.PopStyleColor(3);
+
             RailTab(contractsLbl, ActiveOverlay.Contracts, contractsGlow);
             RailTab("SKILLS", ActiveOverlay.Skills, skillsGlow);
             RailTab("MINING", ActiveOverlay.MiningGuide);
@@ -624,7 +635,7 @@ public sealed class GameHud
         }
         else
         {
-            // Undocked mode: Dock, Scan & Cargo first, then navigation/empire tabs
+            // Undocked mode: Dock, Scan & Ship Cargo first, then navigation/empire tabs
             ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
             ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
             ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
@@ -636,7 +647,31 @@ public sealed class GameHud
             if (ImGui.Button("SCAN", btnSize))
                 _engine.TriggerSystemScan();
 
-            RailTab("CARGO", ActiveOverlay.Cargo, cargoGlow);
+            // Undocked Cargo button: opens focused Ship Cargo Hold view (cyan/space style, or glowing alert when >=90% full)
+            bool spaceCargoActive = s.ActiveOverlay == ActiveOverlay.Cargo;
+            string spaceCargoLbl = cargoPctInt > 0 ? $"CARGO {cargoPctInt}%" : "SHIP CARGO";
+            if (spaceCargoActive)
+            {
+                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.14f, 0.62f, 0.86f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.22f, 0.74f, 0.97f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.06f, 0.07f, 0.09f, 1f));
+            }
+            else if (cargoNearlyFull)
+            {
+                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.32f, 0.12f, 0.08f, 0.95f));
+                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.46f, 0.18f, 0.10f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.98f, 0.98f, 0.99f, 1f));
+            }
+            else
+            {
+                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.08f, 0.22f, 0.30f, 0.95f));
+                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.12f, 0.32f, 0.44f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.56f, 0.88f, 1.0f, 1f));
+            }
+            if (ImGui.Button(spaceCargoLbl, btnSize))
+                _engine.SetOverlay(spaceCargoActive ? ActiveOverlay.None : ActiveOverlay.Cargo);
+            if (!spaceCargoActive && cargoGlow.HasValue) DrawButtonGlow(cargoGlow.Value);
+            ImGui.PopStyleColor(3);
             ImGui.Separator();
             RailTab(contractsLbl, ActiveOverlay.Contracts, contractsGlow);
             RailTab("MAP", ActiveOverlay.StarMap);
@@ -4132,6 +4167,9 @@ public sealed class GameHud
     private int _assetCategoryFilter; // 0=All, 1=Modules, 2=Ores, 3=Minerals, 4=Moon, 5=Loot, 6=Ships
     private int _assetSortMode;       // 0=Value Desc, 1=Value Asc, 2=Name A-Z, 3=Qty Desc, 4=Category
     private string _assetSearch = "";
+    private int _shipCargoFilter;     // 0=All, 1=Ores, 2=Moon Ores, 3=Loot
+    private bool _cargoShowAllAssetsInSpace;
+    private bool _cargoLastDockedState;
 
     private sealed record AssetRow(
         string Key,
@@ -4146,10 +4184,131 @@ public sealed class GameHud
         ModuleCategory? ModCat = null
     );
 
+    private sealed record ShipCargoRow(string Key, string Name, string Category, int Qty, double VolumeM3, long TotalValue, Vector4 Color);
+
+    private void DrawShipCargoHoldOverlay(GameState s, int width, int height, float scale)
+    {
+        BeginCenteredModal("SHIP CARGO HOLD", width, height, 0.68f, 0.72f);
+        if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
+        ImGui.SameLine();
+        if (ImGui.Button("ALL ASSETS")) _cargoShowAllAssetsInSpace = true;
+        ImGui.SameLine();
+        UiTextDisabled($"Active Ship: {s.ActiveShip.Name} ({s.ActiveShip.ClassLabel})");
+        ImGui.Separator();
+
+        double usedM3 = s.OreHoldUsedM3();
+        double capM3 = s.OreHoldCapacityM3();
+        double pct = capM3 > 0 ? Math.Clamp(usedM3 / capM3, 0.0, 1.0) : 0.0;
+        var barColor = pct >= 0.90
+            ? new Vector4(0.94f, 0.27f, 0.27f, 1f)
+            : (pct >= 0.75 ? new Vector4(0.95f, 0.55f, 0.16f, 1f) : new Vector4(0.22f, 0.74f, 0.97f, 1f));
+
+        ImGui.PushStyleColor(ImGuiCol.PlotHistogram, barColor);
+        ImGui.ProgressBar((float)pct, new Vector2(-1f, 20f * scale), $"HOLD CAPACITY: {usedM3:0.1} / {capM3:0.1} m3  ({pct * 100.0:0}%)");
+        ImGui.PopStyleColor();
+        ImGui.Spacing();
+
+        var shipRows = new List<ShipCargoRow>();
+        foreach (var kv in s.OreHold.Where(kv => kv.Value > 0))
+        {
+            var info = ResourceCatalog.Ore(kv.Key);
+            shipRows.Add(new ShipCargoRow($"s_ore_{kv.Key}", info.DisplayName, "ORES", kv.Value, info.VolumeM3 * kv.Value, info.BasePrice * kv.Value, HexToVec4(info.ColorHex)));
+        }
+        foreach (var kv in s.MoonHold.Where(kv => kv.Value > 0))
+        {
+            var info = ResourceCatalog.MoonOre(kv.Key);
+            shipRows.Add(new ShipCargoRow($"s_moon_{kv.Key}", info.DisplayName, "MOON ORES", kv.Value, info.VolumeM3 * kv.Value, info.BasePrice * kv.Value, HexToVec4(info.ColorHex)));
+        }
+        foreach (var kv in s.LootHold.Where(kv => kv.Value > 0))
+        {
+            var info = ResourceCatalog.Loot(kv.Key);
+            shipRows.Add(new ShipCargoRow($"s_loot_{kv.Key}", info.DisplayName, "LOOT", kv.Value, 2.0 * kv.Value, info.BasePrice * kv.Value, HexToVec4(info.ColorHex)));
+        }
+
+        string[] cats = { "ALL", "ORES", "MOON ORES", "LOOT" };
+        for (int i = 0; i < cats.Length; i++)
+        {
+            if (i > 0) ImGui.SameLine(0f, 6f * scale);
+            if (ArcadeToggleButton($"{cats[i]}##shipcat{i}", _shipCargoFilter == i, new Vector4(0.22f, 0.74f, 0.97f, 1f), new Vector2(0f, 24f * scale)))
+                _shipCargoFilter = i;
+        }
+
+        string filterCat = _shipCargoFilter > 0 ? cats[_shipCargoFilter] : "";
+        var filtered = shipRows
+            .Where(r => string.IsNullOrEmpty(filterCat) || r.Category == filterCat)
+            .OrderByDescending(r => r.TotalValue)
+            .ThenBy(r => r.Name)
+            .ToList();
+
+        long totalVal = filtered.Sum(r => r.TotalValue);
+        int totalUnits = filtered.Sum(r => r.Qty);
+        ImGui.SameLine();
+        UiTextColored(new Vector4(0.98f, 0.72f, 0.25f, 1f), $"  {filtered.Count} type(s) ({totalUnits:N0} units)  •  Est. Value: {GameEngine.FormatCr(totalVal)}");
+        ImGui.Separator();
+
+        ImGui.BeginChild("##ShipCargoScroll", new Vector2(0, 0), ImGuiChildFlags.None);
+        if (filtered.Count == 0)
+        {
+            UiTextDisabled(shipRows.Count == 0
+                ? "Ship cargo hold is empty. Mine asteroids, harvest moons, or loot wrecks in space."
+                : $"No {filterCat.ToLowerInvariant()} currently in ship cargo hold.");
+        }
+        else if (ImGui.BeginTable("##ShipCargoTable", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp))
+        {
+            ImGui.TableSetupColumn("ITEM", ImGuiTableColumnFlags.WidthStretch, 2.2f);
+            ImGui.TableSetupColumn("TYPE", ImGuiTableColumnFlags.WidthFixed, 105f * scale);
+            ImGui.TableSetupColumn("QTY", ImGuiTableColumnFlags.WidthFixed, 85f * scale);
+            ImGui.TableSetupColumn("VOLUME", ImGuiTableColumnFlags.WidthFixed, 95f * scale);
+            ImGui.TableSetupColumn("EST. VALUE", ImGuiTableColumnFlags.WidthFixed, 125f * scale);
+            ImGui.TableHeadersRow();
+
+            foreach (var r in filtered)
+            {
+                ImGui.TableNextRow();
+                ImGui.TableSetColumnIndex(0);
+                UiTextColored(r.Color, r.Name);
+
+                ImGui.TableSetColumnIndex(1);
+                UiTextDisabled(r.Category);
+
+                ImGui.TableSetColumnIndex(2);
+                UiText($"{r.Qty:N0}");
+
+                ImGui.TableSetColumnIndex(3);
+                UiTextDisabled($"{r.VolumeM3:0.1} m3");
+
+                ImGui.TableSetColumnIndex(4);
+                UiTextColored(new Vector4(0.98f, 0.72f, 0.25f, 1f), GameEngine.FormatCr(r.TotalValue));
+            }
+            ImGui.EndTable();
+        }
+        ImGui.EndChild();
+        ImGui.End();
+    }
+
     private void DrawCargoOverlay(GameState s, int width, int height, float scale)
     {
+        bool isDocked = s.FlightMode == FlightMode.Docked;
+        if (isDocked != _cargoLastDockedState)
+        {
+            _cargoShowAllAssetsInSpace = false;
+            _cargoLastDockedState = isDocked;
+        }
+
+        if (!isDocked && !_cargoShowAllAssetsInSpace)
+        {
+            DrawShipCargoHoldOverlay(s, width, height, scale);
+            return;
+        }
+
         BeginCenteredModal("ASSETS & INVENTORY MANAGER", width, height, 0.84f, 0.82f);
         if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
+        if (!isDocked)
+        {
+            ImGui.SameLine();
+            if (ArcadeToggleButton("SHIP CARGO VIEW##BackToShipCargo", false, new Vector4(0.22f, 0.74f, 0.97f, 1f), new Vector2(0f, 0f)))
+                _cargoShowAllAssetsInSpace = false;
+        }
         ImGui.SameLine();
         UiTextDisabled($"Ship Ore Hold: {s.OreHoldUsedM3():0.0} / {s.OreHoldCapacityM3():0.0} m3   |   Vault Modules: {s.OwnedModuleIds.Count}   |   Ships: {s.OwnedShipIds.Count}");
         ImGui.Separator();
@@ -4273,7 +4432,6 @@ public sealed class GameHud
         UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"Showing {filtered.Count} item(s)  •  Total Value: {GameEngine.FormatCr(filteredValue)}");
         ImGui.Separator();
 
-        bool isDocked = s.FlightMode == FlightMode.Docked;
         ImGui.BeginChild("##AssetRowsScroll", new Vector2(0, 0), ImGuiChildFlags.None);
         if (filtered.Count == 0)
         {

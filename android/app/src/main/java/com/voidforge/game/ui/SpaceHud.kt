@@ -330,7 +330,9 @@ fun SpaceHud(
                 val needsAcceptContract = state.contracts.none { it.accepted } && state.contracts.isNotEmpty()
                 val needsSkillTrain = state.activeTrainings.size < state.maxConcurrentSkillTrainings() &&
                     SkillType.entries.any { (state.skillLevels[it] ?: 1) < 5 && state.activeTrainings.none { tr -> tr.skill == it } }
-                val cargoNearlyFull = state.oreHoldCapacityM3() > 0.0 && (state.oreHoldUsedM3() / state.oreHoldCapacityM3()) >= 0.90
+                val cargoRatio = if (state.oreHoldCapacityM3() > 0.0) (state.oreHoldUsedM3() / state.oreHoldCapacityM3()).coerceIn(0.0, 1.0) else 0.0
+                val cargoPctInt = kotlin.math.round(cargoRatio * 100.0).toInt()
+                val cargoNearlyFull = cargoRatio >= 0.90
                 val jobReady = state.manufacturingJobs.any { it.endsAtMs <= System.currentTimeMillis() }
 
                 val contractsRailItem: @Composable () -> Unit = {
@@ -355,6 +357,7 @@ fun SpaceHud(
                     listOf(
                         { NeoComItem(Icons.Rounded.Store, "PORT", if (jobReady) XColors.Green else XColors.Orange, showDot = jobReady, glow = jobReady) { engine.setOverlay(ActiveOverlay.STATION) } },
                         { NeoComItem(Icons.Rounded.RocketLaunch, "UNDOCK", XColors.Green) { engine.undock() } },
+                        { NeoComItem(Icons.Rounded.Inventory2, "ALL CARGO", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.CARGO) } },
                         contractsRailItem,
                         skillsRailItem,
                         { NeoComItem(Icons.Rounded.Landscape, "MINE", XColors.Cyan) { engine.setOverlay(ActiveOverlay.MINING_GUIDE) } },
@@ -368,7 +371,7 @@ fun SpaceHud(
                     listOf(
                         { NeoComItem(Icons.Rounded.Store, "DOCK", XColors.Orange) { engine.dockAtCurrentStation() } },
                         { NeoComItem(Icons.Rounded.Radar, "SCAN", XColors.Cyan) { engine.triggerSystemScan() } },
-                        { NeoComItem(Icons.Rounded.Inventory2, "CARGO", if (cargoNearlyFull) XColors.Red else XColors.OrangeBright, showDot = cargoNearlyFull, glow = cargoNearlyFull) { engine.setOverlay(ActiveOverlay.CARGO) } },
+                        { NeoComItem(Icons.Rounded.Inventory2, if (cargoPctInt > 0) "CARGO $cargoPctInt%" else "SHIP CARGO", if (cargoNearlyFull) XColors.Red else XColors.Cyan, showDot = cargoNearlyFull, glow = cargoNearlyFull) { engine.setOverlay(ActiveOverlay.CARGO) } },
                         contractsRailItem,
                         { NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) { engine.setOverlay(ActiveOverlay.STAR_MAP) } },
                         { NeoComItem(Icons.Rounded.Landscape, "MINE", XColors.Cyan) { engine.setOverlay(ActiveOverlay.MINING_GUIDE) } },
