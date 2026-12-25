@@ -8130,7 +8130,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             nextOwnedMods.add(offer.itemId)
         }
 
-        val nextOffers = s.dockTradeOffers.map { if (it.id == offer.id) it.copy(sold = true) else it }
+        val nextOffers = if (offer.isShip) s.dockTradeOffers.map { if (it.id == offer.id) it.copy(sold = true) else it } else s.dockTradeOffers
         val tradeNote = if (tradeInDesc.isEmpty()) "for ${formatCr(offer.finalPrice)}"
         else "trading $tradeInDesc (${if (netCost >= 0) "paid ${formatCr(netCost)}" else "received +${formatCr(-netCost)}"})"
 

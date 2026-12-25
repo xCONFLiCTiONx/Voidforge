@@ -1199,14 +1199,37 @@ private fun DockTradeTabContent(state: GameState, engine: GameEngine) {
                     grouped.forEach { (baseId, offers) ->
                         val baseMod = GameCatalog.moduleById[baseId]
                         item(key = "hdr_$baseId") {
-                            Text(
-                                "${baseMod?.name ?: baseId} [${baseMod?.slot?.name ?: "MOD"}] • Store: ${formatCr(baseMod?.price ?: 0L)}",
-                                color = XColors.TextPrimary,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 11.5.sp
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                if (baseMod != null) {
+                                    val slotColor = when (baseMod.slot) {
+                                        ModuleSlotType.HIGH -> Color(0xFF0078D4)
+                                        ModuleSlotType.MID -> XColors.Cyan
+                                        ModuleSlotType.LOW -> Color(0xFFC084FC)
+                                    }
+                                    val slotBadge = when (baseMod.slot) {
+                                        ModuleSlotType.HIGH -> "[HIGH SLOT]"
+                                        ModuleSlotType.MID -> "[MID SLOT]"
+                                        ModuleSlotType.LOW -> "[LOW SLOT]"
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(slotBadge, color = slotColor, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                                        Text(baseMod.name, color = XColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp)
+                                    }
+                                    Text(
+                                        "${baseMod.category.name.replace('_', ' ')} • Store: ${formatCr(baseMod.price)}",
+                                        color = XColors.TextMuted,
+                                        fontSize = 9.5.sp
+                                    )
+                                    if (baseMod.description.isNotEmpty()) {
+                                        Text(baseMod.description, color = XColors.TextSubtle, fontSize = 9.5.sp)
+                                    }
+                                } else {
+                                    Text(baseId, color = XColors.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp)
+                                }
+                            }
                         }
                         items(offers.sortedBy { it.tier.ordinal }, key = { it.id }) { offer ->
+                            val offerMod = GameCatalog.moduleById[offer.itemId] ?: baseMod
                             val tierColor = when (offer.tier) {
                                 BlackMarketTier.KNOCKOFF -> Color(0xFFF59E0B)
                                 BlackMarketTier.BLACKMARKET -> Color(0xFFC084FC)
@@ -1216,6 +1239,28 @@ private fun DockTradeTabContent(state: GameState, engine: GameEngine) {
                                 BlackMarketTier.KNOCKOFF -> "CHEAP KNOCKOFF"
                                 BlackMarketTier.BLACKMARKET -> "BLACKMARKET MOD"
                                 BlackMarketTier.NORMAL -> "NORMAL (SURPLUS)"
+                            }
+                            val statLine = offerMod?.let { m ->
+                                val shortStat = when (m.category) {
+                                    ModuleCategory.MINING_LASER, ModuleCategory.STRIP_MINER, ModuleCategory.ICE_HARVESTING ->
+                                        String.format("%.1f m3/s", m.powerValue / maxOf(1f, m.cycleSeconds))
+                                    ModuleCategory.TURRET, ModuleCategory.MISSILE ->
+                                        String.format("%.1f DPS", m.powerValue / maxOf(0.5f, m.cycleSeconds))
+                                    ModuleCategory.SHIELD_BOOSTER -> "+${m.powerValue.toInt()} SHD"
+                                    ModuleCategory.ARMOR_REPAIRER -> "+${m.powerValue.toInt()} ARM"
+                                    ModuleCategory.AFTERBURNER, ModuleCategory.MICROWARPDRIVE -> "+${(m.powerValue * 100f).toInt()}% SPD"
+                                    ModuleCategory.CAP_BATTERY -> "+${m.powerValue.toInt()} CAP"
+                                    ModuleCategory.MINING_UPGRADE -> "+${(m.powerValue * 100f).toInt()}% YLD"
+                                    ModuleCategory.WEAPON_UPGRADE -> "+${(m.powerValue * 100f).toInt()}% DMG"
+                                    ModuleCategory.WARP_STABILIZER -> "+${m.powerValue.toInt()} STAB"
+                                    else -> m.shortName
+                                }
+                                buildList {
+                                    add(shortStat)
+                                    if (m.cycleSeconds > 0f) add(String.format("%.1fs cycle", m.cycleSeconds)) else add("Passive")
+                                    if (m.rangeKm > 0f) add(String.format("%.0f km", m.rangeKm))
+                                    if (m.capCost > 0f) add("${m.capCost.toInt()} CAP")
+                                }.joinToString(" | ")
                             }
                             TacticalGlassSurface(cornerRadius = 8.dp, accentColor = tierColor) {
                                 Row(
@@ -1227,6 +1272,25 @@ private fun DockTradeTabContent(state: GameState, engine: GameEngine) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Text(tierLabel, color = tierColor, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
                                             Text("-${offer.discountPct}%", color = XColors.Green, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                        }
+                                        if (offerMod != null) {
+                                            val cardSlotColor = when (offerMod.slot) {
+                                                ModuleSlotType.HIGH -> Color(0xFF0078D4)
+                                                ModuleSlotType.MID -> XColors.Cyan
+                                                ModuleSlotType.LOW -> Color(0xFFC084FC)
+                                            }
+                                            val cardSlotBadge = when (offerMod.slot) {
+                                                ModuleSlotType.HIGH -> "[HIGH SLOT]"
+                                                ModuleSlotType.MID -> "[MID SLOT]"
+                                                ModuleSlotType.LOW -> "[LOW SLOT]"
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Text(cardSlotBadge, color = cardSlotColor, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp)
+                                                Text(baseMod?.name ?: offerMod.name, color = XColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                            }
+                                        }
+                                        if (!statLine.isNullOrEmpty()) {
+                                            Text(statLine, color = Color(0xFFDBE6F5), fontWeight = FontWeight.SemiBold, fontSize = 9.5.sp)
                                         }
                                         Text(offer.originTag.ifEmpty { offer.traderRole }, color = XColors.TextMuted, fontSize = 9.5.sp)
                                         Text("Seller: ${offer.traderName}", color = XColors.TextSubtle, fontSize = 9.sp)

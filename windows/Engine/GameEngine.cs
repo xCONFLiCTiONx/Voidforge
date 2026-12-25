@@ -9831,7 +9831,8 @@ public sealed class GameEngine
             s.OwnedModuleIds.Add(offer.ItemId);
         }
 
-        offer.Sold = true;
+        if (offer.IsShip)
+            offer.Sold = true;
         string tradeNote = string.IsNullOrEmpty(tradeInDesc)
             ? $"for {FormatCr(offer.FinalPrice)} CR"
             : $"trading {tradeInDesc} ({(netCost >= 0 ? $"paid {FormatCr(netCost)}" : $"received +{FormatCr(-netCost)}")} CR)";

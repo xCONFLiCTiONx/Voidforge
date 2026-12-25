@@ -172,9 +172,9 @@ void main() {
         // Voidforge Frosted Glass (#181818) + Primary Accent (#0078D4) Design System
         c[(int)ImGuiCol.Text]                 = new(0.957f, 0.957f, 0.961f, 1.00f); // #F4F4F5
         c[(int)ImGuiCol.TextDisabled]         = new(0.631f, 0.651f, 0.706f, 1.00f); // cool slate muted
-        c[(int)ImGuiCol.WindowBg]             = new(0.094f, 0.094f, 0.094f, 0.82f); // #181818 Frosted Glass
-        c[(int)ImGuiCol.ChildBg]              = new(0.094f, 0.094f, 0.094f, 0.86f); // #181818 Panel Glass
-        c[(int)ImGuiCol.PopupBg]              = new(0.094f, 0.094f, 0.094f, 0.86f); // #181818 Popup Glass
+        c[(int)ImGuiCol.WindowBg]             = new(0.094f, 0.094f, 0.094f, 0.94f); // #181818 Dark Panel
+        c[(int)ImGuiCol.ChildBg]              = new(0.094f, 0.094f, 0.094f, 0.92f); // #181818 Child Panel
+        c[(int)ImGuiCol.PopupBg]              = new(0.094f, 0.094f, 0.094f, 0.96f); // #181818 Popup Panel
         c[(int)ImGuiCol.Border]               = new(0.000f, 0.471f, 0.831f, 1.00f); // #0078D4 1px crisp border
         c[(int)ImGuiCol.FrameBg]              = new(0.125f, 0.125f, 0.135f, 0.92f);
         c[(int)ImGuiCol.FrameBgHovered]       = new(0.055f, 0.141f, 0.220f, 1.00f); // #0E2438
@@ -313,9 +313,6 @@ void main() {
         var drawData = ImGui.GetDrawData();
         if (drawData.CmdListsCount == 0) return;
 
-        // Capture & blur the 3D scene behind UI windows for a frosted glass effect
-        bool hasBlur = CaptureAndBlurBackdrop();
-
         GL.Enable(EnableCap.Blend);
         GL.BlendEquation(BlendEquationMode.FuncAdd);
         GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
@@ -333,10 +330,6 @@ void main() {
         for (int n = 0; n < drawData.CmdListsCount; n++)
         {
             var cmdList = drawData.CmdLists[n];
-            if (hasBlur && cmdList.VtxBuffer.Size > 0 && cmdList.NativePtr != bgPtr && cmdList.NativePtr != fgPtr)
-            {
-                DrawBackdropBlurForCmdList(cmdList);
-            }
 
             int vtxBytes = cmdList.VtxBuffer.Size * Unsafe.SizeOf<ImDrawVert>();
             int idxBytes = cmdList.IdxBuffer.Size * sizeof(ushort);

@@ -2284,12 +2284,26 @@ public sealed class GameHud
             foreach (var grp in grouped)
             {
                 var baseMod = GameCatalog.ModuleById.GetValueOrDefault(grp.Key);
-                string headerName = baseMod != null ? $"{baseMod.Name}  [{baseMod.Slot} Slot]" : grp.Key;
-                UiTextColored(new Vector4(0.95f, 0.95f, 0.96f, 1f), headerName);
                 if (baseMod != null)
                 {
+                    Vector4 slotCol = SlotAccentColor(baseMod.Slot);
+                    string slotBadge = baseMod.Slot switch
+                    {
+                        ModuleSlotType.High => "[HIGH SLOT]",
+                        ModuleSlotType.Mid => "[MID SLOT]",
+                        _ => "[LOW SLOT]"
+                    };
+                    UiTextColored(slotCol, slotBadge);
                     ImGui.SameLine();
-                    UiTextDisabled($"  (Store: {GameEngine.FormatCr(baseMod.Price)})");
+                    UiTextColored(new Vector4(0.95f, 0.95f, 0.96f, 1f), baseMod.Name);
+                    ImGui.SameLine();
+                    UiTextDisabled($"  •  {baseMod.Category}  •  Store: {GameEngine.FormatCr(baseMod.Price)}");
+                    if (!string.IsNullOrEmpty(baseMod.Description))
+                        UiTextDisabled(baseMod.Description);
+                }
+                else
+                {
+                    UiTextColored(new Vector4(0.95f, 0.95f, 0.96f, 1f), grp.Key);
                 }
 
                 if (ImGui.BeginTable($"##BmRow_{grp.Key}", 3, ImGuiTableFlags.SizingStretchSame))
@@ -2299,6 +2313,7 @@ public sealed class GameHud
                     for (int t = 0; t < ordered.Count && t < 3; t++)
                     {
                         var offer = ordered[t];
+                        var offerMod = GameCatalog.ModuleById.GetValueOrDefault(offer.ItemId) ?? baseMod;
                         ImGui.TableSetColumnIndex(t);
 
                         Vector4 tierCol = offer.Tier switch
@@ -2320,6 +2335,27 @@ public sealed class GameHud
                         UiTextColored(tierCol, tierLabel);
                         ImGui.SameLine();
                         UiTextColored(new Vector4(0.20f, 0.92f, 0.50f, 1f), $"-{offer.DiscountPct}%");
+
+                        if (offerMod != null)
+                        {
+                            Vector4 cardSlotCol = SlotAccentColor(offerMod.Slot);
+                            string cardSlotBadge = offerMod.Slot switch
+                            {
+                                ModuleSlotType.High => "[HIGH SLOT]",
+                                ModuleSlotType.Mid => "[MID SLOT]",
+                                _ => "[LOW SLOT]"
+                            };
+                            UiTextColored(cardSlotCol, cardSlotBadge);
+                            ImGui.SameLine();
+                            UiTextColored(new Vector4(0.95f, 0.95f, 0.96f, 1f), baseMod?.Name ?? offerMod.Name);
+
+                            var statParts = new List<string> { FormatModuleShortStat(offerMod) };
+                            if (offerMod.CycleSeconds > 0f) statParts.Add($"{offerMod.CycleSeconds:0.0}s cycle");
+                            else statParts.Add("Passive");
+                            if (offerMod.RangeKm > 0f) statParts.Add($"{offerMod.RangeKm:0.#} km");
+                            if (offerMod.CapCost > 0f) statParts.Add($"{offerMod.CapCost:0} CAP");
+                            UiTextColored(new Vector4(0.86f, 0.90f, 0.96f, 1f), string.Join("  |  ", statParts));
+                        }
 
                         UiTextDisabled(string.IsNullOrEmpty(offer.OriginTag) ? offer.TraderRole : offer.OriginTag);
                         UiTextDisabled($"Seller: {offer.TraderName}");
@@ -2413,6 +2449,9 @@ public sealed class GameHud
         UiTextDisabled("Always available to view, but hiring a full mining crew is expensive. Ore is deposited directly into your Station Hangar.");
         ImGui.Spacing();
 
+        float panelH = MathF.Max(220f * scale, ImGui.GetContentRegionAvail().Y - 6f * scale);
+        ImGui.BeginChild("##MiningForemenList", new Vector2(0, panelH), ImGuiChildFlags.None);
+
         // Active Hired Foremen
         if (s.HiredForemen.Count > 0)
         {
@@ -2421,7 +2460,7 @@ public sealed class GameHud
             {
                 string oreName = ResourceCatalog.Ore(crew.TargetOre).DisplayName;
                 string status = crew.Active ? "MINING" : "PAUSED";
-                ImGui.TextUnformatted($"[{status}] {crew.ForemanName} — {crew.CrewTitle} | {crew.UnitsPerMinute} u/min {oreName} | Upkeep: {GameEngine.FormatCr(crew.UpkeepPerMinuteCr)} CR/min | Mined: {crew.TotalUnitsMined:N0} u");
+                ImGui.TextUnformatted($"[{status}] {crew.ForemanName} — {crew.CrewTitle} | {crew.UnitsPerMinute} u/min {oreName} | Upkeep: {GameEngine.FormatCr(crew.UpkeepPerMinuteCr)}/min | Mined: {crew.TotalUnitsMined:N0} u");
                 ImGui.SameLine();
                 if (ImGui.SmallButton(crew.Active ? $"PAUSE##fp_{crew.Id}" : $"RESUME##fr_{crew.Id}"))
                     _engine.ToggleForemanCrew(crew.Id);
@@ -2440,13 +2479,13 @@ public sealed class GameHud
             long hireCost = (long)(tier.HireCostCr * s.ReplacementCostMultiplier);
             bool canAfford = s.Credits >= hireCost;
 
-            ImGui.BeginChild($"##ForemanTier_{tier.Id}", new Vector2(0, 68f * scale), ImGuiChildFlags.Borders);
+            ImGui.BeginChild($"##ForemanTier_{tier.Id}", new Vector2(0, 0), ImGuiChildFlags.Borders | ImGuiChildFlags.AutoResizeY, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
             UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), tier.Title);
             ImGui.SameLine();
             UiTextColored(canAfford ? new Vector4(0.20f, 0.92f, 0.50f, 1f) : new Vector4(0.96f, 0.32f, 0.32f, 1f),
-                $"  |  Hire: {GameEngine.FormatCr(hireCost)} CR");
+                $"  |  Hire: {GameEngine.FormatCr(hireCost)}");
             ImGui.SameLine();
-            UiTextDisabled($"  |  Upkeep: {GameEngine.FormatCr(tier.UpkeepPerMinuteCr)} CR/min  |  Yield: {tier.UnitsPerMinute} {ResourceCatalog.Ore(tier.DefaultOre).DisplayName}/min");
+            UiTextDisabled($"  |  Upkeep: {GameEngine.FormatCr(tier.UpkeepPerMinuteCr)}/min  |  Yield: {tier.UnitsPerMinute} {ResourceCatalog.Ore(tier.DefaultOre).DisplayName}/min");
             UiTextDisabled(tier.Description);
             if (canAfford)
             {
@@ -2455,10 +2494,13 @@ public sealed class GameHud
             }
             else
             {
-                UiTextDisabled($"Need {GameEngine.FormatCr(hireCost - s.Credits)} more CR to hire this crew.");
+                UiTextDisabled($"Need {GameEngine.FormatCr(hireCost - s.Credits)} more to hire this crew.");
             }
             ImGui.EndChild();
+            ImGui.Spacing();
         }
+
+        ImGui.EndChild();
     }
 
     private static Vector4 SlotAccentColor(ModuleSlotType slot) => slot switch
@@ -6069,7 +6111,7 @@ public sealed class GameHud
     {
         ImGui.SetNextWindowPos(new Vector2(width * 0.5f, height * 0.5f), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
         ImGui.SetNextWindowSize(new Vector2(width * wPct, height * hPct), ImGuiCond.Always);
-        ImGui.SetNextWindowBgAlpha(0.75f);
+        ImGui.SetNextWindowBgAlpha(0.94f);
         ImGui.Begin(title, ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove);
     }
 
