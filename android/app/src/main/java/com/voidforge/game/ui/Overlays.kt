@@ -947,64 +947,7 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    TacticalGlassSurface(cornerRadius = 11.dp, accentColor = if (updateStatus.updateAvailable) XColors.Orange else XColors.Cyan, showCornerTicks = true) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "GAME UPDATES (GITHUB RELEASES — v${updateStatus.currentVersion})",
-                                color = if (updateStatus.updateAvailable) XColors.OrangeBright else XColors.Cyan,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(updateStatus.statusText, color = XColors.TextMuted, fontSize = 9.5.sp)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Button(
-                            onClick = { scope.launch { UpdateChecker.checkForUpdate(silent = false) } },
-                            enabled = !updateStatus.isChecking,
-                            colors = ButtonDefaults.buttonColors(containerColor = XColors.RaisedDark, contentColor = XColors.TextPrimary),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(if (updateStatus.isChecking) "CHECKING..." else "CHECK", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    if (updateStatus.updateAvailable) {
-                        val targetUrl = updateStatus.downloadUrl.ifBlank { updateStatus.releasePageUrl }
-                        if (targetUrl.isNotBlank()) {
-                            Button(
-                                onClick = {
-                                    // Save progress locally & trigger sync before leaving app to update
-                                    engine.pauseAndSave()
-                                    if (state.settings.syncServerUrl.isNotBlank()) {
-                                        engine.uploadSaveToServer(force = true)
-                                    }
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = XColors.BgDark),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    "DOWNLOAD UPDATE v${updateStatus.latestVersion} (SAVES FIRST)",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            TacticalGlassSurface(cornerRadius = 11.dp, accentColor = XColors.Green, showCornerTicks = true) {
+                    TacticalGlassSurface(cornerRadius = 11.dp, accentColor = XColors.Green, showCornerTicks = true) {
                         Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(sys.stationName ?: "${sys.name} Starport", color = XColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                             Text(tierLabel, color = XColors.Green, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
