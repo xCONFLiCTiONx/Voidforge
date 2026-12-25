@@ -327,27 +327,36 @@ fun SpaceHud(
                 // === LEFT-SIDE 2-COLUMN TAB RAIL (bounded strictly between top status and bottom chat/log) ===
                 val isDockedRail = state.flightMode == FlightMode.DOCKED
                 val readyContracts = state.contracts.count { it.accepted && it.completed }
+                val needsAcceptContract = state.contracts.none { it.accepted } && state.contracts.isNotEmpty()
+                val needsSkillTrain = state.activeTrainings.size < state.maxConcurrentSkillTrainings() &&
+                    SkillType.entries.any { (state.skillLevels[it] ?: 1) < 5 && state.activeTrainings.none { tr -> tr.skill == it } }
+                val cargoNearlyFull = state.oreHoldCapacityM3() > 0.0 && (state.usedOreHoldM3() / state.oreHoldCapacityM3()) >= 0.90
+                val jobReady = state.manufacturingJobs.any { it.endsAtMs <= System.currentTimeMillis() }
+
                 val contractsRailItem: @Composable () -> Unit = {
                     NeoComItem(
                         icon = Icons.Rounded.Assignment,
                         label = if (readyContracts > 0) "CNT $readyContracts" else "CONTRACTS",
-                        accent = if (readyContracts > 0) XColors.Green else XColors.Purple,
-                        showDot = readyContracts > 0
+                        accent = if (readyContracts > 0) XColors.Green else if (needsAcceptContract) XColors.OrangeBright else XColors.Purple,
+                        showDot = readyContracts > 0 || needsAcceptContract,
+                        glow = readyContracts > 0 || needsAcceptContract
                     ) { engine.setOverlay(ActiveOverlay.CONTRACTS) }
+                }
+                val skillsRailItem: @Composable () -> Unit = {
+                    NeoComItem(
+                        icon = Icons.Rounded.School,
+                        label = if (state.activeTrainings.isNotEmpty()) "SKL ${state.activeTrainings.size}" else "SKILLS",
+                        accent = if (needsSkillTrain) XColors.OrangeBright else if (state.activeTrainings.isNotEmpty()) XColors.Green else XColors.TextPrimary,
+                        showDot = state.activeTrainings.isNotEmpty() || needsSkillTrain,
+                        glow = needsSkillTrain
+                    ) { engine.setOverlay(ActiveOverlay.SKILLS) }
                 }
                 val railItems: List<@Composable () -> Unit> = if (isDockedRail) {
                     listOf(
-                        { NeoComItem(Icons.Rounded.Store, "PORT", XColors.Orange) { engine.setOverlay(ActiveOverlay.STATION) } },
+                        { NeoComItem(Icons.Rounded.Store, "PORT", if (jobReady) XColors.Green else XColors.Orange, showDot = jobReady, glow = jobReady) { engine.setOverlay(ActiveOverlay.STATION) } },
                         { NeoComItem(Icons.Rounded.RocketLaunch, "UNDOCK", XColors.Green) { engine.undock() } },
                         contractsRailItem,
-                        {
-                            NeoComItem(
-                                icon = Icons.Rounded.School,
-                                label = if (state.activeTrainings.isNotEmpty()) "SKL ${state.activeTrainings.size}" else "SKILLS",
-                                accent = if (state.activeTrainings.isNotEmpty()) XColors.Green else XColors.TextPrimary,
-                                showDot = state.activeTrainings.isNotEmpty()
-                            ) { engine.setOverlay(ActiveOverlay.SKILLS) }
-                        },
+                        skillsRailItem,
                         { NeoComItem(Icons.Rounded.Landscape, "MINE", XColors.Cyan) { engine.setOverlay(ActiveOverlay.MINING_GUIDE) } },
                         { NeoComItem(Icons.Rounded.Brightness3, "MOONS", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.MOONS) } },
                         { NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) { engine.setOverlay(ActiveOverlay.CONQUEST) } },
@@ -359,18 +368,11 @@ fun SpaceHud(
                     listOf(
                         { NeoComItem(Icons.Rounded.Store, "DOCK", XColors.Orange) { engine.dockAtCurrentStation() } },
                         { NeoComItem(Icons.Rounded.Radar, "SCAN", XColors.Cyan) { engine.triggerSystemScan() } },
-                        { NeoComItem(Icons.Rounded.Inventory2, "CARGO", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.CARGO) } },
+                        { NeoComItem(Icons.Rounded.Inventory2, "CARGO", if (cargoNearlyFull) XColors.Red else XColors.OrangeBright, showDot = cargoNearlyFull, glow = cargoNearlyFull) { engine.setOverlay(ActiveOverlay.CARGO) } },
                         contractsRailItem,
                         { NeoComItem(Icons.Rounded.Public, "MAP", XColors.Cyan) { engine.setOverlay(ActiveOverlay.STAR_MAP) } },
                         { NeoComItem(Icons.Rounded.Landscape, "MINE", XColors.Cyan) { engine.setOverlay(ActiveOverlay.MINING_GUIDE) } },
-                        {
-                            NeoComItem(
-                                icon = Icons.Rounded.School,
-                                label = if (state.activeTrainings.isNotEmpty()) "SKL ${state.activeTrainings.size}" else "SKILLS",
-                                accent = if (state.activeTrainings.isNotEmpty()) XColors.Green else XColors.TextPrimary,
-                                showDot = state.activeTrainings.isNotEmpty()
-                            ) { engine.setOverlay(ActiveOverlay.SKILLS) }
-                        },
+                        skillsRailItem,
                         { NeoComItem(Icons.Rounded.Brightness3, "MOONS", XColors.OrangeBright) { engine.setOverlay(ActiveOverlay.MOONS) } },
                         { NeoComItem(Icons.Rounded.Shield, "SOV", XColors.Purple) { engine.setOverlay(ActiveOverlay.CONQUEST) } },
                         { NeoComItem(Icons.Rounded.AccountBalanceWallet, "WEALTH", XColors.Orange) { engine.setOverlay(ActiveOverlay.WEALTH) } },
@@ -1419,14 +1421,32 @@ private fun NeoComItem(
     label: String,
     accent: Color,
     showDot: Boolean = false,
+    glow: Boolean = false,
     onClick: () -> Unit
 ) {
+    val glowAlpha = if (glow) {
+        val transition = rememberInfiniteTransition(label = "neocomGlow_$label")
+        transition.animateFloat(
+            initialValue = 0.32f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 850, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "neocomGlowAlpha_$label"
+        ).value
+    } else 0f
+
     Box(
         modifier = Modifier
             .width(36.dp)
             .clip(RoundedCornerShape(7.dp))
-            .background(Color(0x66161C2B))
-            .border(0.8.dp, Color(0x1EFFFFFF), RoundedCornerShape(7.dp))
+            .background(if (glow) accent.copy(alpha = 0.14f + 0.14f * glowAlpha) else Color(0x66161C2B))
+            .border(
+                width = if (glow) 1.3.dp else 0.8.dp,
+                color = if (glow) accent.copy(alpha = glowAlpha) else Color(0x1EFFFFFF),
+                shape = RoundedCornerShape(7.dp)
+            )
             .clickable { onClick() }
             .padding(vertical = 3.dp),
         contentAlignment = Alignment.Center

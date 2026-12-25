@@ -538,41 +538,64 @@ public sealed class GameHud
             docked ? "  DOCKED" : "  IN SPACE");
         ImGui.Separator();
 
-        void RailTab(string label, ActiveOverlay target)
+        float glowPulse = 0.55f + 0.45f * MathF.Sin(_hudTime * 4.5f);
+        var railDl = ImGui.GetWindowDrawList();
+        long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        int readyContracts = s.Contracts.Count(c => c.Accepted && c.Completed);
+        bool needsAcceptContract = !s.Contracts.Any(c => c.Accepted) && s.Contracts.Count > 0;
+        bool needsSkillTrain = s.ActiveTrainings.Count < s.MaxConcurrentSkillTrainings() &&
+            ResourceCatalog.Skills.Any(sk => s.SkillLevels.GetValueOrDefault(sk.Type, 1) < 5 && !s.ActiveTrainings.Any(t => t.Skill == sk.Type));
+        bool cargoNearlyFull = s.OreHoldCapacityM3() > 0 && (s.OreHoldUsedM3() / s.OreHoldCapacityM3()) >= 0.90;
+        bool jobReady = s.ManufacturingJobs.Any(j => j.EndsAtMs <= nowMs);
+
+        void DrawButtonGlow(Vector4 glowColor)
+        {
+            var rMin = ImGui.GetItemRectMin();
+            var rMax = ImGui.GetItemRectMax();
+            float pad1 = 1.5f * scale;
+            float pad2 = 3.5f * scale;
+            railDl.AddRect(
+                new Vector2(rMin.X - pad2, rMin.Y - pad2),
+                new Vector2(rMax.X + pad2, rMax.Y + pad2),
+                ImGui.ColorConvertFloat4ToU32(new Vector4(glowColor.X, glowColor.Y, glowColor.Z, 0.28f * glowPulse)),
+                7f * scale, ImDrawFlags.None, 2.5f * scale);
+            railDl.AddRect(
+                new Vector2(rMin.X - pad1, rMin.Y - pad1),
+                new Vector2(rMax.X + pad1, rMax.Y + pad1),
+                ImGui.ColorConvertFloat4ToU32(new Vector4(glowColor.X, glowColor.Y, glowColor.Z, 0.85f * glowPulse)),
+                5f * scale, ImDrawFlags.None, 1.8f * scale);
+        }
+
+        void RailTab(string label, ActiveOverlay target, Vector4? attentionGlow = null)
         {
             bool active = s.ActiveOverlay == target;
+            bool glowing = !active && attentionGlow.HasValue;
             if (active)
             {
                 ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
                 ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
                 ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
+            }
+            else if (glowing)
+            {
+                var g = attentionGlow!.Value;
+                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(g.X * 0.28f, g.Y * 0.28f, g.Z * 0.28f, 0.95f));
+                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(g.X * 0.44f, g.Y * 0.44f, g.Z * 0.44f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.98f, 0.98f, 0.99f, 1f));
             }
             if (ImGui.Button(label, btnSize))
                 _engine.SetOverlay(active ? ActiveOverlay.None : target);
-            if (active) ImGui.PopStyleColor(3);
+            if (glowing) DrawButtonGlow(attentionGlow!.Value);
+            if (active || glowing) ImGui.PopStyleColor(3);
         }
 
-        int readyContracts = s.Contracts.Count(c => c.Accepted && c.Completed);
-        void ContractsRailTab()
-        {
-            bool active = s.ActiveOverlay == ActiveOverlay.Contracts;
-            string lbl = readyContracts > 0 ? $"CONTRACTS ({readyContracts})" : "CONTRACTS";
-            if (active)
-            {
-                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
-                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
-                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
-            }
-            else if (readyContracts > 0)
-            {
-                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.08f, 0.34f, 0.18f, 1f));
-                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.13f, 0.52f, 0.28f, 1f));
-                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.94f, 0.99f, 0.95f, 1f));
-            }
-            if (ImGui.Button(lbl, btnSize))
-                _engine.SetOverlay(active ? ActiveOverlay.None : ActiveOverlay.Contracts);
-            if (active || readyContracts > 0) ImGui.PopStyleColor(3);
-        }
+        Vector4? contractsGlow = readyContracts > 0
+            ? new Vector4(0.133f, 0.85f, 0.42f, 1f)
+            : (needsAcceptContract ? new Vector4(0.953f, 0.55f, 0.16f, 1f) : null);
+        Vector4? skillsGlow = needsSkillTrain ? new Vector4(0.953f, 0.55f, 0.16f, 1f) : null;
+        Vector4? cargoGlow = cargoNearlyFull ? new Vector4(0.96f, 0.40f, 0.18f, 1f) : null;
+        string contractsLbl = readyContracts > 0 ? $"CONTRACTS ({readyContracts})" : "CONTRACTS";
 
         if (docked)
         {
@@ -582,6 +605,8 @@ public sealed class GameHud
             ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
             if (ImGui.Button("STATION", btnSize))
                 _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Station ? ActiveOverlay.None : ActiveOverlay.Station);
+            if (jobReady && s.ActiveOverlay != ActiveOverlay.Station)
+                DrawButtonGlow(new Vector4(0.133f, 0.85f, 0.42f, 1f));
             ImGui.PopStyleColor(3);
 
             ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.08f, 0.34f, 0.18f, 1f));
@@ -591,8 +616,8 @@ public sealed class GameHud
             ImGui.PopStyleColor(2);
 
             ImGui.Separator();
-            ContractsRailTab();
-            RailTab("SKILLS", ActiveOverlay.Skills);
+            RailTab(contractsLbl, ActiveOverlay.Contracts, contractsGlow);
+            RailTab("SKILLS", ActiveOverlay.Skills, skillsGlow);
             RailTab("MINING", ActiveOverlay.MiningGuide);
             RailTab("MOONS", ActiveOverlay.Moons);
             RailTab("SOV", ActiveOverlay.Conquest);
@@ -613,12 +638,12 @@ public sealed class GameHud
             if (ImGui.Button("SCAN", btnSize))
                 _engine.TriggerSystemScan();
 
-            RailTab("CARGO", ActiveOverlay.Cargo);
+            RailTab("CARGO", ActiveOverlay.Cargo, cargoGlow);
             ImGui.Separator();
-            ContractsRailTab();
+            RailTab(contractsLbl, ActiveOverlay.Contracts, contractsGlow);
             RailTab("MAP", ActiveOverlay.StarMap);
             RailTab("MINING", ActiveOverlay.MiningGuide);
-            RailTab("SKILLS", ActiveOverlay.Skills);
+            RailTab("SKILLS", ActiveOverlay.Skills, skillsGlow);
             RailTab("MOONS", ActiveOverlay.Moons);
             RailTab("SOV", ActiveOverlay.Conquest);
             RailTab("WEALTH", ActiveOverlay.Wealth);
