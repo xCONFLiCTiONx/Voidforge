@@ -192,10 +192,7 @@ public sealed class SaveManager
     {
         var list = new List<LocalProfileSummary>();
         if (!_persistToDisk)
-        {
-            list.Add(new LocalProfileSummary("default", 5_000L, "corvette_drifter", "helios_prime", 0, 1));
             return list;
-        }
         try
         {
             Directory.CreateDirectory(AppDataDir);
@@ -229,12 +226,8 @@ public sealed class SaveManager
         }
         catch { }
 
-        if (list.Count == 0)
-            list.Add(new LocalProfileSummary("default", 5_000L, "corvette_drifter", "helios_prime", 0, 1));
-
         return list
-            .OrderByDescending(p => p.ProfileId == "default")
-            .ThenByDescending(p => p.UpdatedAtMs)
+            .OrderByDescending(p => p.UpdatedAtMs)
             .ToList();
     }
 

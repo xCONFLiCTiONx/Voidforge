@@ -3799,12 +3799,14 @@ public sealed class GameHud
         ImGui.Dummy(new Vector2(0f, 6f * scale));
 
         // Primary Hero CTA — Full-width Orange CONTINUE PILOT button
+        var profiles = _engine.GetLocalProfiles();
+        bool hasAnyProfile = profiles.Count > 0;
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 9f * scale);
-        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.84f, 0.42f, 0.09f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
-        if (ImGui.Button("CONTINUE PILOT##lcontinue", new Vector2(innerW, 42f * scale)))
+        ImGui.PushStyleColor(ImGuiCol.Button, hasAnyProfile ? new Vector4(0.953f, 0.502f, 0.125f, 1f) : new Vector4(0.22f, 0.22f, 0.25f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, hasAnyProfile ? new Vector4(0.980f, 0.678f, 0.247f, 1f) : new Vector4(0.26f, 0.26f, 0.30f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, hasAnyProfile ? new Vector4(0.84f, 0.42f, 0.09f, 1f) : new Vector4(0.20f, 0.20f, 0.23f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Text, hasAnyProfile ? new Vector4(0.07f, 0.07f, 0.08f, 1f) : new Vector4(0.55f, 0.55f, 0.60f, 1f));
+        if (ImGui.Button(hasAnyProfile ? "CONTINUE PILOT##lcontinue" : "CREATE A PILOT BELOW##lcontinue", new Vector2(innerW, 42f * scale)) && hasAnyProfile)
         {
             _engine.LaunchFromLoginScreen();
         }
@@ -3818,7 +3820,10 @@ public sealed class GameHud
         ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(0.102f, 0.102f, 0.118f, 0.95f));
         ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 10f * scale);
         ImGui.BeginChild("##LoginProfilesBox", new Vector2(innerW, 118f * scale), ImGuiChildFlags.Borders);
-        var profiles = _engine.GetLocalProfiles();
+        if (profiles.Count == 0)
+        {
+            UiTextDisabled("No pilot profiles yet. Enter a callsign below to create one.");
+        }
         foreach (var prof in profiles)
         {
             bool isActive = string.Equals(prof.ProfileId, s.Settings.SyncProfileId, StringComparison.OrdinalIgnoreCase);
@@ -3828,19 +3833,16 @@ public sealed class GameHud
                 $"{(isActive ? "★ " : "• ")}{prof.ProfileId}");
             ImGui.SameLine();
             UiTextDisabled($"{shipName} • {sysName} • {GameEngine.FormatCr(prof.Credits)}");
-            ImGui.SameLine(ImGui.GetContentRegionAvail().X + ImGui.GetCursorPosX() - (prof.ProfileId != "default" ? 102f : 56f) * scale);
+            ImGui.SameLine(ImGui.GetContentRegionAvail().X + ImGui.GetCursorPosX() - 102f * scale);
             if (OrangeSmallButton(isActive ? $"PLAY##lp_{prof.ProfileId}" : $"LOAD##lp_{prof.ProfileId}"))
             {
                 if (isActive) _engine.LaunchFromLoginScreen();
                 else _engine.SelectAndLoadProfile(prof.ProfileId);
             }
-            if (prof.ProfileId != "default")
+            ImGui.SameLine();
+            if (DangerSmallButton($"DEL##del_{prof.ProfileId}"))
             {
-                ImGui.SameLine();
-                if (DangerSmallButton($"DEL##del_{prof.ProfileId}"))
-                {
-                    _engine.DeleteProfile(prof.ProfileId);
-                }
+                _engine.DeleteProfile(prof.ProfileId);
             }
             ImGui.Separator();
         }

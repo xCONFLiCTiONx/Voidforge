@@ -3963,24 +3963,35 @@ public sealed class GameEngine
             if (wasActive)
             {
                 var remaining = _saveManager.ListLocalProfiles();
-                var nextId = remaining.FirstOrDefault(p => !string.Equals(p.ProfileId, clean, StringComparison.OrdinalIgnoreCase))?.ProfileId ?? "default";
+                var next = remaining.FirstOrDefault(p => !string.Equals(p.ProfileId, clean, StringComparison.OrdinalIgnoreCase));
                 var settings = _saveManager.LoadSettings();
-                settings.SyncProfileId = nextId;
-                _saveManager.SaveSettings(settings);
 
-                var loaded = _saveManager.Load(nextId);
-                bool isFresh = loaded == null;
-                var baseState = loaded ?? new GameState
+                if (next != null)
                 {
-                    Credits = 5_000L,
-                    CurrentSystemId = "helios_prime",
-                    HomeCitadelSystemId = "helios_prime",
-                    ActiveShipId = "corvette_drifter",
-                    Settings = settings
-                };
-                State = HydrateShipAndSystem(baseState, warpToBeltOnFreshStart: isFresh);
-                State.Settings.SyncProfileId = nextId;
-                State.ShowLoginScreen = wasOnLogin;
+                    settings.SyncProfileId = next.ProfileId;
+                    _saveManager.SaveSettings(settings);
+
+                    var loaded = _saveManager.Load(next.ProfileId);
+                    bool isFresh = loaded == null;
+                    var baseState = loaded ?? new GameState
+                    {
+                        Credits = 5_000L,
+                        CurrentSystemId = "helios_prime",
+                        HomeCitadelSystemId = "helios_prime",
+                        ActiveShipId = "corvette_drifter",
+                        Settings = settings
+                    };
+                    State = HydrateShipAndSystem(baseState, warpToBeltOnFreshStart: isFresh);
+                    State.Settings.SyncProfileId = next.ProfileId;
+                    State.ShowLoginScreen = wasOnLogin;
+                }
+                else
+                {
+                    settings.SyncProfileId = "";
+                    _saveManager.SaveSettings(settings);
+                    State.Settings.SyncProfileId = "";
+                    State.ShowLoginScreen = true;
+                }
             }
 
             ShowToast($"Deleted pilot profile '{clean}'");
