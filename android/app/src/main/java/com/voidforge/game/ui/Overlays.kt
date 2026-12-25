@@ -2568,6 +2568,36 @@ private fun SettingsOverlay(state: GameState, engine: GameEngine) {
                             colors = switchColors
                         )
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Ambient Space Music (Shuffled)", color = XColors.TextPrimary, fontSize = 11.sp)
+                        Switch(
+                            checked = state.settings.ambientMusicEnabled,
+                            onCheckedChange = { checked -> engine.updateSettings { it.copy(ambientMusicEnabled = checked) } },
+                            colors = switchColors
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Music Volume (${(state.settings.ambientMusicVolume * 100f).toInt()}%)", color = XColors.TextPrimary, fontSize = 11.sp)
+                        Slider(
+                            value = state.settings.ambientMusicVolume,
+                            onValueChange = { v -> engine.updateSettings { it.copy(ambientMusicVolume = v) } },
+                            valueRange = 0f..1f,
+                            modifier = Modifier.width(160.dp),
+                            colors = SliderDefaults.colors(
+                                thumbColor = XColors.Orange,
+                                activeTrackColor = XColors.Orange,
+                                inactiveTrackColor = XColors.RaisedDark
+                            )
+                        )
+                    }
                 }
             }
         }

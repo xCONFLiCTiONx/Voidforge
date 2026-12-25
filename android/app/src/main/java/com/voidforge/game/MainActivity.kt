@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +19,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.voidforge.game.engine.AmbientMusicPlayer
 import com.voidforge.game.engine.GameEngine
 import com.voidforge.game.engine.SaveManager
 import com.voidforge.game.model.ActiveOverlay
@@ -31,6 +33,7 @@ import com.voidforge.game.ui.VoidforgeTheme
 class MainActivity : ComponentActivity() {
 
     private lateinit var engine: GameEngine
+    private lateinit var ambientMusic: AmbientMusicPlayer
     private var glView: SpaceSurfaceView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,10 +47,14 @@ class MainActivity : ComponentActivity() {
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 
         engine = GameEngine(SaveManager(applicationContext))
+        ambientMusic = AmbientMusicPlayer(applicationContext)
 
         setContent {
             VoidforgeTheme {
                 val state by engine.state.collectAsState()
+                LaunchedEffect(state.settings.ambientMusicEnabled, state.settings.ambientMusicVolume) {
+                    ambientMusic.applySettings(state.settings.ambientMusicEnabled, state.settings.ambientMusicVolume)
+                }
                 var showLoginScreen by remember { mutableStateOf(true) }
                 Box(modifier = Modifier.fillMaxSize()) {
                     AndroidView(
@@ -142,17 +149,20 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         glView?.onResume()
+        ambientMusic.onResume()
         engine.startLoop()
         engine.syncOnResume()
     }
 
     override fun onPause() {
         glView?.onPause()
+        ambientMusic.onPause()
         engine.pauseAndSave()
         super.onPause()
     }
 
     override fun onDestroy() {
+        ambientMusic.release()
         engine.shutdown()
         super.onDestroy()
     }

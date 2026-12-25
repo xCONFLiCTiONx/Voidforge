@@ -287,6 +287,8 @@ data class GameSettings(
     val batterySaver: Boolean = true,  // Low-power mode in menus/docked
     val autoMineNext: Boolean = true,
     val orbitRangeKm: Float = 10f,
+    val ambientMusicEnabled: Boolean = true,
+    val ambientMusicVolume: Float = 0.12f, // Very low by default (12%)
     val syncServerUrl: String = "",    // User-configured hostname or IP:port (never hardcoded)
     val syncProfileId: String = "default",
     val syncKey: String = "",

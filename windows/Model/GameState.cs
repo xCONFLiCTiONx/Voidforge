@@ -392,6 +392,8 @@ public sealed class GameSettings
     public float EdgeSharpening { get; set; } = 0.35f; // Edge-adaptive final-pass spatial sharpening (0.0..1.0).
     public bool AutoMineNext { get; set; } = true;
     public float OrbitRangeKm { get; set; } = 10f;
+    public bool AmbientMusicEnabled { get; set; } = true;
+    public float AmbientMusicVolume { get; set; } = 0.12f; // Very low by default (12%)
     public int WindowLeft { get; set; } = 120;
     public int WindowTop { get; set; } = 80;
     public int WindowWidth { get; set; } = 1120;

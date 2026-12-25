@@ -18,6 +18,7 @@ public sealed class VoidforgeWindow : GameWindow
     private readonly GameEngine _engine;
     private readonly SpaceRenderer _renderer;
     private readonly GameHud _hud;
+    private readonly AmbientMusicPlayer _ambientMusic = new();
     private ImGuiController? _imgui;
 
     private bool _isDraggingCamera;
@@ -145,6 +146,7 @@ public sealed class VoidforgeWindow : GameWindow
         _gpuName = GL.GetString(StringName.Renderer) ?? "OpenGL 4.6 GPU";
 
         _activeRenderScale = Math.Clamp(_engine.State.Settings.RenderScale, 0.50f, 1.0f);
+        _ambientMusic.Start(_engine.State.Settings.AmbientMusicEnabled, _engine.State.Settings.AmbientMusicVolume);
         _renderer.Initialize(FramebufferSize.X, FramebufferSize.Y, _engine.State.Settings.MsaaSamples, _activeRenderScale);
         _imgui = new ImGuiController(FramebufferSize.X, FramebufferSize.Y, _engine.State.Settings.HudScale);
 
@@ -253,6 +255,7 @@ public sealed class VoidforgeWindow : GameWindow
         if (dt > 0.0001f) _fpsSmoothed = _fpsSmoothed * 0.92f + (1f / dt) * 0.08f;
 
         var settings = _engine.State.Settings;
+        _ambientMusic.ApplySettings(settings.AmbientMusicEnabled, settings.AmbientMusicVolume);
         if (Math.Abs(settings.RenderScale - _activeRenderScale) > 0.001f)
         {
             _activeRenderScale = Math.Clamp(settings.RenderScale, 0.50f, 1.0f);
@@ -531,6 +534,7 @@ public sealed class VoidforgeWindow : GameWindow
             SaveWin32WindowPlacement();
         _engine.SaveSettings();
         _engine.PushSyncOnExit();
+        _ambientMusic.Dispose();
         _imgui?.Dispose();
         _renderer.Dispose();
         if (_hIconBig != IntPtr.Zero) { DestroyIcon(_hIconBig); _hIconBig = IntPtr.Zero; }

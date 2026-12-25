@@ -3565,6 +3565,22 @@ public sealed class GameHud
 
             ImGui.Spacing();
             ImGui.Separator();
+            UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "AUDIO & AMBIENT MUSIC");
+            bool musicEnabled = s.Settings.AmbientMusicEnabled;
+            if (ImGui.Checkbox("Ambient Space Music (Shuffled)", ref musicEnabled))
+            {
+                s.Settings.AmbientMusicEnabled = musicEnabled;
+                _engine.SaveSettings();
+            }
+            float musicVol = s.Settings.AmbientMusicVolume;
+            if (ImGui.SliderFloat("Music Volume", ref musicVol, 0.0f, 1.0f, $"{musicVol * 100f:0}%"))
+            {
+                s.Settings.AmbientMusicVolume = musicVol;
+                _engine.SaveSettings();
+            }
+
+            ImGui.Spacing();
+            ImGui.Separator();
             UiTextColored(new Vector4(0.95f, 0.50f, 0.13f, 1f), "GAMEPLAY MODE & RISK SIMULATION");
 
             var currentMode = s.GameplayMode;
