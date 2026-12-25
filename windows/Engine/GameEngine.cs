@@ -43,6 +43,9 @@ public sealed class GameEngine
     private string? _warnedPoliceRegion;
     private string? _escalatedPoliceSiteId;
     private readonly HashSet<string> _attackedFriendlyIds = new();
+    private bool _allyHelpActive;
+    private float _allyReinforceTimer;
+    private int _allyReinforceWavesSpawned;
     private bool _dirty;
     private bool _syncDirty;
     private bool _initialSyncDone;
@@ -1992,6 +1995,29 @@ public sealed class GameEngine
 
         foreach (var rat in allRats)
         {
+            // Smooth warp-in deceleration for any warping-in enemy or police ship
+            if (rat.AiState == 4)
+            {
+                rat.AiTimer += dt;
+                float u = Math.Clamp(rat.AiTimer / Math.Max(0.2f, rat.WarpDuration), 0f, 1f);
+                float inv = 1f - u;
+                float ease = 1f - inv * inv * inv;
+                rat.X = rat.WarpStartX + (rat.TrafficGoalX - rat.WarpStartX) * ease;
+                rat.Y = rat.WarpStartY + (rat.TrafficGoalY - rat.WarpStartY) * ease;
+                rat.Z = rat.WarpStartZ + (rat.TrafficGoalZ - rat.WarpStartZ) * ease;
+                rat.WarpVisualProgress = MathF.Sin(u * MathF.PI);
+                if (u >= 1f)
+                {
+                    rat.X = rat.TrafficGoalX;
+                    rat.Y = rat.TrafficGoalY;
+                    rat.Z = rat.TrafficGoalZ;
+                    rat.AiState = 0;
+                    rat.AiTimer = 0f;
+                    rat.WarpVisualProgress = 0f;
+                }
+                continue;
+            }
+
             // AEGIS Police behavior: passive at +1..+5, warn at 0, escalate & engage at -1..-5 (NEVER in Void-Sec)
             if (rat.IsPolice)
             {
@@ -4240,19 +4266,43 @@ public sealed class GameEngine
         }
     }
 
+    private void ConfigureWarpIn(GameState s, SpaceEntity e, float goalX, float goalY, float goalZ, float duration = 2.0f)
+    {
+        float ang = (float)_rng.NextDouble() * MathF.PI * 2f;
+        float dist = 165f + (float)_rng.NextDouble() * 35f;
+        e.WarpStartX = goalX + MathF.Cos(ang) * dist;
+        e.WarpStartY = goalY + ((float)_rng.NextDouble() - 0.5f) * 16f;
+        e.WarpStartZ = goalZ + MathF.Sin(ang) * dist;
+        e.X = e.WarpStartX;
+        e.Y = e.WarpStartY;
+        e.Z = e.WarpStartZ;
+        e.TrafficGoalX = goalX;
+        e.TrafficGoalY = goalY;
+        e.TrafficGoalZ = goalZ;
+        e.HeadingYaw = MathF.Atan2(goalX - e.WarpStartX, goalZ - e.WarpStartZ);
+        e.AiState = 4; // WarpingIn
+        e.AiTimer = 0f;
+        e.WarpDuration = duration;
+        e.WarpVisualProgress = 0.01f;
+        s.NpcWarpInSfxCounter++;
+    }
+
     private void RecordFriendlyCrime(GameState s, bool killed)
     {
         string reg = s.CurrentSystem.Region;
         int prev = s.GetRegionStanding(reg);
         int delta = killed ? -2 : -1;
         int next = Math.Clamp(prev + delta, -5, 5);
+        // In High-Sec (>= 0.5), any criminal act immediately flags criminal standing (<= -1) for instant AEGIS response
+        if (s.CurrentSystem.Security >= 0.5 && next >= 0)
+            next = -1;
         s.RegionStandings[reg] = next;
         AppendLog($"[LOCAL] AEGIS Police: CRIMINAL ACT in {reg}! Standing {prev:+0;-0;0} -> {next:+0;-0;0}.", 0xFFEF4444);
 
         // Police respond anywhere in High-Sec or Low-Sec, NEVER in Void-Sec (<= 0.0)
         if (s.CurrentSystem.Security >= 0.1)
         {
-            SpawnPoliceResponse(s);
+            SpawnPoliceResponse(s, forceImmediate: s.CurrentSystem.Security >= 0.5);
         }
         _dirty = true;
     }
@@ -4292,17 +4342,20 @@ public sealed class GameEngine
         };
     }
 
-    private void SpawnPoliceResponse(GameState s)
+    private void SpawnPoliceResponse(GameState s, bool forceImmediate = false)
     {
         // NO POLICE AT ALL EVER in Void-Sec (<= 0.0)
         if (s.CurrentSystem.Security <= 0.0) return;
 
         int st = s.GetRegionStanding();
-        if (st >= 1) return;
-        if (st == 0)
+        if (!forceImmediate)
         {
-            AppendLog($"[LOCAL] AEGIS Police: Final warning, pilot. Your standing in {s.CurrentSystem.Region} is 0 — stand down!", 0xFFFAAD3F);
-            return;
+            if (st >= 1) return;
+            if (st == 0)
+            {
+                AppendLog($"[LOCAL] AEGIS Police: Final warning, pilot. Your standing in {s.CurrentSystem.Region} is 0 — stand down!", 0xFFFAAD3F);
+                return;
+            }
         }
 
         string tag = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString();
@@ -4310,8 +4363,10 @@ public sealed class GameEngine
         {
             if (!s.Entities.Any(e => e.IsPolice && e.PoliceRole == "DREADNOUGHT"))
             {
-                s.Entities.Add(CreatePoliceShip($"pol_dread_{tag}", "AEGIS Executioner Dreadnought", "DREADNOUGHT", s.ShipX + 12f, 0f, s.ShipZ - 14f));
-                AppendLog("[LOCAL] AEGIS Executioner Dreadnought: Standing -5 KILL-ON-SIGHT warrant! Tackling target — executing immediately!", 0xFFEF4444);
+                var dread = CreatePoliceShip($"pol_dread_{tag}", "AEGIS Executioner Dreadnought", "DREADNOUGHT", s.ShipX + 12f, 0f, s.ShipZ - 14f);
+                ConfigureWarpIn(s, dread, s.ShipX + 12f, 0f, s.ShipZ - 14f, 1.8f);
+                s.Entities.Add(dread);
+                AppendLog("[LOCAL] AEGIS Executioner Dreadnought: Standing -5 KILL-ON-SIGHT warrant! Warping in — executing immediately!", 0xFFEF4444);
             }
             return;
         }
@@ -4326,25 +4381,43 @@ public sealed class GameEngine
             });
         }
 
-        // Slow Police Gunners
+        // Slow Police Gunners (all warp in!)
         int existingGunners = s.Entities.Count(e => e.IsPolice && e.PoliceRole == "GUNNER");
         for (int i = existingGunners; i < 2; i++)
-            s.Entities.Add(CreatePoliceShip($"pol_gun_{tag}_{i}", $"AEGIS Police Gunner {i + 1}", "GUNNER", s.ShipX + (i == 0 ? -10f : 10f), 1f, s.ShipZ - 12f));
+        {
+            float gx = s.ShipX + (i == 0 ? -10f : 10f);
+            float gz = s.ShipZ - 12f;
+            var gun = CreatePoliceShip($"pol_gun_{tag}_{i}", $"AEGIS Police Gunner {i + 1}", "GUNNER", gx, 1f, gz);
+            ConfigureWarpIn(s, gun, gx, 1f, gz, 1.6f + i * 0.25f);
+            s.Entities.Add(gun);
+        }
 
-        // -3: 1 fast Interceptor; -4: 2 fast Interceptors + Battlecruisers
-        int wantInterceptors = st <= -4 ? 2 : (st == -3 ? 1 : 0);
+        // High-Sec immediate response includes 1 fast Interceptor; -3: 1 fast Interceptor; -4: 2 fast Interceptors + Battlecruisers
+        int wantInterceptors = st <= -4 ? 2 : ((st == -3 || forceImmediate) ? 1 : 0);
         int existingInt = s.Entities.Count(e => e.IsPolice && e.PoliceRole == "INTERCEPTOR");
         for (int i = existingInt; i < wantInterceptors; i++)
-            s.Entities.Add(CreatePoliceShip($"pol_int_{tag}_{i}", $"AEGIS Police Interceptor {i + 1}", "INTERCEPTOR", s.ShipX + (i == 0 ? -7f : 7f), -0.5f, s.ShipZ - 8f));
+        {
+            float ix = s.ShipX + (i == 0 ? -7f : 7f);
+            float iz = s.ShipZ - 8f;
+            var inter = CreatePoliceShip($"pol_int_{tag}_{i}", $"AEGIS Police Interceptor {i + 1}", "INTERCEPTOR", ix, -0.5f, iz);
+            ConfigureWarpIn(s, inter, ix, -0.5f, iz, 1.3f + i * 0.2f);
+            s.Entities.Add(inter);
+        }
 
         if (st <= -4)
         {
             int existingBc = s.Entities.Count(e => e.IsPolice && e.PoliceRole == "BATTLECRUISER");
             for (int i = existingBc; i < 2; i++)
-                s.Entities.Add(CreatePoliceShip($"pol_bc_{tag}_{i}", $"AEGIS Police Battlecruiser {i + 1}", "BATTLECRUISER", s.ShipX + (i == 0 ? -14f : 14f), 1.5f, s.ShipZ - 16f));
+            {
+                float bx = s.ShipX + (i == 0 ? -14f : 14f);
+                float bz = s.ShipZ - 16f;
+                var bc = CreatePoliceShip($"pol_bc_{tag}_{i}", $"AEGIS Police Battlecruiser {i + 1}", "BATTLECRUISER", bx, 1.5f, bz);
+                ConfigureWarpIn(s, bc, bx, 1.5f, bz, 2.0f + i * 0.25f);
+                s.Entities.Add(bc);
+            }
         }
 
-        AppendLog($"[LOCAL] AEGIS Police: Standing {st} in {s.CurrentSystem.Region} — Police response wing warped in!", 0xFFEF4444);
+        AppendLog($"[LOCAL] AEGIS Police: Standing {st} in {s.CurrentSystem.Region} — Police response wing warping in NOW!", 0xFFEF4444);
     }
 
     public void BuyShipInsurance(string? shipId = null)
@@ -7152,8 +7225,8 @@ public sealed class GameEngine
     {
         string gid = Guid.NewGuid().ToString("N")[..6];
 
-        // 1. Gank Tackler (Fast heavily-tanked warp scrammer)
-        s.Entities.Add(new SpaceEntity
+        // 1. Gank Tackler (Fast heavily-tanked warp scrammer — warps in!)
+        var tackler = new SpaceEntity
         {
             Id = $"gank_tackler_{gid}",
             Name = "Vex's Tackler",
@@ -7175,10 +7248,12 @@ public sealed class GameEngine
             BountyCr = 120_000L,
             WeaponDamageType = DamageType.Thermal,
             ArmorPenetration = 0.22f
-        });
+        };
+        ConfigureWarpIn(s, tackler, cx + 9f, cy + 1.5f, cz - 7f, 1.6f);
+        s.Entities.Add(tackler);
 
-        // 2. Gank Bubbler (Heavy tank interdictor cruiser that deploys warp bubbles)
-        s.Entities.Add(new SpaceEntity
+        // 2. Gank Bubbler (Heavy tank interdictor cruiser that deploys warp bubbles — warps in!)
+        var bubbler = new SpaceEntity
         {
             Id = $"gank_bubbler_{gid}",
             Name = "Vex's Bubbler",
@@ -7201,10 +7276,12 @@ public sealed class GameEngine
             BubbleCooldown = 14f,
             WeaponDamageType = DamageType.EM,
             ArmorPenetration = 0.25f
-        });
+        };
+        ConfigureWarpIn(s, bubbler, cx - 10f, cy - 1.2f, cz - 8f, 1.9f);
+        s.Entities.Add(bubbler);
 
-        // 3. Gank Destroyer (Heavy tank DPS destroyer built for ganking)
-        s.Entities.Add(new SpaceEntity
+        // 3. Gank Destroyer (Heavy tank DPS destroyer built for ganking — warps in!)
+        var destroyer = new SpaceEntity
         {
             Id = $"gank_destroyer_{gid}",
             Name = "Vex's Destroyer",
@@ -7226,7 +7303,9 @@ public sealed class GameEngine
             BountyCr = 250_000L,
             WeaponDamageType = DamageType.Kinetic,
             ArmorPenetration = 0.30f
-        });
+        };
+        ConfigureWarpIn(s, destroyer, cx + 2f, cy + 2.2f, cz + 11f, 2.2f);
+        s.Entities.Add(destroyer);
 
         // Deploy Warp Disruption Bubble immediately on the target
         s.Entities.Add(new SpaceEntity
@@ -7242,27 +7321,38 @@ public sealed class GameEngine
             Armor = 10_000f, MaxArmor = 10_000f,
             Hull = 10_000f, MaxHull = 10_000f
         });
-        SpawnWormholeVfx(s, cx + 9f, cy + 1.5f, cz - 7f, isHostile: true, scale: 6.0f);
-        SpawnWormholeVfx(s, cx - 10f, cy - 1.2f, cz - 8f, isHostile: true, scale: 7.5f);
-        SpawnWormholeVfx(s, cx + 2f, cy + 2.2f, cz + 11f, isHostile: true, scale: 8.5f);
     }
 
-    private void SpawnAlliedHelp(GameState s)
+    private void SpawnAlliedHelp(GameState s, int teamSize = 2)
     {
         int existingAllies = s.Entities.Count(e => e.Type == EntityType.NpcAlly);
-        if (existingAllies >= 3) return;
+        int maxAllies = 10;
+        int toSpawn = Math.Min(teamSize, maxAllies - existingAllies);
+        if (toSpawn <= 0) return;
+
         string aid = Guid.NewGuid().ToString("N")[..5];
-        string[] names = { "Cmdr. Vance (Defense Fleet)", "Lt. Reyes (Heavy Response)", "Sgt. Kael (Interceptor Wing)" };
-        for (int i = 0; i < 3 - existingAllies; i++)
+        string[] names =
         {
-            float ang = i * 2.1f + 0.5f;
-            float ax = s.ShipX + MathF.Cos(ang) * 14f;
-            float ay = s.ShipY + 2f;
-            float az = s.ShipZ + MathF.Sin(ang) * 14f;
-            s.Entities.Add(new SpaceEntity
+            "Cmdr. Vance (Defense Fleet)",
+            "Lt. Reyes (Heavy Response)",
+            "Sgt. Kael (Interceptor Wing)",
+            "Capt. Mira (Vanguard Wing)",
+            "Ens. Torin (Sentinel Escort)",
+            "Lt. Orlov (Aegis Striker)",
+            "Cmdr. Sora (Valkyrie Wing)",
+            "Sgt. Jax (Rapid Response)"
+        };
+        for (int i = 0; i < toSpawn; i++)
+        {
+            float ang = (existingAllies + i) * 1.35f + 0.4f;
+            float rad = 13f + ((existingAllies + i) % 3) * 3.5f;
+            float ax = s.ShipX + MathF.Cos(ang) * rad;
+            float ay = s.ShipY + 1.5f + ((i % 2) * 1.2f);
+            float az = s.ShipZ + MathF.Sin(ang) * rad;
+            var ally = new SpaceEntity
             {
                 Id = $"npc_ally_{aid}_{i}",
-                Name = names[i % names.Length],
+                Name = names[(existingAllies + i) % names.Length],
                 Type = EntityType.NpcAlly,
                 X = ax, Y = ay, Z = az,
                 Radius = 1.9f,
@@ -7273,8 +7363,9 @@ public sealed class GameEngine
                 Dps = 3_600f,
                 SpeedMs = 310f,
                 AttackRangeKm = 45f
-            });
-            SpawnWormholeVfx(s, ax, ay, az, isHostile: false, scale: 8.5f);
+            };
+            ConfigureWarpIn(s, ally, ax, ay, az, 1.7f + i * 0.25f);
+            s.Entities.Add(ally);
         }
         _allyCleanupTimer = 0f;
     }
@@ -7425,11 +7516,34 @@ public sealed class GameEngine
             }
         }
 
-        // 4. Allied Response Ships hunt and destroy hostiles killing the player
+        // 4. Allied Response Ships hunt and destroy hostiles killing the player (with staggered reinforcement teams)
         var allies = s.Entities.Where(e => e.Type == EntityType.NpcAlly).ToList();
+        var hostiles = s.Entities.Where(e => e.Type == EntityType.PirateRat || (e.Type == EntityType.WarpBubble && e.IsGanker)).ToList();
+
+        if (_allyHelpActive)
+        {
+            if (hostiles.Count == 0)
+            {
+                _allyHelpActive = false;
+                _allyReinforceWavesSpawned = 0;
+            }
+            else
+            {
+                _allyReinforceTimer -= dt;
+                if (_allyReinforceTimer <= 0f && allies.Count < 10)
+                {
+                    _allyReinforceWavesSpawned++;
+                    int waveSize = _rng.Next(2, 4); // 2-3 ships per reinforcement team
+                    SpawnAlliedHelp(s, waveSize);
+                    allies = s.Entities.Where(e => e.Type == EntityType.NpcAlly).ToList();
+                    AppendLog($"[LOCAL] Defense Fleet Reinforcements: Team #{_allyReinforceWavesSpawned} ({waveSize} ships) warping in to assist!", 0xFF22C55E);
+                    _allyReinforceTimer = 5.5f;
+                }
+            }
+        }
+
         if (allies.Count > 0)
         {
-            var hostiles = s.Entities.Where(e => e.Type == EntityType.PirateRat || (e.Type == EntityType.WarpBubble && e.IsGanker)).ToList();
             if (hostiles.Count == 0)
             {
                 _allyCleanupTimer += dt;
@@ -7444,6 +7558,27 @@ public sealed class GameEngine
                 _allyCleanupTimer = 0f;
                 foreach (var ally in allies)
                 {
+                    if (ally.AiState == 4) // WarpingIn deceleration
+                    {
+                        ally.AiTimer += dt;
+                        float u = Math.Clamp(ally.AiTimer / Math.Max(0.2f, ally.WarpDuration), 0f, 1f);
+                        float inv = 1f - u;
+                        float ease = 1f - inv * inv * inv;
+                        ally.X = ally.WarpStartX + (ally.TrafficGoalX - ally.WarpStartX) * ease;
+                        ally.Y = ally.WarpStartY + (ally.TrafficGoalY - ally.WarpStartY) * ease;
+                        ally.Z = ally.WarpStartZ + (ally.TrafficGoalZ - ally.WarpStartZ) * ease;
+                        ally.WarpVisualProgress = MathF.Sin(u * MathF.PI);
+                        if (u >= 1f)
+                        {
+                            ally.X = ally.TrafficGoalX;
+                            ally.Y = ally.TrafficGoalY;
+                            ally.Z = ally.TrafficGoalZ;
+                            ally.AiState = 0;
+                            ally.AiTimer = 0f;
+                            ally.WarpVisualProgress = 0f;
+                        }
+                        continue;
+                    }
                     var target = hostiles.OrderBy(h => Dist(ally.X, ally.Y, ally.Z, h.X, h.Y, h.Z)).First();
                     float dx = target.X - ally.X;
                     float dy = target.Y - ally.Y;
@@ -8070,8 +8205,11 @@ public sealed class GameEngine
                     bool hasHostiles = s.Entities.Any(e => e.Type == EntityType.PirateRat);
                     if (hasHostiles)
                     {
-                        AppendLog("[LOCAL] Cmdr. Vance (Defense Fleet): Copy that! Heavy defense wing warping to your grid now—hold on!", 0xFF22C55E);
-                        SpawnAlliedHelp(s);
+                        AppendLog("[LOCAL] Cmdr. Vance (Defense Fleet): Copy that! First defense team warping in now — additional teams on standby until hostiles are cleared!", 0xFF22C55E);
+                        SpawnAlliedHelp(s, teamSize: 2);
+                        _allyHelpActive = true;
+                        _allyReinforceWavesSpawned = 1;
+                        _allyReinforceTimer = 5.5f;
                     }
                     else
                     {

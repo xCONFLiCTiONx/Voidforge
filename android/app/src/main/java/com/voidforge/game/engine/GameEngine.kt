@@ -40,6 +40,9 @@ class GameEngine(private val saveManager: SaveStorage) {
     private var allyCleanupTimer = 0f
     private var npcMinerBeamTimer = 0f
     private var npcWarpInSfxCounter = 0
+    private var allyHelpActive = false
+    private var allyReinforceTimer = 0f
+    private var allyReinforceWavesSpawned = 0
     private var npcWarpOutSfxCounter = 0
     private var minerUnderAttackRewardPending = false
     private var warnedGateTargetSystemId: String? = null
@@ -5973,30 +5976,58 @@ class GameEngine(private val saveManager: SaveStorage) {
         spawnWormholeVfx(explosions, cx + 2f, cy + 2.2f, cz + 11f, isHostile = true, scale = 8.5f)
     }
 
-    private fun spawnAlliedHelp(entities: MutableList<SpaceEntity>, explosions: MutableList<ExplosionVfx>, sx: Float, sy: Float, sz: Float) {
+    private fun configureWarpIn(e: SpaceEntity, goalX: Float, goalY: Float, goalZ: Float, duration: Float = 2.0f): SpaceEntity {
+        val ang = Random.nextFloat() * 2f * PI.toFloat()
+        val dist = 165f + Random.nextFloat() * 35f
+        val startX = goalX + cos(ang) * dist
+        val startY = goalY + (Random.nextFloat() - 0.5f) * 16f
+        val startZ = goalZ + sin(ang) * dist
+        npcWarpInSfxCounter++
+        return e.copy(
+            x = startX, y = startY, z = startZ,
+            warpStartX = startX, warpStartY = startY, warpStartZ = startZ,
+            trafficGoalX = goalX, trafficGoalY = goalY, trafficGoalZ = goalZ,
+            headingYaw = atan2(goalX - startX, goalZ - startZ),
+            aiState = 4,
+            aiTimer = 0f,
+            warpDuration = duration,
+            warpVisualProgress = 0.01f
+        )
+    }
+
+    private fun spawnAlliedHelp(entities: MutableList<SpaceEntity>, explosions: MutableList<ExplosionVfx>, sx: Float, sy: Float, sz: Float, teamSize: Int = 2) {
         val existing = entities.count { it.type == EntityType.NPC_ALLY }
-        if (existing >= 3) return
+        val toSpawn = minOf(teamSize, 10 - existing)
+        if (toSpawn <= 0) return
         val aid = System.currentTimeMillis().toString().takeLast(5)
-        val names = listOf("Cmdr. Vance (Defense Fleet)", "Lt. Reyes (Heavy Response)", "Sgt. Kael (Interceptor Wing)")
-        for (i in 0 until (3 - existing)) {
-            val ang = i * 2.1f + 0.5f
-            val ax = sx + cos(ang) * 14f
-            val ay = sy + 2f
-            val az = sz + sin(ang) * 14f
-            entities.add(
-                SpaceEntity(
-                    id = "npc_ally_${aid}_$i",
-                    name = names[i % names.size],
-                    type = EntityType.NPC_ALLY,
-                    x = ax, y = ay, z = az,
-                    radius = 1.9f, shipShapeId = 5,
-                    shield = 120_000f, maxShield = 120_000f,
-                    armor = 100_000f, maxArmor = 100_000f,
-                    hull = 90_000f, maxHull = 90_000f,
-                    dps = 3_600f, speedMs = 310f, attackRangeKm = 45f
-                )
+        val names = listOf(
+            "Cmdr. Vance (Defense Fleet)",
+            "Lt. Reyes (Heavy Response)",
+            "Sgt. Kael (Interceptor Wing)",
+            "Capt. Mira (Vanguard Wing)",
+            "Ens. Torin (Sentinel Escort)",
+            "Lt. Orlov (Aegis Striker)",
+            "Cmdr. Sora (Valkyrie Wing)",
+            "Sgt. Jax (Rapid Response)"
+        )
+        for (i in 0 until toSpawn) {
+            val ang = (existing + i) * 1.35f + 0.4f
+            val rad = 13f + ((existing + i) % 3) * 3.5f
+            val ax = sx + cos(ang) * rad
+            val ay = sy + 1.5f + ((i % 2) * 1.2f)
+            val az = sz + sin(ang) * rad
+            val ally = SpaceEntity(
+                id = "npc_ally_${aid}_$i",
+                name = names[(existing + i) % names.size],
+                type = EntityType.NPC_ALLY,
+                x = ax, y = ay, z = az,
+                radius = 1.9f, shipShapeId = 5,
+                shield = 120_000f, maxShield = 120_000f,
+                armor = 100_000f, maxArmor = 100_000f,
+                hull = 90_000f, maxHull = 90_000f,
+                dps = 3_600f, speedMs = 310f, attackRangeKm = 45f
             )
-            spawnWormholeVfx(explosions, ax, ay, az, isHostile = false, scale = 8.5f)
+            entities.add(configureWarpIn(ally, ax, ay, az, 1.7f + i * 0.25f))
         }
         allyCleanupTimer = 0f
     }
@@ -6164,10 +6195,26 @@ class GameEngine(private val saveManager: SaveStorage) {
             }
         }
 
-        // 4. Allied Response Ships hunt and destroy hostiles killing the player
+        // 4. Allied Response Ships hunt and destroy hostiles killing the player (with staggered reinforcement teams)
+        val hostiles = entities.filter { it.type == EntityType.PIRATE_RAT || (it.type == EntityType.WARP_BUBBLE && it.isGanker) }
+        if (allyHelpActive) {
+            if (hostiles.isEmpty()) {
+                allyHelpActive = false
+                allyReinforceWavesSpawned = 0
+            } else {
+                allyReinforceTimer -= dt
+                if (allyReinforceTimer <= 0f && entities.count { it.type == EntityType.NPC_ALLY } < 10) {
+                    allyReinforceWavesSpawned++
+                    val waveSize = 2 + Random.nextInt(2) // 2-3 ships per reinforcement team
+                    spawnAlliedHelp(entities, explosions, shipX, shipY, shipZ, waveSize)
+                    outLogs.add("[LOCAL] Defense Fleet Reinforcements: Team #$allyReinforceWavesSpawned ($waveSize ships) warping in to assist!" to 0xFF22C55E)
+                    allyReinforceTimer = 5.5f
+                }
+            }
+        }
+
         val allyIndices = entities.indices.filter { entities[it].type == EntityType.NPC_ALLY }
         if (allyIndices.isNotEmpty()) {
-            val hostiles = entities.filter { it.type == EntityType.PIRATE_RAT || (it.type == EntityType.WARP_BUBBLE && it.isGanker) }
             if (hostiles.isEmpty()) {
                 allyCleanupTimer += dt
                 if (allyCleanupTimer >= 6f) {
@@ -6179,6 +6226,21 @@ class GameEngine(private val saveManager: SaveStorage) {
                 for (ai in allyIndices) {
                     if (ai >= entities.size) continue
                     val ally = entities[ai]
+                    if (ally.aiState == 4) { // WarpingIn deceleration
+                        val nt = ally.aiTimer + dt
+                        val u = (nt / ally.warpDuration.coerceAtLeast(0.2f)).coerceIn(0f, 1f)
+                        val inv = 1f - u
+                        val ease = 1f - inv * inv * inv
+                        val wx = ally.warpStartX + (ally.trafficGoalX - ally.warpStartX) * ease
+                        val wy = ally.warpStartY + (ally.trafficGoalY - ally.warpStartY) * ease
+                        val wz = ally.warpStartZ + (ally.trafficGoalZ - ally.warpStartZ) * ease
+                        entities[ai] = if (u >= 1f) {
+                            ally.copy(x = ally.trafficGoalX, y = ally.trafficGoalY, z = ally.trafficGoalZ, aiState = 0, aiTimer = 0f, warpVisualProgress = 0f)
+                        } else {
+                            ally.copy(x = wx, y = wy, z = wz, aiTimer = nt, warpVisualProgress = sin(u * PI.toFloat()))
+                        }
+                        continue
+                    }
                     val target = hostiles.minByOrNull { dist3d(ally.x, ally.y, ally.z, it.x, it.y, it.z) } ?: continue
                     val dx = target.x - ally.x
                     val dy = target.y - ally.y
@@ -6809,8 +6871,11 @@ class GameEngine(private val saveManager: SaveStorage) {
                     if (s.flightMode == FlightMode.DOCKED) {
                         logs = appendLog(logs, "[LOCAL] Local Patrol: You're safe inside the Starport hangar, pilot.", 0xFF22C55E)
                     } else if (entities.any { it.type == EntityType.PIRATE_RAT }) {
-                        logs = appendLog(logs, "[LOCAL] Cmdr. Vance (Defense Fleet): Copy that! Heavy defense wing warping to your grid now—hold on!", 0xFF22C55E)
-                        spawnAlliedHelp(entities, explosions, s.shipX, s.shipY, s.shipZ)
+                        logs = appendLog(logs, "[LOCAL] Cmdr. Vance (Defense Fleet): Copy that! First defense team warping in now — additional teams on standby until hostiles are cleared!", 0xFF22C55E)
+                        spawnAlliedHelp(entities, explosions, s.shipX, s.shipY, s.shipZ, teamSize = 2)
+                        allyHelpActive = true
+                        allyReinforceWavesSpawned = 1
+                        allyReinforceTimer = 5.5f
                     } else {
                         logs = appendLog(logs, "[LOCAL] Local Patrol: Scanners show your grid is clear, pilot. Call again if hostiles drop on you.", 0xFF22C55E)
                     }
