@@ -2928,7 +2928,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             entities.firstOrNull { it.type == EntityType.NPC_MINER }
         } else null
         val arrivalLogs = if (greeter != null) {
-            ambientGankTimer = 180f + Random.nextFloat() * 240f
+            ambientGankTimer = computeAmbientGankInterval(s.currentSystem.security)
             val greetings = listOf(
                 "o7 Welcome to the field, pilot! Watch your overview for red gankers—if they jump you, just type \"help\" in chat and defense fleet will warp in!",
                 "o7 Fly safe out here! Red gank squads drop on miners every now and then. Just say \"help\" in local if you need backup!",
@@ -5459,6 +5459,13 @@ class GameEngine(private val saveManager: SaveStorage) {
         )
     }
 
+    private fun computeAmbientGankInterval(security: Double): Float = when {
+        security >= 0.9 -> 999_999f // Starter Core-Sec (+0.9 / +1.0): safe from ambient ganks
+        security >= 0.5 -> 1200f + Random.nextFloat() * 600f // Core-Sec: 20-30 min (very rare)
+        security > 0.0  -> 480f + Random.nextFloat() * 300f  // Border-Sec: 8-13 min
+        else            -> 240f + Random.nextFloat() * 240f  // Void-Sec: 4-8 min
+    }
+
     private fun spawnGankSquad(entities: MutableList<SpaceEntity>, explosions: MutableList<ExplosionVfx>, cx: Float, cy: Float, cz: Float, targetEntityId: String?) {
         val gid = System.currentTimeMillis().toString().takeLast(6)
         entities.add(
@@ -5714,11 +5721,12 @@ class GameEngine(private val saveManager: SaveStorage) {
                 }
             }
 
-        // 3. Periodic ambient ganking of outer-rim NPC miners
-        if (miners.isNotEmpty() && entities.none { it.type == EntityType.PIRATE_RAT && it.isGanker }) {
+        // 3. Periodic ambient ganking of outer-rim NPC miners (disabled in +0.9/+1.0 starter Core-Sec, much rarer in Core-Sec)
+        val sysSecurity = _state.value.currentSystem.security
+        if (sysSecurity < 0.9 && miners.isNotEmpty() && entities.none { it.type == EntityType.PIRATE_RAT && it.isGanker }) {
             ambientGankTimer -= dt
             if (ambientGankTimer <= 0f) {
-                ambientGankTimer = 240f + Random.nextFloat() * 240f
+                ambientGankTimer = computeAmbientGankInterval(sysSecurity)
                 val victim = miners[Random.nextInt(miners.size)]
                 spawnGankSquad(entities, explosions, victim.x, victim.y, victim.z, victim.id)
                 minerUnderAttackRewardPending = true

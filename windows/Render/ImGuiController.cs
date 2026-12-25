@@ -47,8 +47,9 @@ void main() {
         _width = Math.Max(1, width);
         _height = Math.Max(1, height);
         _hudScale = Math.Clamp(hudScale, 0.5f, 2.5f);
-        // Scale crisply for 4K (3840x2160 -> 2.0x UI scale) while staying sleek at 1080p
-        _dpiScale = ComputeScale(_height, _hudScale);
+        // Scale proportionally to both width & height (1920x1080 = 1.0x, 3840x2160 = 2.0x, 1280x720 = 0.67x)
+        // so the layout looks identical across 720p, 1080p, 1440p, 4K, ultrawide, and narrow/4:3 windows without overlapping.
+        _dpiScale = ComputeScale(_width, _height, _hudScale);
 
         ImGui.CreateContext();
         var io = ImGui.GetIO();
@@ -59,8 +60,8 @@ void main() {
         CreateDeviceObjects();
     }
 
-    private static float ComputeScale(int height, float hudScale) =>
-        Math.Clamp((height / 1080f) * hudScale, 0.85f, 3.0f);
+    private static float ComputeScale(int width, int height, float hudScale) =>
+        Math.Clamp(MathF.Min(width / 1920f, height / 1080f) * hudScale, 0.55f, 3.0f);
 
     private static readonly ushort[] BaseGlyphRanges =
     {
@@ -177,7 +178,7 @@ void main() {
     {
         _width = Math.Max(1, width);
         _height = Math.Max(1, height);
-        float newScale = ComputeScale(_height, _hudScale);
+        float newScale = ComputeScale(_width, _height, _hudScale);
         if (Math.Abs(newScale - _dpiScale) > 0.02f)
         {
             _dpiScale = newScale;

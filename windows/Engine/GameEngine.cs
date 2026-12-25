@@ -3554,7 +3554,7 @@ public sealed class GameEngine
                 ShowToast($"{greeter.Name} salutes you (o7) — Watch for pirates! Type \"help\" in chat for backup.");
             }
             // Randomize rare ganker pop-in timer on belt arrival (3 to 7 minutes)
-            _ambientGankTimer = 180f + (float)_rng.NextDouble() * 240f;
+            _ambientGankTimer = ComputeAmbientGankInterval(s.CurrentSystem.Security);
         }
 
         if (dest.Type == WarpSiteType.Station && s.AutoDockOnArrival)
@@ -6626,6 +6626,14 @@ public sealed class GameEngine
         });
     }
 
+    private float ComputeAmbientGankInterval(double security)
+    {
+        if (security >= 0.9) return 999_999f; // Starter Core-Sec (+0.9 / +1.0): safe from ambient ganks
+        if (security >= 0.5) return 1200f + (float)_rng.NextDouble() * 600f; // Core-Sec: 20-30 min (very rare)
+        if (security > 0.0) return 480f + (float)_rng.NextDouble() * 300f;   // Border-Sec: 8-13 min
+        return 240f + (float)_rng.NextDouble() * 240f;                       // Void-Sec: 4-8 min
+    }
+
     private void SpawnGankSquad(GameState s, float cx, float cy, float cz, string? targetEntityId)
     {
         string gid = Guid.NewGuid().ToString("N")[..6];
@@ -6885,13 +6893,13 @@ public sealed class GameEngine
             }
         }
 
-        // 3. Periodic ambient ganking of outer-rim NPC miners
-        if (miners.Count > 0 && !s.Entities.Any(e => e.Type == EntityType.PirateRat && e.IsGanker))
+        // 3. Periodic ambient ganking of outer-rim NPC miners (disabled in +0.9/+1.0 starter Core-Sec, much rarer in Core-Sec)
+        if (s.CurrentSystem.Security < 0.9f && miners.Count > 0 && !s.Entities.Any(e => e.Type == EntityType.PirateRat && e.IsGanker))
         {
             _ambientGankTimer -= dt;
             if (_ambientGankTimer <= 0f)
             {
-                _ambientGankTimer = 240f + (float)_rng.NextDouble() * 240f;
+                _ambientGankTimer = ComputeAmbientGankInterval(s.CurrentSystem.Security);
                 var victim = miners[_rng.Next(miners.Count)];
                 victim.Shield = victim.MaxShield;
                 victim.Armor = victim.MaxArmor;
