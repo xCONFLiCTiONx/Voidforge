@@ -2018,10 +2018,41 @@ public sealed class GameEngine
                 continue;
             }
 
-            // AEGIS Police behavior: passive at +1..+5, warn at 0, escalate & engage at -1..-5 (NEVER in Void-Sec)
+            // AEGIS Police behavior: actively hunt any non-police pirates on grid first;
+            // against player: passive at +1..+5, warn at 0, escalate & engage at -1..-5 (NEVER in Void-Sec)
             if (rat.IsPolice)
             {
                 if (s.CurrentSystem.Security <= 0.0) continue;
+
+                var pirateTarget = allRats
+                    .Where(p => !p.IsPolice && p.Hull > 0f && p.AiState != 4)
+                    .OrderBy(p => Dist(rat.X, rat.Y, rat.Z, p.X, p.Y, p.Z))
+                    .FirstOrDefault();
+                if (pirateTarget != null)
+                {
+                    float pdx = pirateTarget.X - rat.X;
+                    float pdy = pirateTarget.Y - rat.Y;
+                    float pdz = pirateTarget.Z - rat.Z;
+                    float pdist = MathF.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+                    if (pdist > 9f)
+                    {
+                        float pspd = (Math.Max(180f, rat.SpeedMs) / 50f) * dt;
+                        rat.X += (pdx / pdist) * pspd;
+                        rat.Y += (pdy / pdist) * pspd * 0.5f;
+                        rat.Z += (pdz / pdist) * pspd;
+                        rat.HeadingYaw = MathF.Atan2(pdx, pdz);
+                    }
+                    rat.AiFireCooldown -= dt;
+                    if (rat.AiFireCooldown <= 0f && pdist <= 40f)
+                    {
+                        rat.AiFireCooldown = 0.9f;
+                        UpsertBeam(s, $"pol_{rat.Id}", rat.X, rat.Y, rat.Z, pirateTarget.X, pirateTarget.Y, pirateTarget.Z,
+                            0.22f, 0.72f, 1.0f, 0.24f, false, 0.42f);
+                        ApplyDamageToRat(s, pirateTarget, Math.Max(85f, rat.Dps * 1.4f), DamageType.EM, 0.35f, "ALLY");
+                    }
+                    continue;
+                }
+
                 int regStanding = s.GetRegionStanding();
                 if (regStanding >= 1) continue;
                 if (regStanding == 0)
@@ -6495,6 +6526,19 @@ public sealed class GameEngine
             });
             list.Add(CreatePoliceShip($"police_gate_1_{site.Id}", "AEGIS Gate Police I", "GUNNER", -11.5f, 0.8f, -10.5f));
             list.Add(CreatePoliceShip($"police_gate_2_{site.Id}", "AEGIS Gate Police II", "GUNNER", 11.5f, -0.6f, -10.5f));
+            // Rare (18%) bold pirate skirmish at High-Sec gates — AEGIS Police immediately engage them
+            if (r.NextDouble() < 0.18)
+            {
+                var raider1 = CreatePirateRat(sys, -4.5f, 1.2f, -3.5f, 1, false);
+                raider1.Name = "Pirate Gate Raider";
+                list.Add(raider1);
+                if (r.NextDouble() < 0.45)
+                {
+                    var raider2 = CreatePirateRat(sys, 5.0f, -0.8f, -4.5f, 1, false);
+                    raider2.Name = "Pirate Gate Raider";
+                    list.Add(raider2);
+                }
+            }
         }
                 else if (sys.Security >= 0.1)
                 {

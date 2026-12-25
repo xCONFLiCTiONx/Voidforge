@@ -5580,6 +5580,13 @@ class GameEngine(private val saveManager: SaveStorage) {
                         list.add(SpaceEntity("concord_r_${site.id}", "Aegis Gate Sentry II", EntityType.SENTRY_TURRET, 7.2f, -0.5f, -10f, 0.8f))
                         list.add(createPoliceShip("police_gate_1_${site.id}", "AEGIS Gate Police I", "GUNNER", -11.5f, 0.8f, -10.5f))
                         list.add(createPoliceShip("police_gate_2_${site.id}", "AEGIS Gate Police II", "GUNNER", 11.5f, -0.6f, -10.5f))
+                        // Rare (18%) bold pirate skirmish at High-Sec gates — AEGIS Police immediately engage them
+                        if (rng.nextFloat() < 0.18f) {
+                            list.add(createPirateRat("hs_gate_raider1_${site.id}", 1, -4.5f, -3.5f, rng).copy(name = "Pirate Gate Raider"))
+                            if (rng.nextFloat() < 0.45f) {
+                                list.add(createPirateRat("hs_gate_raider2_${site.id}", 1, 5.0f, -4.5f, rng).copy(name = "Pirate Gate Raider"))
+                            }
+                        }
                     }
                     sys.security >= 0.1 -> {
                         // Low-Sec: ~52% chance of Pirate Gatecamp with Warp Scrambler Tackler (reducible if you conquer & build Defense Grid)
@@ -6195,8 +6202,44 @@ class GameEngine(private val saveManager: SaveStorage) {
             }
         }
 
-        // 4. Allied Response Ships hunt and destroy hostiles killing the player (with staggered reinforcement teams)
-        val hostiles = entities.filter { it.type == EntityType.PIRATE_RAT || (it.type == EntityType.WARP_BUBBLE && it.isGanker) }
+        // 4. Allied Response Ships & AEGIS Gate Police hunt and destroy non-police hostiles on grid
+        val hostiles = entities.filter { (it.type == EntityType.PIRATE_RAT && !it.isPolice) || (it.type == EntityType.WARP_BUBBLE && it.isGanker) }
+        val policeIndices = entities.indices.filter { entities[it].type == EntityType.PIRATE_RAT && entities[it].isPolice }
+        if (policeIndices.isNotEmpty() && hostiles.isNotEmpty()) {
+            for (pi in policeIndices) {
+                if (pi >= entities.size) continue
+                val pol = entities[pi]
+                val target = hostiles.firstOrNull { it.type == EntityType.PIRATE_RAT && it.hull > 0f } ?: continue
+                val dx = target.x - pol.x
+                val dy = target.y - pol.y
+                val dz = target.z - pol.z
+                val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
+                var nx = pol.x; var ny = pol.y; var nz = pol.z; var nyaw = pol.headingYaw
+                if (dist > 9f) {
+                    val spd = (pol.speedMs.coerceAtLeast(180f) / 50f) * dt
+                    nx += (dx / dist) * spd
+                    ny += (dy / dist) * spd * 0.5f
+                    nz += (dz / dist) * spd
+                    nyaw = atan2(dx, dz)
+                }
+                var cd = pol.aiFireCooldown - dt
+                if (cd <= 0f && dist <= 40f) {
+                    cd = 0.9f
+                    beams.add(
+                        ActiveBeamVfx(
+                            id = "pol_${pol.id}_${tickCounter}",
+                            fromX = nx, fromY = ny, fromZ = nz,
+                            toX = target.x, toY = target.y, toZ = target.z,
+                            r = 0.22f, g = 0.72f, b = 1.0f, width = 2.2f, isMining = false, ttl = 0.42f
+                        )
+                    )
+                    applyDamageToRat(entities, target.id, maxOf(85f, pol.dps * 1.4f), explosions, lockedIds, damageType = DamageType.EM, armorPen = 0.35f, hitLabel = "ALLY")
+                }
+                if (pi < entities.size && entities[pi].id == pol.id) {
+                    entities[pi] = pol.copy(x = nx, y = ny, z = nz, headingYaw = nyaw, aiFireCooldown = cd)
+                }
+            }
+        }
         if (allyHelpActive) {
             if (hostiles.isEmpty()) {
                 allyHelpActive = false
