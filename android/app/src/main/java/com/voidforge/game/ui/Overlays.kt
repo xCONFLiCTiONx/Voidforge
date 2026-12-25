@@ -2598,6 +2598,36 @@ private fun SettingsOverlay(state: GameState, engine: GameEngine) {
                             )
                         )
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Distant Vacuum Ship & Weapon SFX", color = XColors.TextPrimary, fontSize = 11.sp)
+                        Switch(
+                            checked = state.settings.sfxEnabled,
+                            onCheckedChange = { checked -> engine.updateSettings { it.copy(sfxEnabled = checked) } },
+                            colors = switchColors
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("SFX Volume (${(state.settings.sfxVolume * 100f).toInt()}%)", color = XColors.TextPrimary, fontSize = 11.sp)
+                        Slider(
+                            value = state.settings.sfxVolume,
+                            onValueChange = { v -> engine.updateSettings { it.copy(sfxVolume = v) } },
+                            valueRange = 0f..1f,
+                            modifier = Modifier.width(160.dp),
+                            colors = SliderDefaults.colors(
+                                thumbColor = XColors.Orange,
+                                activeTrackColor = XColors.Orange,
+                                inactiveTrackColor = XColors.RaisedDark
+                            )
+                        )
+                    }
                 }
             }
         }

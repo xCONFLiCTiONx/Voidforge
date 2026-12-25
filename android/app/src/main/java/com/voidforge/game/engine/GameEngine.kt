@@ -3119,7 +3119,13 @@ class GameEngine(private val saveManager: SaveStorage) {
                 dronesDeployed = s.activeShip.droneBandwidth > 0,
                 shipX = 0f, shipY = 0f, shipZ = spawnZ, shipYaw = 0f, shipSpeedMs = 0f,
                 isInCitadelTether = true,
-                activeOverlay = ActiveOverlay.NONE
+                activeOverlay = ActiveOverlay.NONE,
+                logs = appendLog(
+                    s.logs,
+                    "[LOCAL] Local Patrol: o7 Commander! Watch out for pirates in the belts—if you get jumped, type \"help\" in chat and defense fleet will warp in!",
+                    0xFFFAAD3F
+                ),
+                toastMessage = "Local Patrol (o7): Watch for pirates — type \"help\" in chat if you need backup!"
             )
         }
     }

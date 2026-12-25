@@ -22,6 +22,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.voidforge.game.engine.AmbientMusicPlayer
 import com.voidforge.game.engine.GameEngine
 import com.voidforge.game.engine.SaveManager
+import com.voidforge.game.engine.SpaceSfxPlayer
 import com.voidforge.game.model.ActiveOverlay
 import com.voidforge.game.model.FlightMode
 import com.voidforge.game.render.SpaceSurfaceView
@@ -34,6 +35,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var engine: GameEngine
     private lateinit var ambientMusic: AmbientMusicPlayer
+    private lateinit var spaceSfx: SpaceSfxPlayer
     private var glView: SpaceSurfaceView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,12 +50,16 @@ class MainActivity : ComponentActivity() {
 
         engine = GameEngine(SaveManager(applicationContext))
         ambientMusic = AmbientMusicPlayer(applicationContext)
+        spaceSfx = SpaceSfxPlayer(applicationContext)
 
         setContent {
             VoidforgeTheme {
                 val state by engine.state.collectAsState()
                 LaunchedEffect(state.settings.ambientMusicEnabled, state.settings.ambientMusicVolume) {
                     ambientMusic.applySettings(state.settings.ambientMusicEnabled, state.settings.ambientMusicVolume)
+                }
+                LaunchedEffect(state) {
+                    spaceSfx.update(state)
                 }
                 var showLoginScreen by remember { mutableStateOf(true) }
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -150,6 +156,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         glView?.onResume()
         ambientMusic.onResume()
+        spaceSfx.onResume()
         engine.startLoop()
         engine.syncOnResume()
     }
@@ -157,12 +164,14 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         glView?.onPause()
         ambientMusic.onPause()
+        spaceSfx.onPause()
         engine.pauseAndSave()
         super.onPause()
     }
 
     override fun onDestroy() {
         ambientMusic.release()
+        spaceSfx.release()
         engine.shutdown()
         super.onDestroy()
     }

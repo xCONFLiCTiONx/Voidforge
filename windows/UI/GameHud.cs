@@ -3578,6 +3578,18 @@ public sealed class GameHud
                 s.Settings.AmbientMusicVolume = musicVol;
                 _engine.SaveSettings();
             }
+            bool sfxEnabled = s.Settings.SfxEnabled;
+            if (ImGui.Checkbox("Distant Vacuum Ship & Weapon SFX", ref sfxEnabled))
+            {
+                s.Settings.SfxEnabled = sfxEnabled;
+                _engine.SaveSettings();
+            }
+            float sfxVol = s.Settings.SfxVolume;
+            if (ImGui.SliderFloat("SFX Volume", ref sfxVol, 0.0f, 1.0f, $"{sfxVol * 100f:0}%"))
+            {
+                s.Settings.SfxVolume = sfxVol;
+                _engine.SaveSettings();
+            }
 
             ImGui.Spacing();
             ImGui.Separator();

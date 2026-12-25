@@ -19,6 +19,7 @@ public sealed class VoidforgeWindow : GameWindow
     private readonly SpaceRenderer _renderer;
     private readonly GameHud _hud;
     private readonly AmbientMusicPlayer _ambientMusic = new();
+    private readonly SpaceSfxPlayer _spaceSfx = new();
     private ImGuiController? _imgui;
 
     private bool _isDraggingCamera;
@@ -256,6 +257,7 @@ public sealed class VoidforgeWindow : GameWindow
 
         var settings = _engine.State.Settings;
         _ambientMusic.ApplySettings(settings.AmbientMusicEnabled, settings.AmbientMusicVolume);
+        _spaceSfx.Update(_engine.State);
         if (Math.Abs(settings.RenderScale - _activeRenderScale) > 0.001f)
         {
             _activeRenderScale = Math.Clamp(settings.RenderScale, 0.50f, 1.0f);
@@ -535,6 +537,7 @@ public sealed class VoidforgeWindow : GameWindow
         _engine.SaveSettings();
         _engine.PushSyncOnExit();
         _ambientMusic.Dispose();
+        _spaceSfx.Dispose();
         _imgui?.Dispose();
         _renderer.Dispose();
         if (_hIconBig != IntPtr.Zero) { DestroyIcon(_hIconBig); _hIconBig = IntPtr.Zero; }

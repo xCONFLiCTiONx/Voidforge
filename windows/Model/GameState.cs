@@ -394,6 +394,8 @@ public sealed class GameSettings
     public float OrbitRangeKm { get; set; } = 10f;
     public bool AmbientMusicEnabled { get; set; } = true;
     public float AmbientMusicVolume { get; set; } = 0.12f; // Very low by default (12%)
+    public bool SfxEnabled { get; set; } = true;
+    public float SfxVolume { get; set; } = 0.18f; // Distant vacuum SFX volume (18% default)
     public int WindowLeft { get; set; } = 120;
     public int WindowTop { get; set; } = 80;
     public int WindowWidth { get; set; } = 1120;

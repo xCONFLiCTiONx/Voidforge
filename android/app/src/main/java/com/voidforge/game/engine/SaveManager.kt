@@ -167,6 +167,8 @@ class SaveManager(private val context: Context) : SaveStorage {
                         put("orbitRangeKm", state.settings.orbitRangeKm.toDouble())
                         put("ambientMusicEnabled", state.settings.ambientMusicEnabled)
                         put("ambientMusicVolume", state.settings.ambientMusicVolume.toDouble())
+                        put("sfxEnabled", state.settings.sfxEnabled)
+                        put("sfxVolume", state.settings.sfxVolume.toDouble())
                         put("syncServerUrl", state.settings.syncServerUrl)
                         put("syncProfileId", state.settings.syncProfileId)
                         put("syncKey", state.settings.syncKey)
@@ -331,6 +333,8 @@ class SaveManager(private val context: Context) : SaveStorage {
                         orbitRangeKm = sObj.optDouble("orbitRangeKm", 10.0).toFloat(),
                         ambientMusicEnabled = sObj.optBoolean("ambientMusicEnabled", true),
                         ambientMusicVolume = sObj.optDouble("ambientMusicVolume", 0.12).toFloat().coerceIn(0f, 1f),
+                        sfxEnabled = sObj.optBoolean("sfxEnabled", true),
+                        sfxVolume = sObj.optDouble("sfxVolume", 0.18).toFloat().coerceIn(0f, 1f),
                         syncServerUrl = sObj.optString("syncServerUrl", ""),
                         syncProfileId = sObj.optString("syncProfileId", "default").ifBlank { "default" },
                         syncKey = sObj.optString("syncKey", ""),

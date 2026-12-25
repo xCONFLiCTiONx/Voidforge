@@ -3477,6 +3477,7 @@ public sealed class GameEngine
                     "o7 Good to see another ship on grid. Keep an eye out for Vex's red gankers—type \"help\" in chat anytime if you get tackled!"
                 };
                 AppendLog($"[LOCAL] {greeter.Name}: {greetings[_rng.Next(greetings.Length)]}", 0xFFFAAD3F);
+                ShowToast($"{greeter.Name} salutes you (o7) — Watch for pirates! Type \"help\" in chat for backup.");
             }
             // Randomize rare ganker pop-in timer on belt arrival (3 to 7 minutes)
             _ambientGankTimer = 180f + (float)_rng.NextDouble() * 240f;
@@ -3754,6 +3755,8 @@ public sealed class GameEngine
         s.IsInCitadelTether = citadel != null;
         s.SelectedEntityId = citadel?.Id;
         s.DronesDeployed = s.ActiveShip.DroneBandwidth > 0;
+        AppendLog("[LOCAL] Local Patrol: o7 Commander! Watch out for pirates in the belts—if you get jumped, type \"help\" in chat and defense fleet will warp in!", 0xFFFAAD3F);
+        ShowToast("Local Patrol (o7): Watch for pirates — type \"help\" in chat if you need backup!");
 
         foreach (var m in s.Modules)
         {

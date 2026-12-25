@@ -1,0 +1,263 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
+using Voidforge.Model;
+
+namespace Voidforge.Engine;
+
+/// <summary>
+/// Distant, vacuum-attenuated space SFX engine for Windows.
+/// Mixes a subtle looping ship idle hum with one-shot weapon, explosion, and warp sounds
+/// through a single low-latency NAudio mixer.
+/// </summary>
+public sealed class SpaceSfxPlayer : IDisposable
+{
+    private const int SampleRate = 44100;
+    private const int Channels = 2;
+
+    private readonly object _lock = new();
+    private readonly Dictionary<string, float[]> _clips = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Random _rng = new();
+    private readonly HashSet<string> _seenBeamIds = new();
+
+    private WaveOutEvent? _output;
+    private MixingSampleProvider? _mixer;
+    private LoopingBufferProvider? _idleProvider;
+
+    private bool _enabled = true;
+    private float _volume = 0.18f;
+    private bool _disposed;
+
+    private FlightMode _prevFlightMode = FlightMode.Docked;
+    private int _prevMissileCount;
+    private long _lastLaserMs;
+    private long _lastMissileMs;
+    private long _lastExplosionMs;
+
+    public SpaceSfxPlayer()
+    {
+        try
+        {
+            string audioDir = Path.Combine(AppContext.BaseDirectory, "Assets", "Audio");
+            string[] names =
+            {
+                "sfx_ship_idle",
+                "sfx_laser_1",
+                "sfx_laser_2",
+                "sfx_missile",
+                "sfx_explosion_1",
+                "sfx_explosion_2",
+                "sfx_warp"
+            };
+            foreach (var name in names)
+            {
+                string path = Path.Combine(audioDir, name + ".mp3");
+                if (File.Exists(path))
+                    _clips[name] = LoadClipSamples(path);
+            }
+
+            if (_clips.Count > 0)
+            {
+                var format = WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, Channels);
+                _mixer = new MixingSampleProvider(format) { ReadFully = true };
+
+                if (_clips.TryGetValue("sfx_ship_idle", out var idleBuf))
+                {
+                    _idleProvider = new LoopingBufferProvider(idleBuf, format) { Gain = 0f };
+                    _mixer.AddMixerInput(_idleProvider);
+                }
+
+                _output = new WaveOutEvent();
+                _output.Init(_mixer);
+                _output.Play();
+            }
+        }
+        catch
+        {
+            Dispose();
+        }
+    }
+
+    private static float[] LoadClipSamples(string path)
+    {
+        using var reader = new AudioFileReader(path);
+        ISampleProvider provider = reader;
+        if (reader.WaveFormat.SampleRate != SampleRate)
+            provider = new WdlResamplingSampleProvider(provider, SampleRate);
+        if (provider.WaveFormat.Channels == 1)
+            provider = new MonoToStereoSampleProvider(provider);
+
+        var samples = new List<float>();
+        var buf = new float[SampleRate * Channels];
+        int read;
+        while ((read = provider.Read(buf, 0, buf.Length)) > 0)
+        {
+            for (int i = 0; i < read; i++)
+                samples.Add(buf[i]);
+        }
+        return samples.ToArray();
+    }
+
+    public void Update(GameState s)
+    {
+        lock (_lock)
+        {
+            if (_disposed || _mixer == null) return;
+
+            _enabled = s.Settings.SfxEnabled;
+            _volume = Math.Clamp(s.Settings.SfxVolume, 0f, 1f);
+
+            bool active = _enabled && _volume > 0.001f;
+
+            // 1. Subtle distant ship idle hum in space (silent when docked)
+            if (_idleProvider != null)
+            {
+                float targetIdle = (active && s.FlightMode != FlightMode.Docked) ? _volume * 0.38f : 0f;
+                _idleProvider.TargetGain = targetIdle;
+            }
+
+            if (!active)
+            {
+                _prevFlightMode = s.FlightMode;
+                _prevMissileCount = s.Missiles.Count;
+                return;
+            }
+
+            long nowMs = Environment.TickCount64;
+
+            // 2. Warp / Stargate jump ignition away into the distance
+            bool isWarping = s.FlightMode is FlightMode.Warping or FlightMode.Jumping;
+            bool wasWarping = _prevFlightMode is FlightMode.Warping or FlightMode.Jumping;
+            if (isWarping && !wasWarping)
+            {
+                PlayOneShotLocked("sfx_warp", _volume * 0.95f);
+            }
+            _prevFlightMode = s.FlightMode;
+
+            // 3. Distant vacuum explosions (only real missile/ship/asteroid explosions, not small turret hit sparks)
+            if (nowMs - _lastExplosionMs >= 180)
+            {
+                for (int i = 0; i < s.Explosions.Count; i++)
+                {
+                    var ex = s.Explosions[i];
+                    if (ex.Age < 0.05f && ex.Radius >= 0.80f)
+                    {
+                        float scale = Math.Clamp(0.65f + ex.Radius * 0.06f, 0.65f, 1.15f);
+                        string clip = _rng.Next(2) == 0 ? "sfx_explosion_1" : "sfx_explosion_2";
+                        PlayOneShotLocked(clip, _volume * 0.85f * scale);
+                        _lastExplosionMs = nowMs;
+                        break;
+                    }
+                }
+            }
+
+            // 4. Primary weapon / drone shots (smaller distant impacts; mining is handled as continuous background loop)
+            if (s.Beams.Count == 0)
+            {
+                _seenBeamIds.Clear();
+            }
+            else
+            {
+                bool playedLaser = false;
+                for (int i = 0; i < s.Beams.Count; i++)
+                {
+                    var b = s.Beams[i];
+                    if (_seenBeamIds.Add(b.Id) && !b.IsMining && !playedLaser && nowMs - _lastLaserMs >= 160)
+                    {
+                        string clip = _rng.Next(2) == 0 ? "sfx_laser_1" : "sfx_laser_2";
+                        PlayOneShotLocked(clip, _volume * 0.45f);
+                        _lastLaserMs = nowMs;
+                        playedLaser = true;
+                    }
+                }
+                if (_seenBeamIds.Count > 256)
+                    _seenBeamIds.Clear();
+            }
+
+            // 5. Distant missile launches
+            if (s.Missiles.Count > _prevMissileCount && nowMs - _lastMissileMs >= 200)
+            {
+                PlayOneShotLocked("sfx_missile", _volume * 0.70f);
+                _lastMissileMs = nowMs;
+            }
+            _prevMissileCount = s.Missiles.Count;
+        }
+    }
+
+    private void PlayOneShotLocked(string name, float gain)
+    {
+        if (_mixer == null || !_clips.TryGetValue(name, out var buf) || gain <= 0.001f)
+            return;
+        _mixer.AddMixerInput(new OneShotBufferProvider(buf, _mixer.WaveFormat, gain));
+    }
+
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            if (_output != null)
+            {
+                try { _output.Stop(); } catch { }
+                try { _output.Dispose(); } catch { }
+                _output = null;
+            }
+            _mixer = null;
+            _idleProvider = null;
+        }
+    }
+
+    private sealed class OneShotBufferProvider : ISampleProvider
+    {
+        private readonly float[] _buf;
+        private readonly float _gain;
+        private int _pos;
+        public WaveFormat WaveFormat { get; }
+
+        public OneShotBufferProvider(float[] buf, WaveFormat fmt, float gain)
+        {
+            _buf = buf;
+            WaveFormat = fmt;
+            _gain = gain;
+        }
+
+        public int Read(float[] buffer, int offset, int count)
+        {
+            int avail = Math.Min(count, _buf.Length - _pos);
+            for (int i = 0; i < avail; i++)
+                buffer[offset + i] = _buf[_pos + i] * _gain;
+            _pos += avail;
+            return avail;
+        }
+    }
+
+    private sealed class LoopingBufferProvider : ISampleProvider
+    {
+        private readonly float[] _buf;
+        private int _pos;
+        public float Gain;
+        public float TargetGain;
+        public WaveFormat WaveFormat { get; }
+
+        public LoopingBufferProvider(float[] buf, WaveFormat fmt)
+        {
+            _buf = buf;
+            WaveFormat = fmt;
+        }
+
+        public int Read(float[] buffer, int offset, int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                Gain += (TargetGain - Gain) * 0.0005f;
+                buffer[offset + i] = _buf[_pos] * Gain;
+                _pos++;
+                if (_pos >= _buf.Length) _pos = 0;
+            }
+            return count;
+        }
+    }
+}

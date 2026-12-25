@@ -289,6 +289,8 @@ data class GameSettings(
     val orbitRangeKm: Float = 10f,
     val ambientMusicEnabled: Boolean = true,
     val ambientMusicVolume: Float = 0.12f, // Very low by default (12%)
+    val sfxEnabled: Boolean = true,
+    val sfxVolume: Float = 0.18f, // Distant vacuum SFX volume (18% default)
     val syncServerUrl: String = "",    // User-configured hostname or IP:port (never hardcoded)
     val syncProfileId: String = "default",
     val syncKey: String = "",
