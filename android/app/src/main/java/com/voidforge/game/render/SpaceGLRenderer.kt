@@ -542,7 +542,7 @@ class SpaceGLRenderer(
         } else {
             cameraYaw += (targetYaw - cameraYaw) * damp
             cameraPitch += (targetPitch.coerceIn(-1.15f, 1.25f) - cameraPitch) * damp
-            cameraDist += (targetDist.coerceIn(5.0f, 48f) - cameraDist) * damp
+            cameraDist += (targetDist.coerceIn(4.5f, 160f) - cameraDist) * damp
         }
 
         val focusX = renderShipX + (if (isDockedShowcase) 3.6f else 0f)

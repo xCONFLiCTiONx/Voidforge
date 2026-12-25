@@ -89,12 +89,12 @@ class SpaceSurfaceView(
     fun zoomCameraByStep(vScroll: Float) {
         if (vScroll == 0f) return
         val factor = 0.86.pow(-vScroll.toDouble()).toFloat()
-        spaceRenderer.targetDist = (spaceRenderer.targetDist * factor).coerceIn(4.5f, 48.0f)
+        spaceRenderer.targetDist = (spaceRenderer.targetDist * factor).coerceIn(4.5f, 160.0f)
     }
 
     fun zoomCameraByFactor(factor: Float) {
         if (factor > 0f) {
-            spaceRenderer.targetDist = (spaceRenderer.targetDist / factor).coerceIn(4.5f, 48.0f)
+            spaceRenderer.targetDist = (spaceRenderer.targetDist / factor).coerceIn(4.5f, 160.0f)
         }
     }
 

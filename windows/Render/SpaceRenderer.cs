@@ -214,7 +214,7 @@ public sealed class SpaceRenderer : IDisposable
 
     public void ZoomCamera(float scrollDelta)
     {
-        _targetDist = Math.Clamp(_targetDist * MathF.Pow(0.86f, scrollDelta), 4.5f, 85.0f);
+        _targetDist = Math.Clamp(_targetDist * MathF.Pow(0.86f, scrollDelta), 4.5f, 160.0f);
     }
 
     public void ResetCamera()

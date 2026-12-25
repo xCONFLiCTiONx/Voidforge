@@ -856,7 +856,8 @@ public sealed class GameHud
         float panelH = MathF.Max(180f * scale, MathF.Min(height - bottomReserve, 540f * scale));
         ImGui.SetNextWindowPos(new Vector2(width - panelW - 14f * scale, 14f * scale), ImGuiCond.Always);
         ImGui.SetNextWindowSize(new Vector2(panelW, panelH), ImGuiCond.Always);
-        ImGui.SetNextWindowBgAlpha(0.86f);
+        ImGui.SetNextWindowBgAlpha(0.90f);
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, new Vector4(0.094f, 0.094f, 0.094f, 0.88f));
         ImGui.Begin("TACTICAL OVERVIEW", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoBringToFrontOnFocus);
 
         if (ImGui.BeginTabBar("##OverviewTabs"))
@@ -1132,6 +1133,7 @@ public sealed class GameHud
         }
 
         ImGui.End();
+        ImGui.PopStyleColor();
     }
 
     private void DrawShipWheel(GameState s, int width, int height, float scale)
@@ -5322,24 +5324,21 @@ public sealed class GameHud
         var screenCenter = new Vector2(width * 0.5f, height * 0.5f);
         float glowPulse = 0.85f + 0.15f * MathF.Sin(_hudTime * 1.4f);
         bgDl.AddCircleFilled(screenCenter, MathF.Min(width, height) * 0.42f,
-            ImGui.ColorConvertFloat4ToU32(new Vector4(0.953f, 0.502f, 0.125f, 0.045f * glowPulse)), 48);
+            ImGui.ColorConvertFloat4ToU32(new Vector4(0.000f, 0.471f, 0.831f, 0.055f * glowPulse)), 48);
 
-        // 2. Centered Glassmorphic Login Card
-        float cardW = Math.Clamp(520f * scale, 420f, width - 40f);
-        float cardH = Math.Clamp((_loginShowCloudSync ? 620f : 535f) * scale, 440f, height - 40f);
-        var cardPos = new Vector2((width - cardW) * 0.5f, (height - cardH) * 0.5f);
-
-        ImGui.SetNextWindowPos(cardPos, ImGuiCond.Always);
-        ImGui.SetNextWindowSize(new Vector2(cardW, cardH), ImGuiCond.Always);
+        // 2. Centered Glassmorphic Login Card (auto-sized height so nothing is ever clipped)
+        float cardW = Math.Clamp(680f * scale, 520f, width - 40f);
+        ImGui.SetNextWindowPos(new Vector2(width * 0.5f, height * 0.5f), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
+        ImGui.SetNextWindowSizeConstraints(new Vector2(cardW, 0f), new Vector2(cardW, height - 40f));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 14f * scale);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(24f * scale, 20f * scale));
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 1.4f);
-        ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.082f, 0.082f, 0.098f, 0.93f));
-        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.953f, 0.502f, 0.125f, 0.72f));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(24f * scale, 22f * scale));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 1.0f);
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.094f, 0.094f, 0.094f, 0.88f));
+        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.000f, 0.471f, 0.831f, 1.00f));
 
         ImGui.Begin("##VoidforgeLoginCard",
-            ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove |
-            ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoScrollbar);
+            ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove |
+            ImGuiWindowFlags.NoCollapse);
 
         var dl = ImGui.GetWindowDrawList();
         var winMin = ImGui.GetWindowPos();
@@ -5362,22 +5361,21 @@ public sealed class GameHud
         var titleSz = ImGui.GetFont().CalcTextSizeA(titleFontSz, float.MaxValue, 0f, title);
         var titlePos = new Vector2(winMin.X + (cardW - titleSz.X) * 0.5f, ImGui.GetCursorScreenPos().Y + 2f * scale);
         // Subtle glow shadow behind title
-        dl.AddText(ImGui.GetFont(), titleFontSz, titlePos + new Vector2(0f, 1.5f * scale), 0x442080F3, title);
+        dl.AddText(ImGui.GetFont(), titleFontSz, titlePos + new Vector2(0f, 1.5f * scale), 0x44D47800, title);
         dl.AddText(ImGui.GetFont(), titleFontSz, titlePos, 0xFFD47800, title);
-        ImGui.Dummy(new Vector2(innerW, titleSz.Y + 6f * scale));
+        ImGui.Dummy(new Vector2(innerW, titleSz.Y + 8f * scale));
 
         // Login Bonus Callout Banner
         var bonusMin = ImGui.GetCursorScreenPos();
-        float bonusH = 44f * scale;
-        dl.AddRectFilled(bonusMin, new Vector2(bonusMin.X + innerW, bonusMin.Y + bonusH), 0xDD1A140A, 8f * scale);
-        dl.AddRect(bonusMin, new Vector2(bonusMin.X + innerW, bonusMin.Y + bonusH), 0xCC2080F3, 8f * scale, ImDrawFlags.None, 1.2f);
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 5f * scale);
-        ImGui.Indent(10f * scale);
-        UiTextColored(new Vector4(1.0f, 0.80f, 0.22f, 1f), "★ LOGIN BONUS: +5.00M CR ON FIRST LOGIN + INSURED STARTER SHIPS!");
-        UiTextColored(new Vector4(0.45f, 0.88f, 1.0f, 1f), "Consecutive Daily Login: +1M CR Day 2, +2M Day 3, growing +1M CR each day!");
-        ImGui.Unindent(10f * scale);
-        ImGui.SetCursorScreenPos(new Vector2(bonusMin.X, bonusMin.Y + bonusH + 6f * scale));
-        ImGui.Dummy(new Vector2(innerW, titleSz.Y + 4f * scale));
+        float bonusH = 54f * scale;
+        dl.AddRectFilled(bonusMin, new Vector2(bonusMin.X + innerW, bonusMin.Y + bonusH), 0xDD0E1D2D, 8f * scale);
+        dl.AddRect(bonusMin, new Vector2(bonusMin.X + innerW, bonusMin.Y + bonusH), 0xFFD47800, 8f * scale, ImDrawFlags.None, 1.0f);
+        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 7f * scale);
+        ImGui.Indent(12f * scale);
+        UiTextColored(new Vector4(0.45f, 0.88f, 1.0f, 1f), "★ LOGIN BONUS: +5.00M CR ON FIRST LOGIN + INSURED STARTER SHIPS!");
+        UiTextColored(new Vector4(0.82f, 0.88f, 0.96f, 1f), "Consecutive Daily Login: +1M CR Day 2, +2M Day 3, growing +1M CR each day!");
+        ImGui.Unindent(12f * scale);
+        ImGui.SetCursorScreenPos(new Vector2(bonusMin.X, bonusMin.Y + bonusH + 10f * scale));
 
         // Subtitle
         string sub = "DEEP SPACE SANDBOX";
@@ -5415,8 +5413,8 @@ public sealed class GameHud
             bool active = s.GameplayMode == mode;
             ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 8f * scale);
             ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f);
-            ImGui.PushStyleColor(ImGuiCol.Button, active ? new Vector4(0.169f, 0.106f, 0.055f, 1f) : new Vector4(0.102f, 0.102f, 0.118f, 1f));
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, active ? new Vector4(0.22f, 0.14f, 0.07f, 1f) : new Vector4(0.145f, 0.145f, 0.165f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Button, active ? new Vector4(0.055f, 0.141f, 0.220f, 1f) : new Vector4(0.102f, 0.102f, 0.118f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, active ? new Vector4(0.085f, 0.210f, 0.320f, 1f) : new Vector4(0.145f, 0.145f, 0.165f, 1f));
             ImGui.PushStyleColor(ImGuiCol.Border, active ? new Vector4(0.000f, 0.471f, 0.831f, 1f) : new Vector4(0.173f, 0.173f, 0.200f, 1f));
             ImGui.PushStyleColor(ImGuiCol.Text, active ? new Vector4(0.169f, 0.584f, 0.910f, 1f) : new Vector4(0.63f, 0.63f, 0.67f, 1f));
             if (ImGui.Button($"{label}##lmode_{i}", new Vector2(modeBtnW, modeBtnH)))
@@ -5436,8 +5434,8 @@ public sealed class GameHud
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 9f * scale);
         ImGui.PushStyleColor(ImGuiCol.Button, hasAnyProfile ? new Vector4(0.000f, 0.471f, 0.831f, 1f) : new Vector4(0.22f, 0.22f, 0.25f, 1f));
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, hasAnyProfile ? new Vector4(0.169f, 0.584f, 0.910f, 1f) : new Vector4(0.26f, 0.26f, 0.30f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.ButtonActive, hasAnyProfile ? new Vector4(0.84f, 0.42f, 0.09f, 1f) : new Vector4(0.20f, 0.20f, 0.23f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.Text, hasAnyProfile ? new Vector4(0.07f, 0.07f, 0.08f, 1f) : new Vector4(0.55f, 0.55f, 0.60f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, hasAnyProfile ? new Vector4(0.000f, 0.380f, 0.690f, 1f) : new Vector4(0.20f, 0.20f, 0.23f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Text, hasAnyProfile ? new Vector4(0.98f, 0.98f, 0.99f, 1f) : new Vector4(0.55f, 0.55f, 0.60f, 1f));
         if (ImGui.Button(hasAnyProfile ? "CONTINUE PILOT##lcontinue" : "CREATE A PILOT BELOW##lcontinue", new Vector2(innerW, 42f * scale)) && hasAnyProfile)
         {
             _engine.LaunchFromLoginScreen();
@@ -5465,7 +5463,7 @@ public sealed class GameHud
                 $"{(isActive ? "★ " : "• ")}{prof.ProfileId}");
             ImGui.SameLine();
             UiTextDisabled($"{shipName} • {sysName} • {GameEngine.FormatCr(prof.Credits)}");
-            ImGui.SameLine(ImGui.GetContentRegionAvail().X + ImGui.GetCursorPosX() - 102f * scale);
+            ImGui.SameLine(Math.Max(ImGui.GetCursorPosX() + 8f * scale, ImGui.GetContentRegionAvail().X + ImGui.GetCursorPosX() - 114f * scale));
             if (OrangeSmallButton(isActive ? $"PLAY##lp_{prof.ProfileId}" : $"LOAD##lp_{prof.ProfileId}"))
             {
                 if (isActive) _engine.LaunchFromLoginScreen();
@@ -5522,12 +5520,12 @@ public sealed class GameHud
             UiTextDisabled($"Status: {s.SyncStatusText}  •  Profile: {s.Settings.SyncProfileId}");
         }
 
-        // Footer (never overlap content above)
-        ImGui.SetCursorPosY(Math.Max(ImGui.GetCursorPosY() + 10f * scale, cardH - 44f * scale));
+        // Footer (flows naturally inside auto-sized card)
+        ImGui.Dummy(new Vector2(0f, 10f * scale));
         UiTextDisabled($"Active Profile: {s.Settings.SyncProfileId}");
-        ImGui.SameLine(cardW - 148f * scale);
+        ImGui.SameLine(cardW - 156f * scale);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 8f * scale);
-        if (ImGui.Button("EXIT TO DESKTOP##lexit", new Vector2(124f * scale, 26f * scale)))
+        if (ImGui.Button("EXIT TO DESKTOP##lexit", new Vector2(132f * scale, 28f * scale)))
         {
             _engine.SaveNow();
             ExitRequested?.Invoke();

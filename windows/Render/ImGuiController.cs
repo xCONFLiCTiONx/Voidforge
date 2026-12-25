@@ -172,8 +172,8 @@ void main() {
         // Voidforge Frosted Glass (#181818) + Primary Accent (#0078D4) Design System
         c[(int)ImGuiCol.Text]                 = new(0.957f, 0.957f, 0.961f, 1.00f); // #F4F4F5
         c[(int)ImGuiCol.TextDisabled]         = new(0.631f, 0.651f, 0.706f, 1.00f); // cool slate muted
-        c[(int)ImGuiCol.WindowBg]             = new(0.094f, 0.094f, 0.094f, 0.72f); // #181818 Frosted Glass
-        c[(int)ImGuiCol.ChildBg]              = new(0.094f, 0.094f, 0.094f, 0.68f); // #181818 Panel Glass
+        c[(int)ImGuiCol.WindowBg]             = new(0.094f, 0.094f, 0.094f, 0.82f); // #181818 Frosted Glass
+        c[(int)ImGuiCol.ChildBg]              = new(0.094f, 0.094f, 0.094f, 0.86f); // #181818 Panel Glass
         c[(int)ImGuiCol.PopupBg]              = new(0.094f, 0.094f, 0.094f, 0.86f); // #181818 Popup Glass
         c[(int)ImGuiCol.Border]               = new(0.000f, 0.471f, 0.831f, 1.00f); // #0078D4 1px crisp border
         c[(int)ImGuiCol.FrameBg]              = new(0.125f, 0.125f, 0.135f, 0.92f);
@@ -473,7 +473,22 @@ void main() {
 
     private unsafe void DrawBackdropBlurForCmdList(ImDrawListPtr cmdList)
     {
-        // Compute screen-space bounding box of this window's vertices
+        if (cmdList.CmdBuffer.Size == 0) return;
+
+        // Compute visible screen-space bounding box from clipped draw commands (never extends past window/scroll bounds)
+        float clipMinX = float.MaxValue, clipMinY = float.MaxValue;
+        float clipMaxX = float.MinValue, clipMaxY = float.MinValue;
+        for (int c = 0; c < cmdList.CmdBuffer.Size; c++)
+        {
+            var cr = cmdList.CmdBuffer[c].ClipRect;
+            if (cr.Z <= cr.X || cr.W <= cr.Y) continue;
+            if (cr.X < clipMinX) clipMinX = cr.X;
+            if (cr.Y < clipMinY) clipMinY = cr.Y;
+            if (cr.Z > clipMaxX) clipMaxX = cr.Z;
+            if (cr.W > clipMaxY) clipMaxY = cr.W;
+        }
+        if (clipMaxX <= clipMinX || clipMaxY <= clipMinY) return;
+
         float minX = float.MaxValue, minY = float.MaxValue;
         float maxX = float.MinValue, maxY = float.MinValue;
         var verts = (ImDrawVert*)cmdList.VtxBuffer.Data;
@@ -486,8 +501,12 @@ void main() {
             if (p.X > maxX) maxX = p.X;
             if (p.Y > maxY) maxY = p.Y;
         }
+        minX = Math.Max(minX, clipMinX);
+        minY = Math.Max(minY, clipMinY);
+        maxX = Math.Min(maxX, clipMaxX);
+        maxY = Math.Min(maxY, clipMaxY);
         if (maxX - minX < 8f || maxY - minY < 8f) return;
-        // Skip fullscreen background/foreground draw lists (e.g. HUD target brackets)
+        // Skip fullscreen draw lists
         if (maxX - minX > _width * 0.96f && maxY - minY > _height * 0.96f) return;
 
         float u0 = Math.Clamp(minX / _width, 0f, 1f);
@@ -496,10 +515,12 @@ void main() {
         float v1 = Math.Clamp(1f - maxY / _height, 0f, 1f);
 
         Span<ImDrawVert> qv = stackalloc ImDrawVert[4];
-        qv[0] = new ImDrawVert { pos = new System.Numerics.Vector2(minX, minY), uv = new System.Numerics.Vector2(u0, v0), col = 0xFFFFFFFF };
-        qv[1] = new ImDrawVert { pos = new System.Numerics.Vector2(maxX, minY), uv = new System.Numerics.Vector2(u1, v0), col = 0xFFFFFFFF };
-        qv[2] = new ImDrawVert { pos = new System.Numerics.Vector2(maxX, maxY), uv = new System.Numerics.Vector2(u1, v1), col = 0xFFFFFFFF };
-        qv[3] = new ImDrawVert { pos = new System.Numerics.Vector2(minX, maxY), uv = new System.Numerics.Vector2(u0, v1), col = 0xFFFFFFFF };
+        // Tint blurred backdrop down to dark frosted glass so child scroll areas stay dark and readable
+        const uint blurTint = 0xFF383838;
+        qv[0] = new ImDrawVert { pos = new System.Numerics.Vector2(minX, minY), uv = new System.Numerics.Vector2(u0, v0), col = blurTint };
+        qv[1] = new ImDrawVert { pos = new System.Numerics.Vector2(maxX, minY), uv = new System.Numerics.Vector2(u1, v0), col = blurTint };
+        qv[2] = new ImDrawVert { pos = new System.Numerics.Vector2(maxX, maxY), uv = new System.Numerics.Vector2(u1, v1), col = blurTint };
+        qv[3] = new ImDrawVert { pos = new System.Numerics.Vector2(minX, maxY), uv = new System.Numerics.Vector2(u0, v1), col = blurTint };
         Span<ushort> qi = stackalloc ushort[6] { 0, 1, 2, 0, 2, 3 };
 
         GL.BindBuffer(BufferTarget.ArrayBuffer, _vbo);
