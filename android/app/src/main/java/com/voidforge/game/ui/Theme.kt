@@ -25,23 +25,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 object XColors {
-    val BgDark = Color(0xFF0A0C12)
-    val DrawerDark = Color(0xFF10131C)
-    val CardDark = Color(0xFF151924)
-    val CardGlass = Color(0xC80C1018)
-    val GlassDeep = Color(0xDE090C14)
-    val GlassTop = Color(0xD4121826)
-    val GlassBottom = Color(0xE2080B12)
-    val GlassBorderTop = Color(0x3DFFFFFF)
-    val GlassBorderBot = Color(0x14FFFFFF)
-    val RaisedDark = Color(0xFF1E2332)
-    val BorderDark = Color(0xFF272E40)
-    val BorderHover = Color(0xFF4B5670)
+    val BgDark = Color(0xFF181818)
+    val DrawerDark = Color(0xFF181818)
+    val CardDark = Color(0xFF1E1E1E)
+    val CardGlass = Color(0xBD181818)
+    val GlassDeep = Color(0xC8181818)
+    val GlassTop = Color(0xB8181818)
+    val GlassBottom = Color(0xCC181818)
+    val GlassBorderTop = Color(0xFF0078D4)
+    val GlassBorderBot = Color(0xFF0078D4)
+    val RaisedDark = Color(0xFF222226)
+    val BorderDark = Color(0xFF0078D4)
+    val BorderHover = Color(0xFF2B95E8)
 
-    val Orange = Color(0xFFF38020)
-    val OrangeBright = Color(0xFFFAAD3F)
-    val OrangeTint = Color(0xFF29180B)
-    val OrangeGlow = Color(0x4DF38020)
+    val Orange = Color(0xFF0078D4)
+    val OrangeBright = Color(0xFF2B95E8)
+    val OrangeTint = Color(0xFF0E2438)
+    val OrangeGlow = Color(0x4D0078D4)
     val Gold = Color(0xFFFBBF24)
 
     val Green = Color(0xFF22C55E)
@@ -98,15 +98,9 @@ fun TacticalGlassSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val resolvedBorder = borderBrush ?: if (accentColor != null) {
-        Brush.verticalGradient(
-            listOf(accentColor.copy(alpha = 0.72f), accentColor.copy(alpha = 0.24f))
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(XColors.GlassBorderTop, XColors.GlassBorderBot)
-        )
-    }
+    val resolvedBorder = borderBrush ?: Brush.verticalGradient(
+        listOf(Color(0xFF0078D4), Color(0xFF0078D4))
+    )
 
     Box(
         modifier = modifier

@@ -14,6 +14,9 @@ namespace Voidforge.Render;
 public sealed class ImGuiController : IDisposable
 {
     private int _vao, _vbo, _ebo, _shader, _fontTex;
+    private int _blurFboA, _blurTexA, _blurFboB, _blurTexB;
+    private int _blurW, _blurH;
+    private int _blurShader, _blurQuadVao, _blurQuadVbo;
     private int _vboSize = 65536, _eboSize = 32768;
     private int _width, _height;
     private float _hudScale = 1.0f;
@@ -40,6 +43,29 @@ uniform sampler2D uTex;
 out vec4 FragColor;
 void main() {
     FragColor = vCol * texture(uTex, vUv);
+}";
+
+    private const string BlurVertSrc = @"#version 450 core
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec2 aUv;
+out vec2 vUv;
+void main() {
+    vUv = aUv;
+    gl_Position = vec4(aPos, 0.0, 1.0);
+}";
+
+    private const string BlurFragSrc = @"#version 450 core
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+out vec4 FragColor;
+void main() {
+    vec3 col = texture(uTex, vUv).rgb * 0.227027;
+    col += texture(uTex, vUv + uDir * 1.384615).rgb * 0.316216;
+    col += texture(uTex, vUv - uDir * 1.384615).rgb * 0.316216;
+    col += texture(uTex, vUv + uDir * 3.230769).rgb * 0.070270;
+    col += texture(uTex, vUv - uDir * 3.230769).rgb * 0.070270;
+    FragColor = vec4(col, 1.0);
 }";
 
     public ImGuiController(int width, int height, float hudScale = 1.0f)
@@ -133,6 +159,8 @@ void main() {
         style.GrabRounding = 6f * scale;
         style.TabRounding = 6f * scale;
         style.WindowBorderSize = 1f;
+        style.ChildBorderSize = 1f;
+        style.PopupBorderSize = 1f;
         style.FrameBorderSize = 1f;
         style.WindowPadding = new System.Numerics.Vector2(12f * scale, 10f * scale);
         style.FramePadding = new System.Numerics.Vector2(8f * scale, 5f * scale);
@@ -140,36 +168,36 @@ void main() {
         style.ScrollbarSize = 10f * scale;
 
         var c = style.Colors;
-        // Voidforge Deep Void Glass + Forge Orange Unified Design System
+        // Voidforge Frosted Glass (#181818) + Primary Accent (#0078D4) Design System
         c[(int)ImGuiCol.Text]                 = new(0.957f, 0.957f, 0.961f, 1.00f); // #F4F4F5
         c[(int)ImGuiCol.TextDisabled]         = new(0.631f, 0.651f, 0.706f, 1.00f); // cool slate muted
-        c[(int)ImGuiCol.WindowBg]             = new(0.035f, 0.051f, 0.086f, 0.90f); // Deep Void Glass (#090D16)
-        c[(int)ImGuiCol.ChildBg]              = new(0.055f, 0.078f, 0.129f, 0.88f); // Deep Panel Glass (#0E1421)
-        c[(int)ImGuiCol.PopupBg]              = new(0.043f, 0.063f, 0.106f, 0.96f);
-        c[(int)ImGuiCol.Border]               = new(0.145f, 0.212f, 0.302f, 0.88f); // #25364D subtle glass border
-        c[(int)ImGuiCol.FrameBg]              = new(0.098f, 0.129f, 0.192f, 0.95f); // #192131
-        c[(int)ImGuiCol.FrameBgHovered]       = new(0.169f, 0.106f, 0.055f, 1.00f); // #2B1B0E
-        c[(int)ImGuiCol.FrameBgActive]        = new(0.953f, 0.502f, 0.125f, 0.48f); // #F38020
-        c[(int)ImGuiCol.TitleBg]              = new(0.051f, 0.075f, 0.122f, 1.00f);
-        c[(int)ImGuiCol.TitleBgActive]        = new(0.059f, 0.090f, 0.149f, 1.00f);
-        c[(int)ImGuiCol.Button]               = new(0.102f, 0.137f, 0.204f, 0.96f);
-        c[(int)ImGuiCol.ButtonHovered]        = new(0.953f, 0.502f, 0.125f, 0.86f); // #F38020
-        c[(int)ImGuiCol.ButtonActive]         = new(0.980f, 0.678f, 0.247f, 1.00f); // #FAAD3F
-        c[(int)ImGuiCol.Header]               = new(0.169f, 0.106f, 0.055f, 0.92f);
-        c[(int)ImGuiCol.HeaderHovered]        = new(0.953f, 0.502f, 0.125f, 0.55f);
-        c[(int)ImGuiCol.HeaderActive]         = new(0.953f, 0.502f, 0.125f, 0.85f);
-        c[(int)ImGuiCol.Tab]                  = new(0.075f, 0.102f, 0.161f, 1.00f);
-        c[(int)ImGuiCol.TabHovered]           = new(0.953f, 0.502f, 0.125f, 0.78f);
-        c[(int)ImGuiCol.TabSelected]          = new(0.953f, 0.502f, 0.125f, 1.00f);
-        c[(int)ImGuiCol.CheckMark]            = new(0.220f, 0.741f, 0.973f, 1.00f); // #38BDF8 cyan check
-        c[(int)ImGuiCol.SliderGrab]           = new(0.953f, 0.502f, 0.125f, 1.00f);
-        c[(int)ImGuiCol.SliderGrabActive]     = new(0.980f, 0.678f, 0.247f, 1.00f);
-        c[(int)ImGuiCol.PlotHistogram]        = new(0.953f, 0.502f, 0.125f, 1.00f);
-        c[(int)ImGuiCol.ScrollbarBg]          = new(0.047f, 0.067f, 0.106f, 0.70f);
-        c[(int)ImGuiCol.ScrollbarGrab]        = new(0.165f, 0.224f, 0.314f, 1.00f);
-        c[(int)ImGuiCol.ScrollbarGrabHovered] = new(0.282f, 0.365f, 0.478f, 1.00f);
-        c[(int)ImGuiCol.ScrollbarGrabActive]  = new(0.953f, 0.502f, 0.125f, 1.00f);
-        c[(int)ImGuiCol.Separator]            = new(0.145f, 0.212f, 0.302f, 0.85f);
+        c[(int)ImGuiCol.WindowBg]             = new(0.094f, 0.094f, 0.094f, 0.72f); // #181818 Frosted Glass
+        c[(int)ImGuiCol.ChildBg]              = new(0.094f, 0.094f, 0.094f, 0.68f); // #181818 Panel Glass
+        c[(int)ImGuiCol.PopupBg]              = new(0.094f, 0.094f, 0.094f, 0.86f); // #181818 Popup Glass
+        c[(int)ImGuiCol.Border]               = new(0.000f, 0.471f, 0.831f, 1.00f); // #0078D4 1px crisp border
+        c[(int)ImGuiCol.FrameBg]              = new(0.125f, 0.125f, 0.135f, 0.92f);
+        c[(int)ImGuiCol.FrameBgHovered]       = new(0.055f, 0.141f, 0.220f, 1.00f); // #0E2438
+        c[(int)ImGuiCol.FrameBgActive]        = new(0.000f, 0.471f, 0.831f, 0.52f); // #0078D4
+        c[(int)ImGuiCol.TitleBg]              = new(0.094f, 0.094f, 0.094f, 0.96f);
+        c[(int)ImGuiCol.TitleBgActive]        = new(0.055f, 0.141f, 0.220f, 0.98f);
+        c[(int)ImGuiCol.Button]               = new(0.145f, 0.145f, 0.155f, 0.94f);
+        c[(int)ImGuiCol.ButtonHovered]        = new(0.000f, 0.471f, 0.831f, 0.88f); // #0078D4
+        c[(int)ImGuiCol.ButtonActive]         = new(0.169f, 0.584f, 0.910f, 1.00f); // #2B95E8
+        c[(int)ImGuiCol.Header]               = new(0.055f, 0.141f, 0.220f, 0.92f);
+        c[(int)ImGuiCol.HeaderHovered]        = new(0.000f, 0.471f, 0.831f, 0.55f);
+        c[(int)ImGuiCol.HeaderActive]         = new(0.000f, 0.471f, 0.831f, 0.85f);
+        c[(int)ImGuiCol.Tab]                  = new(0.118f, 0.118f, 0.128f, 1.00f);
+        c[(int)ImGuiCol.TabHovered]           = new(0.000f, 0.471f, 0.831f, 0.78f);
+        c[(int)ImGuiCol.TabSelected]          = new(0.000f, 0.471f, 0.831f, 1.00f);
+        c[(int)ImGuiCol.CheckMark]            = new(0.000f, 0.471f, 0.831f, 1.00f); // #0078D4
+        c[(int)ImGuiCol.SliderGrab]           = new(0.000f, 0.471f, 0.831f, 1.00f);
+        c[(int)ImGuiCol.SliderGrabActive]     = new(0.169f, 0.584f, 0.910f, 1.00f);
+        c[(int)ImGuiCol.PlotHistogram]        = new(0.000f, 0.471f, 0.831f, 1.00f);
+        c[(int)ImGuiCol.ScrollbarBg]          = new(0.094f, 0.094f, 0.094f, 0.70f);
+        c[(int)ImGuiCol.ScrollbarGrab]        = new(0.220f, 0.235f, 0.265f, 1.00f);
+        c[(int)ImGuiCol.ScrollbarGrabHovered] = new(0.000f, 0.471f, 0.831f, 0.80f);
+        c[(int)ImGuiCol.ScrollbarGrabActive]  = new(0.000f, 0.471f, 0.831f, 1.00f);
+        c[(int)ImGuiCol.Separator]            = new(0.000f, 0.471f, 0.831f, 0.55f);
     }
 
     public float DpiScale => _dpiScale;
@@ -281,6 +309,9 @@ void main() {
         var drawData = ImGui.GetDrawData();
         if (drawData.CmdListsCount == 0) return;
 
+        // Capture & blur the 3D scene behind UI windows for a frosted glass effect
+        bool hasBlur = CaptureAndBlurBackdrop();
+
         GL.Enable(EnableCap.Blend);
         GL.BlendEquation(BlendEquationMode.FuncAdd);
         GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
@@ -298,6 +329,11 @@ void main() {
         for (int n = 0; n < drawData.CmdListsCount; n++)
         {
             var cmdList = drawData.CmdLists[n];
+            if (hasBlur && cmdList.VtxBuffer.Size > 0)
+            {
+                DrawBackdropBlurForCmdList(cmdList);
+            }
+
             int vtxBytes = cmdList.VtxBuffer.Size * Unsafe.SizeOf<ImDrawVert>();
             int idxBytes = cmdList.IdxBuffer.Size * sizeof(ushort);
 
@@ -337,6 +373,127 @@ void main() {
         GL.Enable(EnableCap.DepthTest);
         GL.Disable(EnableCap.Blend);
         GL.BindVertexArray(0);
+    }
+
+    private void EnsureBlurBuffers()
+    {
+        int bw = Math.Max(1, _width / 4);
+        int bh = Math.Max(1, _height / 4);
+        if (_blurFboA != 0 && _blurW == bw && _blurH == bh) return;
+
+        if (_blurFboA != 0)
+        {
+            GL.DeleteFramebuffer(_blurFboA);
+            GL.DeleteTexture(_blurTexA);
+            GL.DeleteFramebuffer(_blurFboB);
+            GL.DeleteTexture(_blurTexB);
+        }
+
+        _blurW = bw;
+        _blurH = bh;
+
+        void MakeFbo(out int fbo, out int tex)
+        {
+            fbo = GL.GenFramebuffer();
+            tex = GL.GenTexture();
+            GL.BindTexture(TextureTarget.Texture2D, tex);
+            GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, bw, bh, 0, PixelFormat.Rgba, PixelType.UnsignedByte, IntPtr.Zero);
+            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
+            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
+            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
+            GL.BindFramebuffer(FramebufferTarget.Framebuffer, fbo);
+            GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2D, tex, 0);
+        }
+
+        MakeFbo(out _blurFboA, out _blurTexA);
+        MakeFbo(out _blurFboB, out _blurTexB);
+        GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+    }
+
+    private bool CaptureAndBlurBackdrop()
+    {
+        if (_blurShader == 0 || _width < 4 || _height < 4) return false;
+        EnsureBlurBuffers();
+
+        GL.Disable(EnableCap.ScissorTest);
+        GL.Disable(EnableCap.DepthTest);
+        GL.Disable(EnableCap.Blend);
+
+        // Downsample default framebuffer into _blurFboA
+        GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, 0);
+        GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, _blurFboA);
+        GL.BlitFramebuffer(0, 0, _width, _height, 0, 0, _blurW, _blurH, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Linear);
+
+        GL.Viewport(0, 0, _blurW, _blurH);
+        GL.UseProgram(_blurShader);
+        GL.Uniform1(GL.GetUniformLocation(_blurShader, "uTex"), 0);
+        int dirLoc = GL.GetUniformLocation(_blurShader, "uDir");
+        GL.BindVertexArray(_blurQuadVao);
+        GL.ActiveTexture(TextureUnit.Texture0);
+
+        for (int pass = 0; pass < 2; pass++)
+        {
+            // Horizontal pass: A -> B
+            GL.BindFramebuffer(FramebufferTarget.Framebuffer, _blurFboB);
+            GL.BindTexture(TextureTarget.Texture2D, _blurTexA);
+            GL.Uniform2(dirLoc, 1.5f / _blurW, 0f);
+            GL.DrawArrays(PrimitiveType.Triangles, 0, 6);
+
+            // Vertical pass: B -> A
+            GL.BindFramebuffer(FramebufferTarget.Framebuffer, _blurFboA);
+            GL.BindTexture(TextureTarget.Texture2D, _blurTexB);
+            GL.Uniform2(dirLoc, 0f, 1.5f / _blurH);
+            GL.DrawArrays(PrimitiveType.Triangles, 0, 6);
+        }
+
+        GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+        GL.BindVertexArray(0);
+        return true;
+    }
+
+    private unsafe void DrawBackdropBlurForCmdList(ImDrawListPtr cmdList)
+    {
+        // Compute screen-space bounding box of this window's vertices
+        float minX = float.MaxValue, minY = float.MaxValue;
+        float maxX = float.MinValue, maxY = float.MinValue;
+        var verts = (ImDrawVert*)cmdList.VtxBuffer.Data;
+        int count = cmdList.VtxBuffer.Size;
+        for (int i = 0; i < count; i++)
+        {
+            var p = verts[i].pos;
+            if (p.X < minX) minX = p.X;
+            if (p.Y < minY) minY = p.Y;
+            if (p.X > maxX) maxX = p.X;
+            if (p.Y > maxY) maxY = p.Y;
+        }
+        if (maxX - minX < 8f || maxY - minY < 8f) return;
+        // Skip fullscreen background/foreground draw lists (e.g. HUD target brackets)
+        if (maxX - minX > _width * 0.96f && maxY - minY > _height * 0.96f) return;
+
+        float u0 = Math.Clamp(minX / _width, 0f, 1f);
+        float u1 = Math.Clamp(maxX / _width, 0f, 1f);
+        float v0 = Math.Clamp(1f - minY / _height, 0f, 1f);
+        float v1 = Math.Clamp(1f - maxY / _height, 0f, 1f);
+
+        Span<ImDrawVert> qv = stackalloc ImDrawVert[4];
+        qv[0] = new ImDrawVert { pos = new System.Numerics.Vector2(minX, minY), uv = new System.Numerics.Vector2(u0, v0), col = 0xFFFFFFFF };
+        qv[1] = new ImDrawVert { pos = new System.Numerics.Vector2(maxX, minY), uv = new System.Numerics.Vector2(u1, v0), col = 0xFFFFFFFF };
+        qv[2] = new ImDrawVert { pos = new System.Numerics.Vector2(maxX, maxY), uv = new System.Numerics.Vector2(u1, v1), col = 0xFFFFFFFF };
+        qv[3] = new ImDrawVert { pos = new System.Numerics.Vector2(minX, maxY), uv = new System.Numerics.Vector2(u0, v1), col = 0xFFFFFFFF };
+        Span<ushort> qi = stackalloc ushort[6] { 0, 1, 2, 0, 2, 3 };
+
+        GL.BindBuffer(BufferTarget.ArrayBuffer, _vbo);
+        fixed (ImDrawVert* pQv = qv)
+            GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, 4 * Unsafe.SizeOf<ImDrawVert>(), (IntPtr)pQv);
+        GL.BindBuffer(BufferTarget.ElementArrayBuffer, _ebo);
+        fixed (ushort* pQi = qi)
+            GL.BufferSubData(BufferTarget.ElementArrayBuffer, IntPtr.Zero, 6 * sizeof(ushort), (IntPtr)pQi);
+
+        GL.ActiveTexture(TextureUnit.Texture0);
+        GL.BindTexture(TextureTarget.Texture2D, _blurTexA);
+        GL.Scissor((int)minX, _height - (int)maxY, (int)(maxX - minX), (int)(maxY - minY));
+        GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedShort, IntPtr.Zero);
     }
 
     private void CreateDeviceObjects()
@@ -382,10 +539,53 @@ void main() {
         GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, w, h, 0, PixelFormat.Rgba, PixelType.UnsignedByte, pixels);
         io.Fonts.SetTexID((IntPtr)_fontTex);
         io.Fonts.ClearTexData();
+
+        // Frosted-glass backdrop blur shader + fullscreen quad
+        int bvs = GL.CreateShader(ShaderType.VertexShader);
+        GL.ShaderSource(bvs, BlurVertSrc);
+        GL.CompileShader(bvs);
+        int bfs = GL.CreateShader(ShaderType.FragmentShader);
+        GL.ShaderSource(bfs, BlurFragSrc);
+        GL.CompileShader(bfs);
+        _blurShader = GL.CreateProgram();
+        GL.AttachShader(_blurShader, bvs);
+        GL.AttachShader(_blurShader, bfs);
+        GL.LinkProgram(_blurShader);
+        GL.DeleteShader(bvs);
+        GL.DeleteShader(bfs);
+
+        float[] quad = {
+            -1f, -1f, 0f, 0f,
+             1f, -1f, 1f, 0f,
+             1f,  1f, 1f, 1f,
+            -1f, -1f, 0f, 0f,
+             1f,  1f, 1f, 1f,
+            -1f,  1f, 0f, 1f
+        };
+        _blurQuadVao = GL.GenVertexArray();
+        _blurQuadVbo = GL.GenBuffer();
+        GL.BindVertexArray(_blurQuadVao);
+        GL.BindBuffer(BufferTarget.ArrayBuffer, _blurQuadVbo);
+        GL.BufferData(BufferTarget.ArrayBuffer, quad.Length * sizeof(float), quad, BufferUsageHint.StaticDraw);
+        GL.EnableVertexAttribArray(0);
+        GL.VertexAttribPointer(0, 2, VertexAttribPointerType.Float, false, 4 * sizeof(float), 0);
+        GL.EnableVertexAttribArray(1);
+        GL.VertexAttribPointer(1, 2, VertexAttribPointerType.Float, false, 4 * sizeof(float), 2 * sizeof(float));
+        GL.BindVertexArray(0);
     }
 
     public void Dispose()
     {
+        if (_blurFboA != 0)
+        {
+            GL.DeleteFramebuffer(_blurFboA);
+            GL.DeleteTexture(_blurTexA);
+            GL.DeleteFramebuffer(_blurFboB);
+            GL.DeleteTexture(_blurTexB);
+        }
+        if (_blurQuadVao != 0) GL.DeleteVertexArray(_blurQuadVao);
+        if (_blurQuadVbo != 0) GL.DeleteBuffer(_blurQuadVbo);
+        if (_blurShader != 0) GL.DeleteProgram(_blurShader);
         GL.DeleteTexture(_fontTex);
         GL.DeleteBuffer(_vbo);
         GL.DeleteBuffer(_ebo);

@@ -204,7 +204,7 @@ public sealed class GameHud
             if (e != null)
             {
                 bool locked = s.LockedEntityIds.Contains(e.Id);
-                UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), e.Name);
+                UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), e.Name);
                 ImGui.Separator();
                 if (ImGui.MenuItem(locked ? "Unlock Target" : "Lock Target")) _engine.ToggleLockEntity(e.Id);
                 if (ImGui.MenuItem($"Orbit ({s.Settings.OrbitRangeKm:0} km)")) { _engine.SelectEntity(e.Id); _engine.SetFlightMode(FlightMode.Orbit); }
@@ -247,7 +247,7 @@ public sealed class GameHud
         }
         if (ImGui.BeginPopup("##SpaceCtxMenu"))
         {
-            UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"{s.CurrentSystem.Name} — SPACE MENU");
+            UiTextColored(new Vector4(0.000f, 0.471f, 0.831f, 1f), $"{s.CurrentSystem.Name} — SPACE MENU");
             ImGui.Separator();
 
             bool warpLocked = s.FlightMode is FlightMode.Aligning or FlightMode.Warping or FlightMode.Jumping;
@@ -340,7 +340,7 @@ public sealed class GameHud
                 EntityType.RiftExit     => 0xFF5EC522, // emerald rift conduit
                 EntityType.Stash        => 0xFFFC84C0, // purple
                 EntityType.SovBeacon    => 0xFF3FADFA, // gold
-                EntityType.Asteroid     => isLocked ? 0xFF2080F3 : 0xFFAABBCC,
+                EntityType.Asteroid     => isLocked ? 0xFFD47800 : 0xFFAABBCC,
                 _                       => 0xFFAAAAAA
             };
 
@@ -396,7 +396,7 @@ public sealed class GameHud
         ImGui.SetNextWindowPos(new Vector2(rightEdge, 14f * scale), ImGuiCond.Always, new Vector2(1f, 0f));
         ImGui.SetNextWindowBgAlpha(0.84f);
         ImGui.Begin("##LockedTargets", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
-        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"LOCKED TARGETS ({s.LockedEntityIds.Count}/{s.ActiveShip.MaxTargets})");
+        UiTextColored(new Vector4(0.000f, 0.471f, 0.831f, 1f), $"LOCKED TARGETS ({s.LockedEntityIds.Count}/{s.ActiveShip.MaxTargets})");
 
         foreach (var id in s.LockedEntityIds.ToList())
         {
@@ -410,7 +410,7 @@ public sealed class GameHud
             ImGui.SameLine();
             var col = e.Type == EntityType.PirateRat
                 ? new Vector4(0.96f, 0.30f, 0.30f, 1f)
-                : isSel ? new Vector4(0.98f, 0.68f, 0.25f, 1f) : new Vector4(0.90f, 0.90f, 0.94f, 1f);
+                : isSel ? new Vector4(0.169f, 0.584f, 0.910f, 1f) : new Vector4(0.90f, 0.90f, 0.94f, 1f);
             ImGui.PushStyleColor(ImGuiCol.Text, col);
             string roleBadge = e.Type == EntityType.PirateRat && !string.IsNullOrEmpty(e.RoleTag) ? $"[{e.RoleTag}] " : "";
             string ewarTag = (e.TargetPaintedTimer > 0f ? " [PNT]" : "") +
@@ -441,7 +441,7 @@ public sealed class GameHud
         ImGui.SetNextWindowBgAlpha(0.84f);
         ImGui.Begin("##TopLeftHud", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBringToFrontOnFocus);
 
-        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), "VOIDFORGE");
+        UiTextColored(new Vector4(0.000f, 0.471f, 0.831f, 1f), "VOIDFORGE");
         ImGui.SameLine();
         var modeCol = s.GameplayMode switch
         {
@@ -458,14 +458,14 @@ public sealed class GameHud
         var secCol = sys.SecurityBand switch
         {
             SecurityBand.HighSec => new Vector4(0.133f, 0.773f, 0.369f, 1f),
-            SecurityBand.LowSec  => new Vector4(0.980f, 0.678f, 0.247f, 1f),
+            SecurityBand.LowSec  => new Vector4(0.169f, 0.584f, 0.910f, 1f),
             _                    => new Vector4(0.937f, 0.267f, 0.267f, 1f)
         };
         UiTextColored(secCol, $"[{sys.SecurityBandLabel} {GameEngine.FormatSec(sys.Security)}]");
         ImGui.SameLine();
         UiTextDisabled($"({sys.Region})  |  {width}x{height} @ {fps:0} FPS");
 
-        UiTextColored(new Vector4(0.980f, 0.678f, 0.247f, 1f), $"{GameEngine.FormatCr(s.Credits)}");
+        UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), $"{GameEngine.FormatCr(s.Credits)}");
         ImGui.SameLine();
         UiTextDisabled($"|  {s.ActiveShip.Name} ({s.ActiveShip.ClassLabel})  |");
         ImGui.SameLine();
@@ -475,7 +475,7 @@ public sealed class GameHud
         var holdCol = holdPct >= 0.98f
             ? new Vector4(0.96f, 0.28f, 0.28f, 1f)
             : holdPct >= 0.80f
-                ? new Vector4(0.98f, 0.68f, 0.25f, 1f)
+                ? new Vector4(0.169f, 0.584f, 0.910f, 1f)
                 : new Vector4(0.65f, 0.85f, 0.96f, 1f);
         UiTextColored(holdCol, holdPct >= 0.98f
             ? $"HOLD FULL: {holdUsed:0}/{holdCap:0} m3 (100%)"
@@ -503,7 +503,7 @@ public sealed class GameHud
         if (activeContract != null)
         {
             ImGui.Separator();
-            var cCol = activeContract.Completed ? new Vector4(0.133f, 0.773f, 0.369f, 1f) : new Vector4(0.98f, 0.68f, 0.25f, 1f);
+            var cCol = activeContract.Completed ? new Vector4(0.133f, 0.773f, 0.369f, 1f) : new Vector4(0.169f, 0.584f, 0.910f, 1f);
             string extra = activeCnt > 1 ? $" (+{activeCnt - 1} more)" : "";
             string status = activeContract.Completed
                 ? $"CONTRACT READY ({readyCnt}): {activeContract.Title} — Claim in CONTRACTS"
@@ -525,8 +525,8 @@ public sealed class GameHud
 
         ImGui.SetNextWindowPos(new Vector2(14f * scale, height * 0.46f), ImGuiCond.Always, new Vector2(0f, 0.5f));
         ImGui.SetNextWindowBgAlpha(0.86f);
-        ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.082f, 0.082f, 0.094f, 0.92f));
-        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.173f, 0.173f, 0.200f, 0.95f));
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.094f, 0.094f, 0.094f, 0.72f));
+        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.000f, 0.471f, 0.831f, 1.00f));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 10f * scale);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(8f * scale, 8f * scale));
         ImGui.Begin("##LeftNavRail",
@@ -534,7 +534,7 @@ public sealed class GameHud
             ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBringToFrontOnFocus);
 
         bool docked = s.FlightMode == FlightMode.Docked;
-        UiTextColored(docked ? new Vector4(0.98f, 0.68f, 0.25f, 1f) : new Vector4(0.22f, 0.74f, 0.97f, 1f),
+        UiTextColored(docked ? new Vector4(0.169f, 0.584f, 0.910f, 1f) : new Vector4(0.22f, 0.74f, 0.97f, 1f),
             docked ? "  DOCKED" : "  IN SPACE");
         ImGui.Separator();
 
@@ -573,8 +573,8 @@ public sealed class GameHud
             bool glowing = !active && attentionGlow.HasValue;
             if (active)
             {
-                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
-                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.000f, 0.471f, 0.831f, 1f));
+                ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.169f, 0.584f, 0.910f, 1f));
                 ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
             }
             else if (glowing)
@@ -605,8 +605,8 @@ public sealed class GameHud
         if (docked)
         {
             // Docked mode: Station Services & Undock first, then All Cargo & empire/planning tabs
-            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.000f, 0.471f, 0.831f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.169f, 0.584f, 0.910f, 1f));
             ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
             if (ImGui.Button("STATION", btnSize))
                 _engine.SetOverlay(s.ActiveOverlay == ActiveOverlay.Station ? ActiveOverlay.None : ActiveOverlay.Station);
@@ -623,8 +623,8 @@ public sealed class GameHud
             ImGui.Separator();
             // Docked Cargo button: opens full Assets & Inventory Manager (amber/station style)
             bool dockedCargoActive = s.ActiveOverlay == ActiveOverlay.Cargo;
-            ImGui.PushStyleColor(ImGuiCol.Button, dockedCargoActive ? new Vector4(0.953f, 0.502f, 0.125f, 1f) : new Vector4(0.26f, 0.19f, 0.09f, 0.95f));
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, dockedCargoActive ? new Vector4(0.980f, 0.678f, 0.247f, 1f) : new Vector4(0.38f, 0.27f, 0.12f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Button, dockedCargoActive ? new Vector4(0.000f, 0.471f, 0.831f, 1f) : new Vector4(0.26f, 0.19f, 0.09f, 0.95f));
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, dockedCargoActive ? new Vector4(0.169f, 0.584f, 0.910f, 1f) : new Vector4(0.38f, 0.27f, 0.12f, 1f));
             ImGui.PushStyleColor(ImGuiCol.Text, dockedCargoActive ? new Vector4(0.07f, 0.07f, 0.08f, 1f) : new Vector4(0.98f, 0.78f, 0.42f, 1f));
             if (ImGui.Button("ALL CARGO", btnSize))
                 _engine.SetOverlay(dockedCargoActive ? ActiveOverlay.None : ActiveOverlay.Cargo);
@@ -641,8 +641,8 @@ public sealed class GameHud
         else
         {
             // Undocked mode: Dock, Scan & Ship Cargo first, then navigation/empire tabs
-            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.000f, 0.471f, 0.831f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.169f, 0.584f, 0.910f, 1f));
             ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
             string dockLbl = s.IsInCitadelTether ? "DOCK" : "DOCK PORT";
             if (ImGui.Button(dockLbl, btnSize))
@@ -783,7 +783,7 @@ public sealed class GameHud
             ImGui.Begin("##WarpBanner", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
             if (s.FlightMode == FlightMode.Aligning)
             {
-                UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"ALIGNING -> {s.WarpTargetSiteName}");
+                UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), $"ALIGNING -> {s.WarpTargetSiteName}");
                 ImGui.ProgressBar(s.AlignProgress, new Vector2(280f * scale, 14f * scale), $"{(int)(s.AlignProgress * 100)}%");
                 ImGui.SameLine();
                 if (ImGui.SmallButton("ABORT")) _engine.CancelWarp();
@@ -810,7 +810,7 @@ public sealed class GameHud
             ImGui.SetNextWindowPos(new Vector2(cx, y), ImGuiCond.Always, new Vector2(0.5f, 0f));
             ImGui.SetNextWindowBgAlpha(0.90f);
             ImGui.Begin("##DockedBanner", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
-            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"DOCKED AT {s.CurrentSystem.StationName ?? s.CurrentSiteName}");
+            UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), $"DOCKED AT {s.CurrentSystem.StationName ?? s.CurrentSiteName}");
             ImGui.SameLine();
             if (OrangeSmallButton("STATION SERVICES")) { _engine.SetOverlay(ActiveOverlay.Station); }
             ImGui.SameLine();
@@ -870,7 +870,7 @@ public sealed class GameHud
         {
             if (s.FlightMode == FlightMode.Docked)
             {
-                UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "DOCKED IN STARPORT HANGAR");
+                UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), "DOCKED IN STARPORT HANGAR");
                 if (OrangeSmallButton("STATION##ov")) { _engine.SetOverlay(ActiveOverlay.Station); }
                 ImGui.SameLine();
                 if (OrangeSmallButton("UNDOCK##ov")) { _engine.Undock(); }
@@ -943,7 +943,7 @@ public sealed class GameHud
                 if (ImGui.BeginPopupContextItem($"ov_ent_{e.Id}"))
                 {
                     _engine.SelectEntity(e.Id);
-                    UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), e.Name);
+                    UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), e.Name);
                     if (e.IsDreadnought)
                         UiTextColored(new Vector4(1f, 0.35f, 0.35f, 1f), "Capital Dreadnought (Glancing <10% dmg from sub-caps)");
                     else if (e.MaxShield + e.MaxArmor + e.MaxHull > 0)
@@ -1012,7 +1012,7 @@ public sealed class GameHud
 
                             if (ImGui.BeginPopupContextItem($"ov_gate_{gate.Id}"))
                             {
-                                UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), gate.Name);
+                                UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), gate.Name);
                                 UiTextDisabled($"{gate.Subtitle}  •  {au:0.1} AU");
                                 ImGui.Separator();
                                 if (ImGui.MenuItem("Warp To (0 km)")) _engine.WarpToSite(gate.Id, 0f);
@@ -1072,7 +1072,7 @@ public sealed class GameHud
                     _engine.WarpToSite(site.Id, _warpDistanceKm);
                 if (ImGui.BeginPopupContextItem($"ov_site_{site.Id}"))
                 {
-                    UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), site.Name);
+                    UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), site.Name);
                     ImGui.Separator();
                     if (!here)
                     {
@@ -1103,7 +1103,7 @@ public sealed class GameHud
                 {
                     if (s.FlightMode == FlightMode.Docked)
                     {
-                        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "DOCKED");
+                        UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), "DOCKED");
                         ImGui.SameLine();
                         if (OrangeSmallButton($"STATION##ws_{site.Id}")) { _engine.SetOverlay(ActiveOverlay.Station); }
                         ImGui.SameLine();
@@ -1184,11 +1184,11 @@ public sealed class GameHud
         {
             var c0 = new Vector2(capPos.X + ci * (cellW + 3f * scale), capPos.Y);
             var c1 = new Vector2(c0.X + cellW, c0.Y + cellH);
-            wdl.AddRectFilled(c0, c1, ci < litCells ? 0xFF2080F3u : 0x5525364Du, 2f * scale);
+            wdl.AddRectFilled(c0, c1, ci < litCells ? 0xFFD47800u : 0x5525364Du, 2f * scale);
         }
         ImGui.Dummy(new Vector2(10f * (cellW + 3f * scale), cellH + 2f * scale));
         ImGui.SameLine(0f, 8f * scale);
-        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"CAP {(int)(capPct * 100)}%");
+        UiTextColored(new Vector4(0.000f, 0.471f, 0.831f, 1f), $"CAP {(int)(capPct * 100)}%");
         ImGui.EndGroup();
 
         // Row 2: Prominent Ore Hold progress bar
@@ -1200,7 +1200,7 @@ public sealed class GameHud
             ? new Vector4(0.94f, 0.24f, 0.24f, 1f)
             : holdPct >= 0.80f
                 ? new Vector4(0.98f, 0.68f, 0.22f, 1f)
-                : new Vector4(0.953f, 0.502f, 0.125f, 1f);
+                : new Vector4(0.000f, 0.471f, 0.831f, 1f);
         ImGui.PushStyleColor(ImGuiCol.PlotHistogram, barCol);
         string holdLabel = holdFull
             ? $"ORE HOLD FULL: {holdUsed:0} / {holdCap:0} m3 (100%)"
@@ -1241,7 +1241,7 @@ public sealed class GameHud
         ImGui.SetNextWindowBgAlpha(0.76f);
         ImGui.Begin("##ModuleRack", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBringToFrontOnFocus);
 
-        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), "MODULES");
+        UiTextColored(new Vector4(0.000f, 0.471f, 0.831f, 1f), "MODULES");
         if (s.Modules.Any(m => m.Active))
         {
             ImGui.SameLine();
@@ -1367,12 +1367,12 @@ public sealed class GameHud
                 uint fillCol = isActive
                     ? ImGui.ColorConvertFloat4ToU32(new Vector4(accentVec.X * 0.24f + 0.05f, accentVec.Y * 0.24f + 0.05f, accentVec.Z * 0.24f + 0.06f, 0.96f))
                     : hovered && !isPassive ? 0xF01C1C22 : 0xE60D0D11;
-                uint bezelCol = isBeingDragged ? 0xFF2080F3 : (isActive ? accentCol : (hovered && !isPassive ? 0xFF71717A : 0xFF2E2E36));
+                uint bezelCol = isBeingDragged ? 0xFFD47800 : (isActive ? accentCol : (hovered && !isPassive ? 0xFF71717A : 0xFF2E2E36));
 
                 if (isPassive)
                 {
                     dl.AddNgonFilled(center, rOuter, 0xCC0C0C10, 8);
-                    dl.AddNgon(center, rOuter, isBeingDragged ? 0xFF2080F3 : 0xFF2B2B33, 8, (isBeingDragged ? 2.4f : 1.5f) * scale);
+                    dl.AddNgon(center, rOuter, isBeingDragged ? 0xFFD47800 : 0xFF2B2B33, 8, (isBeingDragged ? 2.4f : 1.5f) * scale);
                 }
                 else
                 {
@@ -1420,7 +1420,7 @@ public sealed class GameHud
             float rGhost = sockSize * 0.44f;
             var accentVec = GetModuleAccentColor(draggedDef.Category);
             fg.AddCircleFilled(mousePos, rGhost, 0xD8141418, 32);
-            fg.AddCircle(mousePos, rGhost, 0xFF2080F3, 32, 2.2f * scale);
+            fg.AddCircle(mousePos, rGhost, 0xFFD47800, 32, 2.2f * scale);
             DrawModuleIcon(fg, mousePos, rGhost * 0.56f, draggedDef.Category, accentVec, scale);
         }
 
@@ -1820,7 +1820,7 @@ public sealed class GameHud
 
         dl.AddRectFilled(pMin + new Vector2(2f, 3f), pMax + new Vector2(2f, 3f), 0x88000000, radius);
         dl.AddRectFilled(pMin, pMax, 0xF40B131D, radius);
-        dl.AddRect(pMin, pMax, 0xFF2080F3, radius, ImDrawFlags.None, 1.8f * scale);
+        dl.AddRect(pMin, pMax, 0xFFD47800, radius, ImDrawFlags.None, 1.8f * scale);
         dl.AddText(new Vector2(pMin.X + padX, pMin.Y + padY), 0xFF3FADFA, msg);
     }
 
@@ -1853,7 +1853,7 @@ public sealed class GameHud
 
         ImGui.SetCursorScreenPos(new Vector2(hdrMin.X + 12f * scale, hdrMin.Y + 8f * scale));
         ImGui.BeginGroup();
-        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{(s.CurrentSystem.StationName ?? "STARPORT").ToUpperInvariant()}");
+        UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), $"{(s.CurrentSystem.StationName ?? "STARPORT").ToUpperInvariant()}");
         ImGui.SameLine();
         UiTextDisabled("  //  ");
         ImGui.SameLine();
@@ -1909,7 +1909,7 @@ public sealed class GameHud
         float btnW = 112f * scale;
         float hideW = 86f * scale;
         ImGui.SetCursorScreenPos(new Vector2(hdrMax.X - btnW - hideW - 22f * scale, hdrMin.Y + 14f * scale));
-        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.95f, 0.46f, 0.10f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.000f, 0.471f, 0.831f, 1f));
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(1.00f, 0.62f, 0.20f, 1f));
         ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.05f, 0.05f, 0.07f, 1f));
         if (ImGui.Button("UNDOCK", new Vector2(btnW, 38f * scale))) { _engine.Undock(); }
@@ -1981,7 +1981,7 @@ public sealed class GameHud
         {
             (0, "SHIP LAYOUT", $"{s.Modules.Count}/{s.ActiveShip.HighSlots + s.ActiveShip.MidSlots + s.ActiveShip.LowSlots}", new Vector4(0.95f, 0.50f, 0.13f, 1f)),
             (1, "HANGAR & MARKET", "", new Vector4(0.22f, 0.74f, 0.97f, 1f)),
-            (2, "SHIPYARD", $"{s.OwnedShipIds.Count}/{GameCatalog.Ships.Count}", new Vector4(0.98f, 0.68f, 0.25f, 1f)),
+            (2, "SHIPYARD", $"{s.OwnedShipIds.Count}/{GameCatalog.Ships.Count}", new Vector4(0.169f, 0.584f, 0.910f, 1f)),
             (3, "INDUSTRY", doneJobs > 0 ? $"{doneJobs} READY" : "", new Vector4(0.20f, 0.88f, 0.48f, 1f)),
             (4, "CONTRACTS", readyContracts > 0 ? $"{readyContracts} CLAIM" : "", new Vector4(0.76f, 0.52f, 1.0f, 1f)),
             (5, "TRADE", s.LeasedShips.Count > 0 || s.HiredForemen.Count > 0 ? $"{s.LeasedShips.Count}L/{s.HiredForemen.Count}F" : "BARTER", new Vector4(0.98f, 0.78f, 0.20f, 1f)),
@@ -2288,7 +2288,7 @@ public sealed class GameHud
         }
 
         // Idle Ships Available to Lease
-        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "AVAILABLE SHIPS IN HANGAR");
+        UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), "AVAILABLE SHIPS IN HANGAR");
         var leaseable = s.OwnedShipIds.Where(id => id != s.ActiveShipId && id != "corvette_drifter" && !s.LeasedShips.ContainsKey(id)).ToList();
         if (leaseable.Count == 0)
         {
@@ -2315,7 +2315,7 @@ public sealed class GameHud
 
     private void DrawMiningForemenSubTab(GameState s, float scale)
     {
-        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "MINING FOREMEN — HIRE AUTONOMOUS CREWS TO MINE FOR YOU");
+        UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), "MINING FOREMEN — HIRE AUTONOMOUS CREWS TO MINE FOR YOU");
         UiTextDisabled("Always available to view, but hiring a full mining crew is expensive. Ore is deposited directly into your Station Hangar.");
         ImGui.Spacing();
 
@@ -2347,7 +2347,7 @@ public sealed class GameHud
             bool canAfford = s.Credits >= hireCost;
 
             ImGui.BeginChild($"##ForemanTier_{tier.Id}", new Vector2(0, 68f * scale), ImGuiChildFlags.Borders);
-            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), tier.Title);
+            UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), tier.Title);
             ImGui.SameLine();
             UiTextColored(canAfford ? new Vector4(0.20f, 0.92f, 0.50f, 1f) : new Vector4(0.96f, 0.32f, 0.32f, 1f),
                 $"  |  Hire: {GameEngine.FormatCr(hireCost)} CR");
@@ -2427,7 +2427,7 @@ public sealed class GameHud
 
             // Top schematic title + drag hint
             ImGui.SetCursorScreenPos(new Vector2(pMin.X + 14f * scale, pMin.Y + 10f * scale));
-            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"SHIP SCHEMATIC // {ship.Name.ToUpperInvariant()}");
+            UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), $"SHIP SCHEMATIC // {ship.Name.ToUpperInvariant()}");
             ImGui.SameLine();
             UiTextDisabled("   (Drag modules between slots, from Vault/Store, or drop on Vault to unfit)");
 
@@ -2456,7 +2456,7 @@ public sealed class GameHud
             float ehp = s.MaxShield + s.MaxArmor + s.MaxHull;
 
             ImGui.SetCursorScreenPos(new Vector2(teleMin.X + 12f * scale, teleMin.Y + 8f * scale));
-            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"DPS: {wpnDps + drnDps:0.0}");
+            UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), $"DPS: {wpnDps + drnDps:0.0}");
             ImGui.SameLine(); UiTextDisabled($" (Wpn {wpnDps:0.0} + Drn {drnDps:0.0})   |   ");
             ImGui.SameLine(); UiTextColored(new Vector4(0.20f, 0.90f, 0.50f, 1f), $"MINING: {mineRate:0.1} m3/s");
             ImGui.SameLine(); UiTextDisabled("   |   ");
@@ -2519,7 +2519,7 @@ public sealed class GameHud
             }
             else if (draggingFitted)
             {
-                UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "DROP HERE TO UNFIT MODULE INTO VAULT");
+                UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), "DROP HERE TO UNFIT MODULE INTO VAULT");
             }
             ImGui.Separator();
 
@@ -2773,7 +2773,7 @@ public sealed class GameHud
             ImGui.BeginTooltip();
             UiTextColored(accent, $"[{mod.Slot}] {mod.Name}");
             UiTextDisabled(mod.Description);
-            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "Drag onto a ship slot to attach!");
+            UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), "Drag onto a ship slot to attach!");
             ImGui.EndTooltip();
         }
 
@@ -3171,7 +3171,7 @@ public sealed class GameHud
             string outLabel = !string.IsNullOrEmpty(rec.OutputModuleId) && GameCatalog.ModuleById.TryGetValue(rec.OutputModuleId, out var outMod)
                 ? $"Outputs: {outMod.Name} (Vault • Value {GameEngine.FormatCr(outMod.Price)})"
                 : $"Payout: {GameEngine.FormatCr(payout)}";
-            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"[T{rec.Tier}] {rec.Name}   ->   {outLabel}");
+            UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), $"[T{rec.Tier}] {rec.Name}   ->   {outLabel}");
             UiTextDisabled(rec.Description);
             string mats = string.Join(", ", rec.MineralCosts.Select(kv => $"{ResourceCatalog.Mineral(kv.Key).DisplayName} x{kv.Value:N0}"));
             UiTextDisabled($"Requires: {mats}");
@@ -3205,7 +3205,7 @@ public sealed class GameHud
         UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f),
             $"RANK: {s.AgentRankTitle.ToUpperInvariant()}   |   STANDING: {s.AgentStanding:0.00}   |   COMPLETED: {s.CompletedContractsCount}");
         ImGui.SameLine();
-        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f),
+        UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f),
             $"   |   STREAK: {s.ContractStreak} (+{streakPct}% Cr)");
         ImGui.SameLine();
         if (ImGui.SmallButton("REFRESH OPEN BOARD")) { _engine.RefreshContractBoard(); }
@@ -3245,7 +3245,7 @@ public sealed class GameHud
             if (c.SkillBoostSeconds > 0)
                 bonusText += $"   +   -{c.SkillBoostSeconds}s Skill Time";
             bonusText += $"   +   {c.StandingGain:0.00} Standing";
-            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), bonusText);
+            UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), bonusText);
 
             if (c.Accepted)
             {
@@ -3287,7 +3287,7 @@ public sealed class GameHud
 
         long remoteVal = _engine.GetOtherStationsAssetValue();
         var destSys = GalaxyMap.SystemById[_placesTransferDestSystemId];
-        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "GALAXY ASSET LOCATIONS (PLACES)");
+        UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), "GALAXY ASSET LOCATIONS (PLACES)");
         ImGui.SameLine();
         if (remoteVal > 0)
         {
@@ -3742,7 +3742,7 @@ public sealed class GameHud
             long unitCr = GameEngine.CalculateSellPayout(_customSellBasePrice, 1, mult);
             long payoutCr = GameEngine.CalculateSellPayout(_customSellBasePrice, _customSellQty, mult);
 
-            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{_customSellName}");
+            UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), $"{_customSellName}");
             UiTextDisabled($"In Hangar: {available:N0}  |  Unit Price: {GameEngine.FormatCr(unitCr)} ({mult:0.00}x)");
             ImGui.Separator();
 
@@ -4005,7 +4005,7 @@ public sealed class GameHud
                 if (onActiveRoute)
                 {
                     dl.AddLine(p1, p2, 0x442080F3, 7.5f * scale);
-                    dl.AddLine(p1, p2, 0xFF2080F3, 2.8f * scale);
+                    dl.AddLine(p1, p2, 0xFFD47800, 2.8f * scale);
                 }
                 else if (onPreviewRoute)
                 {
@@ -4104,7 +4104,7 @@ public sealed class GameHud
         // Sector Information Card & Autopilot Actions
         ImGui.SetCursorScreenPos(new Vector2(origin.X, origin.Y + mapH + 6f));
         var route = GalaxyMap.FindRoute(s.CurrentSystemId, chosen.Id);
-        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{chosen.Name} — {chosen.Region} [{chosen.SecurityBandLabel} {GameEngine.FormatSec(chosen.Security)}]");
+        UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), $"{chosen.Name} — {chosen.Region} [{chosen.SecurityBandLabel} {GameEngine.FormatSec(chosen.Security)}]");
         UiTextDisabled($"Starport: {chosen.StationName ?? $"{chosen.Name} Sanctuary"}  |  Market: {chosen.MarketPriceMultiplier:0.00}x  |  Belts: {chosen.BeltCount}  |  Moons: {chosen.Moons.Count}");
         UiTextDisabled($"Available Ores: {string.Join(", ", chosen.AvailableOres().Select(o => ResourceCatalog.Ore(o).DisplayName))}");
         if (chosen.Moons.Count > 0)
@@ -4192,7 +4192,7 @@ public sealed class GameHud
 
         var columns = new (string Header, Vector4 Color, SkillType[] Skills)[]
         {
-            ("INDUSTRY & HARVESTING", new Vector4(0.98f, 0.68f, 0.25f, 1f), col0),
+            ("INDUSTRY & HARVESTING", new Vector4(0.169f, 0.584f, 0.910f, 1f), col0),
             ("PILOTING & CONQUEST", new Vector4(0.22f, 0.74f, 0.97f, 1f), col1),
             ("COMBAT, DEFENSE & TECH", new Vector4(0.75f, 0.52f, 0.98f, 1f), col2)
         };
@@ -4395,7 +4395,7 @@ public sealed class GameHud
         foreach (var conq in s.ConqueredSystems.Values.ToList())
         {
             string name = GalaxyMap.SystemById.TryGetValue(conq.SystemId, out var sys) ? sys.Name : conq.SystemId;
-            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{name}  |  Outpost: {(conq.HasOutpost ? "YES" : "NO")}  |  Ore Lv.{conq.OreUpgradeLevel}/3  |  Anom Lv.{conq.AnomalyUpgradeLevel}/3  |  Def Lv.{conq.DefenseLevel}/3");
+            UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), $"{name}  |  Outpost: {(conq.HasOutpost ? "YES" : "NO")}  |  Ore Lv.{conq.OreUpgradeLevel}/3  |  Anom Lv.{conq.AnomalyUpgradeLevel}/3  |  Def Lv.{conq.DefenseLevel}/3");
             if (!conq.HasOutpost && OrangeSmallButton($"BUILD OUTPOST (12M)##{conq.SystemId}")) _engine.UpgradeConqueredSystem(conq.SystemId, "outpost");
             ImGui.SameLine();
             if (conq.OreUpgradeLevel < 3 && ImGui.SmallButton($"ORE ARRAY (4M)##{conq.SystemId}")) _engine.UpgradeConqueredSystem(conq.SystemId, "ore");
@@ -4811,7 +4811,7 @@ public sealed class GameHud
         BeginCenteredModal("COMMANDER TELEMETRY & NET WORTH", width, height, 0.56f, 0.62f);
         if (ImGui.Button("CLOSE")) _engine.SetOverlay(ActiveOverlay.None);
         ImGui.Separator();
-        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"Estimated Net Worth: {GameEngine.FormatCr(s.EstimateNetWorth())}");
+        UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), $"Estimated Net Worth: {GameEngine.FormatCr(s.EstimateNetWorth())}");
         UiBulletText($"Liquid Credits: {GameEngine.FormatCr(s.Credits)}");
         UiBulletText($"Lifetime Mining: {GameEngine.FormatCr(s.Wealth.LifetimeMiningCr)} ({s.Wealth.TotalOreMinedM3:N1} m3)");
         UiBulletText($"Lifetime Ratting: {GameEngine.FormatCr(s.Wealth.LifetimeRattingCr)} ({s.Wealth.TotalRatsDestroyed:N0} pirates)");
@@ -4853,7 +4853,7 @@ public sealed class GameHud
 
                 if (targetShip != null)
                 {
-                    UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), "TARGET SHIP TO BUILD:");
+                    UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), "TARGET SHIP TO BUILD:");
                     ImGui.SameLine();
                     ImGui.SetNextItemWidth(320f * scale);
                     string preview = $"{targetShip.Name} ({targetShip.ShipClass})" + (s.OwnedShipIds.Contains(targetShip.Id) ? " [OWNED]" : " [NEXT]");
@@ -4902,7 +4902,7 @@ public sealed class GameHud
                         }
                         else
                         {
-                            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"NEED {missing:N0} MORE");
+                            UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), $"NEED {missing:N0} MORE");
                             var bestOres = ResourceCatalog.Ores
                                 .Where(o => o.RefineYieldPer100.TryGetValue(kv.Key, out int y) && y > 0)
                                 .OrderByDescending(o => o.RefineYieldPer100[kv.Key])
@@ -5215,7 +5215,7 @@ public sealed class GameHud
             {
                 _engine.UpdateSyncSettings(_syncUrlInput, _syncProfileInput, _syncKeyInput, autoSync);
             }
-            UiTextColored(s.IsSyncing ? new Vector4(0.98f, 0.68f, 0.25f, 1f) : new Vector4(0.22f, 0.74f, 0.97f, 1f),
+            UiTextColored(s.IsSyncing ? new Vector4(0.169f, 0.584f, 0.910f, 1f) : new Vector4(0.22f, 0.74f, 0.97f, 1f),
                 $"Status: {s.SyncStatusText}  |  Rev #{s.SyncRevision}");
 
             if (OrangeSmallButton("SAVE CONFIG"))
@@ -5248,7 +5248,7 @@ public sealed class GameHud
             ImGui.Spacing();
             ImGui.Separator();
             var upd = _updater.Status;
-            UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"GAME UPDATES (GITHUB RELEASES — v{upd.CurrentVersion})");
+            UiTextColored(new Vector4(0.000f, 0.471f, 0.831f, 1f), $"GAME UPDATES (GITHUB RELEASES — v{upd.CurrentVersion})");
             UiTextWrapped(upd.StatusText);
             if (upd.IsChecking || upd.IsDownloading)
             {
@@ -5290,7 +5290,7 @@ public sealed class GameHud
     private void DrawOfflineSummaryModal(OfflineProgressSummary sum, int width, int height, float scale)
     {
         BeginCenteredModal("OFFLINE OPERATIONS REPORT", width, height, 0.44f, 0.48f);
-        UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"Elapsed Time Away: {GameEngine.FormatDuration(sum.ElapsedSeconds)}");
+        UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), $"Elapsed Time Away: {GameEngine.FormatDuration(sum.ElapsedSeconds)}");
         ImGui.Separator();
         if (!string.IsNullOrEmpty(sum.MinedOreSummary)) UiBulletText($"AFK Mined: {sum.MinedOreSummary}");
         if (sum.RatsRepelled > 0) UiBulletText($"Drones Repelled {sum.RatsRepelled} Pirate(s) (+{GameEngine.FormatCr(sum.RatBountiesCr)})");
@@ -5349,11 +5349,11 @@ public sealed class GameHud
         dl.AddRectFilledMultiColor(
             new Vector2(winMin.X + 24f * scale, winMin.Y + 1f),
             new Vector2(winMin.X + cardW * 0.5f, winMin.Y + 3.2f * scale),
-            0x002080F3, 0xFF2080F3, 0xFF2080F3, 0x002080F3);
+            0x002080F3, 0xFFD47800, 0xFFD47800, 0x002080F3);
         dl.AddRectFilledMultiColor(
             new Vector2(winMin.X + cardW * 0.5f, winMin.Y + 1f),
             new Vector2(winMax.X - 24f * scale, winMin.Y + 3.2f * scale),
-            0xFF2080F3, 0x002080F3, 0x002080F3, 0xFF2080F3);
+            0xFFD47800, 0x002080F3, 0x002080F3, 0xFFD47800);
 
         // Hero Title (centered, large custom-drawn)
         float innerW = ImGui.GetContentRegionAvail().X;
@@ -5363,7 +5363,7 @@ public sealed class GameHud
         var titlePos = new Vector2(winMin.X + (cardW - titleSz.X) * 0.5f, ImGui.GetCursorScreenPos().Y + 2f * scale);
         // Subtle glow shadow behind title
         dl.AddText(ImGui.GetFont(), titleFontSz, titlePos + new Vector2(0f, 1.5f * scale), 0x442080F3, title);
-        dl.AddText(ImGui.GetFont(), titleFontSz, titlePos, 0xFF2080F3, title);
+        dl.AddText(ImGui.GetFont(), titleFontSz, titlePos, 0xFFD47800, title);
         ImGui.Dummy(new Vector2(innerW, titleSz.Y + 6f * scale));
 
         // Login Bonus Callout Banner
@@ -5417,8 +5417,8 @@ public sealed class GameHud
             ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f);
             ImGui.PushStyleColor(ImGuiCol.Button, active ? new Vector4(0.169f, 0.106f, 0.055f, 1f) : new Vector4(0.102f, 0.102f, 0.118f, 1f));
             ImGui.PushStyleColor(ImGuiCol.ButtonHovered, active ? new Vector4(0.22f, 0.14f, 0.07f, 1f) : new Vector4(0.145f, 0.145f, 0.165f, 1f));
-            ImGui.PushStyleColor(ImGuiCol.Border, active ? new Vector4(0.953f, 0.502f, 0.125f, 1f) : new Vector4(0.173f, 0.173f, 0.200f, 1f));
-            ImGui.PushStyleColor(ImGuiCol.Text, active ? new Vector4(0.98f, 0.68f, 0.25f, 1f) : new Vector4(0.63f, 0.63f, 0.67f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Border, active ? new Vector4(0.000f, 0.471f, 0.831f, 1f) : new Vector4(0.173f, 0.173f, 0.200f, 1f));
+            ImGui.PushStyleColor(ImGuiCol.Text, active ? new Vector4(0.169f, 0.584f, 0.910f, 1f) : new Vector4(0.63f, 0.63f, 0.67f, 1f));
             if (ImGui.Button($"{label}##lmode_{i}", new Vector2(modeBtnW, modeBtnH)))
             {
                 _engine.SetGameplayMode(mode);
@@ -5434,8 +5434,8 @@ public sealed class GameHud
         var profiles = _engine.GetLocalProfiles();
         bool hasAnyProfile = profiles.Count > 0;
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 9f * scale);
-        ImGui.PushStyleColor(ImGuiCol.Button, hasAnyProfile ? new Vector4(0.953f, 0.502f, 0.125f, 1f) : new Vector4(0.22f, 0.22f, 0.25f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, hasAnyProfile ? new Vector4(0.980f, 0.678f, 0.247f, 1f) : new Vector4(0.26f, 0.26f, 0.30f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Button, hasAnyProfile ? new Vector4(0.000f, 0.471f, 0.831f, 1f) : new Vector4(0.22f, 0.22f, 0.25f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, hasAnyProfile ? new Vector4(0.169f, 0.584f, 0.910f, 1f) : new Vector4(0.26f, 0.26f, 0.30f, 1f));
         ImGui.PushStyleColor(ImGuiCol.ButtonActive, hasAnyProfile ? new Vector4(0.84f, 0.42f, 0.09f, 1f) : new Vector4(0.20f, 0.20f, 0.23f, 1f));
         ImGui.PushStyleColor(ImGuiCol.Text, hasAnyProfile ? new Vector4(0.07f, 0.07f, 0.08f, 1f) : new Vector4(0.55f, 0.55f, 0.60f, 1f));
         if (ImGui.Button(hasAnyProfile ? "CONTINUE PILOT##lcontinue" : "CREATE A PILOT BELOW##lcontinue", new Vector2(innerW, 42f * scale)) && hasAnyProfile)
@@ -5653,7 +5653,7 @@ public sealed class GameHud
         if (ImGui.Begin("MODULE INFO##ModuleInfoWin", ref open, ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings))
         {
             long sellValue = Math.Max(1_000L, (long)Math.Round(def.Price * 0.70));
-            UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), $"{def.Name} ({def.ShortName})");
+            UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), $"{def.Name} ({def.ShortName})");
             UiTextDisabled($"Slot: {def.Slot}  |  Category: {def.Category}");
             UiTextDisabled($"Market Price: {GameEngine.FormatCr(def.Price)}  |  Vault Sell: {GameEngine.FormatCr(sellValue)}");
             ImGui.Separator();
@@ -5776,9 +5776,9 @@ public sealed class GameHud
 
     private static bool OrangeButton(string label)
     {
-        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.000f, 0.471f, 0.831f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.169f, 0.584f, 0.910f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.98f, 0.98f, 0.99f, 1f));
         bool clicked = ImGui.Button(label);
         ImGui.PopStyleColor(3);
         return clicked;
@@ -5809,9 +5809,9 @@ public sealed class GameHud
     private static bool OrangeSmallButton(string label)
     {
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(8f, 3f));
-        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.980f, 0.678f, 0.247f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.07f, 0.07f, 0.08f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.000f, 0.471f, 0.831f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.169f, 0.584f, 0.910f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.98f, 0.98f, 0.99f, 1f));
         bool clicked = ImGui.Button(label);
         ImGui.PopStyleColor(3);
         ImGui.PopStyleVar();
@@ -5843,7 +5843,7 @@ public sealed class GameHud
         EntityType.Stargate     => new Vector4(0.25f, 0.78f, 1.0f, 1f),
         EntityType.RiftExit     => new Vector4(0.20f, 0.96f, 0.62f, 1f),
         EntityType.Stash        => new Vector4(0.76f, 0.52f, 1.0f, 1f),
-        EntityType.SovBeacon    => new Vector4(0.98f, 0.68f, 0.25f, 1f),
+        EntityType.SovBeacon    => new Vector4(0.169f, 0.584f, 0.910f, 1f),
         EntityType.Wreck        => new Vector4(0.86f, 0.58f, 0.28f, 1f),
         EntityType.MoonNode     => new Vector4(0.72f, 0.82f, 0.96f, 1f),
         EntityType.SentryTurret => new Vector4(0.32f, 0.90f, 0.56f, 1f),
@@ -5867,7 +5867,7 @@ public sealed class GameHud
         WarpSiteType.CombatAnomaly => new Vector4(0.96f, 0.30f, 0.30f, 1f),
         WarpSiteType.Moon          => new Vector4(0.72f, 0.82f, 0.96f, 1f),
         WarpSiteType.StashSite     => new Vector4(0.76f, 0.52f, 1.0f, 1f),
-        WarpSiteType.SovConquest   => new Vector4(0.98f, 0.68f, 0.25f, 1f),
+        WarpSiteType.SovConquest   => new Vector4(0.169f, 0.584f, 0.910f, 1f),
         _                          => new Vector4(0.92f, 0.92f, 0.94f, 1f)
     };
 
@@ -5978,7 +5978,7 @@ public sealed class GameHud
         if (locked)
         {
             // Orange target-lock reticle ring around icon
-            dl.AddCircle(c, r * 1.38f, 0xFF2080F3, 16, MathF.Max(1.4f, t));
+            dl.AddCircle(c, r * 1.38f, 0xFFD47800, 16, MathF.Max(1.4f, t));
         }
     }
 
