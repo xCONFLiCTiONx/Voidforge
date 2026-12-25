@@ -5762,6 +5762,15 @@ public sealed class GameEngine
                         Seed = (float)(r.NextDouble() * 100.0)
                     });
                 }
+                // Massive decorative orbitable rock centerpiece in every Ore Anomaly
+                list.Add(new SpaceEntity
+                {
+                    Id = $"anom_rock_{site.Id}",
+                    Name = "Colossal Drift Megalith",
+                    Type = EntityType.Landmark,
+                    X = 0f, Y = -2.0f, Z = -28f,
+                    Radius = 9.0f
+                });
                 int beltRats = sys.Security <= 0.0 ? 2 : 1;
                 for (int i = 0; i < beltRats; i++)
                 {
@@ -5805,6 +5814,15 @@ public sealed class GameEngine
                         Seed = (float)(r.NextDouble() * 100.0)
                     });
                 }
+                // Massive decorative orbitable cryo rock centerpiece in Ice Field
+                list.Add(new SpaceEntity
+                {
+                    Id = $"anom_rock_{site.Id}",
+                    Name = "Colossal Cryo Megalith",
+                    Type = EntityType.Landmark,
+                    X = 0f, Y = -2.0f, Z = -28f,
+                    Radius = 9.0f
+                });
                 if (sys.Security <= 0.4)
                 {
                     int rats = sys.Security <= 0.0 ? 2 : 1;
@@ -5817,14 +5835,14 @@ public sealed class GameEngine
 
             case WarpSiteType.CombatAnomaly:
             {
-                // Orbitable tactical landmark centerpiece for PvE anomalies
+                // Massive orbitable decorative rock-fortress centerpiece for Combat Anomalies
                 list.Add(new SpaceEntity
                 {
-                    Id = $"anom_landmark_{site.Id}",
-                    Name = sys.Security <= 0.0 ? "Void Relay Obelisk" : "Pirate Relay Spire",
+                    Id = $"anom_combat_{site.Id}",
+                    Name = sys.Security <= 0.0 ? "Colossal Void Relay Monolith" : "Colossal Pirate Relay Bastion",
                     Type = EntityType.Landmark,
-                    X = 0f, Y = 0f, Z = -12f,
-                    Radius = 3.2f
+                    X = 0f, Y = 0f, Z = -14f,
+                    Radius = 8.5f
                 });
                 // Wave 1 of 3: Scale ship count by system security (Core-Sec +0.7..+1.0 is beginner-friendly)
                 var wave1Roles = sys.Security >= 0.7
@@ -5845,6 +5863,15 @@ public sealed class GameEngine
             }
 
             case WarpSiteType.StashSite:
+                // Massive orbitable Ancient Relic Megastructure with vaults hidden inside/around its alcoves
+                list.Add(new SpaceEntity
+                {
+                    Id = $"anom_relic_{site.Id}",
+                    Name = $"{site.Name} Megastructure",
+                    Type = EntityType.Landmark,
+                    X = 0f, Y = 0f, Z = -16f,
+                    Radius = 11.5f
+                });
                 for (int i = 0; i < 3; i++)
                 {
                     var loot = new Dictionary<LootItemType, int>
@@ -5854,13 +5881,19 @@ public sealed class GameEngine
                         [LootItemType.CovertChip] = (sys.Security <= 0.2 || site.DifficultyTier >= 4) ? (1 + r.Next(2)) : 1
                     };
                     long baseCacheCr = 420_000L + site.DifficultyTier * 140_000L;
+                    // Hide each vault in a different alcove/bay around and inside the megastructure so players hunt for them
+                    float baseAng = i * (MathF.PI * 2f / 3f) + (float)(r.NextDouble() * 0.75 + 0.35);
+                    float vaultDist = 9.2f + (float)(r.NextDouble() * 5.2);
+                    float vaultY = i switch { 0 => 5.2f + (float)(r.NextDouble() * 2.2), 1 => -4.8f - (float)(r.NextDouble() * 2.0), _ => ((float)r.NextDouble() - 0.5f) * 3.5f };
                     list.Add(new SpaceEntity
                     {
                         Id = $"vault_{i}",
                         Name = i == 0 ? $"{site.Name} Core" : $"Encrypted Vault Cache {i}",
                         Type = EntityType.Stash,
-                        X = (i - 1) * 11f, Y = (i == 1 ? 2.5f : -1.5f), Z = -14f,
-                        Radius = 1.8f,
+                        X = MathF.Cos(baseAng) * vaultDist,
+                        Y = vaultY,
+                        Z = -16f + MathF.Sin(baseAng) * vaultDist,
+                        Radius = 1.6f,
                         LootItems = loot,
                         LootCredits = (long)(baseCacheCr * sys.MarketPriceMultiplier * (1.6 - sys.Security * 0.45))
                     });

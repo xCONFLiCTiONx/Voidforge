@@ -125,6 +125,9 @@ class SpaceGLRenderer(
     private lateinit var sphereMesh: MeshData
     private lateinit var flatRingMesh: MeshData
     private lateinit var sovHubMesh: MeshData
+    private lateinit var anomRockMesh: MeshData
+    private lateinit var anomCombatMesh: MeshData
+    private lateinit var anomRelicMesh: MeshData
     private lateinit var stashVaultMesh: MeshData
     private lateinit var wreckMesh: MeshData
     private lateinit var sentryMesh: MeshData
@@ -266,6 +269,9 @@ class SpaceGLRenderer(
         sphereMesh = uploadMeshToVbo(MeshFactory.createSmoothSphereMesh())
         flatRingMesh = uploadMeshToVbo(MeshFactory.createFlatRingDiskMesh())
         sovHubMesh = uploadMeshToVbo(MeshFactory.createSovHubMesh())
+        anomRockMesh = uploadMeshToVbo(VfMeshLoader.loadOrFallback(assets, "anom_rock") { MeshFactory.createAsteroidVariant(0) })
+        anomCombatMesh = uploadMeshToVbo(VfMeshLoader.loadOrFallback(assets, "anom_combat") { MeshFactory.createSovHubMesh() })
+        anomRelicMesh = uploadMeshToVbo(VfMeshLoader.loadOrFallback(assets, "anom_relic") { MeshFactory.createSovHubMesh() })
         stashVaultMesh = uploadMeshToVbo(MeshFactory.createStashVaultMesh())
         wreckMesh = uploadMeshToVbo(MeshFactory.createWreckMesh())
         sentryMesh = uploadMeshToVbo(MeshFactory.createSentryTurretMesh())
@@ -966,19 +972,95 @@ class SpaceGLRenderer(
                         }
                     }
                     EntityType.LANDMARK -> {
-                        drawPbrMesh(
-                            mesh = sovHubMesh,
-                            x = e.x, y = e.y, z = e.z,
-                            scaleX = 2.2f, scaleY = 2.6f, scaleZ = 2.2f,
-                            rotY = timeSec * 0.22f,
-                            sunX = sx, sunY = sy, sunZ = sz,
-                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
-                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-                            tintR = 0.35f, tintG = 0.42f, tintB = 0.52f,
-                            accentR = 0.22f, accentG = 0.85f, accentB = 1.0f,
-                            matType = 3,
-                            timeSec = timeSec
-                        )
+                        when {
+                            e.id.startsWith("anom_relic_") -> {
+                                drawPbrMesh(
+                                    mesh = anomRelicMesh,
+                                    x = e.x, y = e.y, z = e.z,
+                                    scaleX = e.radius, scaleY = e.radius, scaleZ = e.radius,
+                                    rotY = timeSec * 0.025f,
+                                    sunX = sx, sunY = sy, sunZ = sz,
+                                    nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                                    tintR = 0.38f, tintG = 0.36f, tintB = 0.46f,
+                                    accentR = 0.76f, accentG = 0.48f, accentB = 1.0f,
+                                    matType = 3,
+                                    timeSec = timeSec
+                                )
+                            }
+                            e.id.startsWith("anom_combat_") -> {
+                                drawPbrMesh(
+                                    mesh = anomCombatMesh,
+                                    x = e.x, y = e.y, z = e.z,
+                                    scaleX = e.radius, scaleY = e.radius, scaleZ = e.radius,
+                                    rotY = timeSec * 0.02f,
+                                    sunX = sx, sunY = sy, sunZ = sz,
+                                    nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                                    tintR = 0.36f, tintG = 0.34f, tintB = 0.36f,
+                                    accentR = 0.96f, accentG = 0.50f, accentB = 0.14f,
+                                    matType = 3,
+                                    timeSec = timeSec
+                                )
+                            }
+                            e.id.startsWith("anom_rock_") -> {
+                                drawPbrMesh(
+                                    mesh = anomRockMesh,
+                                    x = e.x, y = e.y, z = e.z,
+                                    scaleX = e.radius, scaleY = e.radius, scaleZ = e.radius,
+                                    rotY = timeSec * 0.015f,
+                                    sunX = sx, sunY = sy, sunZ = sz,
+                                    nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                                    tintR = 0.38f, tintG = 0.36f, tintB = 0.34f,
+                                    accentR = 0.55f, accentG = 0.62f, accentB = 0.70f,
+                                    matType = 1,
+                                    timeSec = timeSec
+                                )
+                                // Distant colossal unapproachable floating rocks in Ore & Ice Anomalies
+                                val isIce = e.id.contains("ice_")
+                                val rColR = if (isIce) 0.45f else 0.36f
+                                val rColG = if (isIce) 0.64f else 0.34f
+                                val rColB = if (isIce) 0.78f else 0.32f
+                                val rAccR = if (isIce) 0.48f else 0.65f
+                                val rAccG = if (isIce) 0.85f else 0.52f
+                                val rAccB = if (isIce) 1.0f else 0.38f
+                                for (i in 0 until 5) {
+                                    val ang = i * 1.28f + 0.45f + sys.sunAngleRad * 0.3f
+                                    val dist = 135f + (i % 3) * 38f
+                                    val elev = (if (i % 2 == 0) 1f else -1f) * (16f + i * 6f)
+                                    val sc = 18f + (i % 3) * 7.5f
+                                    drawPbrMesh(
+                                        mesh = anomRockMesh,
+                                        x = cos(ang) * dist, y = elev, z = sin(ang) * dist,
+                                        scaleX = sc, scaleY = sc, scaleZ = sc,
+                                        rotY = timeSec * (0.012f + i * 0.003f) + i * 1.3f,
+                                        sunX = sx, sunY = sy, sunZ = sz,
+                                        nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                                        tintR = rColR, tintG = rColG, tintB = rColB,
+                                        accentR = rAccR, accentG = rAccG, accentB = rAccB,
+                                        matType = 1,
+                                        timeSec = timeSec
+                                    )
+                                }
+                            }
+                            else -> {
+                                drawPbrMesh(
+                                    mesh = sovHubMesh,
+                                    x = e.x, y = e.y, z = e.z,
+                                    scaleX = 2.2f, scaleY = 2.6f, scaleZ = 2.2f,
+                                    rotY = timeSec * 0.22f,
+                                    sunX = sx, sunY = sy, sunZ = sz,
+                                    nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                                    tintR = 0.35f, tintG = 0.42f, tintB = 0.52f,
+                                    accentR = 0.22f, accentG = 0.85f, accentB = 1.0f,
+                                    matType = 3,
+                                    timeSec = timeSec
+                                )
+                            }
+                        }
                     }
                     EntityType.SOV_BEACON -> {
                         drawPbrMesh(
@@ -2108,6 +2190,34 @@ class SpaceGLRenderer(
                 vec3 sunCol = mix(vec3(1.0, 0.66, 0.34), vec3(1.0, 0.94, 0.84), limbDark);
                 col += vec3(1.0, 0.78, 0.48) * corona + sunCol * sunDisc * 2.9 + vec3(0.36, 0.76, 1.0) * flareLine;
 
+                // Massive distant shooting star / bolide streaking across the deep-space skybox every ~16s
+                {
+                    float cycleLen = 16.0;
+                    float streakDur = 2.6;
+                    float cycleIdx = floor(uTime / cycleLen);
+                    float localT = mod(uTime, cycleLen);
+                    if (localT < streakDur) {
+                        float prog = localT / streakDur;
+                        float fade = smoothstep(0.0, 0.14, prog) * (1.0 - smoothstep(0.72, 1.0, prog));
+                        float az = fract(sin(cycleIdx * 127.1 + 1.7) * 43758.5453) * 6.28318;
+                        float elev = 0.26 + fract(sin(cycleIdx * 269.5 + 5.1) * 43758.5453) * 0.42;
+                        vec3 startDir = normalize(vec3(cos(az) * cos(elev), sin(elev), sin(az) * cos(elev)));
+                        vec3 tangent = normalize(cross(vec3(0.0, 1.0, 0.0), startDir) + vec3(0.0, -0.32, 0.0));
+                        vec3 headDir = normalize(startDir + tangent * ((prog - 0.5) * 1.15));
+                        vec3 tailDir = normalize(startDir + tangent * ((prog - 0.5) * 1.15 - 0.22));
+                        vec3 seg = headDir - tailDir;
+                        float segLenSq = max(dot(seg, seg), 0.0001);
+                        float u = clamp(dot(rd - tailDir, seg) / segLenSq, 0.0, 1.0);
+                        vec3 closest = normalize(tailDir + seg * u);
+                        float angDist = length(rd - closest);
+                        float headGlow = exp(-length(rd - headDir) * 140.0) * 4.5 + exp(-length(rd - headDir) * 32.0) * 0.95;
+                        float tailWidth = mix(0.0032, 0.0105, u);
+                        float tailGlow = exp(-angDist / tailWidth) * pow(u, 1.85) * 2.2;
+                        vec3 starCol = mix(vec3(0.32, 0.78, 1.0), vec3(1.0, 0.96, 0.85), u);
+                        col += starCol * (headGlow + tailGlow) * fade;
+                    }
+                }
+
                 // Warp / Stargate Jump Hyperspace Tunnel
                 float tunnelAmt = max(uWarp, uJump);
                 if (tunnelAmt > 0.02) {
@@ -2220,12 +2330,16 @@ class SpaceGLRenderer(
                     float vein = sin(vLocalPos.x * 11.5 + vLocalPos.y * 9.2) * cos(vLocalPos.z * 10.5 - vLocalPos.x * 6.5);
                     float oreSpark = smoothstep(0.42, 0.84, vein);
                     baseCol = mix(baseCol * (0.62 + 0.42 * creviceAO), uAccent * 1.18, oreSpark * 0.86);
-                    float diff = max(dot(N, L), 0.0);
-                    float back = max(dot(N, rimFillDir), 0.0) * 0.20;
-                    float spec = ggxSpec(N, H, mix(0.76, 0.18, oreSpark)) * 0.55;
-                    float rim = pow(1.0 - max(dot(N, V), 0.0), 3.2);
-                    vec3 lit = baseCol * (vec3(0.04, 0.045, 0.065) + uNebula * 0.28 + diff * vec3(1.16, 1.04, 0.90) + back * uNebula);
-                    lit += uAccent * oreSpark * 0.38 + uAccent * spec * oreSpark + mix(uNebula, vec3(0.32, 0.72, 1.0), 0.35) * rim * 0.34;
+                    float ndl = dot(N, L);
+                    float diff = max(ndl, 0.0);
+                    float sunSide = smoothstep(-0.18, 0.28, ndl);
+                    float spec = ggxSpec(N, H, mix(0.76, 0.18, oreSpark)) * 0.62 * sunSide;
+                    float rim = pow(1.0 - max(dot(N, V), 0.0), 3.4);
+                    // Sun as directional light source: bright sunlit face, deep shadowed dark-side with subtle dimmed artificial fill
+                    vec3 darkFill = vec3(0.028, 0.034, 0.048) + uNebula * 0.085;
+                    vec3 lit = baseCol * (darkFill + diff * vec3(1.58, 1.40, 1.18));
+                    lit += uAccent * oreSpark * mix(0.10, 0.42, sunSide) + uAccent * spec * oreSpark;
+                    lit += mix(uNebula, vec3(0.32, 0.72, 1.0), 0.35) * rim * mix(0.08, 0.32, sunSide);
                     lit = applySpaceHaze(lit, V, L, camDist);
                     fragColor = vec4(lit, uAlpha);
                     return;

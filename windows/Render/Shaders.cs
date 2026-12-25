@@ -126,6 +126,35 @@ void main() {
     float flare = exp(-vAlign * 140.0) * exp(-hAlign * 6.5) * smoothstep(0.65, 0.99, sDot);
     col += vec3(1.0, 0.58, 0.22) * flare * 0.55;
 
+    // Massive distant shooting star / bolide streaking across the deep-space skybox every ~16s
+    {
+        float cycleLen = 16.0;
+        float streakDur = 2.6;
+        float cycleIdx = floor(uTime / cycleLen);
+        float localT = mod(uTime, cycleLen);
+        if (localT < streakDur) {
+            float prog = localT / streakDur;
+            float fade = smoothstep(0.0, 0.14, prog) * (1.0 - smoothstep(0.72, 1.0, prog));
+            float az = hash31(vec3(cycleIdx, 1.7, 3.3)) * 6.28318;
+            float elev = 0.26 + hash31(vec3(cycleIdx, 5.1, 2.9)) * 0.42;
+            vec3 startDir = normalize(vec3(cos(az) * cos(elev), sin(elev), sin(az) * cos(elev)));
+            vec3 tangent = normalize(cross(vec3(0.0, 1.0, 0.0), startDir) + vec3(0.0, -0.32, 0.0));
+            vec3 headDir = normalize(startDir + tangent * ((prog - 0.5) * 1.15));
+            vec3 tailDir = normalize(startDir + tangent * ((prog - 0.5) * 1.15 - 0.22));
+            // Closest point on the shooting star arc segment to view ray 'dir'
+            vec3 seg = headDir - tailDir;
+            float segLenSq = max(dot(seg, seg), 0.0001);
+            float u = clamp(dot(dir - tailDir, seg) / segLenSq, 0.0, 1.0);
+            vec3 closest = normalize(tailDir + seg * u);
+            float angDist = length(dir - closest);
+            float headGlow = exp(-length(dir - headDir) * 140.0) * 4.5 + exp(-length(dir - headDir) * 32.0) * 0.95;
+            float tailWidth = mix(0.0032, 0.0105, u);
+            float tailGlow = exp(-angDist / tailWidth) * pow(u, 1.85) * 2.2;
+            vec3 starCol = mix(vec3(0.32, 0.78, 1.0), vec3(1.0, 0.96, 0.85), u);
+            col += starCol * (headGlow + tailGlow) * fade;
+        }
+    }
+
     if (uWarpFactor > 0.01) {
         vec3 wFwd = normalize(uWarpDir);
         vec3 upRef = abs(wFwd.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
@@ -376,8 +405,8 @@ void main() {
         }
     }
 
-    // 1. Harsh Direct Starlight (high contrast against deep-space shadow)
-    vec3 starRad = vec3(2.35, 1.98, 1.68);
+    // 1. Harsh Direct Starlight from the system Sun (high contrast against deep-space shadow)
+    vec3 starRad = uIsAsteroid > 0.5 ? vec3(3.15, 2.70, 2.25) : vec3(2.35, 1.98, 1.68);
     float directSunVisibility = sunVisibility(vWorldPos, Lsun);
     vec3 Lo = evalPbrLight(N, V, Lsun, starRad * directSunVisibility, albedo, metallic, roughness);
 
@@ -395,13 +424,20 @@ void main() {
         }
     }
 
-    // 3. Dark Deep-Space IBL (deep shadowed dark-sides + subtle razor rim glint)
+    // 3. Dark Deep-Space IBL (ore/asteroids have deep dark-side opposite the Sun with subtle dimmed artificial fill)
     vec3 R = reflect(-V, N);
     float envSpec = pow(max(dot(R, Lsun), 0.0), mix(56.0, 6.0, roughness)) * (0.25 + metallic * 0.65);
     vec3 hemi = mix(uNebulaColor * 0.018, uNebulaColor * 0.075 + vec3(0.006), N.y * 0.5 + 0.5);
-    vec3 ambient = (albedo * hemi * 0.20 + uNebulaColor * envSpec * 0.18) * ao;
+    float sunSide = smoothstep(-0.18, 0.28, dot(Ngeom, Lsun)) * directSunVisibility;
+    float asteroidDarkFactor = uIsAsteroid > 0.5 ? mix(0.28, 1.0, sunSide) : 1.0;
+    vec3 ambient = (albedo * hemi * 0.20 + uNebulaColor * envSpec * 0.18 * asteroidDarkFactor) * ao;
+    if (uIsAsteroid > 0.5) {
+        // Subtle dimmed artificial/nebula bounce on the shadowed side so dark rocks remain barely legible
+        ambient += albedo * (uNebulaColor * 0.032 + vec3(0.018, 0.022, 0.028)) * ao;
+        emissive *= mix(0.32, 1.0, sunSide);
+    }
     float rim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 4.4);
-    vec3 rimCol = mix(uNebulaColor * 0.75, vec3(0.95, 0.52, 0.18), 0.25) * rim * 0.24;
+    vec3 rimCol = mix(uNebulaColor * 0.75, vec3(0.95, 0.52, 0.18), 0.25) * rim * (uIsAsteroid > 0.5 ? mix(0.07, 0.24, sunSide) : 0.24);
 
     vec3 color = ambient + Lo + rimCol + emissive;
     color += vec3(1.8, 0.58, 0.20) * uHitFlash;

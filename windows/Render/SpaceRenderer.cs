@@ -32,7 +32,7 @@ public sealed class SpaceRenderer : IDisposable
     private readonly GpuMesh[] _shipMeshes = new GpuMesh[14];
     private readonly GpuMesh[] _asteroidMeshes = new GpuMesh[8];
     private GpuMesh _citadelMesh, _citadelRingMesh, _dockyardHangarMesh, _stargateMesh, _portalMesh;
-    private GpuMesh _sphereMesh, _ringDiskMesh, _sovMesh, _stashMesh, _wreckMesh, _sentryMesh, _droneMesh, _thrusterMesh;
+    private GpuMesh _sphereMesh, _ringDiskMesh, _sovMesh, _anomRockMesh, _anomCombatMesh, _anomRelicMesh, _stashMesh, _wreckMesh, _sentryMesh, _droneMesh, _thrusterMesh;
     private int _emptyVao, _dustVao, _dustVbo, _dustCount;
     private int _beamVao, _beamVbo;
     private int _ringLoopVao, _ringLoopVbo;
@@ -102,6 +102,9 @@ public sealed class SpaceRenderer : IDisposable
         _sphereMesh = UploadMesh(MeshFactory.CreateSmoothSphereMesh(48, 72));
         _ringDiskMesh = UploadMesh(MeshFactory.CreateRingDiskMesh());
         _sovMesh = UploadMesh(MeshFactory.CreateSimpleStructureMesh("sov"));
+        _anomRockMesh = UploadMesh(VfMeshLoader.LoadOrFallback("anom_rock", () => MeshFactory.CreateAsteroidVariant(0)));
+        _anomCombatMesh = UploadMesh(VfMeshLoader.LoadOrFallback("anom_combat", () => MeshFactory.CreateSimpleStructureMesh("sov")));
+        _anomRelicMesh = UploadMesh(VfMeshLoader.LoadOrFallback("anom_relic", () => MeshFactory.CreateSimpleStructureMesh("sov")));
         _stashMesh = UploadMesh(MeshFactory.CreateSimpleStructureMesh("stash"));
         _wreckMesh = UploadMesh(MeshFactory.CreateSimpleStructureMesh("wreck"));
         _sentryMesh = UploadMesh(MeshFactory.CreateSimpleStructureMesh("sentry"));
@@ -415,6 +418,27 @@ public sealed class SpaceRenderer : IDisposable
             }
             if (!hideEntitiesInHyperspace)
             {
+                // Distant colossal unapproachable floating rocks in Ore & Ice Anomalies
+                if (s.CurrentSiteId.StartsWith("belt_") || s.CurrentSiteId.StartsWith("ice_"))
+                {
+                    bool isIce = s.CurrentSiteId.StartsWith("ice_");
+                    Vector3 rockCol = isIce ? new Vector3(0.45f, 0.64f, 0.78f) : new Vector3(0.36f, 0.34f, 0.32f);
+                    Vector3 rockAcc = isIce ? new Vector3(0.48f, 0.85f, 1.0f) : new Vector3(0.65f, 0.52f, 0.38f);
+                    for (int i = 0; i < 5; i++)
+                    {
+                        float ang = i * 1.28f + 0.45f + sys.SunAngleRad * 0.3f;
+                        float dist = 155f + (i % 3) * 44f;
+                        float elev = (i % 2 == 0 ? 1f : -1f) * (18f + i * 7f);
+                        float sc = 22f + (i % 3) * 8.5f;
+                        var rockPos = new Vector3(MathF.Cos(ang) * dist, elev, MathF.Sin(ang) * dist) + entityOffset;
+                        var rockModel = Matrix4.CreateScale(sc)
+                            * Matrix4.CreateRotationY(_time * (0.012f + i * 0.003f) + i * 1.3f)
+                            * Matrix4.CreateRotationX(0.35f * i + _time * 0.005f)
+                            * Matrix4.CreateTranslation(rockPos);
+                        DrawPbr(_anomRockMesh, rockModel, rockCol, rockAcc, 0.14f, 0.86f, true, 0f, 1f, nebulaCol, sunDir);
+                    }
+                }
+
                 bool showBrackets = s.FlightMode is not (FlightMode.Warping or FlightMode.Jumping) ||
                                     (s.FlightMode == FlightMode.Warping && s.WarpDestinationLoaded && s.WarpArrivalOffset < 120f);
                 foreach (var e in s.Entities)
@@ -790,9 +814,30 @@ public sealed class SpaceRenderer : IDisposable
 
             case EntityType.Landmark:
             {
-                var model = Matrix4.CreateScale(e.Radius * 0.65f) * Matrix4.CreateRotationY(_time * 0.18f) * Matrix4.CreateTranslation(pos);
-                DrawPbr(_sovMesh, model, new Vector3(0.32f, 0.36f, 0.44f), new Vector3(0.22f, 0.85f, 1.0f),
-                    0.85f, 0.22f, false, 0f, 1f, nebulaCol, sunDir);
+                if (e.Id.StartsWith("anom_relic_"))
+                {
+                    var model = Matrix4.CreateScale(e.Radius) * Matrix4.CreateRotationY(_time * 0.025f) * Matrix4.CreateTranslation(pos);
+                    DrawPbr(_anomRelicMesh, model, new Vector3(0.38f, 0.36f, 0.46f), new Vector3(0.76f, 0.48f, 1.0f),
+                        0.72f, 0.36f, false, 0f, 1f, nebulaCol, sunDir);
+                }
+                else if (e.Id.StartsWith("anom_combat_"))
+                {
+                    var model = Matrix4.CreateScale(e.Radius) * Matrix4.CreateRotationY(_time * 0.02f) * Matrix4.CreateTranslation(pos);
+                    DrawPbr(_anomCombatMesh, model, new Vector3(0.36f, 0.34f, 0.36f), new Vector3(0.96f, 0.50f, 0.14f),
+                        0.55f, 0.58f, false, 0f, 1f, nebulaCol, sunDir);
+                }
+                else if (e.Id.StartsWith("anom_rock_"))
+                {
+                    var model = Matrix4.CreateScale(e.Radius) * Matrix4.CreateRotationY(_time * 0.015f) * Matrix4.CreateTranslation(pos);
+                    DrawPbr(_anomRockMesh, model, new Vector3(0.38f, 0.36f, 0.34f), new Vector3(0.55f, 0.62f, 0.70f),
+                        0.16f, 0.84f, true, 0f, 1f, nebulaCol, sunDir);
+                }
+                else
+                {
+                    var model = Matrix4.CreateScale(e.Radius * 0.65f) * Matrix4.CreateRotationY(_time * 0.18f) * Matrix4.CreateTranslation(pos);
+                    DrawPbr(_sovMesh, model, new Vector3(0.32f, 0.36f, 0.44f), new Vector3(0.22f, 0.85f, 1.0f),
+                        0.85f, 0.22f, false, 0f, 1f, nebulaCol, sunDir);
+                }
                 break;
             }
 

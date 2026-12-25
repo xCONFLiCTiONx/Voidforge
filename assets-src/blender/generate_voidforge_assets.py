@@ -1522,6 +1522,90 @@ def build_stargate():
 
 
 # ==============================================================================
+# 6. MASSIVE ANOMALY STRUCTURES (COMBAT, RELIC, ORE MEGALITH)
+# ==============================================================================
+
+def build_anom_rock():
+    """Colossal fractured deep-space megalith boulder (unit radius ~1.0, scaled huge in-engine)."""
+    bm = bmesh.new()
+    rng = random.Random(9001)
+    bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
+    # Sculpt dramatic ridges, flat cleavage planes, and deep craters
+    craters = [
+        (Vector((0.65, 0.45, 0.35)).normalized(), 0.42, 0.22),
+        (Vector((-0.55, 0.25, 0.65)).normalized(), 0.38, 0.18),
+        (Vector((0.15, -0.75, -0.45)).normalized(), 0.48, 0.24),
+        (Vector((-0.70, -0.35, -0.35)).normalized(), 0.36, 0.19),
+    ]
+    for v in bm.verts:
+        p = v.co.copy()
+        n = p.normalized()
+        # Elongated monolithic proportions
+        p.x *= 1.22
+        p.y *= 0.88
+        p.z *= 1.08
+        # Multi-frequency angular strata
+        ridge = math.sin(n.x * 4.3 + n.z * 2.7) * 0.12 + math.cos(n.y * 5.8 - n.x * 3.1) * 0.09
+        crag = math.sin(n.x * 11.2 + n.y * 9.5 + n.z * 7.8) * 0.045
+        scale = 1.0 + ridge + crag + (rng.random() - 0.5) * 0.03
+        for c_dir, c_rad, c_depth in craters:
+            ang_dist = (n - c_dir).length
+            if ang_dist < c_rad:
+                t = ang_dist / c_rad
+                # Raised rim, depressed bowl
+                bowl = -c_depth * (1.0 - t * t) + (c_depth * 0.28 * math.exp(-((t - 0.88) ** 2) / 0.015))
+                scale += bowl
+        v.co = p * scale
+    for f in bm.faces:
+        f.material_index = MAT_PRIMARY
+    # Add two massive jutting basalt spire shards embedded in the boulder
+    bm_add_cylinder(bm, (0.55, 0.35, 0.20), 0.36, 0.08, 0.95, segs=7, rot=(0.45, 0.2, -0.65), mat=MAT_DARK)
+    bm_add_cylinder(bm, (-0.50, -0.25, -0.30), 0.32, 0.06, 0.85, segs=7, rot=(-0.55, -0.3, 0.50), mat=MAT_DARK)
+    return bm
+
+
+def build_anom_combat():
+    """Colossal cracked asteroid relay fortress for Combat Anomalies (orbitable centerpiece)."""
+    bm = build_anom_rock()
+    # Impale the monolith with an armored tactical relay spire + stabilizer rings
+    bm_add_cylinder(bm, (0.0, 0.15, 0.0), 0.34, 0.18, 2.55, segs=10, rot=(0.08, 0.0, -0.05), mat=MAT_DARK)
+    bm_add_cylinder(bm, (0.0, 1.38, 0.0), 0.22, 0.04, 0.65, segs=8, rot=(0.08, 0.0, -0.05), mat=MAT_EMISSIVE)
+    bm_add_torus(bm, (0.0, 0.68, 0.0), 0.62, 0.065, major_segs=28, minor_segs=8, axis='Y', mat=MAT_DARK)
+    bm_add_torus(bm, (0.0, -0.65, 0.0), 0.56, 0.055, major_segs=24, minor_segs=8, axis='Y', mat=MAT_DARK)
+    for i in range(4):
+        ang = (i / 4.0) * math.tau + 0.35
+        ca, sa = math.cos(ang), math.sin(ang)
+        bm_add_box(bm, (ca * 0.92, 0.10, sa * 0.92), (0.48, 0.22, 0.18), rot=(0.0, -ang, 0.25), mat=MAT_DARK, bevel=0.02)
+        bm_add_box(bm, (ca * 1.12, 0.16, sa * 1.12), (0.14, 0.36, 0.08), rot=(0.0, -ang, 0.0), mat=MAT_EMISSIVE)
+    return bm
+
+
+def build_anom_relic():
+    """Colossal ancient hollowed relic megastructure with towering arches & hidden vault alcoves."""
+    bm = bmesh.new()
+    # Massive fractured foundation platform ring with hollow center
+    bm_add_torus(bm, (0.0, -0.35, 0.0), 0.92, 0.22, major_segs=32, minor_segs=10, axis='Y', mat=MAT_PRIMARY)
+    bm_add_torus(bm, (0.0, -0.35, 0.0), 0.72, 0.05, major_segs=32, minor_segs=8, axis='Y', mat=MAT_ENGINE)
+    # Upper broken sanctuary crown ring
+    bm_add_torus(bm, (0.0, 0.62, 0.0), 0.78, 0.12, major_segs=28, minor_segs=8, axis='Y', mat=MAT_DARK)
+    # 6 towering ancient monolith pillars + recessed alcove ribs (vaults hide between & inside these!)
+    for i in range(6):
+        ang = (i / 6.0) * math.tau
+        ca, sa = math.cos(ang), math.sin(ang)
+        h = 1.45 if (i % 2 == 0) else 1.12
+        bm_add_box(bm, (ca * 0.92, 0.12, sa * 0.92), (0.28, h, 0.34), rot=(0.0, -ang, 0.12 if i % 2 == 0 else -0.08), mat=MAT_PRIMARY, bevel=0.03)
+        bm_add_box(bm, (ca * 0.80, 0.15, sa * 0.80), (0.08, h * 0.78, 0.10), rot=(0.0, -ang, 0.0), mat=MAT_EMISSIVE)
+        # Outer buttress wing creating deep shadowed hiding pockets
+        bm_add_box(bm, (ca * 1.18, -0.10, sa * 1.18), (0.42, 0.68, 0.22), rot=(0.0, -ang + 0.35, 0.18), mat=MAT_DARK, bevel=0.02)
+    # Central suspended ancient obelisk core
+    bm_add_cylinder(bm, (0.0, 0.18, 0.0), 0.24, 0.05, 1.35, segs=6, rot=(0.0, 0.0, 0.0), mat=MAT_DARK)
+    bm_add_cylinder(bm, (0.0, -0.58, 0.0), 0.05, 0.24, 0.55, segs=6, rot=(0.0, 0.0, 0.0), mat=MAT_DARK)
+    bm_add_torus(bm, (0.0, 0.15, 0.0), 0.38, 0.035, major_segs=24, minor_segs=8, axis='X', mat=MAT_ENGINE)
+    bm_add_torus(bm, (0.0, 0.15, 0.0), 0.38, 0.035, major_segs=24, minor_segs=8, axis='Z', mat=MAT_EMISSIVE)
+    return bm
+
+
+# ==============================================================================
 # MAIN PIPELINE
 # ==============================================================================
 
@@ -1532,6 +1616,7 @@ def main():
     col_ships = ensure_collection("Ships")
     col_station = ensure_collection("Station_And_Dockyard")
     col_ore = ensure_collection("Ore_Asteroids")
+    col_anom = ensure_collection("Anomaly_Structures")
 
     ship_builders = [
         ("ship_0",  build_ship_0_corvette),
@@ -1567,6 +1652,10 @@ def main():
 
     for i in range(8):
         finalize_and_export(f"asteroid_{i}", build_asteroid_variant(i), mats, col_ore, display_offset=(i * 3.5, 36.0, 0.0))
+
+    finalize_and_export("anom_rock", build_anom_rock(), mats, col_anom, display_offset=(-14.0, 48.0, 0.0))
+    finalize_and_export("anom_combat", build_anom_combat(), mats, col_anom, display_offset=(0.0, 48.0, 0.0))
+    finalize_and_export("anom_relic", build_anom_relic(), mats, col_anom, display_offset=(14.0, 48.0, 0.0))
 
     bpy.ops.wm.save_as_mainfile(filepath=BLEND_OUT)
     print(f"Saved master Blender file: {BLEND_OUT}")

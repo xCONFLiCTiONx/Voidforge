@@ -5002,6 +5002,15 @@ class GameEngine(private val saveManager: SaveStorage) {
                         )
                     )
                 }
+                // Massive decorative orbitable rock centerpiece in every Ore Anomaly
+                list.add(
+                    SpaceEntity(
+                        id = "anom_rock_${site.id}",
+                        name = "Colossal Drift Megalith",
+                        type = EntityType.LANDMARK,
+                        x = 0f, y = -2.0f, z = -22f, radius = 7.5f
+                    )
+                )
                 // Belt pirates across all security bands (Core-Sec: 1 raider, Border-Sec: 1, Void-Sec: 2)
                 val beltRats = if (sys.security <= 0.0) 2 else 1
                 val tier = if (sys.security <= -0.5) 4 else if (sys.security <= 0.0) 3 else if (sys.security <= 0.4) 2 else 1
@@ -5040,6 +5049,15 @@ class GameEngine(private val saveManager: SaveStorage) {
                         )
                     )
                 }
+                // Massive decorative orbitable cryo rock centerpiece in Ice Field
+                list.add(
+                    SpaceEntity(
+                        id = "anom_rock_${site.id}",
+                        name = "Colossal Cryo Megalith",
+                        type = EntityType.LANDMARK,
+                        x = 0f, y = -2.0f, z = -22f, radius = 7.5f
+                    )
+                )
                 if (sys.security <= 0.4) {
                     val beltRats = if (sys.security <= 0.0) 2 else 1
                     val tier = if (sys.security <= -0.5) 4 else if (sys.security <= 0.0) 3 else 2
@@ -5052,10 +5070,10 @@ class GameEngine(private val saveManager: SaveStorage) {
             WarpSiteType.COMBAT_ANOMALY -> {
                 list.add(
                     SpaceEntity(
-                        id = "anom_landmark_${site.id}",
-                        name = if (sys.security <= 0.0) "Void Relay Obelisk" else "Pirate Relay Spire",
+                        id = "anom_combat_${site.id}",
+                        name = if (sys.security <= 0.0) "Colossal Void Relay Monolith" else "Colossal Pirate Relay Bastion",
                         type = EntityType.LANDMARK,
-                        x = 0f, y = 0f, z = -12f, radius = 3.2f
+                        x = 0f, y = 0f, z = -14f, radius = 8.0f
                     )
                 )
                 val wave1Roles = if (sys.security >= 0.7) {
@@ -5089,10 +5107,24 @@ class GameEngine(private val saveManager: SaveStorage) {
                 )
             }
             WarpSiteType.STASH_SITE -> {
+                // Massive orbitable Ancient Relic Megastructure with vaults hidden inside/around its alcoves
+                list.add(
+                    SpaceEntity(
+                        id = "anom_relic_${site.id}",
+                        name = "${site.name} Megastructure",
+                        type = EntityType.LANDMARK,
+                        x = 0f, y = 0f, z = -14f, radius = 10.5f
+                    )
+                )
                 val stashCount = 3
                 for (i in 0 until stashCount) {
-                    val angle = -1.2f + i * 1.2f
-                    val dist = 8f + i * 2.5f
+                    val baseAng = i * (PI.toFloat() * 2f / 3f) + rng.nextFloat() * 0.75f + 0.35f
+                    val dist = 8.5f + rng.nextFloat() * 4.8f
+                    val vaultY = when (i) {
+                        0 -> 4.6f + rng.nextFloat() * 2.0f
+                        1 -> -4.4f - rng.nextFloat() * 1.8f
+                        else -> (rng.nextFloat() - 0.5f) * 3.2f
+                    }
                     val loot = mutableMapOf<LootItemType, Int>()
                     loot[LootItemType.ANCIENT_CORE] = rng.nextInt(2, 5)
                     loot[LootItemType.FACTION_DATACORE] = rng.nextInt(1, 3)
@@ -5104,10 +5136,10 @@ class GameEngine(private val saveManager: SaveStorage) {
                             id = "stash_${site.id}_$i",
                             name = if (i == 0) "${site.name} Core" else "Encrypted Vault Cache $i",
                             type = EntityType.STASH,
-                            x = cos(angle) * dist,
-                            y = (rng.nextFloat() - 0.5f) * 2f,
-                            z = sin(angle) * dist - 6f,
-                            radius = 1.0f,
+                            x = cos(baseAng) * dist,
+                            y = vaultY,
+                            z = sin(baseAng) * dist - 14f,
+                            radius = 1.2f,
                             lootItems = loot,
                             lootCredits = cr
                         )
