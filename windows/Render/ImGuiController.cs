@@ -14,6 +14,7 @@ namespace Voidforge.Render;
 public sealed class ImGuiController : IDisposable
 {
     private int _vao, _vbo, _ebo, _shader, _fontTex;
+    private int _resolveFbo, _resolveTex, _resolveW, _resolveH;
     private int _blurFboA, _blurTexA, _blurFboB, _blurTexB;
     private int _blurW, _blurH;
     private int _blurShader, _blurQuadVao, _blurQuadVbo;
@@ -303,7 +304,7 @@ void main() {
         ImGui.NewFrame();
     }
 
-    public void Render()
+    public unsafe void Render()
     {
         ImGui.Render();
         var drawData = ImGui.GetDrawData();
@@ -326,10 +327,13 @@ void main() {
         GL.Uniform1(GL.GetUniformLocation(_shader, "uTex"), 0);
         GL.BindVertexArray(_vao);
 
+        var bgPtr = ImGui.GetBackgroundDrawList().NativePtr;
+        var fgPtr = ImGui.GetForegroundDrawList().NativePtr;
+
         for (int n = 0; n < drawData.CmdListsCount; n++)
         {
             var cmdList = drawData.CmdLists[n];
-            if (hasBlur && cmdList.VtxBuffer.Size > 0)
+            if (hasBlur && cmdList.VtxBuffer.Size > 0 && cmdList.NativePtr != bgPtr && cmdList.NativePtr != fgPtr)
             {
                 DrawBackdropBlurForCmdList(cmdList);
             }
@@ -377,10 +381,17 @@ void main() {
 
     private void EnsureBlurBuffers()
     {
+        int rw = Math.Max(1, _width);
+        int rh = Math.Max(1, _height);
         int bw = Math.Max(1, _width / 4);
         int bh = Math.Max(1, _height / 4);
-        if (_blurFboA != 0 && _blurW == bw && _blurH == bh) return;
+        if (_blurFboA != 0 && _blurW == bw && _blurH == bh && _resolveW == rw && _resolveH == rh) return;
 
+        if (_resolveFbo != 0)
+        {
+            GL.DeleteFramebuffer(_resolveFbo);
+            GL.DeleteTexture(_resolveTex);
+        }
         if (_blurFboA != 0)
         {
             GL.DeleteFramebuffer(_blurFboA);
@@ -389,15 +400,17 @@ void main() {
             GL.DeleteTexture(_blurTexB);
         }
 
+        _resolveW = rw;
+        _resolveH = rh;
         _blurW = bw;
         _blurH = bh;
 
-        void MakeFbo(out int fbo, out int tex)
+        void MakeFbo(int w, int h, out int fbo, out int tex)
         {
             fbo = GL.GenFramebuffer();
             tex = GL.GenTexture();
             GL.BindTexture(TextureTarget.Texture2D, tex);
-            GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, bw, bh, 0, PixelFormat.Rgba, PixelType.UnsignedByte, IntPtr.Zero);
+            GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, w, h, 0, PixelFormat.Rgba, PixelType.UnsignedByte, IntPtr.Zero);
             GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
             GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
             GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
@@ -406,8 +419,9 @@ void main() {
             GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2D, tex, 0);
         }
 
-        MakeFbo(out _blurFboA, out _blurTexA);
-        MakeFbo(out _blurFboB, out _blurTexB);
+        MakeFbo(rw, rh, out _resolveFbo, out _resolveTex);
+        MakeFbo(bw, bh, out _blurFboA, out _blurTexA);
+        MakeFbo(bw, bh, out _blurFboB, out _blurTexB);
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
     }
 
@@ -420,10 +434,15 @@ void main() {
         GL.Disable(EnableCap.DepthTest);
         GL.Disable(EnableCap.Blend);
 
-        // Downsample default framebuffer into _blurFboA
+        // 1) Resolve default (potentially MSAA) framebuffer 1:1 with Nearest into _resolveFbo
         GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, 0);
+        GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, _resolveFbo);
+        GL.BlitFramebuffer(0, 0, _width, _height, 0, 0, _resolveW, _resolveH, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
+
+        // 2) Downsample resolved non-MSAA framebuffer into quarter-res _blurFboA with Linear
+        GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _resolveFbo);
         GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, _blurFboA);
-        GL.BlitFramebuffer(0, 0, _width, _height, 0, 0, _blurW, _blurH, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Linear);
+        GL.BlitFramebuffer(0, 0, _resolveW, _resolveH, 0, 0, _blurW, _blurH, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Linear);
 
         GL.Viewport(0, 0, _blurW, _blurH);
         GL.UseProgram(_blurShader);
@@ -576,6 +595,11 @@ void main() {
 
     public void Dispose()
     {
+        if (_resolveFbo != 0)
+        {
+            GL.DeleteFramebuffer(_resolveFbo);
+            GL.DeleteTexture(_resolveTex);
+        }
         if (_blurFboA != 0)
         {
             GL.DeleteFramebuffer(_blurFboA);
