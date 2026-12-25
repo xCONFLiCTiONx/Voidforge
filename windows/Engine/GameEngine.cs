@@ -1479,11 +1479,11 @@ public sealed class GameEngine
                     rock = lockedRocks.FirstOrDefault(r => !alreadyTargeted.Contains(r.Id))
                            ?? lockedRocks.FirstOrDefault();
 
-                    if (rock == null && s.Settings.AutoMineNext)
+                    if (rock == null)
                     {
                         rock = s.Entities
                             .Where(e => e.Type == EntityType.Asteroid && e.RemainingUnits > 0)
-                            .OrderBy(e => Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z))
+                            .OrderBy(e => Math.Max(0f, Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z) - e.Radius))
                             .FirstOrDefault();
                         if (rock != null && !s.LockedEntityIds.Contains(rock.Id) && s.LockedEntityIds.Count < s.ActiveShip.MaxTargets)
                             s.LockedEntityIds.Add(rock.Id);
@@ -1604,11 +1604,15 @@ public sealed class GameEngine
                         : null;
                     if (rat == null)
                     {
-                        rat = s.LockedEntityIds
-                            .Select(id => s.Entities.FirstOrDefault(e => e.Id == id && IsHostileTarget(e)))
-                            .FirstOrDefault(e => e != null);
+                        rat = ResolveHostileTarget(s, m);
                         if (rat != null)
+                        {
                             m.TargetEntityId = rat.Id;
+                            if (!s.LockedEntityIds.Contains(rat.Id) && s.LockedEntityIds.Count < s.ActiveShip.MaxTargets)
+                                s.LockedEntityIds.Add(rat.Id);
+                            if (s.SelectedEntityId == null)
+                                s.SelectedEntityId = rat.Id;
+                        }
                         else
                         {
                             m.Active = false;
@@ -3050,10 +3054,11 @@ public sealed class GameEngine
                     : ResolveHostileTarget(s, m);
                 if (target == null)
                 {
-                    ShowToast(isMining ? "Select or lock an asteroid first." : "Select or lock a hostile or bubble target first.");
+                    ShowToast(isMining ? "No asteroid on grid. Warp to an Asteroid Belt!" : "No hostile or bubble target on grid.");
                     return;
                 }
                 m.TargetEntityId = target.Id;
+                s.SelectedEntityId = target.Id;
                 if (!s.LockedEntityIds.Contains(target.Id) && s.LockedEntityIds.Count < s.ActiveShip.MaxTargets)
                     s.LockedEntityIds.Add(target.Id);
             }
@@ -6233,7 +6238,10 @@ public sealed class GameEngine
             var t = s.Entities.FirstOrDefault(e => e.Id == id && e.Type == desiredType);
             if (t != null) return t;
         }
-        return null;
+        return s.Entities
+            .Where(e => e.Type == desiredType && (desiredType != EntityType.Asteroid || e.RemainingUnits > 0))
+            .OrderBy(e => Math.Max(0f, Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z) - e.Radius))
+            .FirstOrDefault();
     }
 
     private static void UpsertBeam(GameState s, string id, float fx, float fy, float fz, float tx, float ty, float tz,

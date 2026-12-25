@@ -1163,9 +1163,14 @@ class GameEngine(private val saveManager: SaveStorage) {
                         modTarget = entities.firstOrNull { it.id == modState.targetEntityId && it.type == EntityType.ASTEROID }
                             ?: entities.firstOrNull { it.id == selectedId && it.type == EntityType.ASTEROID && it.id in lockedIds }
                             ?: entities.firstOrNull { it.id in lockedIds && it.type == EntityType.ASTEROID }
+                            ?: entities.filter { it.type == EntityType.ASTEROID }.minByOrNull { hypot(it.x - shipX, it.z - shipZ) }
                         if (modTarget == null) {
                             return@map modState.copy(active = false, cycleProgress = 0f, targetEntityId = null)
                         }
+                        if (modTarget.id !in lockedIds && lockedIds.size < s.activeShip.maxTargets) {
+                            lockedIds.add(modTarget.id)
+                        }
+                        if (selectedId == null) selectedId = modTarget.id
                         // Continuous mining / cryo-harvesting beam stream VFX while active
                         val ore = modTarget.oreType ?: OreType.VELDITE
                         val isIceBeam = def.category == ModuleCategory.ICE_HARVESTING
@@ -1187,11 +1192,17 @@ class GameEngine(private val saveManager: SaveStorage) {
                     }
                     ModuleCategory.TURRET, ModuleCategory.MISSILE,
                     ModuleCategory.TARGET_PAINTER, ModuleCategory.SENSOR_DISRUPTOR, ModuleCategory.ECM_JAMMER -> {
-                        modTarget = entities.firstOrNull { it.id == selectedId && (it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE) && it.id in lockedIds }
+                        modTarget = entities.firstOrNull { it.id == modState.targetEntityId && (it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE) }
+                            ?: entities.firstOrNull { it.id == selectedId && (it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE) && it.id in lockedIds }
                             ?: entities.firstOrNull { it.id in lockedIds && (it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE) }
+                            ?: entities.filter { it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE }.minByOrNull { hypot(it.x - shipX, it.z - shipZ) }
                         if (modTarget == null) {
-                            return@map modState.copy(active = false, cycleProgress = 0f)
+                            return@map modState.copy(active = false, cycleProgress = 0f, targetEntityId = null)
                         }
+                        if (modTarget.id !in lockedIds && lockedIds.size < s.activeShip.maxTargets) {
+                            lockedIds.add(modTarget.id)
+                        }
+                        if (selectedId == null) selectedId = modTarget.id
                     }
                     ModuleCategory.STASH_ANALYZER -> {
                         modTarget = entities.firstOrNull { it.id == selectedId && it.type == EntityType.STASH }
