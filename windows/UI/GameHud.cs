@@ -3235,6 +3235,12 @@ public sealed class GameHud
         UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f),
             $"   |   STREAK: {s.ContractStreak} (+{streakPct}% Cr)");
         ImGui.SameLine();
+        int openContractCount = s.Contracts.Count(c => !c.Accepted);
+        if (openContractCount > 0)
+        {
+            if (OrangeSmallButton($"ACCEPT ALL ({openContractCount})##accept_all_contracts")) { _engine.AcceptAllContracts(); }
+            ImGui.SameLine();
+        }
         if (ImGui.SmallButton("REFRESH OPEN BOARD")) { _engine.RefreshContractBoard(); }
         UiTextColored(new Vector4(0.65f, 0.68f, 0.74f, 1f),
             "Accept & claim contracts anytime from the sidebar. Higher standing & streaks unlock Tier II/III payouts, bonus minerals, and skill training boosts.");

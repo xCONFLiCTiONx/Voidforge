@@ -5568,6 +5568,24 @@ public sealed class GameEngine
         }
     }
 
+    public void AcceptAllContracts()
+    {
+        lock (_lock)
+        {
+            var open = State.Contracts.Where(x => !x.Accepted).ToList();
+            if (open.Count == 0)
+            {
+                ShowToast("All open contracts are already accepted.");
+                return;
+            }
+            foreach (var c in open)
+                c.Accepted = true;
+            AppendLog($"Accepted all {open.Count} open contracts.", 0xFF38BDF8);
+            ShowToast($"Accepted {open.Count} contract{(open.Count == 1 ? "" : "s")}!");
+            _dirty = true;
+        }
+    }
+
     public void AbandonContract(string contractId)
     {
         lock (_lock)

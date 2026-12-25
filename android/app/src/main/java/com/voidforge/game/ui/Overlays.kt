@@ -4306,6 +4306,19 @@ private fun ContractsOverlay(state: GameState, engine: GameEngine) {
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(8.dp))
+            val openCount = state.contracts.count { !it.accepted }
+            if (openCount > 0) {
+                Button(
+                    onClick = { engine.acceptAllContracts() },
+                    colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = Color.White),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(28.dp),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text("ACCEPT ALL ($openCount)", fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                Spacer(Modifier.width(6.dp))
+            }
             OutlinedButton(
                 onClick = { engine.refreshContractBoard() },
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),

@@ -4940,6 +4940,22 @@ class GameEngine(private val saveManager: SaveStorage) {
         }
     }
 
+    fun acceptAllContracts() {
+        updateAndPersist { raw ->
+            val s = ensureContractsPopulated(raw)
+            val openCount = s.contracts.count { !it.accepted }
+            if (openCount == 0) {
+                return@updateAndPersist s.copy(statusToast = "All open contracts are already accepted.")
+            }
+            val updated = s.contracts.map { if (!it.accepted) it.copy(accepted = true) else it }
+            s.copy(
+                contracts = updated,
+                statusToast = "Accepted $openCount contract${if (openCount == 1) "" else "s"}!",
+                logs = appendLog(s.logs, "Accepted all $openCount open contracts.", 0xFF38BDF8)
+            )
+        }
+    }
+
     fun abandonContract(contractId: String) {
         updateAndPersist { s ->
             val c = s.contracts.firstOrNull { it.id == contractId && it.accepted && !it.completed } ?: return@updateAndPersist s
