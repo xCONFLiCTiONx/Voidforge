@@ -59,6 +59,13 @@ public sealed class GameEngine
 
         if (!isFresh)
         {
+            // Ensure gifted Frostbite Cryo-Barge is always owned on login
+            if (State.OwnedShipIds.Add("barge_frostbite"))
+            {
+                if (!State.ShipFittings.ContainsKey("barge_frostbite"))
+                    State.ShipFittings["barge_frostbite"] = GameCatalog.ShipById["barge_frostbite"].DefaultModules.ToList();
+                _dirty = true;
+            }
             // Ensure player has at least Lv 1 piloting skill for any hull they already own (never force Lv 5)
             foreach (var ownedId in State.OwnedShipIds)
             {
@@ -2634,7 +2641,7 @@ public sealed class GameEngine
 
         string lostShipId = s.ActiveShipId;
         string lostShipName = s.ActiveShip.Name;
-        bool isStarter = lostShipId == "corvette_drifter";
+        bool isStarter = lostShipId == "corvette_drifter" || lostShipId == "barge_frostbite";
         bool insured = isStarter || s.InsuredShipIds.Remove(lostShipId);
 
         if (!insured)

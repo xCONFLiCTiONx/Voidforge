@@ -89,7 +89,14 @@ class GameEngine(private val saveManager: SaveStorage) {
             }
             patched.toMap()
         } else s.skillLevels
-        var initialState = processOfflineProgress(s.copy(skillLevels = migratedSkills), isResumeFromOffline = (loaded != null))
+        val ensuredOwned = s.ownedShipIds + "barge_frostbite" + "corvette_drifter"
+        val ensuredFittings = if ("barge_frostbite" !in s.shipFittings) {
+            s.shipFittings + ("barge_frostbite" to GameCatalog.shipById["barge_frostbite"]!!.defaultModules)
+        } else s.shipFittings
+        var initialState = processOfflineProgress(
+            s.copy(ownedShipIds = ensuredOwned, shipFittings = ensuredFittings, skillLevels = migratedSkills),
+            isResumeFromOffline = (loaded != null)
+        )
         if (initialState.settings.syncServerUrl.isNotBlank()) {
             initialState = initialState.copy(
                 syncStatusText = "Configured (rev #${initialState.syncRevision})"
