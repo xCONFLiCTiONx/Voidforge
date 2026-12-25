@@ -94,6 +94,7 @@ data class SpaceEntity(
     val bountyCr: Long = 0L,
     val speedMs: Float = 0f,
     val lootItems: Map<LootItemType, Int> = emptyMap(),
+    val lootOres: Map<OreType, Int> = emptyMap(),
     val lootCredits: Long = 0L,
     val crackProgress: Float = 0f, // 0..1 for stashes & sov beacon
     val moonId: String? = null,

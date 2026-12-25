@@ -1660,6 +1660,9 @@ class GameEngine(private val saveManager: SaveStorage) {
                                     w.lootItems.forEach { (item, qty) ->
                                         lootHold[item] = (lootHold[item] ?: 0) + qty
                                     }
+                                    w.lootOres.forEach { (ore, qty) ->
+                                        oreHold[ore] = (oreHold[ore] ?: 0) + qty
+                                    }
                                     beams.add(
                                         ActiveBeamVfx(
                                             id = "trac_${w.id}_${tickCounter}",
@@ -1846,22 +1849,67 @@ class GameEngine(private val saveManager: SaveStorage) {
                 beltRatRespawnTimer = 0f
             }
 
-            // Friendly Sentry Turrets assist against nearby hostile pirates
+            // Friendly Sentry Turrets assist against nearby hostile pirates (or fire on player at -5 standing unless tethered!)
             sentryFireTimer += dt
             if (sentryFireTimer >= 1.8f) {
                 sentryFireTimer = 0f
-                val sentry = entities.firstOrNull { it.type == EntityType.SENTRY_TURRET }
-                val hostile = entities.firstOrNull { it.type == EntityType.PIRATE_RAT }
-                if (sentry != null && hostile != null) {
-                    beams.add(
-                        ActiveBeamVfx(
-                            id = "sentry_${tickCounter}",
-                            fromX = sentry.x, fromY = sentry.y, fromZ = sentry.z,
-                            toX = hostile.x, toY = hostile.y, toZ = hostile.z,
-                            r = 0.25f, g = 0.75f, b = 1.0f, width = 1.8f, isMining = false, ttl = 0.25f
-                        )
-                    )
-                    applyDamageToRat(entities, hostile.id, 110f, explosions, lockedIds)
+                val regStanding = s.getRegionStanding()
+                val sentries = entities.filter { it.type == EntityType.SENTRY_TURRET }
+                if (sentries.isNotEmpty()) {
+                    if (regStanding <= -5 && !inTether && !isCloaked) {
+                        for (sentry in sentries) {
+                            if (hypot(sentry.x - shipX, sentry.z - shipZ) <= 55f) {
+                                beams.add(
+                                    ActiveBeamVfx(
+                                        id = "sentry_${sentry.id}_$tickCounter",
+                                        fromX = sentry.x, fromY = sentry.y, fromZ = sentry.z,
+                                        toX = shipX, toY = shipY, toZ = shipZ,
+                                        r = 1.0f, g = 0.22f, b = 0.22f, width = 1.9f, isMining = false, ttl = 0.30f
+                                    )
+                                )
+                                var remDmg = 110f
+                                if (nextShield > 0f) { val a = min(nextShield, remDmg); nextShield -= a; remDmg -= a }
+                                if (remDmg > 0f && nextArmor > 0f) { val a = min(nextArmor, remDmg); nextArmor -= a; remDmg -= a }
+                                if (remDmg > 0f) { nextHull = (nextHull - remDmg).coerceAtLeast(0f) }
+                            }
+                        }
+                    } else {
+                        val sentry = sentries.first()
+                        val hostile = entities.firstOrNull { it.type == EntityType.PIRATE_RAT && !it.isPolice }
+                        if (hostile != null) {
+                            beams.add(
+                                ActiveBeamVfx(
+                                    id = "sentry_${tickCounter}",
+                                    fromX = sentry.x, fromY = sentry.y, fromZ = sentry.z,
+                                    toX = hostile.x, toY = hostile.y, toZ = hostile.z,
+                                    r = 0.25f, g = 0.75f, b = 1.0f, width = 1.8f, isMining = false, ttl = 0.25f
+                                )
+                            )
+                            applyDamageToRat(entities, hostile.id, 110f, explosions, lockedIds)
+                        }
+                    }
+                }
+            }
+
+            // At -5 standing, every NPC miner & ally fires on the player unless tethered!
+            if (s.getRegionStanding() <= -5 && !inTether && !isCloaked && npcMinerBeamTimer <= dt) {
+                for (npc in entities) {
+                    if ((npc.type == EntityType.NPC_MINER && npc.aiState == 0) || npc.type == EntityType.NPC_ALLY) {
+                        if (hypot(npc.x - shipX, npc.z - shipZ) <= 55f) {
+                            beams.add(
+                                ActiveBeamVfx(
+                                    id = "npc_kos_${npc.id}_$tickCounter",
+                                    fromX = npc.x, fromY = npc.y, fromZ = npc.z,
+                                    toX = shipX, toY = shipY, toZ = shipZ,
+                                    r = 1.0f, g = 0.24f, b = 0.18f, width = 1.4f, isMining = false, ttl = 0.40f
+                                )
+                            )
+                            var remDmg = if (npc.type == EntityType.NPC_ALLY) 55f else 28f
+                            if (nextShield > 0f) { val a = min(nextShield, remDmg); nextShield -= a; remDmg -= a }
+                            if (remDmg > 0f && nextArmor > 0f) { val a = min(nextArmor, remDmg); nextArmor -= a; remDmg -= a }
+                            if (remDmg > 0f) { nextHull = (nextHull - remDmg).coerceAtLeast(0f) }
+                        }
+                    }
                 }
             }
 
@@ -1959,7 +2007,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 var targetBank: Float
                 var nextRatShield = e.shield
 
-                if (e.isDreadnought) {
+                if (e.isDreadnought && !e.isPolice) {
                     vx = 0f; vy = 0f; vz = 0f; targetBank = 0f
                     if (nextRatShield > 0f && nextRatShield < e.maxShield) {
                         nextRatShield = min(e.maxShield, nextRatShield + e.maxShield * 0.012f * dt)
@@ -1988,7 +2036,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 val nz = e.z + vz * dt
 
                 var nextYaw = e.headingYaw
-                if (e.isDreadnought) {
+                if (e.isDreadnought && !e.isPolice) {
                     val desiredYaw = atan2(dirX, dirZ)
                     var diff = desiredYaw - nextYaw
                     while (diff > PI.toFloat()) diff -= (PI * 2.0).toFloat()
@@ -2426,13 +2474,25 @@ class GameEngine(private val saveManager: SaveStorage) {
                     if (rat.bountyCr >= 200_000L && Random.nextFloat() < 0.35f) loot[LootItemType.FACTION_DATACORE] = 1
                     wreckCredits = (rat.bountyCr * 0.35).toLong().coerceAtLeast(250L)
                 }
+                val lootOres = mutableMapOf<OreType, Int>()
+                if (rat.type == EntityType.NPC_MINER) {
+                    val beltOres = entities
+                        .filter { it.type == EntityType.ASTEROID }
+                        .mapNotNull { it.oreType }
+                        .distinct()
+                        .ifEmpty { listOf(OreType.entries.first()) }
+                    for (ot in beltOres.take(3)) {
+                        lootOres[ot] = (lootOres[ot] ?: 0) + Random.nextInt(140, 320)
+                    }
+                }
                 entities.add(
                     SpaceEntity(
                         id = "wreck_${rat.id}",
-                        name = if (isBoss) "★ ${rat.name} Capital Wreck" else "${rat.name} Wreck",
+                        name = if (isBoss) "★ ${rat.name} Capital Wreck" else if (rat.type == EntityType.NPC_MINER) "${rat.name} Mining Wreck" else "${rat.name} Wreck",
                         type = EntityType.WRECK,
                         x = rat.x, y = rat.y, z = rat.z, radius = if (isBoss) 1.5f else 0.8f,
                         lootItems = loot,
+                        lootOres = lootOres,
                         lootCredits = wreckCredits
                     )
                 )
@@ -2917,18 +2977,23 @@ class GameEngine(private val saveManager: SaveStorage) {
             when (entity.type) {
                 EntityType.WRECK -> {
                     val lootHold = s.lootHold.toMutableMap()
+                    val oreHold = s.oreHold.toMutableMap()
                     entity.lootItems.forEach { (item, qty) -> lootHold[item] = (lootHold[item] ?: 0) + qty }
+                    entity.lootOres.forEach { (ore, qty) -> oreHold[ore] = (oreHold[ore] ?: 0) + qty }
                     val cr = entity.lootCredits
                     val nextDrops = s.wealth.totalLootDrops + 1
                     val jackpot = rollRareJackpot(nextDrops)
                     val itemText = entity.lootItems.entries.joinToString(", ") { "${it.value}x ${it.key.displayName}" }
-                    var logs = appendLog(s.logs, "Looted wreck: +${formatCr(cr)} ${if (itemText.isNotEmpty()) "& $itemText" else ""}", 0xFFFAAD3F)
+                    val oreText = entity.lootOres.entries.joinToString(", ") { "${it.value} ${it.key.displayName}" }
+                    val extras = listOf(itemText, oreText).filter { it.isNotEmpty() }.joinToString(", ")
+                    var logs = appendLog(s.logs, "Looted wreck: +${formatCr(cr)} ${if (extras.isNotEmpty()) "& $extras" else ""}", 0xFFFAAD3F)
                     if (jackpot > 0L) {
                         logs = appendLog(logs, "RARE JACKPOT DROP! Recovered ${formatCr(jackpot)} Encrypted Vault Key!", 0xFFFFD700)
                     }
                     s.copy(
                         credits = s.credits + cr + jackpot,
                         lootHold = lootHold,
+                        oreHold = oreHold,
                         entities = s.entities.filterNot { it.id == entityId },
                         lockedEntityIds = s.lockedEntityIds - entityId,
                         wealth = s.wealth.copy(

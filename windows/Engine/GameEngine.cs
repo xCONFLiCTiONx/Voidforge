@@ -1864,6 +1864,7 @@ public sealed class GameEngine
                     {
                         long totalCr = 0L;
                         int count = 0;
+                        int totalOres = 0;
                         foreach (var w in wrecks)
                         {
                             count++;
@@ -1871,6 +1872,11 @@ public sealed class GameEngine
                             foreach (var (item, qty) in w.LootItems)
                             {
                                 s.LootHold[item] = s.LootHold.GetValueOrDefault(item, 0) + qty;
+                            }
+                            foreach (var (ore, qty) in w.LootOres)
+                            {
+                                s.OreHold[ore] = s.OreHold.GetValueOrDefault(ore, 0) + qty;
+                                totalOres += qty;
                             }
                             UpsertBeam(s, $"trac_{w.Id}", s.ShipX, s.ShipY, s.ShipZ, w.X, w.Y, w.Z,
                                 0.22f, 0.85f, 1.0f, 0.35f, true, 0.45f);
@@ -1882,7 +1888,8 @@ public sealed class GameEngine
                         s.Credits += totalCr;
                         s.Wealth.LifetimeRattingCr += totalCr;
                         s.Wealth.SessionEarnedCr += totalCr;
-                        AppendLog($"Area Tractor Beam: Auto-looted {count} wreck(s) (+{totalCr:N0} Cr).", 0xFF38BDF8);
+                        string oreSuffix = totalOres > 0 ? $", +{totalOres:N0} mined ore" : "";
+                        AppendLog($"Area Tractor Beam: Auto-looted {count} wreck(s) (+{totalCr:N0} Cr{oreSuffix}).", 0xFF38BDF8);
                         _dirty = true;
                     }
                     break;
@@ -2808,14 +2815,31 @@ public sealed class GameEngine
                         wreckCredits = rat.BountyCr / 3;
                     }
 
+                    var lootOres = new Dictionary<OreType, int>();
+                    if (rat.Type == EntityType.NpcMiner)
+                    {
+                        var beltOres = s.Entities
+                            .Where(e => e.Type == EntityType.Asteroid && e.OreType.HasValue)
+                            .Select(e => e.OreType!.Value)
+                            .Distinct()
+                            .ToList();
+                        if (beltOres.Count == 0) beltOres.Add(default(OreType));
+                        foreach (var ot in beltOres.Take(3))
+                        {
+                            int qty = 140 + _rng.Next(180);
+                            lootOres[ot] = lootOres.GetValueOrDefault(ot, 0) + qty;
+                        }
+                    }
+
                     s.Entities.Add(new SpaceEntity
                     {
                         Id = $"wreck_{Guid.NewGuid():N}"[..14],
-                        Name = isBoss ? $"★ {rat.Name} Capital Wreck" : $"{rat.Name} Wreck",
+                        Name = isBoss ? $"★ {rat.Name} Capital Wreck" : (rat.Type == EntityType.NpcMiner ? $"{rat.Name} Mining Wreck" : $"{rat.Name} Wreck"),
                         Type = EntityType.Wreck,
                         X = rat.X, Y = rat.Y, Z = rat.Z,
                         Radius = isBoss ? 1.8f : 1.2f,
                         LootItems = loot,
+                        LootOres = lootOres,
                         LootCredits = wreckCredits
                     });
                 }
@@ -3516,6 +3540,12 @@ public sealed class GameEngine
     {
         foreach (var kv in e.LootItems)
             s.LootHold[kv.Key] = s.LootHold.GetValueOrDefault(kv.Key, 0) + kv.Value;
+        var oreParts = new List<string>();
+        foreach (var kv in e.LootOres)
+        {
+            s.OreHold[kv.Key] = s.OreHold.GetValueOrDefault(kv.Key, 0) + kv.Value;
+            oreParts.Add($"+{kv.Value:N0} {kv.Key}");
+        }
         if (e.LootCredits > 0)
         {
             s.Credits += e.LootCredits;
@@ -3523,7 +3553,8 @@ public sealed class GameEngine
             s.Wealth.SessionEarnedCr += e.LootCredits;
         }
         s.Entities.Remove(e);
-        AppendLog($"Salvaged {e.Name} (+{FormatCr(e.LootCredits)}).", 0xFF22C55E);
+        string oreText = oreParts.Count > 0 ? $" & {string.Join(", ", oreParts)}" : "";
+        AppendLog($"Salvaged {e.Name} (+{FormatCr(e.LootCredits)}{oreText}).", 0xFF22C55E);
         TryRollRareJackpot(s, isStash: false);
         _dirty = true;
     }

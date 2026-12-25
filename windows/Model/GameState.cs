@@ -151,6 +151,7 @@ public sealed class SpaceEntity
     public long BountyCr { get; set; }
     public float SpeedMs { get; set; }
     public Dictionary<LootItemType, int> LootItems { get; set; } = new();
+    public Dictionary<OreType, int> LootOres { get; set; } = new();
     public long LootCredits { get; set; }
     public float CrackProgress { get; set; }
     public string? MoonId { get; set; }
