@@ -609,6 +609,7 @@ public sealed class GameEngine
 
             var finalState = HydrateShipAndSystem(merged, warpToBeltOnFreshStart: false);
             finalState.ActiveOverlay = overlay;
+            finalState.ShowLoginScreen = State.ShowLoginScreen;
             finalState.Logs = curLogs;
             finalState.SyncRevision = merged.SyncRevision;
             finalState.LastSyncedAtMs = merged.LastSyncedAtMs;
