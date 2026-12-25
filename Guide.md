@@ -131,10 +131,12 @@ Advanced hulls require their respective **Ship Command Skill** (Level 1+) to boa
 
 ---
 
-## 7. Combat, Gatecamps, Warp Bubbles & Capital Warfare
+## 7. Combat, Gatecamps, Standing & Miner Piracy
 
 - **Warp Bubble Interdiction**: Warping into a bubbled Void-Sec gate drops your ship at the outer rim. Escape by target-locking the central orb, destroying tacklers, using **`Burn Out [B]`**, or crashing the gate (`E`).
 - **Dreadnought Combat Rules**: Sub-capital ships deal only **6% glancing damage** to enemy Dreadnoughts while taking lethal capital DPS. Defeating Abyssal Dreadnoughts requires an **Aegis Sovereign Dreadnought** (`Capital Siege Lance I`).
+- **Regional Standing & `-5` Kill-On-Sight**: At **`-5` standing**, **every NPC** on grid (AEGIS Police, Sentry Turrets, NPC Miners, and Allies) fires on you on sight — **except while safely tethered** at a Starport Citadel. Attacking AEGIS Police (including Police Dreadnoughts) actively pursue and orbit rather than staying stationary.
+- **Looting NPC Miners**: If you can destroy an NPC Miner (by tanking/eliminating police or hunting in unpoliced Void-Sec belts), it drops a **Mining Wreck** packed with that belt's mined ores (`140–320` units per ore type), which transfer straight into your **Ore Hold** when looted or tractored.
 
 ---
 

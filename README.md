@@ -27,6 +27,11 @@ Mine asteroid belts and subzero ice fields, hunt pirate anomalies, scan hidden r
   - **15 Ships** (starting docked with the gifted *Frostbite Cryo-Barge* & *Drifter Mk I*), **26 Fitable Modules** (with Ice Harvesters & Area Tractor Looting), **Ship Module Vault**, **Hull Insurance & One-Click "INSURE ALL"**, **Role-Filtered Module Designer with `[UPGRADE]` Badges**, **Alien Space (Xenorift)**, **Daily Login Supply Drops (+1M Cr per consecutive day)**, **16 Mining Ores** (12 Asteroid + 4 Glacial Ice), **8 Refined Minerals**, **6 Moon Ores (batch "COLLECT ALL ORE" in all 23 systems)**, **19 Trainable Skills** (including Ship Command Piloting skills with auto-migration for existing saves), **8 Industrial Manufacturing Recipes**, and **Sovereignty Passive Tax Income**.
 - **Gatecamp Interdiction Counterplay**:
   - Target, lock, and destroy **Warp Disruption Bubbles** directly with turrets, missiles, or drones — or hit **Burn Out** (`B`) / **Burn Forward** (`F`) / **Crash Jump Gate** to escape without needing a target selected.
+- **Regional Standing, AEGIS Police & Miner Piracy**:
+  - Attacking friendly NPCs lowers your regional standing (`+5` down to `-5`). At **`-5` Kill-On-Sight**, every NPC on grid (AEGIS Police, Sentry Turrets, NPC Miners, and Allies) opens fire on sight — **except while tethered** at a Starport Citadel. Attacking AEGIS Police (including Police Dreadnoughts) actively pursue and maneuver.
+  - Destroying an NPC Miner spawns a **Mining Wreck** containing a full haul of that belt's mined ores, lootable manually or via **Area Tractor Beam** (high risk in Core-Sec; unpoliced in Void-Sec).
+- **Official Website (`website/`)**:
+  - Cloudflare Pages-ready multi-page site (`Overview`, `Screenshots & Trailer`, `Player's Guide`, `Docs & Architecture`).
 
 ---
 
