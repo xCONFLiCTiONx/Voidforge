@@ -35,7 +35,7 @@ $issContent = @"
 [Setup]
 AppId={{8F4E29A1-5C74-4D1B-9F0E-7C1A6D8B4E32}
 AppName=Voidforge
-AppVersion=1.0.0
+AppVersion=1.0.6
 AppPublisher=xCONFLiCTiONx
 DefaultDirName={localappdata}\xPrograms\Voidforge
 DefaultGroupName=Voidforge
