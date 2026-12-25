@@ -3459,60 +3459,61 @@ public sealed class GameEngine
         if (s.LastLoginBonusDate == today || s.PendingLoginBonus != null) return;
 
         var yesterday = DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-dd");
-        int nextDay = s.LastLoginBonusDate == yesterday ? ((s.LoginStreakDays % 7) + 1) : 1;
+        int nextDay = s.LastLoginBonusDate == yesterday ? (s.LoginStreakDays + 1) : 1;
+        long creditsReward = nextDay * 1_000_000L;
+        int cycleDay = ((nextDay - 1) % 7) + 1;
 
-        var offer = nextDay switch
+        var offer = cycleDay switch
         {
             1 => new LoginBonusOffer
             {
-                DayStreak = 1, CreditsReward = 125_000L,
+                DayStreak = nextDay, CreditsReward = creditsReward,
                 MineralsReward = new() { [MineralType.Ferrite] = 8_000, [MineralType.Pyroclite] = 2_000 },
                 LootReward = new() { [LootItemType.SalvageAlloy] = 2 },
-                GrantsFrostbiteGift = true,
-                Summary = "Day 1 Welcome Gift: Frostbite Cryo-Barge (Ice Mining Ready in Hangar!) + 125,000 Cr & core minerals."
+                Summary = $"Day {nextDay} Supply Drop: +{FormatCr(creditsReward)} & core minerals (+1.00M Cr per consecutive day!)."
             },
             2 => new LoginBonusOffer
             {
-                DayStreak = 2, CreditsReward = 250_000L,
+                DayStreak = nextDay, CreditsReward = creditsReward,
                 MineralsReward = new() { [MineralType.Ferrite] = 15_000, [MineralType.Pyroclite] = 4_000 },
                 LootReward = new() { [LootItemType.OpticalCircuit] = 2 },
-                Summary = "Day 2 Supply Drop: +250,000 Cr & Optical Circuits."
+                Summary = $"Day {nextDay} Supply Drop: +{FormatCr(creditsReward)} & Optical Circuits."
             },
             3 => new LoginBonusOffer
             {
-                DayStreak = 3, CreditsReward = 500_000L,
+                DayStreak = nextDay, CreditsReward = creditsReward,
                 MineralsReward = new() { [MineralType.Ferrite] = 25_000, [MineralType.Corundum] = 3_000 },
                 LootReward = new() { [LootItemType.AncientCore] = 1 },
-                Summary = "Day 3 Reserve Drop: +500,000 Cr & Ancient Relic Core."
+                Summary = $"Day {nextDay} Reserve Drop: +{FormatCr(creditsReward)} & Ancient Relic Core."
             },
             4 => new LoginBonusOffer
             {
-                DayStreak = 4, CreditsReward = 900_000L,
+                DayStreak = nextDay, CreditsReward = creditsReward,
                 MineralsReward = new() { [MineralType.Ferrite] = 40_000, [MineralType.Cryolite] = 1_200 },
                 LootReward = new() { [LootItemType.AncientCore] = 2 },
-                Summary = "Day 4 Heavy Cache: +900,000 Cr & Cryolite stockpile."
+                Summary = $"Day {nextDay} Heavy Cache: +{FormatCr(creditsReward)} & Cryolite stockpile."
             },
             5 => new LoginBonusOffer
             {
-                DayStreak = 5, CreditsReward = 1_500_000L,
+                DayStreak = nextDay, CreditsReward = creditsReward,
                 MineralsReward = new() { [MineralType.Nebulite] = 500 },
                 LootReward = new() { [LootItemType.FactionDatacore] = 1 },
-                Summary = "Day 5 Vanguard Crate: +1.50M Cr & Faction Datacore."
+                Summary = $"Day {nextDay} Vanguard Crate: +{FormatCr(creditsReward)} & Faction Datacore."
             },
             6 => new LoginBonusOffer
             {
-                DayStreak = 6, CreditsReward = 2_500_000L,
+                DayStreak = nextDay, CreditsReward = creditsReward,
                 MineralsReward = new() { [MineralType.Aetherium] = 250 },
                 LootReward = new() { [LootItemType.CovertChip] = 1 },
-                Summary = "Day 6 Apex Crate: +2.50M Cr & Covert Nexus Chip."
+                Summary = $"Day {nextDay} Apex Crate: +{FormatCr(creditsReward)} & Covert Nexus Chip."
             },
             _ => new LoginBonusOffer
             {
-                DayStreak = 7, CreditsReward = 5_000_000L,
+                DayStreak = nextDay, CreditsReward = creditsReward,
                 MineralsReward = new() { [MineralType.Astralite] = 150 },
                 LootReward = new() { [LootItemType.XenoCore] = 1 },
                 GrantsFreeInsurance = true,
-                Summary = "Day 7 Grand Supply Drop: +5.00M Cr, XenoCore & FREE Hull Insurance!"
+                Summary = $"Day {nextDay} Grand Supply Drop: +{FormatCr(creditsReward)}, XenoCore & FREE Hull Insurance!"
             }
         };
         s.PendingLoginBonus = offer;
@@ -3531,12 +3532,6 @@ public sealed class GameEngine
                 s.HangarMinerals[kv.Key] = s.HangarMinerals.GetValueOrDefault(kv.Key, 0) + kv.Value;
             foreach (var kv in offer.LootReward)
                 s.HangarLoot[kv.Key] = s.HangarLoot.GetValueOrDefault(kv.Key, 0) + kv.Value;
-            if (offer.GrantsFrostbiteGift)
-            {
-                s.OwnedShipIds.Add("barge_frostbite");
-                if (!s.ShipFittings.ContainsKey("barge_frostbite") && GameCatalog.ShipById.TryGetValue("barge_frostbite", out var frostbite))
-                    s.ShipFittings["barge_frostbite"] = frostbite.DefaultModules.ToList();
-            }
             if (offer.GrantsFreeInsurance && s.ActiveShipId != "corvette_drifter")
                 s.InsuredShipIds.Add(s.ActiveShipId);
 

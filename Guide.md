@@ -1,6 +1,6 @@
 # Voidforge — Official Player's Guide
 
-Welcome to **Voidforge**, a 3D space mining, combat, industry, exploration, and sector-conquest sandbox. This guide covers every system you need to progress smoothly from your starter **Drifter Mk I** in Helios Prime all the way to commanding a **Frostbite Cryo-Barge** or an **Aegis Sovereign Capital Dreadnought** in Apex Throne (`-0.9`).
+Welcome to **Voidforge**, a 3D space mining, combat, industry, exploration, and sector-conquest sandbox. This guide covers every system you need to progress smoothly from your gifted starter **Frostbite Cryo-Barge** (and **Drifter Mk I** in Hangar) docked in Helios Prime all the way to commanding an **Aegis Sovereign Capital Dreadnought** in Apex Throne (`-0.9`).
 
 > **Documentation Index**:
 > - **[README.md](README.md)** — Project overview, key features, and build instructions.
@@ -15,18 +15,19 @@ Welcome to **Voidforge**, a 3D space mining, combat, industry, exploration, and 
 - Manage multiple local pilot saves (`default` plus custom named saves), create or delete profiles, and configure optional cross-device **xServer Sync** (e.g., `https://voidforge.local:8799`).
 - Clicking **LAUNCH ACTIVE PILOT** enters space and checks for your **Daily Pilot Supply Drop**.
 
-### 7-Day Daily Login Bonus
-Log in each day to advance your 7-day escalating supply streak (credits and hangar supplies):
+### Daily Login Bonus (+1M Credits Per Consecutive Day)
+Log in each consecutive day to grow your escalating credit streak — **each consecutive day awards +1,000,000 Cr more** (Day 1 = 1M Cr, Day 2 = 2M Cr, Day 3 = 3M Cr, ..., Day N = N × 1M Cr), alongside a repeating 7-day cycle of hangar minerals, loot, and free hull insurance on every 7th day:
 
 | Day | Credits | Hangar Minerals | Hangar Loot | Bonus |
 | :---: | :--- | :--- | :--- | :--- |
-| **1** | +125,000 Cr | 8,000 Ferrite, 2,000 Pyroclite | 2x Salvaged Alloy | — |
-| **2** | +250,000 Cr | 15,000 Ferrite, 4,000 Pyroclite | 2x Optical Circuit | — |
-| **3** | +500,000 Cr | 25,000 Ferrite, **3,000 Corundum** | 1x Ancient Relic Core | — |
-| **4** | +900,000 Cr | 40,000 Ferrite, 1,200 Cryolite | 2x Ancient Relic Core | — |
-| **5** | +1,500,000 Cr | 500 Nebulite | 1x Faction Datacore | — |
-| **6** | +2,500,000 Cr | 250 Aetherium | 1x Covert Nexus Chip | — |
-| **7** | +5,000,000 Cr | 150 Astralite | 1x Xenorift Bio-Core | **Free Hull Insurance on Active Ship** |
+| **1** | +1,000,000 Cr | 8,000 Ferrite, 2,000 Pyroclite | 2x Salvaged Alloy | — |
+| **2** | +2,000,000 Cr | 15,000 Ferrite, 4,000 Pyroclite | 2x Optical Circuit | — |
+| **3** | +3,000,000 Cr | 25,000 Ferrite, **3,000 Corundum** | 1x Ancient Relic Core | — |
+| **4** | +4,000,000 Cr | 40,000 Ferrite, 1,200 Cryolite | 2x Ancient Relic Core | — |
+| **5** | +5,000,000 Cr | 500 Nebulite | 1x Faction Datacore | — |
+| **6** | +6,000,000 Cr | 250 Aetherium | 1x Covert Nexus Chip | — |
+| **7** | +7,000,000 Cr | 150 Astralite | 1x Xenorift Bio-Core | **Free Hull Insurance on Active Ship** |
+| **8+** | +N × 1,000,000 Cr | Repeats 7-day supply cycle | Repeats 7-day loot cycle | Free Hull Insurance every 7th day |
 
 ### Core Flight & Tactical Controls (Windows)
 - **Camera**: Drag Space with Left/Right/Middle Mouse to orbit 360°; **Mouse Wheel** to zoom; **`R`** to reset camera.
@@ -107,7 +108,7 @@ Refining converts raw asteroid ore and ice in your **Station Hangar -> REFINE AL
 ### Ship Roster (15 Ships) & Command Skills
 Advanced hulls require their respective **Ship Command Skill** (Level 1+) to board:
 
-1. **Starter**: *Drifter Mk I* (Free, starter hull, Level 0 skill required)
+1. **Starters (Gifted on New Game)**: *Frostbite Cryo-Barge* (Active starter, ice-mining ready, Level 0 skill required) & *Drifter Mk I* (Free lifetime starter hull in Hangar, Level 0 skill required)
 2. **Frigates & Explorers**: *Sifter* (`350K`, Mining), *Viper* (`450K`, Combat), *Specter* (`1.65M`, Covert Explorer), *Harvester Mk II* (`2.4M`, Mining), *Talon* (`3.2M`, Destroyer) — *Requires Frigate Command*
 3. **Mining Barges & Cryo-Barges**: *Frostbite Cryo-Barge* (`4.2M`, Ice Mining), *Excavator* (`18.5M`, Harvest Barge), *Vanguard Harvester* (`68M`, Harvest Barge), *Titan Freighter* (`6.5M`, Hauler) — *Requires Industrial Command*
 4. **Cruisers & Battlecruisers**: *Corsair* (`24M`, Cruiser), *Bastion* (`85M`, Battlecruiser) — *Requires Cruiser Command*

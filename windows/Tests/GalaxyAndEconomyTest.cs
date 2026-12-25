@@ -872,7 +872,16 @@ public class GalaxyAndEconomyTest
         Assert.Equal("station_helios_prime", s.CurrentSiteId);
         Assert.Contains(s.Modules, m => m.ModuleId == "ice_harvester_mk1");
         Assert.NotNull(s.PendingLoginBonus);
-        Assert.True(s.PendingLoginBonus!.GrantsFrostbiteGift);
+        Assert.False(s.PendingLoginBonus!.GrantsFrostbiteGift);
+        Assert.Equal(1_000_000L, s.PendingLoginBonus!.CreditsReward);
+
+        // Consecutive days scale by +1,000,000 Cr per day
+        engine.ClaimDailyLoginBonus();
+        s.LastLoginBonusDate = DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-dd");
+        engine.CheckDailyLoginBonus();
+        Assert.NotNull(s.PendingLoginBonus);
+        Assert.Equal(2, s.PendingLoginBonus!.DayStreak);
+        Assert.Equal(2_000_000L, s.PendingLoginBonus!.CreditsReward);
 
         // Ice field is immediately available in Helios Prime (first system)
         Assert.Contains(s.WarpSites, w => w.Type == WarpSiteType.IceField);

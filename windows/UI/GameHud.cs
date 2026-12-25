@@ -3830,7 +3830,7 @@ public sealed class GameHud
     private void DrawLoginBonusModal(LoginBonusOffer offer, int width, int height, float scale)
     {
         BeginCenteredModal("DAILY PILOT SUPPLY DROP", width, height, 0.44f, 0.44f);
-        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"DAILY LOGIN BONUS — DAY {offer.DayStreak} / 7");
+        UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), $"DAILY LOGIN BONUS — DAY {offer.DayStreak} STREAK");
         UiTextWrapped(offer.Summary);
         ImGui.Separator();
         UiBulletText($"Credits: +{GameEngine.FormatCr(offer.CreditsReward)}");

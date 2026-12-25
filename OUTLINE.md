@@ -51,7 +51,7 @@ Voidforge features 15 distinct flyable and enemy ship models generated via param
 | `2` | `barge_excavator` | **Excavator** | Mining Barge | Dual plasma bores, 24,000 m³ ore hold, 4 defense drones |
 | `2` | `barge_vanguard` | **Vanguard Harvester** | Mining Barge | Triple plasma bores, 52,000 m³ ore hold, 5 defense drones |
 | `2` | `exhumer_sovereign` | **Sovereign Bore** | Exhumer | Quad plasma bores, 160,000 m³ ore hold, 6 heavy drones |
-| `13`| `barge_frostbite` | **Frostbite Cryo-Barge** | Ice Mining Barge | Dual Cryo Harvesting Beams, insulated 8,500 m³ ice hold |
+| `13`| `barge_frostbite` | **Frostbite Cryo-Barge** | Starter Ice Mining Barge | Gifted starter hull (docked in Helios Prime), dual Cryo Harvesting Beams, insulated 8,500 m³ ice hold |
 | `3` | `combat_viper` | **Viper** | Combat Frigate | High agility, 4 weapon slots, Core/Border-Sec ratting |
 | `3` | `combat_talon` | **Talon** | Destroyer | Heavy gunship destroyer, shreds frigate/destroyer rats |
 | `4` | `cruiser_corsair` | **Corsair** | Cruiser | Sleek trident warship, missile & railgun hardpoints |
@@ -110,7 +110,7 @@ Voidforge features 19 trainable skills across Industry, Combat, Defense, Enginee
 ### Ship Command Skills
 | Skill Type | Display Name | Category | Requirement / Effect |
 | :--- | :--- | :--- | :--- |
-| `FrigatePiloting` | **Frigate Command** | Piloting | Required to pilot combat, mining, and exploration frigates. (Level 0 for starter *Drifter*) |
+| `FrigatePiloting` | **Frigate Command** | Piloting | Required to pilot combat, mining, and exploration frigates. (Level 0 for starter *Drifter* & *Frostbite Cryo-Barge*) |
 | `CruiserPiloting` | **Cruiser Command** | Piloting | Required to pilot cruisers and battlecruisers. |
 | `BattleshipPiloting` | **Battleship Command** | Piloting | Required to pilot flagship battleships. |
 | `IndustrialPiloting` | **Industrial Command** | Piloting | Required to pilot mining barges, cryo-barges, and freighters. |
