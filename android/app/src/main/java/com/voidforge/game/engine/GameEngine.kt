@@ -1384,6 +1384,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                                                                 rat = rat.copy(dps = rat.dps * 0.52f, shield = rat.shield * 0.65f, maxShield = rat.maxShield * 0.65f, armor = rat.armor * 0.65f, maxArmor = rat.maxArmor * 0.65f, hull = rat.hull * 0.65f, maxHull = rat.maxHull * 0.65f)
                                                             }
                                                             entities.add(rat)
+                                                            spawnWormholeVfx(explosions, rat.x, rat.y, rat.z, isHostile = true, scale = rat.radius * 3.8f)
                                                         }
                                                         val waveMsg = if (isFinal) "FINAL WAVE ($nextWave/${s.anomalyMaxWaves}) — COORDINATED FLEET & COMMANDER ON GRID!" else "WAVE $nextWave/${s.anomalyMaxWaves} — EWAR & LOGISTICS WING WARPING IN!"
                                                         logs = appendLog(logs, waveMsg, 0xFFFAAD3F)
@@ -1719,6 +1720,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                             val dist = 14f + Random.nextFloat() * 6f
                             val newRat = createPirateRat("belt_wave_${now}_$k", tier, shipX + cos(ang) * dist, shipZ + sin(ang) * dist, Random(now + k))
                             entities.add(newRat)
+                            spawnWormholeVfx(explosions, newRat.x, newRat.y, newRat.z, isHostile = true, scale = newRat.radius * 3.8f)
                             logs = appendLog(logs, "Belt Pirate warped in: ${newRat.name}! Drones engaging.", 0xFFFAAD3F)
                         }
                     }
@@ -5073,7 +5075,27 @@ class GameEngine(private val saveManager: SaveStorage) {
         }
     }
 
-    private fun spawnGankSquad(entities: MutableList<SpaceEntity>, cx: Float, cy: Float, cz: Float, targetEntityId: String?) {
+    private fun spawnWormholeVfx(explosions: MutableList<ExplosionVfx>, x: Float, y: Float, z: Float, isHostile: Boolean, scale: Float = 6.5f) {
+        explosions.add(
+            ExplosionVfx(
+                x = x, y = y, z = z, radius = scale,
+                r = if (isHostile) 0.68f else 0.36f,
+                g = if (isHostile) 0.14f else 0.42f,
+                b = 0.98f, age = 0f, maxAge = 1.45f
+            )
+        )
+        explosions.add(
+            ExplosionVfx(
+                x = x, y = y, z = z, radius = scale * 0.52f,
+                r = if (isHostile) 1.00f else 0.30f,
+                g = if (isHostile) 0.24f else 0.96f,
+                b = if (isHostile) 0.45f else 0.92f,
+                age = 0f, maxAge = 0.85f
+            )
+        )
+    }
+
+    private fun spawnGankSquad(entities: MutableList<SpaceEntity>, explosions: MutableList<ExplosionVfx>, cx: Float, cy: Float, cz: Float, targetEntityId: String?) {
         val gid = System.currentTimeMillis().toString().takeLast(6)
         entities.add(
             SpaceEntity(
@@ -5146,23 +5168,27 @@ class GameEngine(private val saveManager: SaveStorage) {
                 hull = 10_000f, maxHull = 10_000f
             )
         )
+        spawnWormholeVfx(explosions, cx + 9f, cy + 1.5f, cz - 7f, isHostile = true, scale = 6.0f)
+        spawnWormholeVfx(explosions, cx - 10f, cy - 1.2f, cz - 8f, isHostile = true, scale = 7.5f)
+        spawnWormholeVfx(explosions, cx + 2f, cy + 2.2f, cz + 11f, isHostile = true, scale = 8.5f)
     }
 
-    private fun spawnAlliedHelp(entities: MutableList<SpaceEntity>, sx: Float, sy: Float, sz: Float) {
+    private fun spawnAlliedHelp(entities: MutableList<SpaceEntity>, explosions: MutableList<ExplosionVfx>, sx: Float, sy: Float, sz: Float) {
         val existing = entities.count { it.type == EntityType.NPC_ALLY }
         if (existing >= 3) return
         val aid = System.currentTimeMillis().toString().takeLast(5)
         val names = listOf("Cmdr. Vance (Defense Fleet)", "Lt. Reyes (Heavy Response)", "Sgt. Kael (Interceptor Wing)")
         for (i in 0 until (3 - existing)) {
             val ang = i * 2.1f + 0.5f
+            val ax = sx + cos(ang) * 14f
+            val ay = sy + 2f
+            val az = sz + sin(ang) * 14f
             entities.add(
                 SpaceEntity(
                     id = "npc_ally_${aid}_$i",
                     name = names[i % names.size],
                     type = EntityType.NPC_ALLY,
-                    x = sx + cos(ang) * 14f,
-                    y = sy + 2f,
-                    z = sz + sin(ang) * 14f,
+                    x = ax, y = ay, z = az,
                     radius = 1.9f, shipShapeId = 5,
                     shield = 120_000f, maxShield = 120_000f,
                     armor = 100_000f, maxArmor = 100_000f,
@@ -5170,6 +5196,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     dps = 3_600f, speedMs = 310f, attackRangeKm = 45f
                 )
             )
+            spawnWormholeVfx(explosions, ax, ay, az, isHostile = false, scale = 8.5f)
         }
         allyCleanupTimer = 0f
     }
@@ -5231,7 +5258,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             if (ambientGankTimer <= 0f) {
                 ambientGankTimer = 240f + Random.nextFloat() * 240f
                 val victim = miners[Random.nextInt(miners.size)]
-                spawnGankSquad(entities, victim.x, victim.y, victim.z, victim.id)
+                spawnGankSquad(entities, explosions, victim.x, victim.y, victim.z, victim.id)
                 minerUnderAttackRewardPending = true
                 outLogs.add("[LOCAL] Vex \"Reaper\" Kane: Drop the ore, ${victim.name}, or I will fucking destroy your ship and sell the scraps!" to 0xFFEF4444)
                 outLogs.add("[LOCAL] ${victim.name}: MAYDAY! Anyone in local, please help me! Red gank squad just bubbled and scrammed me on the outer rim!" to 0xFFFAAD3F)
@@ -5309,13 +5336,14 @@ class GameEngine(private val saveManager: SaveStorage) {
         updateAction { s ->
             var logs = appendLog(s.logs, "[LOCAL] You: $text", 0xFF38BDF8)
             val entities = s.entities.toMutableList()
+            val explosions = s.explosions.toMutableList()
 
             if (helpTokens.any { lower.contains(it) }) {
                 if (s.flightMode == FlightMode.DOCKED) {
                     logs = appendLog(logs, "[LOCAL] Local Patrol: You're safe inside the Starport hangar, pilot.", 0xFF22C55E)
                 } else if (entities.any { it.type == EntityType.PIRATE_RAT }) {
                     logs = appendLog(logs, "[LOCAL] Cmdr. Vance (Defense Fleet): Copy that! Heavy defense wing warping to your grid now—hold on!", 0xFF22C55E)
-                    spawnAlliedHelp(entities, s.shipX, s.shipY, s.shipZ)
+                    spawnAlliedHelp(entities, explosions, s.shipX, s.shipY, s.shipZ)
                 } else {
                     logs = appendLog(logs, "[LOCAL] Local Patrol: Scanners show your grid is clear, pilot. Call again if hostiles drop on you.", 0xFF22C55E)
                 }
@@ -5329,7 +5357,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                         logs = appendLog(logs, "[LOCAL] Vex \"Reaper\" Kane: Talking shit from inside the station? Undock and I will fucking destroy your ship and sell the scraps!", 0xFFEF4444)
                     } else {
                         logs = appendLog(logs, "[LOCAL] Vex \"Reaper\" Kane: That's it, motherfucker! Boys, bubble and warp-scram this bastard! I will fucking destroy your ship and sell the scraps!", 0xFFEF4444)
-                        spawnGankSquad(entities, s.shipX, s.shipY, s.shipZ, null)
+                        spawnGankSquad(entities, explosions, s.shipX, s.shipY, s.shipZ, null)
                     }
                 }
             } else if (minerUnderAttackRewardPending && (lower.contains("omw") || lower.contains("coming") || lower.contains("on my way") || lower.contains("got you") || lower.contains("hold on"))) {
@@ -5349,7 +5377,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 }
             }
 
-            s.copy(logs = logs, entities = entities)
+            s.copy(logs = logs, entities = entities, explosions = explosions)
         }
     }
 }

@@ -2561,6 +2561,7 @@ public sealed class GameEngine
                                 wTier, waveRoles[wi]);
                             if (s.CurrentSystem.Security >= 0.7) { waveRat.Dps *= 0.52f; waveRat.Shield *= 0.65f; waveRat.MaxShield *= 0.65f; waveRat.Armor *= 0.65f; waveRat.MaxArmor *= 0.65f; waveRat.Hull *= 0.65f; waveRat.MaxHull *= 0.65f; }
                             s.Entities.Add(waveRat);
+                            SpawnWormholeVfx(s, waveRat.X, waveRat.Y, waveRat.Z, isHostile: true, scale: waveRat.Radius * 3.8f);
                         }
                         string msg = isFinal
                             ? $"FINAL WAVE ({s.AnomalyWaveNumber}/{s.AnomalyMaxWaves}) — COORDINATED FLEET & COMMANDER ON GRID!"
@@ -6256,6 +6257,30 @@ public sealed class GameEngine
         }
     }
 
+    private static void SpawnWormholeVfx(GameState s, float x, float y, float z, bool isHostile, float scale = 6.5f)
+    {
+        // Outer violet/indigo wormhole rift ring
+        s.Explosions.Add(new ExplosionVfx
+        {
+            X = x, Y = y, Z = z,
+            Radius = scale,
+            R = isHostile ? 0.68f : 0.36f,
+            G = isHostile ? 0.14f : 0.42f,
+            B = 0.98f,
+            MaxAge = 1.45f
+        });
+        // Inner bright core flash (crimson-violet for hostiles, cyan-white for allies)
+        s.Explosions.Add(new ExplosionVfx
+        {
+            X = x, Y = y, Z = z,
+            Radius = scale * 0.52f,
+            R = isHostile ? 1.00f : 0.30f,
+            G = isHostile ? 0.24f : 0.96f,
+            B = isHostile ? 0.45f : 0.92f,
+            MaxAge = 0.85f
+        });
+    }
+
     private void SpawnGankSquad(GameState s, float cx, float cy, float cz, string? targetEntityId)
     {
         string gid = Guid.NewGuid().ToString("N")[..6];
@@ -6350,6 +6375,9 @@ public sealed class GameEngine
             Armor = 10_000f, MaxArmor = 10_000f,
             Hull = 10_000f, MaxHull = 10_000f
         });
+        SpawnWormholeVfx(s, cx + 9f, cy + 1.5f, cz - 7f, isHostile: true, scale: 6.0f);
+        SpawnWormholeVfx(s, cx - 10f, cy - 1.2f, cz - 8f, isHostile: true, scale: 7.5f);
+        SpawnWormholeVfx(s, cx + 2f, cy + 2.2f, cz + 11f, isHostile: true, scale: 8.5f);
     }
 
     private void SpawnAlliedHelp(GameState s)
@@ -6361,14 +6389,15 @@ public sealed class GameEngine
         for (int i = 0; i < 3 - existingAllies; i++)
         {
             float ang = i * 2.1f + 0.5f;
+            float ax = s.ShipX + MathF.Cos(ang) * 14f;
+            float ay = s.ShipY + 2f;
+            float az = s.ShipZ + MathF.Sin(ang) * 14f;
             s.Entities.Add(new SpaceEntity
             {
                 Id = $"npc_ally_{aid}_{i}",
                 Name = names[i % names.Length],
                 Type = EntityType.NpcAlly,
-                X = s.ShipX + MathF.Cos(ang) * 14f,
-                Y = s.ShipY + 2f,
-                Z = s.ShipZ + MathF.Sin(ang) * 14f,
+                X = ax, Y = ay, Z = az,
                 Radius = 1.9f,
                 ShipShapeId = 5,
                 Shield = 120_000f, MaxShield = 120_000f,
@@ -6378,6 +6407,7 @@ public sealed class GameEngine
                 SpeedMs = 310f,
                 AttackRangeKm = 45f
             });
+            SpawnWormholeVfx(s, ax, ay, az, isHostile: false, scale: 8.5f);
         }
         _allyCleanupTimer = 0f;
     }
