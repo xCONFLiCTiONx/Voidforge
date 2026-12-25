@@ -721,6 +721,16 @@ fun SpaceHud(
                                     }
                                 }
 
+                                val offGridGates = remember(state.warpSites, state.currentSiteId, overviewFilter) {
+                                    if (overviewFilter == 0 || overviewFilter == 3) {
+                                        state.warpSites.filter {
+                                            it.discovered && it.type == WarpSiteType.STARGATE && it.id != state.currentSiteId
+                                        }
+                                    } else {
+                                        emptyList()
+                                    }
+                                }
+
                                 LazyColumn(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(3.5.dp)
@@ -734,6 +744,16 @@ fun SpaceHud(
                                             isLocked = entity.id in state.lockedEntityIds,
                                             onClick = { engine.selectEntity(entity.id) }
                                         )
+                                    }
+                                    if (offGridGates.isNotEmpty()) {
+                                        items(offGridGates, key = { "ov_gate_${it.id}" }) { gate ->
+                                            WarpSiteRow(
+                                                site = gate,
+                                                isCurrent = false,
+                                                warpRangeKm = warpRangeKm,
+                                                onWarp = { engine.warpToSite(gate.id, warpRangeKm) }
+                                            )
+                                        }
                                     }
                                 }
 

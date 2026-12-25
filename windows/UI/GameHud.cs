@@ -14,6 +14,7 @@ public sealed class GameHud
     private readonly GameEngine _engine;
     private int _overviewTab; // 0 = Space, 1 = Warp Sites
     private int _overviewFilter; // 0 = All, 1 = Ore, 2 = Hostiles, 3 = Nav
+    private float _lastModuleRackH;
     private int _stationTab;  // 0 = Ship Layout, 1 = Hangar/Market, 2 = Shipyard, 3 = Industry, 4 = Agent Contracts
     private int _fittingRightTab; // 0 = Module Store, 1 = Module Vault
     private int _fittingSlotFilter; // 0 = All, 1 = High, 2 = Mid, 3 = Low
@@ -756,7 +757,8 @@ public sealed class GameHud
     private void DrawOverviewPanel(GameState s, int width, int height, float scale)
     {
         float panelW = 340f * scale;
-        float panelH = Math.Min(height - 230f * scale, 540f * scale);
+        float bottomReserve = MathF.Max(240f * scale, _lastModuleRackH + 34f * scale);
+        float panelH = MathF.Max(180f * scale, MathF.Min(height - bottomReserve, 540f * scale));
         ImGui.SetNextWindowPos(new Vector2(width - panelW - 14f * scale, 14f * scale), ImGuiCond.Always);
         ImGui.SetNextWindowSize(new Vector2(panelW, panelH), ImGuiCond.Always);
         ImGui.SetNextWindowBgAlpha(0.86f);
@@ -884,6 +886,57 @@ public sealed class GameHud
 
                 var iconCenter = new Vector2(rowStart.X + iconW * 0.55f, rowStart.Y + rowH * 0.48f);
                 DrawEntityIcon(ImGui.GetWindowDrawList(), iconCenter, 5.5f * scale, e.Type, col, isLock);
+            }
+
+            if (_overviewFilter is 0 or 3)
+            {
+                var offGridGates = s.WarpSites
+                    .Where(w => w.Discovered && w.Type == WarpSiteType.Stargate && w.Id != s.CurrentSiteId)
+                    .OrderBy(w => _engine.GetSiteDistanceAu(s, w))
+                    .ToList();
+                if (offGridGates.Count > 0)
+                {
+                    if (sorted.Count > 0) ImGui.Separator();
+                    if (ImGui.BeginTable("##OffGridGatesTable", 2, ImGuiTableFlags.NoPadInnerX | ImGuiTableFlags.NoPadOuterX))
+                    {
+                        ImGui.TableSetupColumn("Gate", ImGuiTableColumnFlags.WidthStretch);
+                        ImGui.TableSetupColumn("Action", ImGuiTableColumnFlags.WidthFixed, 52f * scale);
+                        foreach (var gate in offGridGates)
+                        {
+                            float au = _engine.GetSiteDistanceAu(s, gate);
+                            var gateCol = GetWarpSiteColor(WarpSiteType.Stargate);
+                            ImGui.TableNextRow();
+                            ImGui.TableSetColumnIndex(0);
+                            var rowStart = ImGui.GetCursorScreenPos();
+
+                            ImGui.PushStyleColor(ImGuiCol.Text, gateCol);
+                            ImGui.Selectable($"      {gate.Name} — {au:0.1} AU###ovg_{gate.Id}", false, ImGuiSelectableFlags.AllowDoubleClick, new Vector2(0f, rowH));
+                            if (ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+                                _engine.WarpToSite(gate.Id, _warpDistanceKm);
+                            ImGui.PopStyleColor();
+
+                            if (ImGui.BeginPopupContextItem($"ov_gate_{gate.Id}"))
+                            {
+                                UiTextColored(new Vector4(0.98f, 0.68f, 0.25f, 1f), gate.Name);
+                                UiTextDisabled($"{gate.Subtitle}  •  {au:0.1} AU");
+                                ImGui.Separator();
+                                if (ImGui.MenuItem("Warp To (0 km)")) _engine.WarpToSite(gate.Id, 0f);
+                                if (ImGui.MenuItem("Warp To (15 km)")) _engine.WarpToSite(gate.Id, 15f);
+                                if (ImGui.MenuItem("Warp To (35 km)")) _engine.WarpToSite(gate.Id, 35f);
+                                if (ImGui.MenuItem("Warp To (50 km)")) _engine.WarpToSite(gate.Id, 50f);
+                                ImGui.EndPopup();
+                            }
+
+                            var iconCenter = new Vector2(rowStart.X + iconW * 0.55f, rowStart.Y + rowH * 0.48f);
+                            DrawWarpSiteIcon(ImGui.GetWindowDrawList(), iconCenter, 5.5f * scale, WarpSiteType.Stargate, gateCol);
+
+                            ImGui.TableSetColumnIndex(1);
+                            if (OrangeSmallButton($"WARP##ovg_{gate.Id}"))
+                                _engine.WarpToSite(gate.Id, _warpDistanceKm);
+                        }
+                        ImGui.EndTable();
+                    }
+                }
             }
             ImGui.EndChild();
         }
@@ -1276,6 +1329,7 @@ public sealed class GameHud
             DrawModuleIcon(fg, mousePos, rGhost * 0.56f, draggedDef.Category, accentVec, scale);
         }
 
+        _lastModuleRackH = ImGui.GetWindowSize().Y;
         ImGui.End();
     }
 
