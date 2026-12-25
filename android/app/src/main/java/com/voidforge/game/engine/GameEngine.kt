@@ -796,6 +796,10 @@ class GameEngine(private val saveManager: SaveStorage) {
             }
 
             // Decay scan wave
+            if (s.movePingAge >= 0f) {
+                val nextPing = s.movePingAge + dt
+                s = s.copy(movePingAge = if (nextPing >= 1.25f) -1f else nextPing)
+            }
             if (s.scanWaveProgress >= 0f) {
                 val nextScan = s.scanWaveProgress + dt * 0.42f
                 s = if (nextScan >= 1f) {
@@ -2566,6 +2570,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 flightMode = FlightMode.MOVE_TO_POINT,
                 moveTargetX = x,
                 moveTargetZ = z,
+                movePingAge = 0f,
                 alignProgress = 0f,
                 gateCloakRemainingSec = 0f
             )
@@ -4626,6 +4631,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                         x = 8.5f, y = -0.8f, z = -9.5f, radius = 0.85f
                     )
                 )
+                spawnInitialCitadelTraffic(list, 4.2f)
             }
             WarpSiteType.ASTEROID_BELT -> {
                 val ores = sys.availableOres().filter { !it.isIce }.ifEmpty { listOf(OreType.VELDITE) }
@@ -5347,7 +5353,250 @@ class GameEngine(private val saveManager: SaveStorage) {
                 }
             }
         }
+        tickCitadelTraffic(entities, explosions, dt)
         return outLogs
+    }
+
+    private fun spawnInitialCitadelTraffic(list: MutableList<SpaceEntity>, citadelRadius: Float) {
+        val cx = 0f
+        val cz = -12f
+        val freighterNames = arrayOf("Bulk Freighter 'Borealis'", "Heavy Hauler 'Aegis'", "Orbital Freighter 'Titan-IV'")
+        val civilianNames = arrayOf("Courier 'Vega'", "Shuttle 'Lyra'", "Trade Barge 'Onyx'", "Hauler 'Kestrel'", "Transport 'Nova'")
+
+        // 3 ships docked outside in tether berths (including 1 massive freighter)
+        for (i in 0 until 3) {
+            val isFreighter = i == 0
+            val ang = -0.75f + i * 1.15f
+            val dist = citadelRadius + if (isFreighter) 14.5f else 9.5f + i * 2.0f
+            val bx = cx + cos(ang) * dist
+            val by = (i - 1) * 2.0f
+            val bz = cz + sin(ang) * dist
+            list.add(
+                SpaceEntity(
+                    id = "npc_traffic_dock_$i",
+                    name = if (isFreighter) freighterNames[0] else civilianNames[i % civilianNames.size],
+                    type = EntityType.NPC_TRAFFIC,
+                    x = bx, y = by, z = bz,
+                    trafficGoalX = bx, trafficGoalY = by, trafficGoalZ = bz,
+                    radius = if (isFreighter) 2.9f else 1.3f,
+                    shipShapeId = if (isFreighter) 7 else if (i == 1) 2 else 4,
+                    speedMs = if (isFreighter) 48f else 125f,
+                    headingYaw = ang + (PI * 0.5).toFloat(),
+                    aiState = 0, // DockedOutside
+                    aiTimer = 28f + i * 14f,
+                    seed = i * 1.7f
+                )
+            )
+        }
+
+        // 2 ships flying out of the citadel bay (1 massive freighter + 1 shuttle)
+        for (i in 0 until 2) {
+            val isFreighter = i == 0
+            val outAng = if (i == 0) 0.55f else 2.35f
+            val startDist = citadelRadius + 4.5f + i * 5f
+            val sx = cx + cos(outAng) * startDist
+            val sy = if (isFreighter) -1.6f else 2.0f
+            val sz = cz + sin(outAng) * startDist
+            val gx = cx + cos(outAng) * 48f
+            val gy = sy * 1.3f
+            val gz = cz + sin(outAng) * 48f
+            list.add(
+                SpaceEntity(
+                    id = "npc_traffic_out_$i",
+                    name = if (isFreighter) freighterNames[1] else civilianNames[2 + i],
+                    type = EntityType.NPC_TRAFFIC,
+                    x = sx, y = sy, z = sz,
+                    trafficGoalX = gx, trafficGoalY = gy, trafficGoalZ = gz,
+                    radius = if (isFreighter) 3.0f else 1.2f,
+                    shipShapeId = if (isFreighter) 7 else 0,
+                    speedMs = if (isFreighter) 52f else 145f,
+                    headingYaw = atan2(gx - sx, gz - sz),
+                    aiState = 1, // FlyingOut
+                    aiTimer = 0f,
+                    seed = 4.2f + i * 2.1f
+                )
+            )
+        }
+
+        // 2 ships flying in toward the citadel to dock
+        for (i in 0 until 2) {
+            val inAng = if (i == 0) -2.2f else 1.45f
+            val startDist = 34f + i * 9f
+            val sx = cx + cos(inAng) * startDist
+            val sy = if (i == 0) 2.6f else -2.2f
+            val sz = cz + sin(inAng) * startDist
+            val gx = cx + cos(inAng) * (citadelRadius + 2.5f)
+            val gy = 0.5f
+            val gz = cz + sin(inAng) * (citadelRadius + 2.5f)
+            list.add(
+                SpaceEntity(
+                    id = "npc_traffic_in_$i",
+                    name = civilianNames[(i + 3) % civilianNames.size],
+                    type = EntityType.NPC_TRAFFIC,
+                    x = sx, y = sy, z = sz,
+                    trafficGoalX = gx, trafficGoalY = gy, trafficGoalZ = gz,
+                    radius = 1.4f,
+                    shipShapeId = if (i == 0) 1 else 5,
+                    speedMs = 135f,
+                    headingYaw = atan2(gx - sx, gz - sz),
+                    aiState = 2, // FlyingIn
+                    aiTimer = 0f,
+                    seed = 8.1f + i * 1.9f
+                )
+            )
+        }
+
+        // 1 massive freighter scheduled to warp in shortly
+        list.add(
+            SpaceEntity(
+                id = "npc_traffic_warp_0",
+                name = freighterNames[2],
+                type = EntityType.NPC_TRAFFIC,
+                x = cx + 9999f, y = 2.2f, z = cz + 26f,
+                trafficGoalX = cx + citadelRadius + 4f, trafficGoalY = 0.5f, trafficGoalZ = cz + 4f,
+                radius = 3.05f,
+                shipShapeId = 7,
+                speedMs = 50f,
+                headingYaw = -2.0f,
+                aiState = 3, // WarpingIn
+                aiTimer = 3.5f,
+                seed = 12.4f
+            )
+        )
+    }
+
+    private fun tickCitadelTraffic(
+        entities: MutableList<SpaceEntity>,
+        explosions: MutableList<ExplosionVfx>,
+        dt: Float
+    ) {
+        val citadel = entities.firstOrNull { it.type == EntityType.STATION } ?: return
+        val cx = citadel.x
+        val cz = citadel.z
+        val cr = citadel.radius
+
+        for (i in entities.indices) {
+            val ship = entities[i]
+            if (ship.type != EntityType.NPC_TRAFFIC) continue
+            val nSeed = ship.seed + dt
+            val worldSpd = (ship.speedMs / 52f) * dt
+
+            when (ship.aiState) {
+                0 -> { // DockedOutside
+                    val ny = ship.trafficGoalY + sin(nSeed * 0.9f) * 0.35f
+                    val nt = ship.aiTimer - dt
+                    if (nt <= 0f) {
+                        val outAng = atan2(ship.z - cz, ship.x - cx) + (Random.nextFloat() - 0.5f) * 0.6f
+                        val distOut = 48f + Random.nextFloat() * 14f
+                        entities[i] = ship.copy(
+                            y = ny, seed = nSeed, aiState = 1,
+                            trafficGoalX = cx + cos(outAng) * distOut,
+                            trafficGoalY = (Random.nextFloat() - 0.5f) * 6f,
+                            trafficGoalZ = cz + sin(outAng) * distOut
+                        )
+                    } else {
+                        entities[i] = ship.copy(y = ny, seed = nSeed, aiTimer = nt)
+                    }
+                }
+                1 -> { // FlyingOut -> warp out at perimeter
+                    val dx = ship.trafficGoalX - ship.x
+                    val dy = ship.trafficGoalY - ship.y
+                    val dz = ship.trafficGoalZ - ship.z
+                    val dist = sqrt(dx * dx + dy * dy + dz * dz)
+                    if (dist < 2.8f) {
+                        explosions.add(ExplosionVfx(ship.x, ship.y, ship.z, if (ship.shipShapeId == 7) 6.5f else 4.2f, 0.24f, 0.84f, 1.0f, 0f, 0.95f))
+                        entities[i] = ship.copy(
+                            x = cx + 9999f, seed = nSeed, aiState = 3,
+                            aiTimer = 3.5f + Random.nextFloat() * 5.0f
+                        )
+                    } else {
+                        val desiredYaw = atan2(dx, dz)
+                        val nyaw = normalizeAngle(ship.headingYaw + normalizeAngle(desiredYaw - ship.headingYaw) * (dt * 2.5f).coerceIn(0f, 1f))
+                        entities[i] = ship.copy(
+                            x = ship.x + (dx / dist) * worldSpd,
+                            y = ship.y + (dy / dist) * worldSpd * 0.6f,
+                            z = ship.z + (dz / dist) * worldSpd,
+                            headingYaw = nyaw, seed = nSeed
+                        )
+                    }
+                }
+                2 -> { // FlyingIn -> dock inside or berth outside
+                    val dx = ship.trafficGoalX - ship.x
+                    val dy = ship.trafficGoalY - ship.y
+                    val dz = ship.trafficGoalZ - ship.z
+                    val dist = sqrt(dx * dx + dy * dy + dz * dz)
+                    if (dist < 3.2f) {
+                        if (Random.nextFloat() < 0.38f) {
+                            val ang = atan2(ship.z - cz, ship.x - cx)
+                            val berthDist = cr + if (ship.shipShapeId == 7) 14.5f else 10.5f
+                            entities[i] = ship.copy(
+                                seed = nSeed, aiState = 0,
+                                trafficGoalX = cx + cos(ang) * berthDist,
+                                trafficGoalY = (Random.nextFloat() - 0.5f) * 4f,
+                                trafficGoalZ = cz + sin(ang) * berthDist,
+                                aiTimer = 22f + Random.nextFloat() * 24f
+                            )
+                        } else {
+                            val outAng = Random.nextFloat() * (PI * 2.0).toFloat()
+                            val sx = cx + cos(outAng) * (cr + 2.5f)
+                            val sy = (Random.nextFloat() - 0.5f) * 2.5f
+                            val sz = cz + sin(outAng) * (cr + 2.5f)
+                            val distOut = 48f + Random.nextFloat() * 14f
+                            val gx = cx + cos(outAng) * distOut
+                            val gy = (Random.nextFloat() - 0.5f) * 6f
+                            val gz = cz + sin(outAng) * distOut
+                            entities[i] = ship.copy(
+                                x = sx, y = sy, z = sz,
+                                trafficGoalX = gx, trafficGoalY = gy, trafficGoalZ = gz,
+                                headingYaw = atan2(gx - sx, gz - sz),
+                                seed = nSeed, aiState = 1
+                            )
+                        }
+                    } else {
+                        val slowFactor = if (dist < 12f) (dist / 12f).coerceIn(0.32f, 1f) else 1f
+                        val desiredYaw = atan2(dx, dz)
+                        val nyaw = normalizeAngle(ship.headingYaw + normalizeAngle(desiredYaw - ship.headingYaw) * (dt * 2.5f).coerceIn(0f, 1f))
+                        entities[i] = ship.copy(
+                            x = ship.x + (dx / dist) * worldSpd * slowFactor,
+                            y = ship.y + (dy / dist) * worldSpd * slowFactor * 0.6f,
+                            z = ship.z + (dz / dist) * worldSpd * slowFactor,
+                            headingYaw = nyaw, seed = nSeed
+                        )
+                    }
+                }
+                3 -> { // WarpingIn
+                    val nt = ship.aiTimer - dt
+                    if (nt <= 0f) {
+                        val inAng = Random.nextFloat() * (PI * 2.0).toFloat()
+                        val warpDist = 48f + Random.nextFloat() * 14f
+                        val sx = cx + cos(inAng) * warpDist
+                        val sy = (Random.nextFloat() - 0.5f) * 6f
+                        val sz = cz + sin(inAng) * warpDist
+                        val gx = cx + cos(inAng) * (cr + 2.5f)
+                        val gy = (Random.nextFloat() - 0.5f) * 2f
+                        val gz = cz + sin(inAng) * (cr + 2.5f)
+                        explosions.add(ExplosionVfx(sx, sy, sz, if (ship.shipShapeId == 7) 6.5f else 4.2f, 0.24f, 0.84f, 1.0f, 0f, 0.95f))
+                        entities[i] = ship.copy(
+                            x = sx, y = sy, z = sz,
+                            trafficGoalX = gx, trafficGoalY = gy, trafficGoalZ = gz,
+                            headingYaw = atan2(gx - sx, gz - sz),
+                            seed = nSeed, aiState = 2
+                        )
+                    } else {
+                        entities[i] = ship.copy(seed = nSeed, aiTimer = nt)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun normalizeAngle(a: Float): Float {
+        var r = a
+        val twoPi = (PI * 2.0).toFloat()
+        val pi = PI.toFloat()
+        while (r > pi) r -= twoPi
+        while (r < -pi) r += twoPi
+        return r
     }
 
     fun sendChatMessage(rawText: String) {

@@ -14,7 +14,8 @@ enum class EntityType {
     RIFT_EXIT,
     LANDMARK,
     NPC_MINER,
-    NPC_ALLY
+    NPC_ALLY,
+    NPC_TRAFFIC
 }
 
 enum class EnemyRole {
@@ -120,6 +121,9 @@ data class SpaceEntity(
     val aiVertOffset: Float = 0f,
     val headingYaw: Float = 0f,
     val bankRoll: Float = 0f,
+    val trafficGoalX: Float = 0f,
+    val trafficGoalY: Float = 0f,
+    val trafficGoalZ: Float = 0f,
     val aiLastHpRatio: Float = 1f,
     val lastVx: Float = 0f,
     val lastVz: Float = 0f,
@@ -344,6 +348,7 @@ data class GameState(
     val shipSpeedMs: Float = 0f,
     val moveTargetX: Float = 0f,
     val moveTargetZ: Float = 0f,
+    val movePingAge: Float = -1f,
     val shield: Float = 220f,
     val maxShield: Float = 220f,
     val armor: Float = 180f,

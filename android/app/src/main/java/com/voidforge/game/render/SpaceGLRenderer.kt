@@ -939,6 +939,30 @@ class SpaceGLRenderer(
                             timeSec = timeSec
                         )
                     }
+                    EntityType.NPC_TRAFFIC -> {
+                        if (e.aiState != 3) {
+                            val tMesh = shipMeshes[e.shipShapeId] ?: shipMeshes[0]!!
+                            val tScale = e.radius * 0.65f
+                            val isFreighter = e.shipShapeId == 7
+                            drawPbrMesh(
+                                mesh = tMesh,
+                                x = e.x, y = e.y, z = e.z,
+                                scaleX = tScale, scaleY = tScale, scaleZ = tScale,
+                                rotY = e.headingYaw,
+                                sunX = sx, sunY = sy, sunZ = sz,
+                                nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                                tintR = if (isFreighter) 0.30f else 0.36f,
+                                tintG = if (isFreighter) 0.34f else 0.38f,
+                                tintB = if (isFreighter) 0.40f else 0.44f,
+                                accentR = if (isFreighter) 0.24f else 0.95f,
+                                accentG = if (isFreighter) 0.82f else 0.68f,
+                                accentB = if (isFreighter) 1.0f else 0.24f,
+                                matType = 0,
+                                timeSec = timeSec
+                            )
+                        }
+                    }
                     EntityType.LANDMARK -> {
                         drawPbrMesh(
                             mesh = sovHubMesh,
@@ -1219,6 +1243,68 @@ class SpaceGLRenderer(
                     alpha = fade * 0.78f, mode = 0, timeSec = timeSec,
                     eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
                 )
+            }
+
+            // 6d1. Double-Tap Move-To-Point Effect (immediate burst ping + active destination marker)
+            if (state.movePingAge >= 0f || state.flightMode == FlightMode.MOVE_TO_POINT) {
+                val wx = state.moveTargetX
+                val wy = renderShipY
+                val wz = state.moveTargetZ
+                if (state.movePingAge >= 0f) {
+                    val t = (state.movePingAge / 1.25f).coerceIn(0f, 1f)
+                    val a = (1f - t) * (1f - t)
+                    val rOuter = 0.6f + t * 5.8f
+                    drawFxMesh(
+                        mesh = flatRingMesh,
+                        x = wx, y = wy, z = wz,
+                        scaleX = rOuter, scaleY = rOuter, scaleZ = rOuter,
+                        r = 0.24f, g = 0.86f, b = 1.0f,
+                        alpha = a * 0.95f, mode = 0, timeSec = timeSec,
+                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                    )
+                    val rInner = 0.3f + t * 3.4f
+                    drawFxMesh(
+                        mesh = flatRingMesh,
+                        x = wx, y = wy, z = wz,
+                        scaleX = rInner, scaleY = rInner, scaleZ = rInner,
+                        r = 0.98f, g = 0.62f, b = 0.18f,
+                        alpha = a * 0.85f, mode = 0, timeSec = timeSec,
+                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                    )
+                    if (t < 0.45f) {
+                        val coreA = 1f - t / 0.45f
+                        val coreS = 0.45f + t * 1.1f
+                        drawFxMesh(
+                            mesh = sphereMesh,
+                            x = wx, y = wy, z = wz,
+                            scaleX = coreS, scaleY = coreS, scaleZ = coreS,
+                            r = 0.45f, g = 0.94f, b = 1.0f,
+                            alpha = coreA * 0.90f, mode = 0, timeSec = timeSec,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                        )
+                    }
+                }
+                if (state.flightMode == FlightMode.MOVE_TO_POINT) {
+                    val pulse = 0.85f + 0.15f * sin(timeSec * 6f)
+                    val rDest = 1.35f * pulse
+                    drawFxMesh(
+                        mesh = flatRingMesh,
+                        x = wx, y = wy, z = wz,
+                        scaleX = rDest, scaleY = rDest, scaleZ = rDest,
+                        r = 0.24f, g = 0.86f, b = 1.0f,
+                        alpha = 0.72f, mode = 0, timeSec = timeSec,
+                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                    )
+                    val pipS = 0.28f * pulse
+                    drawFxMesh(
+                        mesh = sphereMesh,
+                        x = wx, y = wy, z = wz,
+                        scaleX = pipS, scaleY = pipS, scaleZ = pipS,
+                        r = 0.98f, g = 0.65f, b = 0.20f,
+                        alpha = 0.90f, mode = 0, timeSec = timeSec,
+                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                    )
+                }
             }
 
             // 6d2. GPU Explosion & Impact Ember Bursts

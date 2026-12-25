@@ -19,7 +19,8 @@ public enum EntityType
     RiftExit,
     Landmark,
     NpcMiner,
-    NpcAlly
+    NpcAlly,
+    NpcTraffic
 }
 
 public enum EnemyRole
@@ -171,6 +172,9 @@ public sealed class SpaceEntity
     public float AiVertOffset { get; set; }
     public float HeadingYaw { get; set; }
     public float BankRoll { get; set; }
+    public float TrafficGoalX { get; set; }
+    public float TrafficGoalY { get; set; }
+    public float TrafficGoalZ { get; set; }
     public float AiLastHpRatio { get; set; } = 1f;
     public float LastVx { get; set; }
     public float LastVz { get; set; }
@@ -445,6 +449,7 @@ public sealed class GameState
     public float ShipSpeedMs { get; set; }
     public float MoveTargetX { get; set; }
     public float MoveTargetZ { get; set; }
+    public float MovePingAge { get; set; } = -1f;
     public float Shield { get; set; } = 220f;
     public float MaxShield { get; set; } = 220f;
     public float Armor { get; set; } = 180f;

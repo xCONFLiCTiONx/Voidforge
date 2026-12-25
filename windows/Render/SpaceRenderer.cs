@@ -746,6 +746,21 @@ public sealed class SpaceRenderer : IDisposable
                 break;
             }
 
+            case EntityType.NpcTraffic:
+            {
+                if (e.AiState == 3) break; // Off-grid while waiting to warp in
+                int shape = Math.Clamp(e.ShipShapeId, 0, _shipMeshes.Length - 1);
+                bool isFreighter = shape == 7;
+                var model = Matrix4.CreateScale(e.Radius * 0.65f)
+                          * Matrix4.CreateRotationY(e.HeadingYaw)
+                          * Matrix4.CreateTranslation(pos);
+                var hullCol = isFreighter ? new Vector3(0.30f, 0.34f, 0.40f) : new Vector3(0.36f, 0.38f, 0.44f);
+                var accentCol = isFreighter ? new Vector3(0.24f, 0.82f, 1.0f) : new Vector3(0.95f, 0.68f, 0.24f);
+                DrawPbr(_shipMeshes[shape], model, hullCol, accentCol,
+                    0.82f, 0.30f, false, e.HitFlash, 1f, nebulaCol, sunDir);
+                break;
+            }
+
             case EntityType.Station:
             {
                 float scale = e.Radius / 2.8f;
@@ -1008,6 +1023,35 @@ public sealed class SpaceRenderer : IDisposable
                     var muzzleModel = Matrix4.CreateScale(0.36f * pulse) * Matrix4.CreateTranslation(muzzlePos);
                     DrawFx(_sphereMesh, muzzleModel, new Vector4(1.0f, 0.95f, 0.78f, 0.80f), 2f, additive: true);
                 }
+            }
+        }
+
+        // Double-Click Move-To-Point Effect (immediate burst ping + active destination marker)
+        if (!hideEntitiesInHyperspace && (s.MovePingAge >= 0f || s.FlightMode == FlightMode.MoveToPoint))
+        {
+            var wpPos = new Vector3(s.MoveTargetX, s.ShipY, s.MoveTargetZ) + entityOffset;
+            if (s.MovePingAge >= 0f)
+            {
+                float t = Math.Clamp(s.MovePingAge / 1.25f, 0f, 1f);
+                float a = (1f - t) * (1f - t);
+                // Fast expanding outer cyan ping ring
+                DrawTacticalRing(wpPos, 0.6f + t * 5.8f, new Vector4(0.24f, 0.86f, 1.0f, a * 0.95f), 2.6f);
+                // Secondary warm-orange inner ring
+                DrawTacticalRing(wpPos, 0.3f + t * 3.4f, new Vector4(0.98f, 0.62f, 0.18f, a * 0.85f), 2.0f);
+                // Immediate bright core flash on click
+                if (t < 0.45f)
+                {
+                    float coreA = 1f - t / 0.45f;
+                    var flashModel = Matrix4.CreateScale(0.45f + t * 1.1f) * Matrix4.CreateTranslation(wpPos);
+                    DrawFx(_sphereMesh, flashModel, new Vector4(0.45f, 0.94f, 1.0f, coreA * 0.90f), 2f, additive: true);
+                }
+            }
+            if (s.FlightMode == FlightMode.MoveToPoint)
+            {
+                float pulse = 0.85f + 0.15f * MathF.Sin(_time * 6f);
+                DrawTacticalRing(wpPos, 1.35f * pulse, new Vector4(0.24f, 0.86f, 1.0f, 0.72f), 2.0f);
+                var pipModel = Matrix4.CreateScale(0.28f * pulse) * Matrix4.CreateTranslation(wpPos);
+                DrawFx(_sphereMesh, pipModel, new Vector4(0.98f, 0.65f, 0.20f, 0.90f), 2f, additive: true);
             }
         }
 
