@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Official Player's Guide — Voidforge</title>
+  <meta name="description" content="Complete Voidforge Player's Guide: controls, daily supply drops, 23-system security ratings, asteroid &amp; ice mining tables, moons, ships, Xenorift, and Sovereignty.">
+  <meta name="theme-color" content="#181818">
+  <link rel="icon" href="/favicon.ico" type="image/x-icon">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="nav-wrap" aria-label="Main navigation">
+      <a href="/" class="brand">
+        <img src="/assets/icon.svg" alt="Voidforge emblem">
+        <span>Voidforge</span>
+      </a>
+      <button class="menu-toggle" id="menuToggle" type="button" aria-expanded="false" aria-controls="navLinks" aria-label="Toggle navigation">&#9776;</button>
+      <ul class="nav-links" id="navLinks">
+        <li><a href="/">Overview</a></li>
+        <li><a href="/screenshots/">Screenshots &amp; Trailer</a></li>
+        <li><a href="/guide/" class="active">Player's Guide</a></li>
+        <li><a href="/docs/">Docs &amp; Architecture</a></li>
+        <li><a href="https://github.com/xCONFLiCTiONx/Voidforge" target="_blank" rel="noopener noreferrer" class="nav-cta">GitHub</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main>
+    <section class="page-banner">
+      <div class="container">
+        <div class="eyebrow eyebrow-pill">Pilot Handbook</div>
+        <h1>Voidforge Official Player's Guide</h1>
+        <p class="lead" style="margin-top: 10px;">
+          Everything you need to progress from your gifted starter <strong>Frostbite Cryo-Barge</strong> and <strong>Drifter Mk I</strong> in Helios Prime to commanding an <strong>Aegis Sovereign Capital Dreadnought</strong> in Apex Throne (<code>-1.0</code>).
+        </p>
+      </div>
+    </section>
+
+    <div class="container docs-layout">
+      <aside class="toc-sidebar" aria-label="Guide sections">
+        <div class="toc-title">On This Page</div>
+        <ul class="toc-list">
+          <li><a href="#getting-started">1. Profiles &amp; Daily Drops</a></li>
+          <li><a href="#controls">2. Controls &amp; Shortcuts</a></li>
+          <li><a href="#galaxy">3. Galaxy &amp; Security Zones</a></li>
+          <li><a href="#mining">4. Asteroid &amp; Glacial Ice</a></li>
+          <li><a href="#moons">5. Moon Harvesting</a></li>
+          <li><a href="#ships">6. Ship Roster &amp; Modules</a></li>
+          <li><a href="#afk-balance">7. Home Hub &amp; AFK Balance</a></li>
+          <li><a href="#combat">8. Combat &amp; Gatecamps</a></li>
+          <li><a href="#xenorift">9. Alien Space (Xenorift)</a></li>
+          <li><a href="#sovereignty">10. Sovereignty &amp; Cloud Sync</a></li>
+        </ul>
+      </aside>
+
+      <div class="doc-content">
+        <section class="doc-section" id="getting-started">
+          <h2>1. Pilot Profiles &amp; Daily Supply Drops</h2>
+          <p>
+            On launch, Voidforge opens the <strong>Pilot Login &amp; Save Manager</strong> over your live orbiting ship. Manage multiple local pilot saves (<code>default</code> plus custom named saves) and configure optional cross-device <strong>xServer Sync</strong>.
+          </p>
+          <h3>Daily Login Bonus (+1M Credits Per Consecutive Day)</h3>
+          <p>
+            Log in each consecutive day to grow your escalating credit streak &mdash; Day 1 awards 1M Cr, Day 2 awards 2M Cr, Day N awards N &times; 1M Cr &mdash; alongside a repeating 7-day cycle of minerals, loot, and free hull insurance every 7th day.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Day</th>
+                  <th>Credits</th>
+                  <th>Hangar Minerals</th>
+                  <th>Hangar Loot</th>
+                  <th>Bonus</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><strong>1</strong></td><td>+1,000,000 Cr</td><td>8,000 Ferrite, 2,000 Pyroclite</td><td>2x Salvaged Alloy</td><td>&mdash;</td></tr>
+                <tr><td><strong>2</strong></td><td>+2,000,000 Cr</td><td>15,000 Ferrite, 4,000 Pyroclite</td><td>2x Optical Circuit</td><td>&mdash;</td></tr>
+                <tr><td><strong>3</strong></td><td>+3,000,000 Cr</td><td>25,000 Ferrite, <strong>3,000 Corundum</strong></td><td>1x Ancient Relic Core</td><td>&mdash;</td></tr>
+                <tr><td><strong>4</strong></td><td>+4,000,000 Cr</td><td>40,000 Ferrite, 1,200 Cryolite</td><td>2x Ancient Relic Core</td><td>&mdash;</td></tr>
+                <tr><td><strong>5</strong></td><td>+5,000,000 Cr</td><td>500 Nebulite</td><td>1x Faction Datacore</td><td>&mdash;</td></tr>
+                <tr><td><strong>6</strong></td><td>+6,000,000 Cr</td><td>250 Aetherium</td><td>1x Covert Nexus Chip</td><td>&mdash;</td></tr>
+                <tr><td><strong>7</strong></td><td>+7,000,000 Cr</td><td>150 Astralite</td><td>1x Xenorift Bio-Core</td><td><strong>Free Hull Insurance on Active Ship</strong></td></tr>
+                <tr><td><strong>8+</strong></td><td>+N &times; 1,000,000 Cr</td><td>Repeats 7-day supply cycle</td><td>Repeats 7-day loot cycle</td><td>Free Hull Insurance every 7th day</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="doc-section" id="controls">
+          <h2>2. Windows Flight &amp; Tactical Controls</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Action</th>
+                  <th>Control</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>Orbit / Zoom / Reset Camera</td><td>Left/Right/Middle-Drag &bull; Mouse Wheel &bull; <kbd>R</kbd></td></tr>
+                <tr><td>Select 3D Target / Lock Target</td><td>Left-Click entity or Overview &bull; <kbd>L</kbd></td></tr>
+                <tr><td>Approach / Orbit / Stop</td><td><kbd>Q</kbd> / <kbd>W</kbd> / <kbd>Space</kbd></td></tr>
+                <tr><td>Burn Forward / Burn Out of Bubble</td><td><kbd>F</kbd> / <kbd>B</kbd></td></tr>
+                <tr><td>Interact (Dock / Jump / Loot / Crack / Claim)</td><td><kbd>E</kbd> or Double-Click</td></tr>
+                <tr><td>Toggle Modules</td><td><kbd>F1</kbd>&ndash;<kbd>F8</kbd></td></tr>
+                <tr><td>Deploy / Recall Drones &bull; System Scan</td><td><kbd>D</kbd> &bull; <kbd>S</kbd></td></tr>
+                <tr><td>Star Map / Skills / Moons / Sov / Cargo / Starport</td><td><kbd>M</kbd> / <kbd>K</kbd> / <kbd>N</kbd> / <kbd>C</kbd> / <kbd>I</kbd> / <kbd>G</kbd></td></tr>
+                <tr><td>True Fullscreen &bull; Settings / Close Overlay</td><td><kbd>F11</kbd> or <kbd>Alt+Enter</kbd> &bull; <kbd>Esc</kbd></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>Right-Click Context Menus</h3>
+          <ul>
+            <li><strong>3D Entity or Overview SPACE row</strong>: Target lock, Orbit presets (<code>5&ndash;50 km</code>), Approach, Keep at Range, or contextual interaction.</li>
+            <li><strong>WARP SITES row</strong>: Warp at <code>0 / 15 / 35 / 50 km</code>, Dock/Undock, or Jump Gate.</li>
+            <li><strong>Module Icon</strong>: Opens a persistent <strong>Module Info</strong> window with stats, range, cycle time, value, and requirements.</li>
+          </ul>
+        </section>
+
+        <section class="doc-section" id="galaxy">
+          <h2>3. Galaxy Regions &amp; Security Zones (23 Systems)</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Region</th>
+                  <th>Security</th>
+                  <th>Highlights &amp; Hazards</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Aurelia Core (Core-Sec)</strong></td>
+                  <td><span class="tag tag-emerald">1.0 &ndash; 0.5</span></td>
+                  <td>Gate &amp; Starport Aegis Defense Sentries. Safe mining, early relic vaults, Glacial Ice Fields, and Moons.</td>
+                </tr>
+                <tr>
+                  <td><strong>Cinder Reach (Border-Sec)</strong></td>
+                  <td><span class="tag">0.4 &ndash; 0.1</span></td>
+                  <td>First gatecamps and Warp Scramblers. Conquerable Sovereignty beacons. Rich Azurlite, Crimsonite, and Helium-3 Ice moons.</td>
+                </tr>
+                <tr>
+                  <td><strong>Obsidian Expanse (Void-Sec)</strong></td>
+                  <td><span class="tag tag-rose">0.0 &ndash; -0.6</span></td>
+                  <td>Interdiction Warp Disruption Bubbles on gates, tougher pirate fleets, Voidstone/Thalassite/Solarite/Abyssalite. No Dreadnoughts at -0.5 or higher.</td>
+                </tr>
+                <tr>
+                  <td><strong>Abyssal Crown (Deep Void)</strong></td>
+                  <td><span class="tag tag-rose">-0.7 &ndash; -1.0</span></td>
+                  <td><strong>Capital Dreadnought territory.</strong> Final system <strong>Apex Throne (-1.0)</strong> is guarded by Twin Dreadnoughts with massive Abyssalite &amp; Eclipse Crystal rewards.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="doc-section" id="mining">
+          <h2>4. Mining &amp; Glacial Ice Harvesting</h2>
+          <p>
+            Refine raw ore and ice in <strong>Station Hangar &rarr; REFINE ALL ORES</strong> (<code>62%</code> base efficiency + <code>+4%</code> per level of <strong>Refining Efficiency</strong>, up to <code>78%</code> at Lv.5). Systems with security &le; <code>0.8</code> feature <strong>Glacial Ice Fields</strong> requiring dedicated <strong>Cryo Harvesting Beams</strong> or <strong>Glacial Strip Harvesters</strong>.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Ore Name</th>
+                  <th>Type</th>
+                  <th>Tier</th>
+                  <th>Vol (m&sup3;)</th>
+                  <th>Raw Price</th>
+                  <th>Security</th>
+                  <th>Minerals per 100 Ore</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><strong>Ferrostone</strong></td><td>Asteroid</td><td>1</td><td>0.10</td><td>14 Cr</td><td>0.5 &ndash; 1.0</td><td>Ferrite 415</td></tr>
+                <tr><td><strong>Cinderore</strong></td><td>Asteroid</td><td>1</td><td>0.15</td><td>24 Cr</td><td>0.4 &ndash; 1.0</td><td>Ferrite 346, Pyroclite 173</td></tr>
+                <tr><td><strong>Glacial Ice Chunk</strong></td><td><strong>Glacial Ice</strong></td><td>1</td><td>10.0</td><td>2,400 Cr</td><td>0.0 &ndash; 1.0</td><td><strong>Cryolite 85</strong>, Ferrite 400</td></tr>
+                <tr><td><strong>Pyroclast</strong></td><td>Asteroid</td><td>2</td><td>0.30</td><td>52 Cr</td><td>0.3 &ndash; 0.9</td><td>Ferrite 351, Pyroclite 25, Corundum 50, Nebulite 5</td></tr>
+                <tr><td><strong>Aurite</strong></td><td>Asteroid</td><td>2</td><td>0.35</td><td>64 Cr</td><td>0.3 &ndash; 0.8</td><td>Ferrite 107, Pyroclite 213, Corundum 107</td></tr>
+                <tr><td><strong>Clearicing Monolith</strong></td><td><strong>Glacial Ice</strong></td><td>2</td><td>10.0</td><td>4,800 Cr</td><td>-0.3 &ndash; 0.8</td><td><strong>Cryolite 180</strong>, Corundum 120</td></tr>
+                <tr><td><strong>Veridite</strong></td><td>Asteroid</td><td>3</td><td>1.20</td><td>230 Cr</td><td>0.0 &ndash; 0.5</td><td>Ferrite 134, Corundum 267, Cryolite 134</td></tr>
+                <tr><td><strong>Azurlite</strong></td><td>Asteroid</td><td>3</td><td>2.00</td><td>460 Cr</td><td>-0.2 &ndash; 0.4</td><td>Corundum 350, Nebulite 75, Aetherium 8</td></tr>
+                <tr><td><strong>Blue Glaze Monolith</strong></td><td><strong>Glacial Ice</strong></td><td>3</td><td>10.0</td><td>8,500 Cr</td><td>-0.6 &ndash; 0.4</td><td><strong>Cryolite 320</strong>, Nebulite 45</td></tr>
+                <tr><td><strong>Crimsonite</strong></td><td>Asteroid</td><td>4</td><td>3.00</td><td>790 Cr</td><td>-0.4 &ndash; 0.3</td><td>Cryolite 240, Nebulite 120, Aetherium 15</td></tr>
+                <tr><td><strong>Indigolite</strong></td><td>Asteroid</td><td>4</td><td>3.00</td><td>920 Cr</td><td>-0.5 &ndash; 0.2</td><td>Pyroclite 350, Cryolite 200, Nebulite 140, Aetherium 22</td></tr>
+                <tr><td><strong>Dark Glaze Monolith</strong></td><td><strong>Glacial Ice</strong></td><td>4</td><td>10.0</td><td>16,500 Cr</td><td>-1.0 &ndash; 0.0</td><td><strong>Cryolite 650</strong>, Aetherium 25</td></tr>
+                <tr><td><strong>Voidstone</strong></td><td>Asteroid</td><td>5</td><td>16.0</td><td>3,600 Cr</td><td>-1.0 &ndash; 0.0</td><td>Ferrite 48,000, Pyroclite 10,000, Corundum 1,800, Cryolite 420</td></tr>
+                <tr><td><strong>Thalassite</strong></td><td>Asteroid</td><td>5</td><td>16.0</td><td>5,400 Cr</td><td>-1.0 &ndash; -0.1</td><td>Pyroclite 12,000, Aetherium 450, Astralite 110</td></tr>
+                <tr><td><strong>Solarite</strong></td><td>Asteroid</td><td>6</td><td>16.0</td><td>7,800 Cr</td><td>-1.0 &ndash; -0.3</td><td>Ferrite 22,000, Corundum 2,500, Astralite 320</td></tr>
+                <tr><td><strong>Abyssalite</strong></td><td>Asteroid</td><td>7</td><td>40.0</td><td>26,000 Cr</td><td>-1.0 &ndash; -0.6</td><td><strong>Xenonite 280</strong></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="doc-section" id="moons">
+          <h2>5. Moon Harvesting (All 23 Systems)</h2>
+          <p>
+            Every star system in the galaxy has harvestable moons. Press <kbd>S</kbd> (System Scan), open <strong>Moons (<kbd>N</kbd>)</strong>, and deploy <strong>Moon Extractors</strong> (<code>500,000 Cr</code> each, requires Moon Harvesting Lv.1+). Click <strong>COLLECT ALL ORE</strong> to batch-harvest all active extractors at once.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Moon Ore</th><th>Display Name</th><th>Base Price</th><th>Typical Security</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Bitumenite</td><td><strong>Lunar Shale</strong></td><td>2,200 Cr</td><td>0.1 &ndash; 1.0</td></tr>
+                <tr><td>Quartzite</td><td><strong>Selenite Crystal</strong></td><td>4,000 Cr</td><td>0.0 &ndash; 0.8</td></tr>
+                <tr><td>Sylvinite</td><td><strong>Helium-3 Ice</strong></td><td>8,000 Cr</td><td>-0.3 &ndash; 0.5</td></tr>
+                <tr><td>Zeolite</td><td><strong>Regolith Core</strong></td><td>16,000 Cr</td><td>-0.6 &ndash; 0.2</td></tr>
+                <tr><td>Vanadite</td><td><strong>Tidal Alloy</strong></td><td>34,000 Cr</td><td>-0.8 &ndash; -0.4</td></tr>
+                <tr><td>Monazite</td><td><strong>Eclipse Crystal</strong></td><td>82,000 Cr</td><td>-0.9 &ndash; -0.5</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="doc-section" id="ships">
+          <h2>6. Ship Roster (15 Ships) &amp; Smart Module Designer</h2>
+          <ol>
+            <li><strong>Starters (Gifted on New Game)</strong>: <em>Frostbite Cryo-Barge</em> (Active starter, ice-mining ready) &amp; <em>Drifter Mk I</em> (Free lifetime starter hull in Hangar).</li>
+            <li><strong>Frigates &amp; Explorers</strong> (<em>Frigate Command</em>): <em>Sifter</em> (350K), <em>Viper</em> (450K), <em>Specter</em> (1.65M), <em>Harvester Mk II</em> (2.4M), <em>Talon</em> (3.2M).</li>
+            <li><strong>Mining Barges &amp; Haulers</strong> (<em>Industrial Command</em>): <em>Frostbite Cryo-Barge</em> (4.2M), <em>Excavator</em> (18.5M), <em>Vanguard Harvester</em> (68M), <em>Titan Freighter</em> (6.5M).</li>
+            <li><strong>Cruisers &amp; Battlecruisers</strong> (<em>Cruiser Command</em>): <em>Corsair</em> (24M), <em>Bastion</em> (85M).</li>
+            <li><strong>Deep Void &amp; Capitals</strong>: <em>Sovereign Bore</em> (380M Exhumer), <em>Colossus</em> (420M Battleship &mdash; <em>Battleship Command</em>), <em>Aegis Sovereign</em> (1.85B Capital Dreadnought &mdash; <em>Capital Command</em>).</li>
+          </ol>
+          <p style="margin-top: 12px;">
+            The <strong>Smart Module Designer</strong> automatically filters modules to match your active ship's role and marks strictly superior candidates with a bright green <code>[UPGRADE]</code> badge.
+          </p>
+        </section>
+
+        <section class="doc-section" id="afk-balance">
+          <h2>7. Home Hub, Auto-Insurance &amp; AFK Mining Balance</h2>
+          <ul>
+            <li><strong>Home Hub</strong>: Click <code>SET AS HOME HUB</code> in Starport Services to bind your respawn station.</li>
+            <li><strong>Auto-Insurance</strong>: Purchased/manufactured hulls auto-insure (<code>18%</code> hull value). Use <code>INSURE ALL</code> in Hangar to batch-insure.</li>
+            <li><strong>Core-Sec (0.5&ndash;1.0)</strong>: Threat Level <code>15</code> &mdash; Safe AFK mining for all ships.</li>
+            <li><strong>Border-Sec (0.1&ndash;0.4)</strong>: Threat Level <code>65</code> &mdash; Requires a Mining Barge or Cruiser + drones.</li>
+            <li><strong>Void-Sec (0.0&ndash;-1.0)</strong>: Threat Level <code>165</code> &mdash; Requires Heavy Exhumers or Battleships with active shield tanking.</li>
+          </ul>
+        </section>
+
+        <section class="doc-section" id="combat">
+          <h2>8. Combat, Gatecamps &amp; Capital Warfare</h2>
+          <ul>
+            <li><strong>Warp Bubble Interdiction</strong>: Warping into a bubbled Void-Sec gate drops your ship at the outer rim. Escape by locking and destroying the central disruptor orb, burning out (<kbd>B</kbd>), burning forward (<kbd>F</kbd>), or crashing the gate (<kbd>E</kbd>).</li>
+            <li><strong>Dreadnought Combat Rules</strong>: Sub-capital ships deal only <strong>6% glancing damage</strong> to enemy Dreadnoughts. Defeating Abyssal Dreadnoughts requires an <strong>Aegis Sovereign</strong> fitted with a <strong>Capital Siege Lance I</strong>.</li>
+          </ul>
+        </section>
+
+        <section class="doc-section" id="xenorift">
+          <h2>9. Alien Space (&ldquo;Xenorift&rdquo; Mode)</h2>
+          <ol>
+            <li>Fit a <strong>Xenorift Dimensional Drive</strong> (<code>18M Cr</code>, Mid slot).</li>
+            <li>Click <code>XENORIFT</code> on your Module Rack. Every rock inside is a <strong>Xenocrystal Cluster (Abyssalite)</strong>.</li>
+            <li>Alien Leviathans warp in continuously (<code>XenoCore</code> loot worth <code>540,000 Cr</code> each). Extract by flying to the <strong>Xenorift Extraction Conduit</strong> (<code>20 km</code>).</li>
+          </ol>
+        </section>
+
+        <section class="doc-section" id="sovereignty">
+          <h2>10. Sovereignty &amp; Cloud Sync</h2>
+          <ul>
+            <li><strong>Base Tax</strong>: <code>180,000 Cr/hr</code> per conquered Border-Sec or Void-Sec system (earned online and offline).</li>
+            <li><strong>Outpost Upgrade</strong> (<code>12M Cr</code>): <code>+270,000 Cr/hr</code> &bull; <strong>System Upgrades</strong> (<code>4M Cr</code>): <code>+120,000 Cr/hr</code> each &bull; <strong>Sector Command Skill</strong>: <code>+15%</code> per level.</li>
+            <li><strong>Exit Auto-Sync</strong>: Clicking <code>EXIT TO DESKTOP</code> or closing the app synchronously saves locally and pushes your save envelope to your self-hosted sync server.</li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>&copy; Voidforge &bull; Cross-Platform 3D Deep-Space Sandbox</div>
+      <div class="footer-links">
+        <a href="/">Overview</a>
+        <a href="/screenshots/">Screenshots</a>
+        <a href="/guide/">Player's Guide</a>
+        <a href="/docs/">Docs</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/js/main.js" defer></script>
+</body>
+</html>

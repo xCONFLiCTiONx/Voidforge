@@ -142,10 +142,10 @@ class GalaxyAndEconomyTest {
     fun progressScoringProtectsProgressedSavesFromStarterOverwrite() {
         val starter = GameState()
         assertFalse(SaveManager.hasMeaningfulProgress(starter))
-        assertEquals(5_000L, SaveManager.computeProgressScore(starter))
+        assertEquals(5_000_000L, SaveManager.computeProgressScore(starter))
 
         val progressed = GameState(
-            credits = 425_000L,
+            credits = 5_425_000L,
             currentSystemId = "cinder_entry",
             activeShipId = "mining_prospector",
             ownedShipIds = setOf("corvette_drifter", "mining_prospector"),

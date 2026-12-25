@@ -2019,41 +2019,44 @@ public sealed class GameEngine
             }
 
             // AEGIS Police behavior: actively hunt any non-police pirates on grid first;
-            // against player: passive at +1..+5, warn at 0, escalate & engage at -1..-5 (NEVER in Void-Sec)
+            // against player: passive at +1..+5, warn at 0, escalate & engage at -1..-5 (at -5 kill-on-sight everywhere unless tethered)
             if (rat.IsPolice)
             {
-                if (s.CurrentSystem.Security <= 0.0) continue;
+                int regStanding = s.GetRegionStanding();
+                if (s.CurrentSystem.Security <= 0.0 && regStanding > -5) continue;
 
-                var pirateTarget = allRats
-                    .Where(p => !p.IsPolice && p.Hull > 0f && p.AiState != 4)
-                    .OrderBy(p => Dist(rat.X, rat.Y, rat.Z, p.X, p.Y, p.Z))
-                    .FirstOrDefault();
-                if (pirateTarget != null)
+                if (regStanding > -5)
                 {
-                    float pdx = pirateTarget.X - rat.X;
-                    float pdy = pirateTarget.Y - rat.Y;
-                    float pdz = pirateTarget.Z - rat.Z;
-                    float pdist = MathF.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
-                    if (pdist > 9f)
+                    var pirateTarget = allRats
+                        .Where(p => !p.IsPolice && p.Hull > 0f && p.AiState != 4)
+                        .OrderBy(p => Dist(rat.X, rat.Y, rat.Z, p.X, p.Y, p.Z))
+                        .FirstOrDefault();
+                    if (pirateTarget != null)
                     {
-                        float pspd = (Math.Max(180f, rat.SpeedMs) / 50f) * dt;
-                        rat.X += (pdx / pdist) * pspd;
-                        rat.Y += (pdy / pdist) * pspd * 0.5f;
-                        rat.Z += (pdz / pdist) * pspd;
-                        rat.HeadingYaw = MathF.Atan2(pdx, pdz);
+                        float pdx = pirateTarget.X - rat.X;
+                        float pdy = pirateTarget.Y - rat.Y;
+                        float pdz = pirateTarget.Z - rat.Z;
+                        float pdist = MathF.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+                        if (pdist > 9f)
+                        {
+                            float pspd = (Math.Max(180f, rat.SpeedMs) / 50f) * dt;
+                            rat.X += (pdx / pdist) * pspd;
+                            rat.Y += (pdy / pdist) * pspd * 0.5f;
+                            rat.Z += (pdz / pdist) * pspd;
+                            rat.HeadingYaw = MathF.Atan2(pdx, pdz);
+                        }
+                        rat.AiFireCooldown -= dt;
+                        if (rat.AiFireCooldown <= 0f && pdist <= 40f)
+                        {
+                            rat.AiFireCooldown = 0.9f;
+                            UpsertBeam(s, $"pol_{rat.Id}", rat.X, rat.Y, rat.Z, pirateTarget.X, pirateTarget.Y, pirateTarget.Z,
+                                0.22f, 0.72f, 1.0f, 0.24f, false, 0.42f);
+                            ApplyDamageToRat(s, pirateTarget, Math.Max(85f, rat.Dps * 1.4f), DamageType.EM, 0.35f, "ALLY");
+                        }
+                        continue;
                     }
-                    rat.AiFireCooldown -= dt;
-                    if (rat.AiFireCooldown <= 0f && pdist <= 40f)
-                    {
-                        rat.AiFireCooldown = 0.9f;
-                        UpsertBeam(s, $"pol_{rat.Id}", rat.X, rat.Y, rat.Z, pirateTarget.X, pirateTarget.Y, pirateTarget.Z,
-                            0.22f, 0.72f, 1.0f, 0.24f, false, 0.42f);
-                        ApplyDamageToRat(s, pirateTarget, Math.Max(85f, rat.Dps * 1.4f), DamageType.EM, 0.35f, "ALLY");
-                    }
-                    continue;
                 }
 
-                int regStanding = s.GetRegionStanding();
                 if (regStanding >= 1) continue;
                 if (regStanding == 0)
                 {
@@ -2064,6 +2067,7 @@ public sealed class GameEngine
                     }
                     continue;
                 }
+                if (s.IsInCitadelTether) continue;
                 if (_escalatedPoliceSiteId != s.CurrentSiteId)
                 {
                     _escalatedPoliceSiteId = s.CurrentSiteId;
@@ -2235,7 +2239,7 @@ public sealed class GameEngine
             float vx = 0f, vy = 0f, vz = 0f;
             float targetBank = 0f;
 
-            if (rat.IsDreadnought)
+            if (rat.IsDreadnought && !rat.IsPolice)
             {
                 vx = 0f; vy = 0f; vz = 0f; targetBank = 0f;
                 float desiredYaw = MathF.Atan2(dirX, dirZ);
@@ -2450,15 +2454,33 @@ public sealed class GameEngine
         {
             _sentryFireTimer = 0f;
             var sentries = s.Entities.Where(e => e.Type == EntityType.SentryTurret).ToList();
-            var rats = s.Entities.Where(e => e.Type == EntityType.PirateRat).ToList();
-            if (sentries.Count > 0 && rats.Count > 0)
+            if (sentries.Count > 0)
             {
-                var targetRat = rats[0];
-                foreach (var turret in sentries)
+                if (s.GetRegionStanding() <= -5 && canFireAtPlayer)
                 {
-                    UpsertBeam(s, $"sentry_{turret.Id}", turret.X, turret.Y, turret.Z, targetRat.X, targetRat.Y, targetRat.Z,
-                        0.22f, 0.95f, 0.45f, 0.22f, false, 0.38f);
-                    ApplyDamageToRat(s, targetRat, 140f);
+                    foreach (var turret in sentries)
+                    {
+                        if (Dist(turret.X, turret.Y, turret.Z, s.ShipX, s.ShipY, s.ShipZ) <= 55f)
+                        {
+                            UpsertBeam(s, $"sentry_{turret.Id}", turret.X, turret.Y, turret.Z, s.ShipX, s.ShipY, s.ShipZ,
+                                1.0f, 0.22f, 0.22f, 0.24f, false, 0.38f);
+                            ApplyDamageToPlayer(s, 140f, DamageType.EM, 0.25f);
+                        }
+                    }
+                }
+                else
+                {
+                    var rats = s.Entities.Where(e => e.Type == EntityType.PirateRat && !e.IsPolice).ToList();
+                    if (rats.Count > 0)
+                    {
+                        var targetRat = rats[0];
+                        foreach (var turret in sentries)
+                        {
+                            UpsertBeam(s, $"sentry_{turret.Id}", turret.X, turret.Y, turret.Z, targetRat.X, targetRat.Y, targetRat.Z,
+                                0.22f, 0.95f, 0.45f, 0.22f, false, 0.38f);
+                            ApplyDamageToRat(s, targetRat, 140f);
+                        }
+                    }
                 }
             }
         }
@@ -7419,22 +7441,40 @@ public sealed class GameEngine
         if (s.FlightMode == FlightMode.Docked) return;
 
         // 1. Subtle mining beams & periodic warp-in / warp-out cycle for outer-rim NPC miners
+        // At -5 standing, ALL NPCs (miners, allies, etc.) fire on the player unless tethered!
+        bool killOnSightPlayer = s.GetRegionStanding() <= -5 && !s.IsInCitadelTether && s.GateCloakRemainingSec <= 0f;
         _npcMinerBeamTimer -= dt;
         var miners = s.Entities.Where(e => e.Type == EntityType.NpcMiner).ToList();
         var activeMiners = miners.Where(m => m.AiState == 0).ToList();
-        if (_npcMinerBeamTimer <= 0f && activeMiners.Count > 0)
+        if (_npcMinerBeamTimer <= 0f)
         {
             _npcMinerBeamTimer = 1.5f;
-            var rocks = s.Entities.Where(e => e.Type == EntityType.Asteroid).ToList();
-            if (rocks.Count > 0)
+            if (killOnSightPlayer)
             {
-                foreach (var m in activeMiners)
+                var hostileNpcs = s.Entities.Where(e => (e.Type == EntityType.NpcMiner && e.AiState == 0) || e.Type == EntityType.NpcAlly).ToList();
+                foreach (var npc in hostileNpcs)
                 {
-                    var nearestRock = rocks.OrderBy(r => Dist(m.X, m.Y, m.Z, r.X, r.Y, r.Z)).FirstOrDefault();
-                    if (nearestRock != null && Dist(m.X, m.Y, m.Z, nearestRock.X, nearestRock.Y, nearestRock.Z) <= 32f)
+                    if (Dist(npc.X, npc.Y, npc.Z, s.ShipX, s.ShipY, s.ShipZ) <= 55f)
                     {
-                        UpsertBeam(s, $"npc_mine_{m.Id}", m.X, m.Y, m.Z, nearestRock.X, nearestRock.Y, nearestRock.Z,
-                            0.95f, 0.78f, 0.25f, 0.09f, true, 1.4f);
+                        UpsertBeam(s, $"npc_kos_{npc.Id}", npc.X, npc.Y, npc.Z, s.ShipX, s.ShipY, s.ShipZ,
+                            1.0f, 0.24f, 0.18f, 0.18f, false, 0.45f);
+                        ApplyDamageToPlayer(s, npc.Type == EntityType.NpcAlly ? 55f : 28f, DamageType.Thermal, 0.15f);
+                    }
+                }
+            }
+            else if (activeMiners.Count > 0)
+            {
+                var rocks = s.Entities.Where(e => e.Type == EntityType.Asteroid).ToList();
+                if (rocks.Count > 0)
+                {
+                    foreach (var m in activeMiners)
+                    {
+                        var nearestRock = rocks.OrderBy(r => Dist(m.X, m.Y, m.Z, r.X, r.Y, r.Z)).FirstOrDefault();
+                        if (nearestRock != null && Dist(m.X, m.Y, m.Z, nearestRock.X, nearestRock.Y, nearestRock.Z) <= 32f)
+                        {
+                            UpsertBeam(s, $"npc_mine_{m.Id}", m.X, m.Y, m.Z, nearestRock.X, nearestRock.Y, nearestRock.Z,
+                                0.95f, 0.78f, 0.25f, 0.09f, true, 1.4f);
+                        }
                     }
                 }
             }

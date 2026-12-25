@@ -541,7 +541,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                 state.wealth.lifetimeStashCr +
                 state.wealth.lifetimeConquestCr +
                 state.wealth.lifetimeIndustryCr
-            return computeProgressScore(state) > 5_000L ||
+            return computeProgressScore(state) > 5_000_000L ||
                 state.ownedShipIds.any { it !in starterShipIds } ||
                 lifetime > 0L ||
                 state.activeTrainings.isNotEmpty() ||

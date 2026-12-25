@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voidforge — 3D Deep-Space Mining, Combat &amp; Sector Conquest</title>
+  <meta name="description" content="Voidforge is a cross-platform 3D deep-space mining, combat, industry, and sector-conquest sandbox for Windows (OpenGL 4.6) and Android (OpenGL ES 3.0).">
+  <meta name="theme-color" content="#181818">
+  <link rel="icon" href="/favicon.ico" type="image/x-icon">
+  <link rel="stylesheet" href="/css/style.css">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Voidforge — 3D Deep-Space Sandbox">
+  <meta property="og:description" content="Mine asteroid belts and subzero ice fields, command 15 procedural 3D ships, breach Alien Space, and conquer 23 star systems on Windows &amp; Android.">
+  <meta property="og:image" content="/assets/Open-Beta.png">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="nav-wrap" aria-label="Main navigation">
+      <a href="/" class="brand">
+        <img src="/assets/icon.svg" alt="Voidforge emblem">
+        <span>Voidforge</span>
+      </a>
+      <button class="menu-toggle" id="menuToggle" type="button" aria-expanded="false" aria-controls="navLinks" aria-label="Toggle navigation">&#9776;</button>
+      <ul class="nav-links" id="navLinks">
+        <li><a href="/" class="active">Overview</a></li>
+        <li><a href="/screenshots/">Screenshots &amp; Trailer</a></li>
+        <li><a href="/guide/">Player's Guide</a></li>
+        <li><a href="/docs/">Docs &amp; Architecture</a></li>
+        <li><a href="https://github.com/xCONFLiCTiONx/Voidforge" target="_blank" rel="noopener noreferrer" class="nav-cta">GitHub</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-card">
+          <div class="hero-grid">
+            <div>
+              <div class="eyebrow eyebrow-pill">Open Beta &bull; Windows &amp; Android</div>
+              <h1>Explore. Mine. Trade. Fight. Survive.</h1>
+              <p class="lead" style="margin-top: 16px;">
+                Command 15 procedural 3D ships across a 23-system connected galaxy. Harvest asteroid belts and subzero glacial ice fields, breach Alien Space (Xenorift), break Void-Sec gatecamps, and conquer sector sovereignty &mdash; 100% locally playable or synced across PC and Android via self-hosted xServer Sync.
+              </p>
+              <div class="hero-actions">
+                <a href="#trailer" class="btn btn-primary">&#9654; Watch Gameplay Trailer</a>
+                <a href="/guide/" class="btn btn-secondary">Read Player's Guide</a>
+                <a href="/docs/" class="btn btn-secondary">Technical Docs</a>
+              </div>
+            </div>
+            <div class="hero-visual">
+              <img src="/assets/Voidforge.png" alt="Voidforge deep space scene with planet, nebula, and Specter ship">
+            </div>
+          </div>
+
+          <div class="stats-strip" aria-label="Game highlights">
+            <div class="stat-box">
+              <div class="stat-value">23 Systems</div>
+              <div class="stat-label">4 Security Regions (+1.0 to -1.0)</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-value">15 Ships</div>
+              <div class="stat-label">Corvettes to Capital Dreadnoughts</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-value">OpenGL 4.6 &amp; ES 3.0</div>
+              <div class="stat-label">4x MSAA HDR Bloom + Native Android</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-value">Zero Telemetry</div>
+              <div class="stat-label">Offline-First or Self-Hosted Sync</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Official Video Trailer -->
+    <section class="section" id="trailer">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <div class="eyebrow">Official Showcase</div>
+            <h2>Voidforge Gameplay Trailer</h2>
+          </div>
+          <a href="https://youtu.be/LWWSJlFgXas" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">Watch on YouTube &#8599;</a>
+        </div>
+        <div class="video-frame">
+          <iframe
+            src="https://www.youtube-nocookie.com/embed/LWWSJlFgXas?rel=0"
+            title="Voidforge Official Gameplay Trailer"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            referrerpolicy="strict-origin-when-cross-origin"
+            allowfullscreen>
+          </iframe>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Pillars -->
+    <section class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <div class="eyebrow">Built For Pilots</div>
+            <h2>Core Sandbox Systems</h2>
+          </div>
+        </div>
+        <div class="grid-2">
+          <article class="glass-card">
+            <div class="feature-icon">&#9670;</div>
+            <h3>PC-Grade OpenGL 4.6 HDR &amp; Android Parity</h3>
+            <p>
+              Shared Deep Void Glass UI across Windows (.NET 10 + ImGui.NET) and Android (Kotlin + Jetpack Compose). Enjoy 4x MSAA HDR Bloom, ACES Filmic Tone Mapping, hull-conformal hexagonal shields, and seamless cross-device saves.
+            </p>
+          </article>
+          <article class="glass-card">
+            <div class="feature-icon">&#10052;</div>
+            <h3>Subzero Glacial Ice &amp; Asteroid Mining</h3>
+            <p>
+              Start docked in your gifted <strong>Frostbite Cryo-Barge</strong> and <strong>Drifter Mk I</strong>. Harvest 12 asteroid ores, 4 glassy ice monoliths in arctic fog, and deploy passive Moon Extractors across all 23 systems with batch collection.
+            </p>
+          </article>
+          <article class="glass-card">
+            <div class="feature-icon">&#9876;</div>
+            <h3>Gatecamps, Xenorift &amp; Capital Warfare</h3>
+            <p>
+              Escape Warp Disruption Bubbles, breach Alien Space (Xenorift) for Abyssalite and XenoCores, and command the 100m <strong>Aegis Sovereign</strong> Dreadnought to challenge Twin Dreadnoughts in Apex Throne (-1.0).
+            </p>
+          </article>
+          <article class="glass-card">
+            <div class="feature-icon">&#8644;</div>
+            <h3>Self-Hosted xServer Cloud Sync</h3>
+            <p>
+              Zero third-party accounts or telemetry. Point Windows and Android clients at your own lightweight Python <code>voidforge-sync</code> server with 50 rolling backups and guaranteed save-and-sync on exit.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Featured Screenshots Preview -->
+    <section class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <div class="eyebrow">Fleet &amp; Universe</div>
+            <h2>Featured Visuals</h2>
+          </div>
+          <a href="/screenshots/" class="btn btn-secondary">View All Screenshots &rarr;</a>
+        </div>
+        <div class="grid-3">
+          <article class="shot-card">
+            <button type="button" class="shot-trigger"
+              data-lightbox-src="/assets/Frostbite.png"
+              data-lightbox-title="Frostbite Cryo-Barge"
+              data-lightbox-caption="Gifted starter ice mining barge pre-fitted with dual Cryo Harvesting Beams and an insulated 8,500 m3 ice hold.">
+              <img src="/assets/Frostbite.png" alt="Frostbite Cryo-Barge in deep space" loading="lazy">
+            </button>
+            <div class="shot-meta">
+              <span class="tag">Ice Mining Barge</span>
+              <h3>Frostbite Cryo-Barge</h3>
+              <p>Dual Cryo Harvesting Beams built for subzero Glacial Ice Fields.</p>
+            </div>
+          </article>
+
+          <article class="shot-card">
+            <button type="button" class="shot-trigger"
+              data-lightbox-src="/assets/Sifter.png"
+              data-lightbox-title="Sifter Mining Frigate — Technical Blueprint"
+              data-lightbox-caption="Dedicated mining frigate orthographic views, drone bay, and surface material details.">
+              <img src="/assets/Sifter.png" alt="Sifter Mining Frigate technical showcase" loading="lazy">
+            </button>
+            <div class="shot-meta">
+              <span class="tag">Mining Frigate</span>
+              <h3>Sifter Blueprint</h3>
+              <p>Catamaran extraction rig with 4 mining drones and 1,500 m&sup3; ore hold.</p>
+            </div>
+          </article>
+
+          <article class="shot-card">
+            <button type="button" class="shot-trigger"
+              data-lightbox-src="/assets/Viper.png"
+              data-lightbox-title="Viper Combat Frigate"
+              data-lightbox-caption="High-agility combat frigate with 4 weapon hardpoints built for Core-Sec and Border-Sec ratting.">
+              <img src="/assets/Viper.png" alt="Viper Combat Frigate in asteroid belt" loading="lazy">
+            </button>
+            <div class="shot-meta">
+              <span class="tag tag-rose">Combat Frigate</span>
+              <h3>Viper Interceptor</h3>
+              <p>High-agility escort hull engineered for asteroid belt ambushes.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Documentation Hub -->
+    <section class="section">
+      <div class="container">
+        <div class="grid-2">
+          <div class="glass-card">
+            <div class="eyebrow">Pilot Handbook</div>
+            <h3>Official Player's Guide</h3>
+            <p>
+              Complete flight controls, daily login supply drop tables (+1M Cr/day streak), all 16 asteroid &amp; ice ores, moon harvesting across 23 systems, ship command skills, Xenorift extraction, and Sovereignty tax formulas.
+            </p>
+            <div class="hero-actions">
+              <a href="/guide/" class="btn btn-primary">Open Player's Guide &rarr;</a>
+            </div>
+          </div>
+          <div class="glass-card">
+            <div class="eyebrow">Engineering &amp; Self-Hosting</div>
+            <h3>Docs, README &amp; Architecture</h3>
+            <p>
+              Dive into Voidforge's dual C# / Kotlin engine, procedural 3D hull mesh archetypes, hull-conformal shield shaders, self-hosted <code>voidforge-sync</code> setup, and Windows / Android build commands.
+            </p>
+            <div class="hero-actions">
+              <a href="/docs/" class="btn btn-primary">Open Documentation &rarr;</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>&copy; Voidforge &bull; Cross-Platform 3D Deep-Space Sandbox</div>
+      <div class="footer-links">
+        <a href="/">Overview</a>
+        <a href="/screenshots/">Screenshots</a>
+        <a href="/guide/">Player's Guide</a>
+        <a href="/docs/">Docs</a>
+        <a href="https://youtu.be/LWWSJlFgXas" target="_blank" rel="noopener noreferrer">YouTube Trailer</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Accessible Lightbox Modal (Modern Web Guidance) -->
+  <dialog id="lightboxDialog" class="lightbox" closedby="any" aria-labelledby="lightboxTitle">
+    <div class="lightbox-inner">
+      <div class="lightbox-bar">
+        <span id="lightboxTitle" class="lightbox-title">Voidforge</span>
+        <form method="dialog">
+          <button type="submit" class="lightbox-close">Close (Esc)</button>
+        </form>
+      </div>
+      <img id="lightboxImg" class="lightbox-img" src="" alt="">
+      <div id="lightboxCaption" class="lightbox-caption"></div>
+    </div>
+  </dialog>
+
+  <script src="/js/main.js" defer></script>
+</body>
+</html>
