@@ -163,6 +163,8 @@ public sealed class SpaceEntity
     public bool IsDreadnought { get; set; }
     public bool IsAlien { get; set; }
     public bool IsGanker { get; set; }
+    public bool IsPolice { get; set; }
+    public string PoliceRole { get; set; } = "";
     public string GankerRole { get; set; } = ""; // "TACKLER", "BUBBLER", "DESTROYER"
     public string? NpcTargetEntityId { get; set; }
     public float PlayerDamageDealt { get; set; }
@@ -654,6 +656,19 @@ public sealed class GameState
     public HashSet<string> DiscoveredSiteIds { get; set; } = new();
     public Dictionary<string, MoonExtractorState> MoonExtractors { get; set; } = new();
     public Dictionary<string, ConqueredSystemState> ConqueredSystems { get; set; } = new();
+    public Dictionary<string, int> RegionStandings { get; set; } = new();
+
+    public int GetRegionStanding(string? region = null)
+    {
+        string r = region ?? CurrentSystem.Region;
+        return RegionStandings.TryGetValue(r, out int val) ? Math.Clamp(val, -5, 5) : 5;
+    }
+
+    public long GetRegionalBountyCost(string? region = null)
+    {
+        int st = GetRegionStanding(region);
+        return st < 0 ? Math.Abs(st) * 2_000_000L : 0L;
+    }
     public List<AgentContract> Contracts { get; set; } = new();
     public int CompletedContractsCount { get; set; }
     public int ContractStreak { get; set; }

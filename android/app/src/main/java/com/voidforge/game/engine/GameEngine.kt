@@ -3813,6 +3813,50 @@ class GameEngine(private val saveManager: SaveStorage) {
         }
     }
 
+    fun payRegionalBounty() {
+        updateAndPersist { s ->
+            val reg = s.currentSystem.region
+            val st = s.getRegionStanding(reg)
+            if (st >= 0) return@updateAndPersist s.copy(statusToast = "No active bounty in $reg (Standing: $st).")
+            val cost = s.getRegionalBountyCost(reg)
+            if (s.credits < cost) return@updateAndPersist s.copy(statusToast = "Need ${formatCr(cost)} to clear your $reg bounty.")
+            s.copy(
+                credits = s.credits - cost,
+                regionStandings = s.regionStandings + (reg to 0),
+                statusToast = "Bounty paid! $reg standing reset to 0.",
+                logs = appendLog(s.logs, "[LOCAL] AEGIS Police: Bounty of ${formatCr(cost)} paid in $reg. Standing reset to 0.", 0xFF22C55E)
+            )
+        }
+    }
+
+    private fun createPoliceShip(id: String, name: String, role: String, x: Float, y: Float, z: Float): SpaceEntity =
+        when (role) {
+            "INTERCEPTOR" -> SpaceEntity(
+                id = id, name = name, type = EntityType.PIRATE_RAT, isPolice = true, policeRole = "INTERCEPTOR",
+                x = x, y = y, z = z, radius = 0.85f,
+                shield = 450f, maxShield = 450f, armor = 320f, maxArmor = 320f, hull = 250f, maxHull = 250f,
+                dps = 28f, scramStrength = 4
+            )
+            "BATTLECRUISER" -> SpaceEntity(
+                id = id, name = name, type = EntityType.PIRATE_RAT, isPolice = true, policeRole = "BATTLECRUISER",
+                x = x, y = y, z = z, radius = 2.1f,
+                shield = 6500f, maxShield = 6500f, armor = 5200f, maxArmor = 5200f, hull = 4000f, maxHull = 4000f,
+                dps = 140f, scramStrength = 0
+            )
+            "DREADNOUGHT" -> SpaceEntity(
+                id = id, name = name, type = EntityType.PIRATE_RAT, isPolice = true, policeRole = "DREADNOUGHT",
+                isDreadnought = true, x = x, y = y, z = z, radius = 4.6f,
+                shield = 180_000f, maxShield = 180_000f, armor = 180_000f, maxArmor = 180_000f, hull = 140_000f, maxHull = 140_000f,
+                dps = 999_999f, scramStrength = 8
+            )
+            else -> SpaceEntity(
+                id = id, name = name, type = EntityType.PIRATE_RAT, isPolice = true, policeRole = "GUNNER",
+                x = x, y = y, z = z, radius = 1.4f,
+                shield = 1800f, maxShield = 1800f, armor = 1400f, maxArmor = 1400f, hull = 1100f, maxHull = 1100f,
+                dps = 65f, scramStrength = 0
+            )
+        }
+
     fun buyShipInsurance(shipId: String? = null) {
         updateAndPersist { s ->
             val id = shipId ?: s.activeShipId
@@ -5387,9 +5431,11 @@ class GameEngine(private val saveManager: SaveStorage) {
                 spawnInitialStargateTraffic(list)
                 when {
                     sys.security >= 0.5 -> {
-                        // Safe Core-Sec Aegis gate protection
+                        // Safe Core-Sec Aegis gate protection + stationary Gate Police (High-Sec ONLY)
                         list.add(SpaceEntity("concord_l_${site.id}", "Aegis Gate Sentry I", EntityType.SENTRY_TURRET, -7.2f, 0.8f, -10f, 0.8f))
                         list.add(SpaceEntity("concord_r_${site.id}", "Aegis Gate Sentry II", EntityType.SENTRY_TURRET, 7.2f, -0.5f, -10f, 0.8f))
+                        list.add(createPoliceShip("police_gate_1_${site.id}", "AEGIS Gate Police I", "GUNNER", -11.5f, 0.8f, -10.5f))
+                        list.add(createPoliceShip("police_gate_2_${site.id}", "AEGIS Gate Police II", "GUNNER", 11.5f, -0.6f, -10.5f))
                     }
                     sys.security >= 0.1 -> {
                         // Low-Sec: ~52% chance of Pirate Gatecamp with Warp Scrambler Tackler (reducible if you conquer & build Defense Grid)

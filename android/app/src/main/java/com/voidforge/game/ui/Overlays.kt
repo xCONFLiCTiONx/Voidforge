@@ -364,15 +364,31 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
     val marketPct = ((state.currentSystem.marketPriceMultiplier + sovMarketBonus) * 100).toInt()
     val readyJobsCount = state.manufacturingJobs.count { it.completed }
     val mfgTabTitle = if (readyJobsCount > 0) "MANUFACTURING ($readyJobsCount)" else "MANUFACTURING"
+    val regStanding = state.getRegionStanding()
 
     Column(modifier = Modifier.fillMaxSize()) {
         OverlayHeader(
             title = state.currentSiteName,
-            subtitle = "${state.currentSystem.name} (${formatSec(state.currentSystem.security)}) • Market $marketPct%",
+            subtitle = "${state.currentSystem.name} (${formatSec(state.currentSystem.security)}) • Market $marketPct% • Police Standing: ${if (regStanding > 0) "+$regStanding" else "$regStanding"}",
             credits = state.credits,
             icon = Icons.Rounded.HomeWork,
             onClose = { engine.setOverlay(ActiveOverlay.NONE) }
         )
+        if (regStanding < 0) {
+            Row(
+                modifier = Modifier.fillMaxWidth().background(Color(0xCC2A1014)).padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("REGIONAL BOUNTY ACTIVE (${state.currentSystem.region}: $regStanding)", color = XColors.Red, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Button(
+                    onClick = { engine.payRegionalBounty() },
+                    colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange)
+                ) {
+                    Text("PAY BOUNTY (${formatCr(state.getRegionalBountyCost())}) -> 0", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()

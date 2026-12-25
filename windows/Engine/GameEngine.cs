@@ -40,6 +40,9 @@ public sealed class GameEngine
     private bool _minerUnderAttackRewardPending;
     private string? _warnedGateTargetSystemId;
     private long _warnedGateExpiresAtMs;
+    private string? _warnedPoliceRegion;
+    private string? _escalatedPoliceSiteId;
+    private readonly HashSet<string> _attackedFriendlyIds = new();
     private bool _dirty;
     private bool _syncDirty;
     private bool _initialSyncDone;
@@ -1951,6 +1954,28 @@ public sealed class GameEngine
 
         foreach (var rat in allRats)
         {
+            // AEGIS Police behavior: passive at +1..+5, warn at 0, escalate & engage at -1..-5 (NEVER in Void-Sec)
+            if (rat.IsPolice)
+            {
+                if (s.CurrentSystem.Security <= 0.0) continue;
+                int regStanding = s.GetRegionStanding();
+                if (regStanding >= 1) continue;
+                if (regStanding == 0)
+                {
+                    if (_warnedPoliceRegion != s.CurrentSystem.Region)
+                    {
+                        _warnedPoliceRegion = s.CurrentSystem.Region;
+                        AppendLog($"[LOCAL] AEGIS Police: WARNING! Your standing in {s.CurrentSystem.Region} is 0. Any further infraction will be met with lethal force!", 0xFFFAAD3F);
+                    }
+                    continue;
+                }
+                if (_escalatedPoliceSiteId != s.CurrentSiteId)
+                {
+                    _escalatedPoliceSiteId = s.CurrentSiteId;
+                    SpawnPoliceResponse(s);
+                }
+            }
+
             // Tick enemy EWAR timers
             if (rat.TargetPaintedTimer > 0f) rat.TargetPaintedTimer = Math.Max(0f, rat.TargetPaintedTimer - dt);
             if (rat.SensorDisruptedTimer > 0f) rat.SensorDisruptedTimer = Math.Max(0f, rat.SensorDisruptedTimer - dt);
@@ -2534,6 +2559,13 @@ public sealed class GameEngine
             foreach (var g in s.Entities.Where(e => e.Type == EntityType.PirateRat && e.IsGanker))
                 g.NpcTargetEntityId = null;
             AppendLog("[LOCAL] Vex \"Reaper\" Kane: Trying to play hero? Fuck you! Boys, bubble and kill this asshole too!", 0xFFEF4444);
+        }
+
+        // Crime & Regional Standing check if player attacks a friendly NPC
+        if (rat.Type is EntityType.NpcMiner or EntityType.NpcAlly && hitLabel != "ALLY")
+        {
+            if (_attackedFriendlyIds.Add(rat.Id))
+                RecordFriendlyCrime(s, killed: false);
         }
 
         float remaining = dmg;
@@ -4036,6 +4068,134 @@ public sealed class GameEngine
                 ShowToast("No uninsured ships could be insured.");
             }
         }
+    }
+
+    public void PayRegionalBounty()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            string reg = s.CurrentSystem.Region;
+            int st = s.GetRegionStanding(reg);
+            if (st >= 0) { ShowToast($"No active bounty in {reg} (Standing: {st:+0;-0;0})."); return; }
+            long cost = s.GetRegionalBountyCost(reg);
+            if (s.Credits < cost) { ShowToast($"Need {FormatCr(cost)} to clear your {reg} bounty."); return; }
+            s.Credits -= cost;
+            s.RegionStandings[reg] = 0;
+            _warnedPoliceRegion = null;
+            _escalatedPoliceSiteId = null;
+            AppendLog($"[LOCAL] AEGIS Police: Bounty of {FormatCr(cost)} paid in {reg}. Your regional standing has been reset to 0.", 0xFF22C55E);
+            ShowToast($"Bounty paid! {reg} standing reset to 0.");
+            _dirty = true;
+            _saveManager.Save(s);
+        }
+    }
+
+    private void RecordFriendlyCrime(GameState s, bool killed)
+    {
+        string reg = s.CurrentSystem.Region;
+        int prev = s.GetRegionStanding(reg);
+        int delta = killed ? -2 : -1;
+        int next = Math.Clamp(prev + delta, -5, 5);
+        s.RegionStandings[reg] = next;
+        AppendLog($"[LOCAL] AEGIS Police: CRIMINAL ACT in {reg}! Standing {prev:+0;-0;0} -> {next:+0;-0;0}.", 0xFFEF4444);
+
+        // Police respond anywhere in High-Sec or Low-Sec, NEVER in Void-Sec (<= 0.0)
+        if (s.CurrentSystem.Security >= 0.1)
+        {
+            SpawnPoliceResponse(s);
+        }
+        _dirty = true;
+    }
+
+    private SpaceEntity CreatePoliceShip(string id, string name, string role, float x, float y, float z)
+    {
+        return role switch
+        {
+            "INTERCEPTOR" => new SpaceEntity
+            {
+                Id = id, Name = name, Type = EntityType.PirateRat, IsPolice = true, PoliceRole = "INTERCEPTOR",
+                X = x, Y = y, Z = z, Radius = 0.85f,
+                Shield = 450f, MaxShield = 450f, Armor = 320f, MaxArmor = 320f, Hull = 250f, MaxHull = 250f,
+                Dps = 28f, ScramStrength = 4
+            },
+            "BATTLECRUISER" => new SpaceEntity
+            {
+                Id = id, Name = name, Type = EntityType.PirateRat, IsPolice = true, PoliceRole = "BATTLECRUISER",
+                X = x, Y = y, Z = z, Radius = 2.1f,
+                Shield = 6500f, MaxShield = 6500f, Armor = 5200f, MaxArmor = 5200f, Hull = 4000f, MaxHull = 4000f,
+                Dps = 140f, ScramStrength = 0
+            },
+            "DREADNOUGHT" => new SpaceEntity
+            {
+                Id = id, Name = name, Type = EntityType.PirateRat, IsPolice = true, PoliceRole = "DREADNOUGHT",
+                IsDreadnought = true, X = x, Y = y, Z = z, Radius = 4.6f,
+                Shield = 180_000f, MaxShield = 180_000f, Armor = 180_000f, MaxArmor = 180_000f, Hull = 140_000f, MaxHull = 140_000f,
+                Dps = 999_999f, ScramStrength = 8
+            },
+            _ => new SpaceEntity // Slow GUNNER
+            {
+                Id = id, Name = name, Type = EntityType.PirateRat, IsPolice = true, PoliceRole = "GUNNER",
+                X = x, Y = y, Z = z, Radius = 1.4f,
+                Shield = 1800f, MaxShield = 1800f, Armor = 1400f, MaxArmor = 1400f, Hull = 1100f, MaxHull = 1100f,
+                Dps = 65f, ScramStrength = 0
+            }
+        };
+    }
+
+    private void SpawnPoliceResponse(GameState s)
+    {
+        // NO POLICE AT ALL EVER in Void-Sec (<= 0.0)
+        if (s.CurrentSystem.Security <= 0.0) return;
+
+        int st = s.GetRegionStanding();
+        if (st >= 1) return;
+        if (st == 0)
+        {
+            AppendLog($"[LOCAL] AEGIS Police: Final warning, pilot. Your standing in {s.CurrentSystem.Region} is 0 — stand down!", 0xFFFAAD3F);
+            return;
+        }
+
+        string tag = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString();
+        if (st <= -5)
+        {
+            if (!s.Entities.Any(e => e.IsPolice && e.PoliceRole == "DREADNOUGHT"))
+            {
+                s.Entities.Add(CreatePoliceShip($"pol_dread_{tag}", "AEGIS Executioner Dreadnought", "DREADNOUGHT", s.ShipX + 12f, 0f, s.ShipZ - 14f));
+                AppendLog("[LOCAL] AEGIS Executioner Dreadnought: Standing -5 KILL-ON-SIGHT warrant! Tackling target — executing immediately!", 0xFFEF4444);
+            }
+            return;
+        }
+
+        // -2 and below: deploy Warp Disruption Bubble (can still burn out)
+        if (st <= -2 && !s.Entities.Any(e => e.Type == EntityType.WarpBubble))
+        {
+            s.Entities.Add(new SpaceEntity
+            {
+                Id = $"pol_bubble_{tag}", Name = "AEGIS Interdiction Bubble", Type = EntityType.WarpBubble,
+                X = s.ShipX, Y = s.ShipY, Z = s.ShipZ, Radius = 14f
+            });
+        }
+
+        // Slow Police Gunners
+        int existingGunners = s.Entities.Count(e => e.IsPolice && e.PoliceRole == "GUNNER");
+        for (int i = existingGunners; i < 2; i++)
+            s.Entities.Add(CreatePoliceShip($"pol_gun_{tag}_{i}", $"AEGIS Police Gunner {i + 1}", "GUNNER", s.ShipX + (i == 0 ? -10f : 10f), 1f, s.ShipZ - 12f));
+
+        // -3: 1 fast Interceptor; -4: 2 fast Interceptors + Battlecruisers
+        int wantInterceptors = st <= -4 ? 2 : (st == -3 ? 1 : 0);
+        int existingInt = s.Entities.Count(e => e.IsPolice && e.PoliceRole == "INTERCEPTOR");
+        for (int i = existingInt; i < wantInterceptors; i++)
+            s.Entities.Add(CreatePoliceShip($"pol_int_{tag}_{i}", $"AEGIS Police Interceptor {i + 1}", "INTERCEPTOR", s.ShipX + (i == 0 ? -7f : 7f), -0.5f, s.ShipZ - 8f));
+
+        if (st <= -4)
+        {
+            int existingBc = s.Entities.Count(e => e.IsPolice && e.PoliceRole == "BATTLECRUISER");
+            for (int i = existingBc; i < 2; i++)
+                s.Entities.Add(CreatePoliceShip($"pol_bc_{tag}_{i}", $"AEGIS Police Battlecruiser {i + 1}", "BATTLECRUISER", s.ShipX + (i == 0 ? -14f : 14f), 1.5f, s.ShipZ - 16f));
+        }
+
+        AppendLog($"[LOCAL] AEGIS Police: Standing {st} in {s.CurrentSystem.Region} — Police response wing warped in!", 0xFFEF4444);
     }
 
     public void BuyShipInsurance(string? shipId = null)
@@ -6067,26 +6227,28 @@ public sealed class GameEngine
                     TargetSystemId = site.TargetSystemId
                 });
                 SpawnInitialStargateTraffic(list);
-                // Core-Sec Aegis protection OR Border-Sec / Void-Sec Gatecamps & Interdiction Bubbles
-                if (sys.Security >= 0.5)
-                {
-                    list.Add(new SpaceEntity
-                    {
-                        Id = $"aegis_l_{site.Id}",
-                        Name = "Aegis Gate Sentry I",
-                        Type = EntityType.SentryTurret,
-                        X = -9f, Y = 1.2f, Z = -14f,
-                        Radius = 1.4f
-                    });
-                    list.Add(new SpaceEntity
-                    {
-                        Id = $"aegis_r_{site.Id}",
-                        Name = "Aegis Gate Sentry II",
-                        Type = EntityType.SentryTurret,
-                        X = 9f, Y = -1.0f, Z = -14f,
-                        Radius = 1.4f
-                    });
-                }
+        // Core-Sec Aegis protection (stationary Police at High-Sec gates ONLY; no police in Low/Void-Sec)
+        if (sys.Security >= 0.5)
+        {
+            list.Add(new SpaceEntity
+            {
+                Id = $"aegis_l_{site.Id}",
+                Name = "Aegis Gate Sentry I",
+                Type = EntityType.SentryTurret,
+                X = -9f, Y = 1.2f, Z = -14f,
+                Radius = 1.4f
+            });
+            list.Add(new SpaceEntity
+            {
+                Id = $"aegis_r_{site.Id}",
+                Name = "Aegis Gate Sentry II",
+                Type = EntityType.SentryTurret,
+                X = 9f, Y = -1.0f, Z = -14f,
+                Radius = 1.4f
+            });
+            list.Add(CreatePoliceShip($"police_gate_1_{site.Id}", "AEGIS Gate Police I", "GUNNER", -11.5f, 0.8f, -10.5f));
+            list.Add(CreatePoliceShip($"police_gate_2_{site.Id}", "AEGIS Gate Police II", "GUNNER", 11.5f, -0.6f, -10.5f));
+        }
                 else if (sys.Security >= 0.1)
                 {
                     double defReduction = (sov?.DefenseLevel ?? 0) * 0.16;

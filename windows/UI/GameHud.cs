@@ -1905,6 +1905,19 @@ public sealed class GameHud
             if (OrangeSmallButton($"INSURE ALL ({uninsuredCount})##insall"))
                 _engine.InsureAllShips();
         }
+        int regStanding = s.GetRegionStanding();
+        ImGui.SameLine();
+        UiTextDisabled("  |  ");
+        ImGui.SameLine();
+        UiTextColored(regStanding >= 1 ? new Vector4(0.20f, 0.88f, 0.48f, 1f) : regStanding == 0 ? new Vector4(0.98f, 0.78f, 0.20f, 1f) : new Vector4(0.96f, 0.32f, 0.32f, 1f),
+            $"POLICE STANDING: {regStanding:+0;-0;0}");
+        if (regStanding < 0)
+        {
+            long bCost = s.GetRegionalBountyCost();
+            ImGui.SameLine();
+            if (OrangeSmallButton($"PAY BOUNTY ({GameEngine.FormatCr(bCost)})##paybounty"))
+                _engine.PayRegionalBounty();
+        }
         ImGui.EndGroup();
 
         // Right-aligned UNDOCK & HIDE UI buttons

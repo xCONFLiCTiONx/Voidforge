@@ -105,6 +105,8 @@ data class SpaceEntity(
     val isDreadnought: Boolean = false,
     val isAlien: Boolean = false,
     val isGanker: Boolean = false,
+    val isPolice: Boolean = false,
+    val policeRole: String = "",
     val gankerRole: String = "",
     val npcTargetEntityId: String? = null,
     val playerDamageDealt: Float = 0f,
@@ -565,6 +567,7 @@ data class GameState(
     val discoveredSiteIds: Set<String> = emptySet(),
     val moonExtractors: Map<String, MoonExtractorState> = emptyMap(),
     val conqueredSystems: Map<String, ConqueredSystemState> = emptyMap(),
+    val regionStandings: Map<String, Int> = emptyMap(),
     val contracts: List<AgentContract> = emptyList(),
     val completedContractsCount: Int = 0,
     val contractStreak: Int = 0,
@@ -617,6 +620,14 @@ data class GameState(
         if (id == "corvette_drifter") return 0L
         val ship = GameCatalog.shipById[id] ?: return 0L
         return maxOf(25_000L, Math.round(ship.price * 0.18))
+    }
+
+    fun getRegionStanding(region: String = currentSystem.region): Int =
+        (regionStandings[region] ?: 5).coerceIn(-5, 5)
+
+    fun getRegionalBountyCost(region: String = currentSystem.region): Long {
+        val st = getRegionStanding(region)
+        return if (st < 0) kotlin.math.abs(st) * 2_000_000L else 0L
     }
 
     fun isShipInsured(shipId: String? = null): Boolean {
