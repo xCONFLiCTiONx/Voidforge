@@ -2021,7 +2021,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             if (s.flightMode != FlightMode.WARPING && s.flightMode != FlightMode.JUMPING && s.flightMode != FlightMode.DOCKED && !isCloaked) {
                 val playerR = if (s.activeShip.hullShapeId >= 5) 3.2f else 1.35f
                 for (e in entities) {
-                    if (e.type != EntityType.ASTEROID && e.type != EntityType.PIRATE_RAT && e.type != EntityType.NPC_MINER && e.type != EntityType.NPC_ALLY && e.type != EntityType.STATION) continue
+                    if (e.type != EntityType.PIRATE_RAT && e.type != EntityType.NPC_MINER && e.type != EntityType.NPC_ALLY && e.type != EntityType.STATION) continue
                     val minSep = playerR + e.radius.coerceAtLeast(0.8f) + 1.1f
                     var dx = shipX - e.x; var dy = shipY - e.y; var dz = shipZ - e.z
                     val d2 = dx * dx + dy * dy + dz * dz

@@ -8390,7 +8390,7 @@ public sealed class GameEngine
         {
             foreach (var e in s.Entities)
             {
-                if (e.Type is not (EntityType.Asteroid or EntityType.PirateRat or EntityType.NpcMiner or EntityType.NpcAlly or EntityType.Station))
+                if (e.Type is not (EntityType.PirateRat or EntityType.NpcMiner or EntityType.NpcAlly or EntityType.Station))
                     continue;
                 float minSep = playerR + Math.Max(0.8f, e.Radius) + 1.1f;
                 float dx = s.ShipX - e.X;

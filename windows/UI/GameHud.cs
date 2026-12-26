@@ -5377,16 +5377,16 @@ public sealed class GameHud
                 _engine.SaveSettings();
             }
 
-            float renderScale = s.Settings.RenderScale;
-            if (ImGui.SliderFloat("3D Render Resolution", ref renderScale, 0.50f, 1.0f, $"{renderScale * 100f:0}%"))
+            int renderScalePct = Math.Clamp((int)MathF.Round(s.Settings.RenderScale * 100f), 50, 100);
+            if (ImGui.SliderInt("3D Render Resolution", ref renderScalePct, 50, 100, "%d%%"))
             {
-                s.Settings.RenderScale = renderScale;
+                s.Settings.RenderScale = renderScalePct / 100f;
                 _engine.SaveSettings();
             }
-            float edgeSharpening = s.Settings.EdgeSharpening;
-            if (ImGui.SliderFloat("Edge Sharpening", ref edgeSharpening, 0.0f, 1.0f, $"{edgeSharpening * 100f:0}%"))
+            int edgeSharpPct = Math.Clamp((int)MathF.Round(s.Settings.EdgeSharpening * 100f), 0, 100);
+            if (ImGui.SliderInt("Edge Sharpening", ref edgeSharpPct, 0, 100, "%d%%"))
             {
-                s.Settings.EdgeSharpening = edgeSharpening;
+                s.Settings.EdgeSharpening = edgeSharpPct / 100f;
                 _engine.SaveSettings();
             }
             int msaa = s.Settings.MsaaSamples;
@@ -5413,10 +5413,10 @@ public sealed class GameHud
                 s.Settings.AmbientMusicEnabled = musicEnabled;
                 _engine.SaveSettings();
             }
-            float musicVol = s.Settings.AmbientMusicVolume;
-            if (ImGui.SliderFloat("Music Volume", ref musicVol, 0.0f, 1.0f, $"{musicVol * 100f:0}%"))
+            int musicPct = Math.Clamp((int)MathF.Round(s.Settings.AmbientMusicVolume * 100f), 0, 100);
+            if (ImGui.SliderInt("Music Volume", ref musicPct, 0, 100, "%d%%"))
             {
-                s.Settings.AmbientMusicVolume = musicVol;
+                s.Settings.AmbientMusicVolume = musicPct / 100f;
                 _engine.SaveSettings();
             }
             bool sfxEnabled = s.Settings.SfxEnabled;
@@ -5425,10 +5425,10 @@ public sealed class GameHud
                 s.Settings.SfxEnabled = sfxEnabled;
                 _engine.SaveSettings();
             }
-            float sfxVol = s.Settings.SfxVolume;
-            if (ImGui.SliderFloat("SFX Volume", ref sfxVol, 0.0f, 1.0f, $"{sfxVol * 100f:0}%"))
+            int sfxPct = Math.Clamp((int)MathF.Round(s.Settings.SfxVolume * 100f), 0, 100);
+            if (ImGui.SliderInt("SFX Volume", ref sfxPct, 0, 100, "%d%%"))
             {
-                s.Settings.SfxVolume = sfxVol;
+                s.Settings.SfxVolume = sfxPct / 100f;
                 _engine.SaveSettings();
             }
 
@@ -5447,7 +5447,7 @@ public sealed class GameHud
                 _engine.SetGameplayMode(GameplayMode.Survivor);
 
             float orbitKm = s.Settings.OrbitRangeKm;
-            if (ImGui.SliderFloat("Default Orbit Range (km)", ref orbitKm, 5f, 60f, $"{orbitKm:0} km")) { _engine.SetOrbitRange(orbitKm); }
+            if (ImGui.SliderFloat("Default Orbit Range (km)", ref orbitKm, 5f, 60f, "%.0f km")) { _engine.SetOrbitRange(orbitKm); }
 
             ImGui.PopItemWidth();
 
