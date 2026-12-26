@@ -88,15 +88,18 @@ public sealed class SpaceSfxPlayer : IDisposable
 
     private static float[] BuildChatPingSamples()
     {
-        // Crisp 180ms dual-tone notification chime (880 Hz -> 1320 Hz, stereo)
-        int frames = (int)(SampleRate * 0.18f);
+        // Subtle, low-toned 110ms soft hum blip (185 Hz -> 215 Hz, stereo, no harsh overtones)
+        int frames = (int)(SampleRate * 0.11f);
         var buf = new float[frames * Channels];
+        double phase = 0.0;
         for (int i = 0; i < frames; i++)
         {
             float t = i / (float)SampleRate;
-            float env = MathF.Min(1f, t / 0.008f) * MathF.Exp(-t * 16f);
-            float f = t < 0.065f ? 880f : 1320f;
-            float s = (MathF.Sin(2f * MathF.PI * f * t) * 0.65f + MathF.Sin(2f * MathF.PI * f * 2f * t) * 0.15f) * env * 0.45f;
+            float progress = i / (float)frames;
+            float env = MathF.Min(1f, t / 0.015f) * MathF.Exp(-t * 24f) * (1f - progress * progress);
+            double freq = 185.0 + 30.0 * progress;
+            phase += 2.0 * Math.PI * freq / SampleRate;
+            float s = (float)(Math.Sin(phase) * env * 0.16);
             buf[i * 2] = s;
             buf[i * 2 + 1] = s;
         }
@@ -265,9 +268,9 @@ public sealed class SpaceSfxPlayer : IDisposable
             {
                 bool hadPrev = _lastSeenChatMsg != null;
                 _lastSeenChatMsg = latestChat;
-                if (hadPrev && !latestChat.StartsWith("[LOCAL] You:", StringComparison.Ordinal) && nowMs - _lastChatPingMs >= 250)
+                if (hadPrev && s.Settings.ChatSoundEnabled && !latestChat.StartsWith("[LOCAL] You:", StringComparison.Ordinal) && nowMs - _lastChatPingMs >= 250)
                 {
-                    PlayOneShotLocked("sfx_chat_ping", MathF.Max(0.22f, _volume * 1.35f));
+                    PlayOneShotLocked("sfx_chat_ping", _volume * 0.40f);
                     _lastChatPingMs = nowMs;
                 }
             }

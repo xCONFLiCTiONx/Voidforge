@@ -5431,6 +5431,12 @@ public sealed class GameHud
                 s.Settings.SfxVolume = sfxPct / 100f;
                 _engine.SaveSettings();
             }
+            bool chatSoundEnabled = s.Settings.ChatSoundEnabled;
+            if (ImGui.Checkbox("Local Chat Notification Sound", ref chatSoundEnabled))
+            {
+                s.Settings.ChatSoundEnabled = chatSoundEnabled;
+                _engine.SaveSettings();
+            }
 
             ImGui.Spacing();
             ImGui.Separator();

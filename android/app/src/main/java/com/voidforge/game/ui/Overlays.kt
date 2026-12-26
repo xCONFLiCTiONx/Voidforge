@@ -3660,6 +3660,18 @@ private fun SettingsOverlay(state: GameState, engine: GameEngine) {
                             )
                         )
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Local Chat Notification Sound", color = XColors.TextPrimary, fontSize = 11.sp)
+                        Switch(
+                            checked = state.settings.chatSoundEnabled,
+                            onCheckedChange = { checked -> engine.updateSettings { it.copy(chatSoundEnabled = checked) } },
+                            colors = switchColors
+                        )
+                    }
                 }
             }
         }

@@ -18,7 +18,8 @@ data class ProjectedEntity(
     val screenX: Float,
     val screenY: Float,
     val inFront: Boolean,
-    val distWorld: Float
+    val distWorld: Float,
+    val screenRadius: Float = 0f
 )
 
 data class ProjectedFloatingText(
@@ -1127,8 +1128,7 @@ class SpaceGLRenderer(
                     }
                 }
 
-                val proj = projectToScreen(e.x, e.y, e.z)
-                projectedList.add(ProjectedEntity(e.id, proj.first, proj.second, proj.third, hypot(e.x - renderShipX, e.z - renderShipZ)))
+                projectedList.add(projectEntityToScreen(e, renderShipX, renderShipZ))
             }
         }
         projectedEntities = projectedList
@@ -1702,6 +1702,23 @@ class SpaceGLRenderer(
         val flatLen = hypot(rx, rz)
         if (flatLen < 1e-6f) return null
         return Pair(shipX + (rx / flatLen) * 60f, shipZ + (rz / flatLen) * 60f)
+    }
+
+    private fun projectEntityToScreen(e: SpaceEntity, renderShipX: Float, renderShipZ: Float): ProjectedEntity {
+        val vec = floatArrayOf(e.x, e.y, e.z, 1f)
+        val out = FloatArray(4)
+        Matrix.multiplyMV(out, 0, vpMatrix, 0, vec, 0)
+        val w = out[3]
+        val distWorld = hypot(e.x - renderShipX, e.z - renderShipZ)
+        if (w <= 0.1f) return ProjectedEntity(e.id, -1000f, -1000f, false, distWorld, 0f)
+        val ndcX = out[0] / w
+        val ndcY = out[1] / w
+        val sx = (ndcX * 0.5f + 0.5f) * width
+        val sy = (1f - (ndcY * 0.5f + 0.5f)) * height
+        val onScreen = ndcX in -1.15f..1.15f && ndcY in -1.15f..1.15f
+        val worldRadius = max(1.0f, e.radius)
+        val screenRadius = (worldRadius * projMatrix[5] * (height * 0.5f)) / w
+        return ProjectedEntity(e.id, sx, sy, onScreen, distWorld, screenRadius)
     }
 
     private fun projectToScreen(wx: Float, wy: Float, wz: Float): Triple<Float, Float, Boolean> {

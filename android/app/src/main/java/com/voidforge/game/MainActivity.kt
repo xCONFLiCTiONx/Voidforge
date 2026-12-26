@@ -24,6 +24,7 @@ import com.voidforge.game.engine.GameEngine
 import com.voidforge.game.engine.SaveManager
 import com.voidforge.game.engine.SpaceSfxPlayer
 import com.voidforge.game.model.ActiveOverlay
+import com.voidforge.game.model.EntityType
 import com.voidforge.game.model.FlightMode
 import com.voidforge.game.render.SpaceSurfaceView
 import com.voidforge.game.ui.LoginScreen
@@ -70,6 +71,22 @@ class MainActivity : ComponentActivity() {
                                 context = ctx,
                                 stateProvider = { engine.liveState },
                                 onTapEntity = { entityId -> engine.selectEntity(entityId) },
+                                onDoubleTapEntity = { entityId ->
+                                    engine.selectEntity(entityId)
+                                    val ent = engine.liveState.entities.firstOrNull { it.id == entityId }
+                                    if (ent != null) {
+                                        when (ent.type) {
+                                            EntityType.STATION,
+                                            EntityType.STARGATE,
+                                            EntityType.WRECK,
+                                            EntityType.STASH,
+                                            EntityType.MOON_NODE,
+                                            EntityType.SOV_BEACON,
+                                            EntityType.RIFT_EXIT -> engine.interactWithEntity(entityId)
+                                            else -> engine.focusAllModulesAndDronesOnEntity(entityId)
+                                        }
+                                    }
+                                },
                                 onFlyToPoint = { x, z -> engine.flyToPoint(x, z) }
                             ).also {
                                 glView = it

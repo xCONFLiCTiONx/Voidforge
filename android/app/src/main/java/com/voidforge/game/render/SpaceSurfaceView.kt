@@ -20,6 +20,7 @@ class SpaceSurfaceView(
     context: Context,
     private val stateProvider: () -> GameState,
     private val onTapEntity: (String) -> Unit,
+    private val onDoubleTapEntity: (String) -> Unit = {},
     private val onFlyToPoint: (Float, Float) -> Unit
 ) : GLSurfaceView(context) {
 
@@ -51,10 +52,33 @@ class SpaceSurfaceView(
         }
     )
 
+    private fun pickEntityAt(x: Float, y: Float): ProjectedEntity? {
+        val density = resources.displayMetrics.density
+        val minTouchRadiusPx = 56f * density
+        val extraPaddingPx = 16f * density
+        var best: ProjectedEntity? = null
+        var bestDist = Float.MAX_VALUE
+        for (entity in spaceRenderer.projectedEntities) {
+            if (!entity.inFront) continue
+            val dist = hypot(entity.screenX - x, entity.screenY - y)
+            val hitRadius = maxOf(minTouchRadiusPx, entity.screenRadius * 1.35f + extraPaddingPx)
+            if (dist <= hitRadius && dist < bestDist) {
+                bestDist = dist
+                best = entity
+            }
+        }
+        return best
+    }
+
     private val gestureDetector = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onDoubleTap(e: MotionEvent): Boolean {
+                val hit = pickEntityAt(e.x, e.y)
+                if (hit != null) {
+                    onDoubleTapEntity(hit.id)
+                    return true
+                }
                 val s = stateProvider()
                 val pt = spaceRenderer.screenToWorldOnShipPlane(e.x, e.y, s.shipX, s.shipY, s.shipZ)
                 if (pt != null) {
@@ -65,10 +89,8 @@ class SpaceSurfaceView(
             }
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                val hit = spaceRenderer.projectedEntities
-                    .filter { it.inFront }
-                    .minByOrNull { hypot(it.screenX - e.x, it.screenY - e.y) }
-                if (hit != null && hypot(hit.screenX - e.x, hit.screenY - e.y) < 92f) {
+                val hit = pickEntityAt(e.x, e.y)
+                if (hit != null) {
                     onTapEntity(hit.id)
                     return true
                 }

@@ -169,6 +169,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                         put("ambientMusicEnabled", state.settings.ambientMusicEnabled)
                         put("ambientMusicVolume", state.settings.ambientMusicVolume.toDouble())
                         put("sfxEnabled", state.settings.sfxEnabled)
+                        put("chatSoundEnabled", state.settings.chatSoundEnabled)
                         put("sfxVolume", state.settings.sfxVolume.toDouble())
                         put("syncServerUrl", state.settings.syncServerUrl)
                         put("syncProfileId", state.settings.syncProfileId)
@@ -339,6 +340,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                         ambientMusicEnabled = sObj.optBoolean("ambientMusicEnabled", true),
                         ambientMusicVolume = sObj.optDouble("ambientMusicVolume", 0.12).toFloat().coerceIn(0f, 1f),
                         sfxEnabled = sObj.optBoolean("sfxEnabled", true),
+                        chatSoundEnabled = sObj.optBoolean("chatSoundEnabled", true),
                         sfxVolume = sObj.optDouble("sfxVolume", 0.18).toFloat().coerceIn(0f, 1f),
                         syncServerUrl = sObj.optString("syncServerUrl", ""),
                         syncProfileId = sObj.optString("syncProfileId", "default").ifBlank { "default" },

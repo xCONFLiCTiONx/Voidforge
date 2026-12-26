@@ -2,29 +2,35 @@ package com.voidforge.game.engine
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioManager
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.MediaPlayer
-import android.media.SoundPool
-import android.media.ToneGenerator
 import android.os.SystemClock
 import com.voidforge.game.model.EntityType
 import com.voidforge.game.model.FlightMode
 import com.voidforge.game.model.GameState
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.min
+import kotlin.math.sin
 import kotlin.random.Random
 
 /**
  * Distant, vacuum-attenuated space SFX engine for Android.
- * Combines a subtle looping ship idle hum with SoundPool one-shots for weapons, explosions, and warp.
+ * Uses MediaPlayer (44.1 kHz stereo, matching AmbientMusicPlayer) for crisp, crackle-free
+ * one-shots and ship idle hum, plus a 44.1 kHz stereo AudioTrack for the subtle chat tone.
  */
 class SpaceSfxPlayer(private val context: Context) {
-    private val soundPool: SoundPool
-    private val soundIds = mutableMapOf<String, Int>()
+    private val activeOneShots = mutableListOf<MediaPlayer>()
     private var idlePlayerA: MediaPlayer? = null
     private var idlePlayerB: MediaPlayer? = null
     private var activeIdleIsA = true
     private var idleCrossfading = false
     private var idleDurationMs = 0
     private var currentIdleVol = 0f
+    private var lastAppliedVolA = -1f
+    private var lastAppliedVolB = -1f
 
     private val seenBeamIds = HashSet<String>()
     private val seenShipIds = HashSet<String>()
@@ -33,7 +39,7 @@ class SpaceSfxPlayer(private val context: Context) {
     private var prevMissileCount = 0
     private var lastSeenChatMsg: String? = null
     private var lastChatPingMs = 0L
-    private val chatToneGen: ToneGenerator? = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 65) }.getOrNull()
+    private var chatTrack: AudioTrack? = null
     private var lastMissileMs = 0L
     private var lastExplosionMs = 0L
     private var lastShipSpawnMs = 0L
@@ -41,42 +47,16 @@ class SpaceSfxPlayer(private val context: Context) {
     private var prevNpcWarpOutCounter = 0
     private var isPaused = false
 
+    private val audioAttrs: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_GAME)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        .build()
+
     init {
-        val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_GAME)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-        soundPool = SoundPool.Builder()
-            .setMaxStreams(8)
-            .setAudioAttributes(attrs)
-            .build()
-
-        val oneShots = listOf(
-            "sfx_missile",
-            "sfx_explosion_1",
-            "sfx_explosion_2",
-            "sfx_warp",
-            "sfx_warp_in"
-        )
-        for (name in oneShots) {
-            try {
-                val afd = context.assets.openFd("audio/$name.mp3")
-                val id = soundPool.load(afd, 1)
-                afd.close()
-                soundIds[name] = id
-            } catch (_: Throwable) {
-            }
-        }
-
         fun createIdlePlayer(): MediaPlayer? = try {
             val afd = context.assets.openFd("audio/sfx_ship_idle.mp3")
             MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_GAME)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
+                setAudioAttributes(audioAttrs)
                 setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
                 afd.close()
                 isLooping = false
@@ -91,10 +71,19 @@ class SpaceSfxPlayer(private val context: Context) {
         idleDurationMs = idlePlayerA?.duration ?: 0
     }
 
+    private fun setIdleVolumeIfChanged(mp: MediaPlayer?, isA: Boolean, vol: Float) {
+        if (mp == null) return
+        val last = if (isA) lastAppliedVolA else lastAppliedVolB
+        if (abs(vol - last) > 0.002f) {
+            mp.setVolume(vol, vol)
+            if (isA) lastAppliedVolA = vol else lastAppliedVolB = vol
+        }
+    }
+
     private fun updateIdleLoop(targetIdle: Float) {
         // Smoothly ramp overall idle volume to prevent DC-step clicks on dock/undock/toggle
         val delta = targetIdle - currentIdleVol
-        currentIdleVol = if (kotlin.math.abs(delta) <= 0.03f) targetIdle else currentIdleVol + delta.coerceIn(-0.03f, 0.03f)
+        currentIdleVol = if (abs(delta) <= 0.03f) targetIdle else currentIdleVol + delta.coerceIn(-0.03f, 0.03f)
 
         val activeMp = if (activeIdleIsA) idlePlayerA else idlePlayerB
         val standbyMp = if (activeIdleIsA) idlePlayerB else idlePlayerA
@@ -102,8 +91,8 @@ class SpaceSfxPlayer(private val context: Context) {
 
         try {
             if (currentIdleVol <= 0.001f) {
-                activeMp.setVolume(0f, 0f)
-                standbyMp?.setVolume(0f, 0f)
+                setIdleVolumeIfChanged(activeMp, activeIdleIsA, 0f)
+                setIdleVolumeIfChanged(standbyMp, !activeIdleIsA, 0f)
                 if (activeMp.isPlaying) activeMp.pause()
                 if (standbyMp?.isPlaying == true) standbyMp.pause()
                 idleCrossfading = false
@@ -111,7 +100,7 @@ class SpaceSfxPlayer(private val context: Context) {
             }
 
             if (!activeMp.isPlaying) {
-                activeMp.setVolume(currentIdleVol, currentIdleVol)
+                setIdleVolumeIfChanged(activeMp, activeIdleIsA, currentIdleVol)
                 activeMp.start()
             }
 
@@ -122,28 +111,28 @@ class SpaceSfxPlayer(private val context: Context) {
                 if (!idleCrossfading && remaining <= crossfadeMs) {
                     idleCrossfading = true
                     standbyMp.seekTo(0)
-                    standbyMp.setVolume(0f, 0f)
+                    setIdleVolumeIfChanged(standbyMp, !activeIdleIsA, 0f)
                     standbyMp.start()
                 }
                 if (idleCrossfading) {
                     val t = ((crossfadeMs - remaining).toFloat() / crossfadeMs.toFloat()).coerceIn(0f, 1f)
                     val outVol = currentIdleVol * (1f - t)
                     val inVol = currentIdleVol * t
-                    activeMp.setVolume(outVol, outVol)
-                    standbyMp.setVolume(inVol, inVol)
+                    setIdleVolumeIfChanged(activeMp, activeIdleIsA, outVol)
+                    setIdleVolumeIfChanged(standbyMp, !activeIdleIsA, inVol)
                     if (t >= 0.98f || !activeMp.isPlaying) {
                         if (activeMp.isPlaying) activeMp.pause()
                         activeMp.seekTo(0)
-                        activeMp.setVolume(0f, 0f)
-                        standbyMp.setVolume(currentIdleVol, currentIdleVol)
+                        setIdleVolumeIfChanged(activeMp, activeIdleIsA, 0f)
+                        setIdleVolumeIfChanged(standbyMp, !activeIdleIsA, currentIdleVol)
                         activeIdleIsA = !activeIdleIsA
                         idleCrossfading = false
                     }
                 } else {
-                    activeMp.setVolume(currentIdleVol, currentIdleVol)
+                    setIdleVolumeIfChanged(activeMp, activeIdleIsA, currentIdleVol)
                 }
             } else {
-                activeMp.setVolume(currentIdleVol, currentIdleVol)
+                setIdleVolumeIfChanged(activeMp, activeIdleIsA, currentIdleVol)
             }
         } catch (_: Throwable) {
         }
@@ -251,12 +240,57 @@ class SpaceSfxPlayer(private val context: Context) {
         if (latestChat != null && latestChat != lastSeenChatMsg) {
             val hadPrev = lastSeenChatMsg != null
             lastSeenChatMsg = latestChat
-            if (hadPrev && !latestChat.startsWith("[LOCAL] You:") && nowMs - lastChatPingMs >= 250L) {
-                runCatching { chatToneGen?.startTone(ToneGenerator.TONE_PROP_BEEP2, 140) }
+            if (hadPrev && state.settings.chatSoundEnabled && !latestChat.startsWith("[LOCAL] You:") && nowMs - lastChatPingMs >= 250L) {
+                playSoftChatTone(vol * 0.40f)
                 lastChatPingMs = nowMs
             }
         }
     }
+
+    private fun playSoftChatTone(gain: Float) {
+        val v = gain.coerceIn(0f, 1f)
+        if (v <= 0.001f) return
+        runCatching {
+            val track = chatTrack ?: buildSoftChatTrack().also { chatTrack = it } ?: return
+            if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                track.stop()
+            }
+            track.reloadStaticData()
+            track.setVolume(v)
+            track.play()
+        }
+    }
+
+    private fun buildSoftChatTrack(): AudioTrack? = runCatching {
+        val sampleRate = 44100
+        val frames = (sampleRate * 0.11f).toInt()
+        val pcm = ShortArray(frames * 2)
+        var phase = 0.0
+        for (i in 0 until frames) {
+            val t = i / sampleRate.toFloat()
+            val progress = i / frames.toFloat()
+            val env = min(1f, t / 0.015f) * exp(-t * 24f) * (1f - progress * progress)
+            val freq = 185.0 + 30.0 * progress
+            phase += 2.0 * PI * freq / sampleRate
+            val sample = (sin(phase) * env * 0.16).toFloat()
+            val s16 = (sample * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            pcm[i * 2] = s16
+            pcm[i * 2 + 1] = s16
+        }
+        val fmt = AudioFormat.Builder()
+            .setSampleRate(sampleRate)
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+            .build()
+        AudioTrack.Builder()
+            .setAudioAttributes(audioAttrs)
+            .setAudioFormat(fmt)
+            .setBufferSizeInBytes(pcm.size * 2)
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .build().apply {
+                write(pcm, 0, pcm.size)
+            }
+    }.getOrNull()
 
     private fun syncSeenShips(state: GameState) {
         seenShipIds.clear()
@@ -268,22 +302,52 @@ class SpaceSfxPlayer(private val context: Context) {
     }
 
     private fun playOneShot(name: String, gain: Float) {
-        val id = soundIds[name] ?: return
         val v = gain.coerceIn(0f, 1f)
-        if (v <= 0.001f) return
-        soundPool.play(id, v, v, 1, 0, 1.0f)
+        if (v <= 0.001f || isPaused) return
+        try {
+            // Cap concurrent one-shots to avoid AudioFlinger overload
+            while (activeOneShots.size >= 6) {
+                val oldest = activeOneShots.removeAt(0)
+                runCatching { oldest.stop(); oldest.release() }
+            }
+            val afd = context.assets.openFd("audio/$name.mp3")
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(audioAttrs)
+                setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                afd.close()
+                setVolume(v, v)
+                setOnCompletionListener { player ->
+                    synchronized(this@SpaceSfxPlayer) {
+                        activeOneShots.remove(player)
+                    }
+                    runCatching { player.release() }
+                }
+                setOnErrorListener { player, _, _ ->
+                    synchronized(this@SpaceSfxPlayer) {
+                        activeOneShots.remove(player)
+                    }
+                    runCatching { player.release() }
+                    true
+                }
+                prepare()
+                start()
+            }
+            activeOneShots.add(mp)
+        } catch (_: Throwable) {
+        }
     }
 
     @Synchronized
     fun onResume() {
         isPaused = false
-        soundPool.autoResume()
     }
 
     @Synchronized
     fun onPause() {
         isPaused = true
-        soundPool.autoPause()
+        for (mp in activeOneShots) {
+            runCatching { if (mp.isPlaying) mp.pause() }
+        }
         try {
             if (idlePlayerA?.isPlaying == true) idlePlayerA?.pause()
             if (idlePlayerB?.isPlaying == true) idlePlayerB?.pause()
@@ -294,7 +358,15 @@ class SpaceSfxPlayer(private val context: Context) {
     @Synchronized
     fun release() {
         isPaused = true
-        try { soundPool.release() } catch (_: Throwable) {}
+        for (mp in activeOneShots) {
+            runCatching { mp.stop(); mp.release() }
+        }
+        activeOneShots.clear()
+        try {
+            chatTrack?.stop()
+            chatTrack?.release()
+        } catch (_: Throwable) {}
+        chatTrack = null
         try {
             idlePlayerA?.stop()
             idlePlayerA?.release()

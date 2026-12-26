@@ -6,7 +6,7 @@ using Voidforge.Model;
 
 namespace Voidforge.Render;
 
-public sealed record ProjectedEntity(string EntityId, float ScreenX, float ScreenY, bool Visible, float DistanceKm);
+public sealed record ProjectedEntity(string EntityId, float ScreenX, float ScreenY, bool Visible, float DistanceKm, float ScreenRadius = 0f);
 
 public readonly record struct ProjectedFloatingText(string Text, float ScreenX, float ScreenY, float R, float G, float B, float Progress, bool IsCrit, bool IsPlayerHit);
 
@@ -258,14 +258,15 @@ public sealed class SpaceRenderer : IDisposable
     public string? PickEntityAtScreen(float mouseX, float mouseY, GameState s)
     {
         string? bestId = null;
-        float bestDistSq = 36f * 36f; // 36px generous pick radius
+        float bestDistSq = float.MaxValue;
         foreach (var p in ProjectedEntities)
         {
             if (!p.Visible) continue;
             float dx = p.ScreenX - mouseX;
             float dy = p.ScreenY - mouseY;
             float d2 = dx * dx + dy * dy;
-            if (d2 < bestDistSq)
+            float hitRadius = MathF.Max(36f, p.ScreenRadius * 1.15f + 8f);
+            if (d2 <= hitRadius * hitRadius && d2 < bestDistSq)
             {
                 bestDistSq = d2;
                 bestId = p.EntityId;
@@ -1358,7 +1359,7 @@ public sealed class SpaceRenderer : IDisposable
         float ex = e.X + offset.X, ey = e.Y + offset.Y, ez = e.Z + offset.Z;
         var clip = new Vector4(ex, ey, ez, 1f) * _viewProj;
         bool visible = clip.W > 0.1f;
-        float sx = 0f, sy = 0f;
+        float sx = 0f, sy = 0f, screenRadius = 0f;
         if (visible)
         {
             float ndcX = clip.X / clip.W;
@@ -1366,9 +1367,11 @@ public sealed class SpaceRenderer : IDisposable
             visible = ndcX >= -1.1f && ndcX <= 1.1f && ndcY >= -1.1f && ndcY <= 1.1f;
             sx = (ndcX * 0.5f + 0.5f) * _fbWidth;
             sy = (1f - (ndcY * 0.5f + 0.5f)) * _fbHeight;
+            float worldR = MathF.Max(1.0f, e.Radius);
+            screenRadius = (worldR * _proj.M22 * (_fbHeight * 0.5f)) / clip.W;
         }
         float dist = Voidforge.Engine.GameEngine.Dist(s.ShipX, s.ShipY, s.ShipZ, ex, ey, ez);
-        ProjectedEntities.Add(new ProjectedEntity(e.Id, sx, sy, visible, dist));
+        ProjectedEntities.Add(new ProjectedEntity(e.Id, sx, sy, visible, dist, screenRadius));
     }
 
     private static void DrawMesh(GpuMesh m)
