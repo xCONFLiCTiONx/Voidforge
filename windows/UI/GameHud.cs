@@ -203,7 +203,10 @@ public sealed class GameHud
         // 9. Full-Screen Modals / Overlays
         switch (s.ActiveOverlay)
         {
-            case ActiveOverlay.Station:  DrawStationOverlay(s, width, height, scale); break;
+            case ActiveOverlay.Station:
+                if (s.FlightMode == FlightMode.Docked)
+                    DrawStationOverlay(s, width, height, scale);
+                break;
             case ActiveOverlay.StarMap:  DrawStarMapOverlay(s, width, height, scale); break;
             case ActiveOverlay.Skills:   DrawSkillsOverlay(s, width, height, scale); break;
             case ActiveOverlay.Moons:    DrawMoonsOverlay(s, width, height, scale); break;

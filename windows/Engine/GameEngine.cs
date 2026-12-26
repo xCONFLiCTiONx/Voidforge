@@ -227,8 +227,7 @@ public sealed class GameEngine
             }
         }
 
-        if (restoredDocked)
-            s.ActiveOverlay = ActiveOverlay.Station;
+        s.ActiveOverlay = restoredDocked ? ActiveOverlay.Station : ActiveOverlay.None;
 
         return s;
     }
