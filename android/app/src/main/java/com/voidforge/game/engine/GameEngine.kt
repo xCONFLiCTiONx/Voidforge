@@ -3600,7 +3600,7 @@ class GameEngine(private val saveManager: SaveStorage) {
         val stationName = s.currentSystem.stationName ?: "${s.currentSystem.name} Sanctuary"
         val citadelSite = s.warpSites.firstOrNull { it.type == WarpSiteType.STATION }
         scheduleCloudPush(debounceMs = 800L)
-        return s.copy(
+        val docked = s.copy(
             flightMode = FlightMode.DOCKED,
             currentSiteId = citadelSite?.id ?: "station_${s.currentSystemId}",
             currentSiteName = stationName,
@@ -3628,6 +3628,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             saveUpdatedAtMs = System.currentTimeMillis(),
             logs = appendLog(s.logs, "Docked inside $stationName. Ship repaired & cargo stored in Starport Hangar.", 0xFF22C55E)
         )
+        return autoInsureOwnedShips(docked)
     }
 
     fun undock() {
@@ -4217,14 +4218,39 @@ class GameEngine(private val saveManager: SaveStorage) {
         }
     }
 
+    private fun autoInsureOwnedShips(s: GameState): GameState {
+        if (!s.autoInsureShips) return s
+        var remCredits = s.credits
+        val newlyInsured = mutableSetOf<String>()
+        var totalCost = 0L
+        val ordered = s.ownedShipIds.sortedByDescending { it == s.activeShipId }
+        for (id in ordered) {
+            if (id == "corvette_drifter" || id in s.insuredShipIds) continue
+            val ship = GameCatalog.shipById[id] ?: continue
+            val cost = maxOf(25_000L, Math.round(ship.price * 0.18))
+            if (remCredits >= cost) {
+                remCredits -= cost
+                newlyInsured.add(id)
+                totalCost += cost
+            }
+        }
+        if (newlyInsured.isEmpty()) return s
+        return s.copy(
+            credits = remCredits,
+            insuredShipIds = s.insuredShipIds + newlyInsured,
+            logs = appendLog(s.logs, "Auto-Insured ${newlyInsured.size} ship(s) for ${formatCr(totalCost)}.", 0xFF22C55E)
+        )
+    }
+
     fun toggleAutoInsureShips() {
         updateAndPersist { s ->
             val nextState = !s.autoInsureShips
-            s.copy(
+            val toggled = s.copy(
                 autoInsureShips = nextState,
                 statusToast = if (nextState) "Auto-Insure Ships: ON" else "Auto-Insure Ships: OFF",
-                logs = appendLog(s.logs, if (nextState) "Auto-Insurance enabled for future ship purchases." else "Auto-Insurance disabled.", 0xFF22C55E)
+                logs = appendLog(s.logs, if (nextState) "Auto-Insurance enabled for all ships." else "Auto-Insurance disabled.", 0xFF22C55E)
             )
+            if (nextState) autoInsureOwnedShips(toggled) else toggled
         }
     }
 

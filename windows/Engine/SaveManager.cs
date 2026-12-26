@@ -434,6 +434,7 @@ public sealed class SaveManager
                 SaveUpdatedAtMs = s.SaveUpdatedAtMs > 0 ? s.SaveUpdatedAtMs : now,
                 SyncRevision = s.SyncRevision,
                 InsuredShipIds = new HashSet<string>(s.InsuredShipIds),
+                AutoInsureShips = s.AutoInsureShips,
                 LastLoginBonusDate = s.LastLoginBonusDate,
                 LoginStreakDays = s.LoginStreakDays,
                 MiningTripsUntilAmbush = s.MiningTripsUntilAmbush,

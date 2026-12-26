@@ -4554,6 +4554,8 @@ public sealed class GameEngine
         s.MoonHold.Clear();
         s.LootHold.Clear();
 
+        AutoInsureOwnedShipsInternal(s);
+
         AppendLog(transferred > 0
             ? $"Docked at {s.CurrentSystem.StationName}. Stored {transferred:N0} items in Hangar."
             : $"Docked at {s.CurrentSystem.StationName}. Ship repaired.", 0xFF22C55E);
@@ -4656,10 +4658,39 @@ public sealed class GameEngine
         lock (_lock)
         {
             State.AutoInsureShips = !State.AutoInsureShips;
-            AppendLog(State.AutoInsureShips ? "Auto-Insurance enabled for future ship purchases." : "Auto-Insurance disabled.", 0xFF22C55E);
+            AppendLog(State.AutoInsureShips ? "Auto-Insurance enabled for all ships." : "Auto-Insurance disabled.", 0xFF22C55E);
             ShowToast(State.AutoInsureShips ? "Auto-Insure Ships: ON" : "Auto-Insure Ships: OFF");
+            if (State.AutoInsureShips)
+                AutoInsureOwnedShipsInternal(State);
             _dirty = true;
             _saveManager.Save(State);
+        }
+    }
+
+    private void AutoInsureOwnedShipsInternal(GameState s)
+    {
+        if (!s.AutoInsureShips) return;
+        int count = 0;
+        long totalCost = 0L;
+        var ordered = s.OwnedShipIds
+            .OrderByDescending(id => id == s.ActiveShipId)
+            .ToList();
+        foreach (var id in ordered)
+        {
+            if (id == "corvette_drifter" || s.InsuredShipIds.Contains(id)) continue;
+            if (!GameCatalog.ShipById.ContainsKey(id)) continue;
+            long cost = GetInsuranceCost(id);
+            if (s.Credits >= cost)
+            {
+                s.Credits -= cost;
+                s.InsuredShipIds.Add(id);
+                totalCost += cost;
+                count++;
+            }
+        }
+        if (count > 0)
+        {
+            AppendLog($"Auto-Insured {count} ship(s) for {FormatCr(totalCost)}.", 0xFF22C55E);
         }
     }
 

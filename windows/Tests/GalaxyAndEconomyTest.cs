@@ -70,6 +70,7 @@ public class GalaxyAndEconomyTest
     {
         var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
+        s.AutoInsureShips = false;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
         var targetSite = s.WarpSites.First(w => w.Id != s.CurrentSiteId && w.Discovered);
@@ -104,6 +105,7 @@ public class GalaxyAndEconomyTest
     {
         var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
+        s.AutoInsureShips = false;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
         var targetSite = s.WarpSites.First(w => w.Id != s.CurrentSiteId && w.Discovered);
@@ -181,6 +183,7 @@ public class GalaxyAndEconomyTest
     {
         var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
+        s.AutoInsureShips = false;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
         string startSystemId = s.CurrentSystemId;
@@ -221,6 +224,7 @@ public class GalaxyAndEconomyTest
     {
         var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
+        s.AutoInsureShips = false;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
         // Starter ship has Shield Booster & Armor Repairer active at 100% HP
@@ -452,6 +456,7 @@ public class GalaxyAndEconomyTest
     {
         var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
+        s.AutoInsureShips = false;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
         // SetOrbitRange clamps between 5 and 60 km
@@ -534,6 +539,7 @@ public class GalaxyAndEconomyTest
     {
         var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
+        s.AutoInsureShips = false;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
         s.Entities.Clear();
@@ -628,6 +634,7 @@ public class GalaxyAndEconomyTest
     {
         var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
+        s.AutoInsureShips = false;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
         // Systems with Security >= -0.6 must NEVER spawn Dreadnoughts in Sovereign/Anomaly/Gate sites
@@ -760,6 +767,7 @@ public class GalaxyAndEconomyTest
     {
         var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
+        s.AutoInsureShips = false;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
         s.Credits = 10_000_000L;
         s.SkillLevels[SkillType.FrigatePiloting] = 1;
@@ -804,6 +812,7 @@ public class GalaxyAndEconomyTest
     {
         var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
+        s.AutoInsureShips = false;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
         engine.CheckDailyLoginBonus();
@@ -835,6 +844,7 @@ public class GalaxyAndEconomyTest
     {
         var engine = new GameEngine(persistToDisk: false);
         var s = engine.State;
+        s.AutoInsureShips = false;
         if (s.FlightMode == FlightMode.Docked) engine.Undock();
 
         // Apex Throne Stargate always spawns a WarpBubble (DefLevel = 0, campChance = 1.0)
