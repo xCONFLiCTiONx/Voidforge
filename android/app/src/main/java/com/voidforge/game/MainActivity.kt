@@ -19,10 +19,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import com.voidforge.game.engine.AmbientMusicPlayer
+import com.voidforge.game.audio.VoidforgeAudioEngine
 import com.voidforge.game.engine.GameEngine
 import com.voidforge.game.engine.SaveManager
-import com.voidforge.game.engine.SpaceSfxPlayer
 import com.voidforge.game.model.ActiveOverlay
 import com.voidforge.game.model.EntityType
 import com.voidforge.game.model.FlightMode
@@ -31,12 +30,13 @@ import com.voidforge.game.ui.LoginScreen
 import com.voidforge.game.ui.OverlayHost
 import com.voidforge.game.ui.SpaceHud
 import com.voidforge.game.ui.VoidforgeTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var engine: GameEngine
-    private lateinit var ambientMusic: AmbientMusicPlayer
-    private lateinit var spaceSfx: SpaceSfxPlayer
+    private lateinit var audioEngine: VoidforgeAudioEngine
     private var glView: SpaceSurfaceView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,17 +50,20 @@ class MainActivity : ComponentActivity() {
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 
         engine = GameEngine(SaveManager(applicationContext))
-        ambientMusic = AmbientMusicPlayer(applicationContext)
-        spaceSfx = SpaceSfxPlayer(applicationContext)
+        audioEngine = VoidforgeAudioEngine(applicationContext)
 
         setContent {
             VoidforgeTheme {
                 val state by engine.state.collectAsState()
                 LaunchedEffect(state.settings.ambientMusicEnabled, state.settings.ambientMusicVolume) {
-                    ambientMusic.applySettings(state.settings.ambientMusicEnabled, state.settings.ambientMusicVolume)
+                    audioEngine.applyMusicSettings(state.settings.ambientMusicEnabled, state.settings.ambientMusicVolume)
                 }
-                LaunchedEffect(state) {
-                    spaceSfx.update(state)
+                LaunchedEffect(Unit) {
+                    withContext(Dispatchers.Default) {
+                        engine.state.collect { latestState ->
+                            audioEngine.onGameStateChanged(latestState)
+                        }
+                    }
                 }
                 var showLoginScreen by remember { mutableStateOf(true) }
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -172,23 +175,27 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         glView?.onResume()
-        ambientMusic.onResume()
-        spaceSfx.onResume()
+        audioEngine.onResume()
         engine.startLoop()
         engine.syncOnResume()
     }
 
     override fun onPause() {
         glView?.onPause()
-        ambientMusic.onPause()
-        spaceSfx.onPause()
+        audioEngine.onPause()
         engine.pauseAndSave()
         super.onPause()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (::audioEngine.isInitialized) {
+            audioEngine.onWindowFocusChanged(hasFocus)
+        }
+    }
+
     override fun onDestroy() {
-        ambientMusic.release()
-        spaceSfx.release()
+        audioEngine.release()
         engine.shutdown()
         super.onDestroy()
     }
