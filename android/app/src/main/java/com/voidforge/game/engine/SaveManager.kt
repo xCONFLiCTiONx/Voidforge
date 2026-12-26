@@ -180,8 +180,9 @@ class SaveManager(private val context: Context) : SaveStorage {
                         put("gameJoltToken", state.settings.gameJoltToken)
                         put("gameJoltPrivateKey", state.settings.gameJoltPrivateKey)
                     })
-                    put("unlockedTrophyIds", JSONArray(state.unlockedTrophyIds.toList()))
                 }
+                put("playerPortraitId", state.playerPortraitId)
+                put("unlockedTrophyIds", JSONArray(state.unlockedTrophyIds.toList()))
             }
         }
 
@@ -414,6 +415,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                     wealth = wealth,
                     settings = settings,
                     hasWonGame = root.optBoolean("hasWonGame", false),
+                    playerPortraitId = root.optInt("playerPortraitId", 0).coerceIn(0, 7),
                     unlockedTrophyIds = readStringSet(root.optJSONArray("unlockedTrophyIds")),
                     saveUpdatedAtMs = root.optLong("saveUpdatedAtMs", 0L),
                     syncRevision = root.optInt("syncRevision", 0)
@@ -513,6 +515,8 @@ class SaveManager(private val context: Context) : SaveStorage {
                 conqueredSystems = mergedConquered,
                 wealth = mergedWealth,
                 hasWonGame = a.hasWonGame || b.hasWonGame,
+                playerPortraitId = if (primary.playerPortraitId != 0) primary.playerPortraitId else if (a.playerPortraitId != 0) a.playerPortraitId else b.playerPortraitId,
+                unlockedTrophyIds = a.unlockedTrophyIds + b.unlockedTrophyIds,
                 saveUpdatedAtMs = maxOf(a.saveUpdatedAtMs, b.saveUpdatedAtMs, now),
                 syncRevision = maxOf(a.syncRevision, b.syncRevision),
                 lastActiveAtMs = maxOf(a.lastActiveAtMs, b.lastActiveAtMs, now)

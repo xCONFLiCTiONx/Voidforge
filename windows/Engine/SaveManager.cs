@@ -496,7 +496,13 @@ public sealed class SaveManager
             ["syncRevision"] = state.SyncRevision,
             ["lastLoginBonusDate"] = state.LastLoginBonusDate,
             ["loginStreakDays"] = state.LoginStreakDays,
-            ["miningTripsUntilAmbush"] = state.MiningTripsUntilAmbush
+            ["miningTripsUntilAmbush"] = state.MiningTripsUntilAmbush,
+            ["playerPortraitId"] = state.PlayerPortraitId,
+            ["wingmanHired"] = state.WingmanHired,
+            ["wingmanGender"] = state.WingmanGender,
+            ["wingmanName"] = state.WingmanName,
+            ["wingmanPortraitId"] = state.WingmanPortraitId,
+            ["unlockedTrophyIds"] = ToStringArray(state.UnlockedTrophyIds)
         };
 
         var fittingsObj = new JsonObject();
@@ -877,7 +883,13 @@ public sealed class SaveManager
                 SyncRevision = GetInt(root["syncRevision"]),
                 LastLoginBonusDate = GetString(root["lastLoginBonusDate"]),
                 LoginStreakDays = GetInt(root["loginStreakDays"]),
-                MiningTripsUntilAmbush = GetInt(root["miningTripsUntilAmbush"], 28)
+                MiningTripsUntilAmbush = GetInt(root["miningTripsUntilAmbush"], 28),
+                PlayerPortraitId = Math.Clamp(GetInt(root["playerPortraitId"]), 0, 7),
+                WingmanHired = GetBool(root["wingmanHired"]),
+                WingmanGender = GetString(root["wingmanGender"], "Female"),
+                WingmanName = GetString(root["wingmanName"], "Sera Vance"),
+                WingmanPortraitId = Math.Clamp(GetInt(root["wingmanPortraitId"], 4), 0, 7),
+                UnlockedTrophyIds = new HashSet<string>(ReadStringSet(root["unlockedTrophyIds"]), StringComparer.OrdinalIgnoreCase)
             };
         }
         catch
@@ -925,11 +937,12 @@ public sealed class SaveManager
             DiscoveredSiteIds = a.DiscoveredSiteIds.Union(b.DiscoveredSiteIds).ToHashSet(),
             Contracts = primary.Contracts.Count > 0 ? primary.Contracts : a.Contracts,
             CompletedContractsCount = Math.Max(a.CompletedContractsCount, b.CompletedContractsCount),
-            PlayerPortraitId = primary.PlayerPortraitId,
-            WingmanHired = primary.WingmanHired,
+            PlayerPortraitId = primary.PlayerPortraitId != 0 ? primary.PlayerPortraitId : (a.PlayerPortraitId != 0 ? a.PlayerPortraitId : b.PlayerPortraitId),
+            WingmanHired = primary.WingmanHired || a.WingmanHired || b.WingmanHired,
             WingmanGender = primary.WingmanGender,
             WingmanName = primary.WingmanName,
             WingmanPortraitId = primary.WingmanPortraitId,
+            UnlockedTrophyIds = new HashSet<string>(a.UnlockedTrophyIds.Union(b.UnlockedTrophyIds, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase),
             WingmanLoyaltyRank = Math.Max(a.WingmanLoyaltyRank, b.WingmanLoyaltyRank),
             WingmanRunsCompleted = Math.Max(a.WingmanRunsCompleted, b.WingmanRunsCompleted),
             WingmanRunStartCredits = primary.WingmanRunStartCredits,

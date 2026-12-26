@@ -189,11 +189,11 @@ public sealed class GameEngine
         bool restoredDocked = (warpToBeltOnFreshStart && isStation) || (!warpToBeltOnFreshStart && s.FlightMode == FlightMode.Docked && isStation);
         var stationEntity = isStation ? s.Entities.FirstOrDefault(e => e.Type == EntityType.Station) : null;
 
-        s.FlightMode = restoredDocked ? FlightMode.Docked : (isBelt ? FlightMode.Orbit : FlightMode.Idle);
-        s.ShipX = (!warpToBeltOnFreshStart && !isStation) ? Math.Clamp(s.ShipX, -24f, 24f) : 0f;
-        s.ShipY = (!warpToBeltOnFreshStart && !isStation) ? Math.Clamp(s.ShipY, -6f, 6f) : 0f;
+        s.FlightMode = restoredDocked ? FlightMode.Docked : FlightMode.Idle;
+        s.ShipX = (!warpToBeltOnFreshStart && !isStation) ? Math.Clamp(s.ShipX, -600f, 600f) : 0f;
+        s.ShipY = (!warpToBeltOnFreshStart && !isStation) ? Math.Clamp(s.ShipY, -150f, 150f) : 0f;
         s.ShipZ = (!warpToBeltOnFreshStart && !isStation)
-            ? Math.Clamp(s.ShipZ, -24f, 24f)
+            ? Math.Clamp(s.ShipZ, -600f, 600f)
             : (stationEntity != null ? stationEntity.Z + 45f : (isStation ? 27f : 4.5f));
         if (isStation)
         {

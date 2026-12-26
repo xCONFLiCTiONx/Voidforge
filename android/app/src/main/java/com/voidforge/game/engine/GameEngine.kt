@@ -164,14 +164,10 @@ class GameEngine(private val saveManager: SaveStorage) {
         val isStation = restoredSite.type == WarpSiteType.STATION
         val isBelt = restoredSite.type == WarpSiteType.ASTEROID_BELT
         val restoredDocked = (warpToBeltOnFreshStart && isStation) || (!warpToBeltOnFreshStart && base.flightMode == FlightMode.DOCKED && isStation)
-        val restoredMode = when {
-            restoredDocked -> FlightMode.DOCKED
-            isBelt && (base.afkMiningActive || base.flightMode == FlightMode.ORBIT) -> FlightMode.ORBIT
-            else -> FlightMode.IDLE
-        }
-        val restoredX = if (!warpToBeltOnFreshStart && !isStation) base.shipX.coerceIn(-24f, 24f) else 0f
-        val restoredY = if (!warpToBeltOnFreshStart && !isStation) base.shipY.coerceIn(-6f, 6f) else 0f
-        val restoredZ = if (!warpToBeltOnFreshStart && !isStation) base.shipZ.coerceIn(-24f, 24f) else 4.5f
+        val restoredMode = if (restoredDocked) FlightMode.DOCKED else FlightMode.IDLE
+        val restoredX = if (!warpToBeltOnFreshStart && !isStation) base.shipX.coerceIn(-600f, 600f) else 0f
+        val restoredY = if (!warpToBeltOnFreshStart && !isStation) base.shipY.coerceIn(-150f, 150f) else 0f
+        val restoredZ = if (!warpToBeltOnFreshStart && !isStation) base.shipZ.coerceIn(-600f, 600f) else 4.5f
         val dronesOut = if (warpToBeltOnFreshStart) ship.droneBandwidth > 0 else (base.dronesDeployed && ship.droneBandwidth > 0)
 
         var selectedId: String? = null
