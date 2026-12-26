@@ -502,8 +502,58 @@ public sealed class SaveManager
             ["wingmanGender"] = state.WingmanGender,
             ["wingmanName"] = state.WingmanName,
             ["wingmanPortraitId"] = state.WingmanPortraitId,
+            ["wingmanLoyaltyRank"] = state.WingmanLoyaltyRank,
+            ["wingmanRunsCompleted"] = state.WingmanRunsCompleted,
+            ["wingmanRunStartCredits"] = state.WingmanRunStartCredits,
+            ["wingmanTotalPaidCr"] = state.WingmanTotalPaidCr,
+            ["hasSeenPoliceStandingJumpWarning"] = state.HasSeenPoliceStandingJumpWarning,
+            ["completedContractsCount"] = state.CompletedContractsCount,
+            ["contractStreak"] = state.ContractStreak,
+            ["agentStanding"] = (double)state.AgentStanding,
             ["unlockedTrophyIds"] = ToStringArray(state.UnlockedTrophyIds)
         };
+
+        var regionObj = new JsonObject();
+        foreach (var (reg, val) in state.RegionStandings)
+            regionObj[reg] = val;
+        root["regionStandings"] = regionObj;
+
+        var leasedArr = new JsonArray();
+        foreach (var ls in state.LeasedShips.Values)
+        {
+            leasedArr.Add(new JsonObject
+            {
+                ["shipId"] = ls.ShipId,
+                ["lesseeName"] = ls.LesseeName,
+                ["startedAtMs"] = ls.StartedAtMs,
+                ["endsAtMs"] = ls.EndsAtMs,
+                ["ratePerHourCr"] = ls.RatePerHourCr,
+                ["accruedCr"] = ls.AccruedCr,
+                ["lastTickMs"] = ls.LastTickMs
+            });
+        }
+        root["leasedShips"] = leasedArr;
+
+        var foremenArr = new JsonArray();
+        foreach (var fm in state.HiredForemen)
+        {
+            foremenArr.Add(new JsonObject
+            {
+                ["id"] = fm.Id,
+                ["tierId"] = fm.TierId,
+                ["foremanName"] = fm.ForemanName,
+                ["crewTitle"] = fm.CrewTitle,
+                ["systemId"] = fm.SystemId,
+                ["targetOre"] = ToSyncEnumName(fm.TargetOre),
+                ["active"] = fm.Active,
+                ["unitsPerMinute"] = fm.UnitsPerMinute,
+                ["upkeepPerMinuteCr"] = fm.UpkeepPerMinuteCr,
+                ["totalUnitsMined"] = fm.TotalUnitsMined,
+                ["lastTickMs"] = fm.LastTickMs,
+                ["partialUnitCarry"] = fm.PartialUnitCarry
+            });
+        }
+        root["hiredForemen"] = foremenArr;
 
         var fittingsObj = new JsonObject();
         foreach (var (shipId, mods) in state.ShipFittings)
@@ -840,6 +890,61 @@ public sealed class SaveManager
 
             var mode = ParseEnumNormalized<GameplayMode>(GetString(root["gameplayMode"])) ?? GameplayMode.Normal;
 
+            var regionStandings = new Dictionary<string, int>();
+            if (root["regionStandings"] is JsonObject regObj)
+            {
+                foreach (var kv in regObj)
+                    regionStandings[kv.Key] = GetInt(kv.Value);
+            }
+
+            var leasedShips = new Dictionary<string, ShipLeaseState>();
+            if (root["leasedShips"] is JsonArray leaseArr)
+            {
+                foreach (var item in leaseArr)
+                {
+                    if (item is not JsonObject o) continue;
+                    var shipId = GetString(o["shipId"]);
+                    if (string.IsNullOrWhiteSpace(shipId)) continue;
+                    leasedShips[shipId] = new ShipLeaseState
+                    {
+                        ShipId = shipId,
+                        LesseeName = GetString(o["lesseeName"]),
+                        StartedAtMs = GetLong(o["startedAtMs"]),
+                        EndsAtMs = GetLong(o["endsAtMs"]),
+                        RatePerHourCr = GetLong(o["ratePerHourCr"]),
+                        AccruedCr = GetLong(o["accruedCr"]),
+                        LastTickMs = GetLong(o["lastTickMs"], now)
+                    };
+                }
+            }
+
+            var hiredForemen = new List<HiredForemanCrew>();
+            if (root["hiredForemen"] is JsonArray fmArr)
+            {
+                foreach (var item in fmArr)
+                {
+                    if (item is not JsonObject o) continue;
+                    var id = GetString(o["id"]);
+                    var tierId = GetString(o["tierId"]);
+                    if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(tierId)) continue;
+                    hiredForemen.Add(new HiredForemanCrew
+                    {
+                        Id = id,
+                        TierId = tierId,
+                        ForemanName = GetString(o["foremanName"]),
+                        CrewTitle = GetString(o["crewTitle"]),
+                        SystemId = GetString(o["systemId"], "helios_prime"),
+                        TargetOre = ParseOreType(GetString(o["targetOre"])) ?? OreType.Veldite,
+                        Active = GetBool(o["active"], true),
+                        UnitsPerMinute = Math.Max(1, GetInt(o["unitsPerMinute"], 180)),
+                        UpkeepPerMinuteCr = Math.Max(0, GetLong(o["upkeepPerMinuteCr"], 15_000L)),
+                        TotalUnitsMined = Math.Max(0, GetLong(o["totalUnitsMined"])),
+                        LastTickMs = GetLong(o["lastTickMs"], now),
+                        PartialUnitCarry = GetDouble(o["partialUnitCarry"])
+                    });
+                }
+            }
+
             return new GameState
             {
                 GameplayMode = mode,
@@ -889,6 +994,17 @@ public sealed class SaveManager
                 WingmanGender = GetString(root["wingmanGender"], "Female"),
                 WingmanName = GetString(root["wingmanName"], "Sera Vance"),
                 WingmanPortraitId = Math.Clamp(GetInt(root["wingmanPortraitId"], 4), 0, 7),
+                WingmanLoyaltyRank = Math.Clamp(GetInt(root["wingmanLoyaltyRank"], 1), 1, 10),
+                WingmanRunsCompleted = GetInt(root["wingmanRunsCompleted"]),
+                WingmanRunStartCredits = GetLong(root["wingmanRunStartCredits"]),
+                WingmanTotalPaidCr = GetLong(root["wingmanTotalPaidCr"]),
+                HasSeenPoliceStandingJumpWarning = GetBool(root["hasSeenPoliceStandingJumpWarning"]),
+                RegionStandings = regionStandings,
+                CompletedContractsCount = GetInt(root["completedContractsCount"]),
+                ContractStreak = GetInt(root["contractStreak"]),
+                AgentStanding = GetFloat(root["agentStanding"]),
+                LeasedShips = leasedShips,
+                HiredForemen = hiredForemen,
                 UnlockedTrophyIds = new HashSet<string>(ReadStringSet(root["unlockedTrophyIds"]), StringComparer.OrdinalIgnoreCase)
             };
         }
@@ -900,7 +1016,9 @@ public sealed class SaveManager
 
     public static GameState MergeStates(GameState a, GameState b)
     {
-        var primary = b.SaveUpdatedAtMs > a.SaveUpdatedAtMs ? b : a;
+        var primary = b.SyncRevision != a.SyncRevision
+            ? (b.SyncRevision > a.SyncRevision ? b : a)
+            : (b.SaveUpdatedAtMs >= a.SaveUpdatedAtMs ? b : a);
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         var merged = new GameState

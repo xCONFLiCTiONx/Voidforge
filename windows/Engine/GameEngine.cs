@@ -565,7 +565,7 @@ public sealed class GameEngine
                     }
                     return;
                 }
-                ApplyRemoteEnvelopeAndPush(remote);
+                ApplyRemoteEnvelopeAndPush(remote, preferRemoteDirectly: true);
             }
             finally
             {
@@ -674,7 +674,7 @@ public sealed class GameEngine
 
             if ((!localMeaningful && remote.ProgressScore > 5_000L) || remoteAheadByRev || remoteAheadByTime || remoteMuchRicher)
             {
-                ApplyRemoteEnvelopeAndPush(remote);
+                ApplyRemoteEnvelopeAndPush(remote, preferRemoteDirectly: remoteAheadByRev || !localMeaningful);
             }
             else if (remote.Revision == localRev && !_syncDirty && localUpdated <= remote.SavedAtMs)
             {
@@ -788,7 +788,7 @@ public sealed class GameEngine
                 }
             }
             if (shouldPull)
-                ApplyRemoteEnvelopeAndPush(srv);
+                ApplyRemoteEnvelopeAndPush(srv, preferRemoteDirectly: srv.Revision > State.SyncRevision || res.ConflictReason == "stale_revision");
         }
         else
         {
@@ -800,7 +800,7 @@ public sealed class GameEngine
         }
     }
 
-    private void ApplyRemoteEnvelopeAndPush(RemoteSaveEnvelope remote)
+    private void ApplyRemoteEnvelopeAndPush(RemoteSaveEnvelope remote, bool preferRemoteDirectly = false)
     {
         if (remote.StateJson == null) return;
         var parsed = SaveManager.DeserializeSyncJson(remote.StateJson);
@@ -815,19 +815,39 @@ public sealed class GameEngine
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
             parsed.Settings = curSettings;
+            parsed.SyncRevision = Math.Max(parsed.SyncRevision, remote.Revision);
             var remoteHydrated = HydrateShipAndSystem(parsed, warpToBeltOnFreshStart: false);
             ProcessOfflineProgress(remoteHydrated, isResumeFromOffline: true);
 
-            var merged = SaveManager.MergeStates(State, remoteHydrated);
-            merged.Settings = curSettings;
-            merged.SaveUpdatedAtMs = now;
-            merged.SyncRevision = Math.Max(remote.Revision, State.SyncRevision);
-            merged.LastSyncedAtMs = now;
-            merged.IsSyncing = false;
-            merged.SyncStatusText = $"Synced rev #{merged.SyncRevision}";
+            GameState merged;
+            bool adoptDirectly = preferRemoteDirectly || remote.Revision > State.SyncRevision;
+            if (adoptDirectly)
+            {
+                merged = remoteHydrated;
+                merged.UnlockedTrophyIds = new HashSet<string>(
+                    State.UnlockedTrophyIds.Union(remoteHydrated.UnlockedTrophyIds, StringComparer.OrdinalIgnoreCase),
+                    StringComparer.OrdinalIgnoreCase);
+                merged.Settings = curSettings;
+                merged.SaveUpdatedAtMs = remote.SavedAtMs > 0 ? remote.SavedAtMs : now;
+                merged.SyncRevision = remote.Revision;
+                merged.LastSyncedAtMs = now;
+                merged.IsSyncing = false;
+                merged.SyncStatusText = $"Synced rev #{remote.Revision}";
+            }
+            else
+            {
+                merged = SaveManager.MergeStates(State, remoteHydrated);
+                merged.Settings = curSettings;
+                merged.SaveUpdatedAtMs = now;
+                merged.SyncRevision = Math.Max(remote.Revision, State.SyncRevision);
+                merged.LastSyncedAtMs = now;
+                merged.IsSyncing = false;
+                merged.SyncStatusText = $"Synced rev #{merged.SyncRevision}";
+            }
 
             var prevState = State;
-            bool preserveActiveFlight = prevState.FlightMode != FlightMode.Docked &&
+            bool preserveActiveFlight = !adoptDirectly &&
+                                        prevState.FlightMode != FlightMode.Docked &&
                                         merged.CurrentSystemId == prevState.CurrentSystemId;
 
             var finalState = HydrateShipAndSystem(merged, warpToBeltOnFreshStart: false);
@@ -878,12 +898,14 @@ public sealed class GameEngine
             finalState.SyncStatusText = merged.SyncStatusText;
 
             State = finalState;
-            AppendLog($"Cloud sync merged rev #{remote.Revision} ({State.CurrentSystem.Name}).", 0xFF38BDF8);
+            AppendLog(adoptDirectly
+                ? $"Cloud sync loaded rev #{remote.Revision} ({State.CurrentSystem.Name})."
+                : $"Cloud sync merged rev #{remote.Revision} ({State.CurrentSystem.Name}).", 0xFF38BDF8);
             _dirty = false;
-            _syncDirty = true;
+            _syncDirty = !adoptDirectly;
             _initialSyncDone = true;
             _saveManager.Save(State);
-            pushMerged = !string.IsNullOrWhiteSpace(State.Settings.SyncServerUrl);
+            pushMerged = !adoptDirectly && !string.IsNullOrWhiteSpace(State.Settings.SyncServerUrl);
         }
 
         if (pushMerged)

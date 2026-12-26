@@ -650,7 +650,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     }
                     return@withLock
                 }
-                applyRemoteEnvelope(remote)
+                applyRemoteEnvelope(remote, preferRemoteDirectly = true)
             }
         }
     }
@@ -693,8 +693,8 @@ class GameEngine(private val saveManager: SaveStorage) {
             val remoteMuchRicher = snapshot.syncRevision == 0 && remote.progressScore > localScore + 10_000L
 
             when {
-                !localHasProgress && remote.progressScore > 5_000L -> applyRemoteEnvelope(remote)
-                remoteAheadByRev || remoteAheadByTime || remoteMuchRicher -> applyRemoteEnvelope(remote)
+                !localHasProgress && remote.progressScore > 5_000L -> applyRemoteEnvelope(remote, preferRemoteDirectly = true)
+                remoteAheadByRev || remoteAheadByTime || remoteMuchRicher -> applyRemoteEnvelope(remote, preferRemoteDirectly = remoteAheadByRev)
                 remote.revision == snapshot.syncRevision && !hasUnsavedProgress && snapshot.saveUpdatedAtMs <= remote.savedAtMs -> {
                     updateAction {
                         it.copy(
@@ -770,7 +770,10 @@ class GameEngine(private val saveManager: SaveStorage) {
                     !SaveManager.hasMeaningfulProgress(snapshot)
                 )
             ) {
-                applyRemoteEnvelope(serverEnv)
+                applyRemoteEnvelope(
+                    serverEnv,
+                    preferRemoteDirectly = serverEnv.revision > snapshot.syncRevision || res.conflictReason == "stale_revision"
+                )
             } else {
                 updateAction { s ->
                     s.copy(
@@ -790,26 +793,45 @@ class GameEngine(private val saveManager: SaveStorage) {
         }
     }
 
-    private fun applyRemoteEnvelope(remote: RemoteSaveEnvelope) {
+    private fun applyRemoteEnvelope(remote: RemoteSaveEnvelope, preferRemoteDirectly: Boolean = false) {
         val stateObj = remote.stateJson ?: return
         val parsed = SaveManager.deserializeFromJson(stateObj) ?: return
         val current = _liveState.value
+        val now = System.currentTimeMillis()
 
         // 1. Calculate offline progress on the remote save up to current time
-        val remoteHydrated = hydrateShipAndSystem(parsed, warpToBeltOnFreshStart = false)
+        val remoteHydrated = hydrateShipAndSystem(
+            parsed.copy(syncRevision = maxOf(parsed.syncRevision, remote.revision)),
+            warpToBeltOnFreshStart = false
+        )
         val remoteProcessed = processOfflineProgress(remoteHydrated, isResumeFromOffline = true)
 
-        // 2. Perform smart non-destructive merge between current local state (with its local offline yield) and remote state!
-        val merged = SaveManager.mergeStates(current, remoteProcessed).copy(
-            settings = current.settings,
-            activeOverlay = current.activeOverlay,
-            saveUpdatedAtMs = System.currentTimeMillis(),
-            syncRevision = maxOf(remote.revision, current.syncRevision),
-            lastSyncedAtMs = System.currentTimeMillis(),
-            isSyncing = false,
-            syncStatusText = "Synced rev #${maxOf(remote.revision, current.syncRevision)}"
-        )
-        val preserveActiveFlight = current.flightMode != FlightMode.DOCKED &&
+        // 2. When remote is strictly newer by revision (or explicitly downloaded), adopt it directly so stale autosaves never revert ship/system/spending.
+        val adoptDirectly = preferRemoteDirectly || remote.revision > current.syncRevision
+        val merged = if (adoptDirectly) {
+            remoteProcessed.copy(
+                unlockedTrophyIds = current.unlockedTrophyIds + remoteProcessed.unlockedTrophyIds,
+                settings = current.settings,
+                activeOverlay = current.activeOverlay,
+                saveUpdatedAtMs = if (remote.savedAtMs > 0L) remote.savedAtMs else now,
+                syncRevision = remote.revision,
+                lastSyncedAtMs = now,
+                isSyncing = false,
+                syncStatusText = "Synced rev #${remote.revision}"
+            )
+        } else {
+            SaveManager.mergeStates(current, remoteProcessed).copy(
+                settings = current.settings,
+                activeOverlay = current.activeOverlay,
+                saveUpdatedAtMs = now,
+                syncRevision = maxOf(remote.revision, current.syncRevision),
+                lastSyncedAtMs = now,
+                isSyncing = false,
+                syncStatusText = "Synced rev #${maxOf(remote.revision, current.syncRevision)}"
+            )
+        }
+        val preserveActiveFlight = !adoptDirectly &&
+            current.flightMode != FlightMode.DOCKED &&
             merged.currentSystemId == current.currentSystemId
         val finalHydrated = hydrateShipAndSystem(merged, warpToBeltOnFreshStart = false)
         val flightPreserved = if (preserveActiveFlight) {
@@ -848,20 +870,25 @@ class GameEngine(private val saveManager: SaveStorage) {
             activeOverlay = resolvedOverlay,
             logs = appendLog(
                 flightPreserved.logs,
-                "Cloud sync merged rev #${remote.revision} (${flightPreserved.currentSystem.name}).",
+                if (adoptDirectly)
+                    "Cloud sync loaded rev #${remote.revision} (${flightPreserved.currentSystem.name})."
+                else
+                    "Cloud sync merged rev #${remote.revision} (${flightPreserved.currentSystem.name}).",
                 0xFF38BDF8
             )
         )
         _liveState.value = finalState
         _state.value = finalState
-        hasUnsavedProgress = true
-        lastAutoSaveMs = System.currentTimeMillis()
+        hasUnsavedProgress = !adoptDirectly
+        lastAutoSaveMs = now
         initialSyncDone = true
         saveManager.save(finalState)
 
-        // 3. Push the merged state to server so server also stores the combined progress
-        scope.launch(Dispatchers.IO) {
-            pushCurrentSaveInternal(force = true)
+        // 3. Only push back to server when we actually merged diverged states
+        if (!adoptDirectly) {
+            scope.launch(Dispatchers.IO) {
+                pushCurrentSaveInternal(force = true)
+            }
         }
     }
 

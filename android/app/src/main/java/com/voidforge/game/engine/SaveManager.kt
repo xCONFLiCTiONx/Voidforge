@@ -182,6 +182,54 @@ class SaveManager(private val context: Context) : SaveStorage {
                     })
                 }
                 put("playerPortraitId", state.playerPortraitId)
+                put("wingmanHired", state.wingmanHired)
+                put("wingmanGender", state.wingmanGender)
+                put("wingmanName", state.wingmanName)
+                put("wingmanPortraitId", state.wingmanPortraitId)
+                put("wingmanLoyaltyRank", state.wingmanLoyaltyRank)
+                put("wingmanRunsCompleted", state.wingmanRunsCompleted)
+                put("wingmanRunStartCredits", state.wingmanRunStartCredits)
+                put("wingmanTotalPaidCr", state.wingmanTotalPaidCr)
+                put("hasSeenPoliceStandingJumpWarning", state.hasSeenPoliceStandingJumpWarning)
+                put("completedContractsCount", state.completedContractsCount)
+                put("contractStreak", state.contractStreak)
+                put("agentStanding", state.agentStanding.toDouble())
+                put("lastLoginBonusDate", state.lastLoginBonusDate)
+                put("loginStreakDays", state.loginStreakDays)
+                put("regionStandings", JSONObject().apply {
+                    state.regionStandings.forEach { (k, v) -> put(k, v) }
+                })
+                put("leasedShips", JSONArray().apply {
+                    state.leasedShips.values.forEach { ls ->
+                        put(JSONObject().apply {
+                            put("shipId", ls.shipId)
+                            put("lesseeName", ls.lesseeName)
+                            put("startedAtMs", ls.startedAtMs)
+                            put("endsAtMs", ls.endsAtMs)
+                            put("ratePerHourCr", ls.ratePerHourCr)
+                            put("accruedCr", ls.accruedCr)
+                            put("lastTickMs", ls.lastTickMs)
+                        })
+                    }
+                })
+                put("hiredForemen", JSONArray().apply {
+                    state.hiredForemen.forEach { fm ->
+                        put(JSONObject().apply {
+                            put("id", fm.id)
+                            put("tierId", fm.tierId)
+                            put("foremanName", fm.foremanName)
+                            put("crewTitle", fm.crewTitle)
+                            put("systemId", fm.systemId)
+                            put("targetOre", fm.targetOre.name)
+                            put("active", fm.active)
+                            put("unitsPerMinute", fm.unitsPerMinute)
+                            put("upkeepPerMinuteCr", fm.upkeepPerMinuteCr)
+                            put("totalUnitsMined", fm.totalUnitsMined)
+                            put("lastTickMs", fm.lastTickMs)
+                            put("partialUnitCarry", fm.partialUnitCarry)
+                        })
+                    }
+                })
                 put("unlockedTrophyIds", JSONArray(state.unlockedTrophyIds.toList()))
             }
         }
@@ -376,6 +424,55 @@ class SaveManager(private val context: Context) : SaveStorage {
                     GameplayMode.entries
                 ) ?: GameplayMode.NORMAL
 
+                val regionStandings = mutableMapOf<String, Int>()
+                root.optJSONObject("regionStandings")?.let { obj ->
+                    obj.keys().forEach { k -> regionStandings[k] = obj.optInt(k, 0) }
+                }
+
+                val leasedShips = mutableMapOf<String, ShipLeaseState>()
+                root.optJSONArray("leasedShips")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val shipId = o.optString("shipId", "")
+                        if (shipId.isBlank()) continue
+                        leasedShips[shipId] = ShipLeaseState(
+                            shipId = shipId,
+                            lesseeName = o.optString("lesseeName", ""),
+                            startedAtMs = o.optLong("startedAtMs", 0L),
+                            endsAtMs = o.optLong("endsAtMs", 0L),
+                            ratePerHourCr = o.optLong("ratePerHourCr", 0L),
+                            accruedCr = o.optLong("accruedCr", 0L),
+                            lastTickMs = o.optLong("lastTickMs", System.currentTimeMillis())
+                        )
+                    }
+                }
+
+                val hiredForemen = mutableListOf<HiredForemanCrew>()
+                root.optJSONArray("hiredForemen")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val id = o.optString("id", "")
+                        val tierId = o.optString("tierId", "")
+                        if (id.isBlank() || tierId.isBlank()) continue
+                        hiredForemen.add(
+                            HiredForemanCrew(
+                                id = id,
+                                tierId = tierId,
+                                foremanName = o.optString("foremanName", ""),
+                                crewTitle = o.optString("crewTitle", ""),
+                                systemId = o.optString("systemId", "helios_prime"),
+                                targetOre = parseOreType(o.optString("targetOre", "")) ?: OreType.VELDITE,
+                                active = o.optBoolean("active", true),
+                                unitsPerMinute = o.optInt("unitsPerMinute", 180).coerceAtLeast(1),
+                                upkeepPerMinuteCr = o.optLong("upkeepPerMinuteCr", 15_000L).coerceAtLeast(0L),
+                                totalUnitsMined = o.optLong("totalUnitsMined", 0L).coerceAtLeast(0L),
+                                lastTickMs = o.optLong("lastTickMs", System.currentTimeMillis()),
+                                partialUnitCarry = o.optDouble("partialUnitCarry", 0.0)
+                            )
+                        )
+                    }
+                }
+
                 GameState(
                     gameplayMode = savedMode,
                     credits = root.optLong("credits", 5_000L),
@@ -412,10 +509,27 @@ class SaveManager(private val context: Context) : SaveStorage {
                     discoveredSiteIds = discoveredSites,
                     moonExtractors = extractors,
                     conqueredSystems = conquered,
+                    regionStandings = regionStandings,
+                    hasSeenPoliceStandingJumpWarning = root.optBoolean("hasSeenPoliceStandingJumpWarning", false),
                     wealth = wealth,
                     settings = settings,
                     hasWonGame = root.optBoolean("hasWonGame", false),
                     playerPortraitId = root.optInt("playerPortraitId", 0).coerceIn(0, 7),
+                    wingmanHired = root.optBoolean("wingmanHired", false),
+                    wingmanGender = root.optString("wingmanGender", "Female").ifBlank { "Female" },
+                    wingmanName = root.optString("wingmanName", "Sera Vance").ifBlank { "Sera Vance" },
+                    wingmanPortraitId = root.optInt("wingmanPortraitId", 4).coerceIn(0, 7),
+                    wingmanLoyaltyRank = root.optInt("wingmanLoyaltyRank", 1).coerceIn(1, 10),
+                    wingmanRunsCompleted = root.optInt("wingmanRunsCompleted", 0),
+                    wingmanRunStartCredits = root.optLong("wingmanRunStartCredits", 0L),
+                    wingmanTotalPaidCr = root.optLong("wingmanTotalPaidCr", 0L),
+                    completedContractsCount = root.optInt("completedContractsCount", 0),
+                    contractStreak = root.optInt("contractStreak", 0),
+                    agentStanding = root.optDouble("agentStanding", 0.0).toFloat(),
+                    lastLoginBonusDate = root.optString("lastLoginBonusDate", ""),
+                    loginStreakDays = root.optInt("loginStreakDays", 0),
+                    leasedShips = leasedShips,
+                    hiredForemen = hiredForemen,
                     unlockedTrophyIds = readStringSet(root.optJSONArray("unlockedTrophyIds")),
                     saveUpdatedAtMs = root.optLong("saveUpdatedAtMs", 0L),
                     syncRevision = root.optInt("syncRevision", 0)
@@ -426,7 +540,10 @@ class SaveManager(private val context: Context) : SaveStorage {
         }
 
         fun mergeStates(a: GameState, b: GameState): GameState {
-            val primary = if (b.saveUpdatedAtMs > a.saveUpdatedAtMs) b else a
+            val primary = when {
+                b.syncRevision != a.syncRevision -> if (b.syncRevision > a.syncRevision) b else a
+                else -> if (b.saveUpdatedAtMs >= a.saveUpdatedAtMs) b else a
+            }
 
             val mergedSkills = SkillType.entries.associateWith { st ->
                 maxOf(a.skillLevels[st] ?: 1, b.skillLevels[st] ?: 1)
