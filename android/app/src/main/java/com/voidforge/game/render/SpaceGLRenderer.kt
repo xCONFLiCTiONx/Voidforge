@@ -626,17 +626,17 @@ class SpaceGLRenderer(
         // 3. Player Ship (or Dockyard Hangar Interior when Docked!)
         val isDocked = state.flightMode == FlightMode.DOCKED
         if (isDocked) {
-            // Render 3D Station Dockyard Hangar interior with clear indoor hangar lighting (matType = 4)
+            // Render 3D Station Dockyard Hangar interior with dedicated architectural indoor lighting (matType = 5)
             drawPbrMesh(
                 mesh = dockyardHangarMesh,
                 x = renderShipX, y = renderShipY, z = renderShipZ,
                 scaleX = 1.0f, scaleY = 1.0f, scaleZ = 1.0f,
                 rotY = 0f,
                 sunX = 0.25f, sunY = 0.90f, sunZ = 0.35f,
-                nr = 0.48f, ng = 0.52f, nb = 0.62f,
+                nr = 0.56f, ng = 0.62f, nb = 0.72f,
                 eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-                tintR = 0.92f, tintG = 0.95f, tintB = 1.00f,
-                matType = 4,
+                tintR = 0.96f, tintG = 0.98f, tintB = 1.02f,
+                matType = 5,
                 timeSec = timeSec
             )
             if (state.wingmanHired) {
@@ -2407,12 +2407,24 @@ class SpaceGLRenderer(
                     return;
                 }
 
-                // MatType 0 (Metallic Aerospace Starships) & MatType 3 (Citadels / Stargates)
+                // MatType 0 (Metallic Aerospace Starships), MatType 3 (Citadels / Stargates),
+                // MatType 4 (Docked Starship), MatType 5 (Dockyard Hangar Architecture)
                 float panelShade = 1.0;
                 float pHash = 0.5;
                 float panelHeight = 0.0;
                 float metallic = 0.74;
-                if (uMatType == 3) {
+                if (uMatType == 5) {
+                    // Large-scale architectural hangar plating (matte industrial steel/concrete, zero micro-noise aliasing)
+                    vec3 hScale = vec3(0.32, 0.42, 0.32);
+                    vec3 hCell = floor(vLocalPos * hScale);
+                    pHash = fract(sin(dot(hCell, vec3(12.9898, 78.233, 45.164))) * 43758.5453);
+                    vec3 hFrac = abs(fract(vLocalPos * hScale) - 0.5);
+                    float hSeam = smoothstep(0.465, 0.496, max(hFrac.x, max(hFrac.y, hFrac.z)));
+                    panelHeight = (1.0 - hSeam) * (0.5 + 0.5 * pHash);
+                    panelShade = mix(0.90, 1.10, pHash) * (1.0 - hSeam * 0.22);
+                    metallic = 0.22;
+                    N = perturbNormal(N, vWorldPos, panelHeight, 0.05);
+                } else if (uMatType == 3) {
                     vec3 pScale = vec3(7.0, 18.0, 7.0);
                     vec3 pCell = floor(vLocalPos * pScale);
                     pHash = fract(sin(dot(pCell, vec3(12.9898, 78.233, 45.164))) * 43758.5453);
@@ -2454,7 +2466,7 @@ class SpaceGLRenderer(
                 float ndl = max(dot(N, L), 0.0);
                 float ndv = max(dot(N, V), 0.0);
                 float rimFill = max(dot(N, rimFillDir), 0.0) * 0.06;
-                float rough = mix(0.24, 0.48, pHash);
+                float rough = (uMatType == 5) ? mix(0.58, 0.76, pHash) : mix(0.24, 0.48, pHash);
                 vec3 F0 = mix(vec3(0.04), baseCol, metallic);
                 vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
                 float D = ggxSpec(N, H, rough);
@@ -2467,10 +2479,21 @@ class SpaceGLRenderer(
                 float envSun = pow(max(dot(R, L), 0.0), mix(42.0, 10.0, rough));
                 envCol += vec3(0.95, 0.86, 0.74) * envSun * 0.42;
 
-                float shipBoost = (uMatType == 4) ? 3.2 : (uMatType == 0 ? 1.0 : 0.45);
+                float shipBoost = (uMatType == 5) ? 4.2 : ((uMatType == 4) ? 3.2 : (uMatType == 0 ? 1.0 : 0.45));
                 vec3 ambient = (vec3(0.055, 0.065, 0.085) + uNebula * 0.18) * shipBoost * (0.78 + 0.22 * N.y);
-                float hangarKey = (uMatType == 4) ? (max(dot(N, normalize(vec3(-0.35, 0.65, 0.65))), 0.0) * 0.55) : 0.0;
-                vec3 lit = baseCol * kD * (ambient + (ndl + hangarKey) * vec3(1.05, 0.98, 0.90) + rimFill * mix(uNebula, vec3(0.28, 0.56, 0.92), 0.5));
+                float hangarKey = (uMatType == 4 || uMatType == 5) ? (max(dot(N, normalize(vec3(-0.35, 0.65, 0.65))), 0.0) * 0.55) : 0.0;
+                vec3 hangarFill = vec3(0.0);
+                if (uMatType == 5) {
+                    // Overhead industrial bay lights + side wall fill + deck bounce
+                    float overhead = max(dot(N, vec3(0.0, 1.0, 0.0)), 0.0) * 0.45;
+                    float wallFillA = max(dot(N, normalize(vec3(0.75, 0.35, 0.55))), 0.0) * 0.38;
+                    float wallFillB = max(dot(N, normalize(vec3(-0.75, 0.25, -0.55))), 0.0) * 0.32;
+                    float deckBounce = max(dot(N, vec3(0.0, -1.0, 0.0)), 0.0) * 0.28;
+                    hangarFill = vec3(1.00, 0.94, 0.84) * overhead
+                               + vec3(0.76, 0.86, 1.00) * (wallFillA + wallFillB)
+                               + vec3(0.95, 0.80, 0.48) * deckBounce;
+                }
+                vec3 lit = baseCol * kD * (ambient + (ndl + hangarKey) * vec3(1.05, 0.98, 0.90) + hangarFill + rimFill * mix(uNebula, vec3(0.28, 0.56, 0.92), 0.5));
                 lit += F * D * ndl * vec3(1.05, 0.98, 0.90) * 0.44;
                 lit += F * envCol * (1.0 - rough * 0.65) * (uMatType == 4 ? 0.85 : (uMatType == 0 ? 0.52 : 0.28));
 

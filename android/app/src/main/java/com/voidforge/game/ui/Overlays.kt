@@ -66,6 +66,13 @@ fun OverlayHost(state: GameState, engine: GameEngine) {
 
     if (state.activeOverlay == ActiveOverlay.NONE) return
 
+    if (state.activeOverlay == ActiveOverlay.STATION && state.flightMode != FlightMode.DOCKED) {
+        LaunchedEffect(Unit) {
+            engine.setOverlay(ActiveOverlay.NONE)
+        }
+        return
+    }
+
     if (state.activeOverlay == ActiveOverlay.STATION && state.flightMode == FlightMode.DOCKED) {
         val pulseTransition = rememberInfiniteTransition(label = "dockPulse")
         val pulseAlpha by pulseTransition.animateFloat(

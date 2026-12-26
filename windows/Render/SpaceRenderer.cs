@@ -596,9 +596,9 @@ public sealed class SpaceRenderer : IDisposable
         // 1. Render the 3D Station Dockyard Hangar interior centered on the docking pad
         var hangarModel = Matrix4.CreateTranslation(shipPos);
         DrawPbr(_dockyardHangarMesh, hangarModel,
-            new Vector3(0.32f, 0.35f, 0.40f),
+            new Vector3(0.56f, 0.60f, 0.66f),
             new Vector3(0.96f, 0.56f, 0.16f),
-            0.78f, 0.34f, false, 0f, 1f, hangarAmbient, hangarLightDir);
+            0.24f, 0.66f, false, 0f, 1f, hangarAmbient, hangarLightDir);
 
         // 2. Render the player's docked ship floating gently over the illuminated docking pad
         int shape = Math.Clamp(s.ActiveShip.HullShapeId, 0, _shipMeshes.Length - 1);

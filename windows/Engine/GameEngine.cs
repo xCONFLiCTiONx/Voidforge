@@ -865,7 +865,11 @@ public sealed class GameEngine
                 finalState.SelectedEntityId = prevState.SelectedEntityId;
                 finalState.PendingInteractEntityId = prevState.PendingInteractEntityId;
             }
-            finalState.ActiveOverlay = overlay;
+            finalState.ActiveOverlay = overlay == ActiveOverlay.Station && finalState.FlightMode != FlightMode.Docked
+                ? ActiveOverlay.None
+                : (overlay == ActiveOverlay.None && finalState.FlightMode == FlightMode.Docked
+                    ? ActiveOverlay.Station
+                    : overlay);
             finalState.ShowLoginScreen = State.ShowLoginScreen;
             finalState.Logs = curLogs;
             finalState.SyncRevision = merged.SyncRevision;

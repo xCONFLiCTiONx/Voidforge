@@ -839,8 +839,13 @@ class GameEngine(private val saveManager: SaveStorage) {
         } else {
             finalHydrated
         }
+        val resolvedOverlay = when {
+            current.activeOverlay == ActiveOverlay.STATION && flightPreserved.flightMode != FlightMode.DOCKED -> ActiveOverlay.NONE
+            current.activeOverlay == ActiveOverlay.NONE && flightPreserved.flightMode == FlightMode.DOCKED -> ActiveOverlay.STATION
+            else -> current.activeOverlay
+        }
         val finalState = flightPreserved.copy(
-            activeOverlay = current.activeOverlay,
+            activeOverlay = resolvedOverlay,
             logs = appendLog(
                 flightPreserved.logs,
                 "Cloud sync merged rev #${remote.revision} (${flightPreserved.currentSystem.name}).",
