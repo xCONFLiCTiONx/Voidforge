@@ -847,6 +847,133 @@ kbd {
 
 
 /* ==========================================================================
+   Persistent Top Soundtrack Bar
+   ========================================================================== */
+.ost-topbar {
+  background: rgba(14, 16, 22, 0.94);
+  border-bottom: 1px solid rgba(0, 120, 212, 0.25);
+  font-size: 0.84rem;
+}
+
+.ost-topbar-inner {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 6px 24px;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ost-top-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ost-top-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f4f4f5;
+  cursor: pointer;
+  font-size: 0.78rem;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.ost-top-btn:hover {
+  background: rgba(0, 120, 212, 0.28);
+  border-color: rgba(77, 168, 240, 0.65);
+}
+
+.ost-top-btn-play {
+  background: #0078d4;
+  border-color: rgba(77, 168, 240, 0.7);
+  color: #ffffff;
+}
+
+.ost-top-btn-play:hover {
+  background: #1a8be0;
+}
+
+.ost-top-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.ost-top-note {
+  color: #4da8f0;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.ost-top-title {
+  color: #f4f4f5;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ost-top-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 200px;
+  max-width: 320px;
+}
+
+.ost-top-time {
+  color: #a1a1aa;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.76rem;
+  flex-shrink: 0;
+}
+
+.ost-top-seek,
+.ost-top-vol {
+  accent-color: #0078d4;
+  cursor: pointer;
+  height: 4px;
+}
+
+.ost-top-seek {
+  flex: 1;
+  min-width: 70px;
+}
+
+.ost-top-vol-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ost-top-vol {
+  width: 68px;
+}
+
+@media (max-width: 760px) {
+  .ost-topbar-inner {
+    padding: 6px 14px;
+    gap: 8px;
+  }
+  .ost-top-progress,
+  .ost-top-vol-wrap {
+    display: none;
+  }
+}
+
+/* ==========================================================================
    Voidforge Soundtrack Demo Player
    ========================================================================== */
 .ost-badge {
