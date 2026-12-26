@@ -240,7 +240,11 @@ fun OverlayHost(state: GameState, engine: GameEngine) {
                     ActiveOverlay.TROPHIES -> TrophiesOverlay(state, engine)
                     ActiveOverlay.SETTINGS -> SettingsOverlay(state, engine)
                     ActiveOverlay.VICTORY -> VictoryOverlay(state, engine)
-                    else -> {}
+                    else -> {
+                        LaunchedEffect(state.activeOverlay) {
+                            engine.setOverlay(ActiveOverlay.NONE)
+                        }
+                    }
                 }
             }
         }
