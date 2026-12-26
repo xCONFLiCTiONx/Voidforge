@@ -3,21 +3,27 @@ package com.voidforge.game.engine
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
 import kotlin.random.Random
 
 /**
  * Shuffled, continuous ambient space music player for Android.
- * Starts on a random track each launch and loops through all tracks in shuffled order.
+ * Uses USAGE_MEDIA + prepareAsync() + smooth fade-in so track starts never stall
+ * the UI/GL thread or cause buffer underrun clicks at the beginning of a track.
  */
 class AmbientMusicPlayer(private val context: Context) {
     private val tracks: MutableList<String> = mutableListOf()
+    private val handler = Handler(Looper.getMainLooper())
     private var trackIndex = -1
     private var lastPlayedTrack: String? = null
     private var playedIntroTrack = false
     private var player: MediaPlayer? = null
+    private var isPrepared = false
     private var enabled = true
-    private var volume = 0.12f
+    private var volume = 0.06f
     private var isPaused = false
+    private var fadeRunnable: Runnable? = null
 
     init {
         try {
@@ -32,7 +38,6 @@ class AmbientMusicPlayer(private val context: Context) {
 
     private fun scaledVolume(raw: Float): Float {
         val c = raw.coerceIn(0f, 1f)
-        // Perceptual quadratic curve + headroom cap to prevent Android AudioFlinger/speaker distortion
         return (c * c * 0.55f).coerceIn(0f, 0.55f)
     }
 
@@ -49,13 +54,16 @@ class AmbientMusicPlayer(private val context: Context) {
 
         val current = player
         if (current != null) {
-            try {
-                current.setVolume(clamped, clamped)
-                if (!isPaused && !current.isPlaying) {
-                    current.start()
+            if (isPrepared) {
+                try {
+                    cancelFade()
+                    current.setVolume(clamped, clamped)
+                    if (!isPaused && !current.isPlaying) {
+                        current.start()
+                    }
+                } catch (_: Throwable) {
+                    playNextTrack()
                 }
-            } catch (_: Throwable) {
-                playNextTrack()
             }
         } else if (!isPaused && tracks.isNotEmpty()) {
             if (trackIndex < 0) shuffleTracks()
@@ -69,11 +77,14 @@ class AmbientMusicPlayer(private val context: Context) {
         if (!enabled || volume <= 0.001f || tracks.isEmpty()) return
         val current = player
         if (current != null) {
-            try {
-                current.setVolume(volume, volume)
-                if (!current.isPlaying) current.start()
-            } catch (_: Throwable) {
-                playNextTrack()
+            if (isPrepared) {
+                try {
+                    current.setVolume(0f, 0f)
+                    if (!current.isPlaying) current.start()
+                    startFadeIn(current)
+                } catch (_: Throwable) {
+                    playNextTrack()
+                }
             }
         } else {
             if (trackIndex < 0) shuffleTracks()
@@ -84,8 +95,9 @@ class AmbientMusicPlayer(private val context: Context) {
     @Synchronized
     fun onPause() {
         isPaused = true
+        cancelFade()
         try {
-            if (player?.isPlaying == true) {
+            if (isPrepared && player?.isPlaying == true) {
                 player?.pause()
             }
         } catch (_: Throwable) {
@@ -100,7 +112,6 @@ class AmbientMusicPlayer(private val context: Context) {
 
     private fun shuffleTracks() {
         tracks.shuffle(Random.Default)
-        // Always play the signature intro track (ambient_01_*) first on launch, then randomize the rest
         if (!playedIntroTrack) {
             val introIdx = tracks.indexOfFirst { it.substringAfterLast('/').startsWith("ambient_01", ignoreCase = true) }
             if (introIdx > 0) {
@@ -118,6 +129,35 @@ class AmbientMusicPlayer(private val context: Context) {
         trackIndex = 0
     }
 
+    private fun cancelFade() {
+        fadeRunnable?.let { handler.removeCallbacks(it) }
+        fadeRunnable = null
+    }
+
+    private fun startFadeIn(mp: MediaPlayer) {
+        cancelFade()
+        val steps = 12
+        var step = 0
+        val r = object : Runnable {
+            override fun run() {
+                synchronized(this@AmbientMusicPlayer) {
+                    if (player !== mp || !isPrepared || isPaused || !enabled) return
+                    step++
+                    val frac = (step.toFloat() / steps.toFloat()).coerceIn(0f, 1f)
+                    val v = volume * frac
+                    runCatching { mp.setVolume(v, v) }
+                    if (step < steps) {
+                        handler.postDelayed(this, 45L)
+                    } else {
+                        fadeRunnable = null
+                    }
+                }
+            }
+        }
+        fadeRunnable = r
+        handler.postDelayed(r, 45L)
+    }
+
     private fun playNextTrack() {
         stopPlayer()
         if (isPaused || !enabled || volume <= 0.001f || tracks.isEmpty()) return
@@ -129,37 +169,62 @@ class AmbientMusicPlayer(private val context: Context) {
 
         try {
             val afd = context.assets.openFd(assetPath)
-            val mp = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_GAME)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build()
-                )
-                setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                afd.close()
-                setVolume(volume, volume)
-                setOnCompletionListener {
-                    synchronized(this@AmbientMusicPlayer) {
-                        if (!isPaused && enabled && volume > 0.001f) {
-                            playNextTrack()
+            val mp = MediaPlayer()
+            player = mp
+            isPrepared = false
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            afd.close()
+            mp.setVolume(0f, 0f)
+            mp.setOnPreparedListener { preparedMp ->
+                synchronized(this@AmbientMusicPlayer) {
+                    if (player !== preparedMp) {
+                        runCatching { preparedMp.release() }
+                        return@synchronized
+                    }
+                    isPrepared = true
+                    if (!isPaused && enabled && volume > 0.001f) {
+                        runCatching {
+                            preparedMp.setVolume(0f, 0f)
+                            preparedMp.start()
+                            startFadeIn(preparedMp)
                         }
                     }
                 }
-                prepare()
-                start()
             }
-            player = mp
+            mp.setOnCompletionListener {
+                synchronized(this@AmbientMusicPlayer) {
+                    if (!isPaused && enabled && volume > 0.001f) {
+                        playNextTrack()
+                    }
+                }
+            }
+            mp.setOnErrorListener { _, _, _ ->
+                synchronized(this@AmbientMusicPlayer) {
+                    stopPlayer()
+                }
+                true
+            }
+            mp.prepareAsync()
         } catch (_: Throwable) {
             stopPlayer()
         }
     }
 
     private fun stopPlayer() {
+        cancelFade()
+        isPrepared = false
         val mp = player ?: return
         player = null
         try {
+            mp.setOnPreparedListener(null)
             mp.setOnCompletionListener(null)
+            mp.setOnErrorListener(null)
             if (mp.isPlaying) mp.stop()
             mp.release()
         } catch (_: Throwable) {
