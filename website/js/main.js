@@ -214,6 +214,25 @@ document.addEventListener('DOMContentLoaded', () => {
     renderPlaylist();
   }
 
+  async function playCurrentAudio() {
+    initWebAudio();
+    if (audioCtx && audioCtx.state === 'suspended') {
+      try {
+        await audioCtx.resume();
+      } catch {
+        // Ignore resume failure and let native audio element play
+      }
+    }
+    try {
+      await audio.play();
+      isPlaying = true;
+      updateUI();
+    } catch {
+      isPlaying = false;
+      updateUI();
+    }
+  }
+
   function loadTrack(idx, autoPlay) {
     currentIdx = (idx + tracks.length) % tracks.length;
     audio.src = tracks[currentIdx].src;
@@ -222,15 +241,7 @@ document.addEventListener('DOMContentLoaded', () => {
     curTimeEl.textContent = '0:00';
     durEl.textContent = tracks[currentIdx].duration;
     if (autoPlay) {
-      initWebAudio();
-      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-      audio.play().then(() => {
-        isPlaying = true;
-        updateUI();
-      }).catch(() => {
-        isPlaying = false;
-        updateUI();
-      });
+      playCurrentAudio();
     } else {
       isPlaying = false;
       updateUI();
@@ -243,12 +254,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     if (audio.paused) {
-      initWebAudio();
-      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-      audio.play().then(() => {
-        isPlaying = true;
-        updateUI();
-      });
+      playCurrentAudio();
     } else {
       audio.pause();
       isPlaying = false;
