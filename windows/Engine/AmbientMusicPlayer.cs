@@ -17,6 +17,7 @@ public sealed class AmbientMusicPlayer : IDisposable
     private readonly Random _rng = new();
     private int _trackIndex = -1;
     private string? _lastPlayedTrack;
+    private bool _playedIntroTrack;
 
     private IWavePlayer? _output;
     private AudioFileReader? _reader;
@@ -32,7 +33,7 @@ public sealed class AmbientMusicPlayer : IDisposable
             string audioDir = Path.Combine(AppContext.BaseDirectory, "Assets", "Audio");
             if (Directory.Exists(audioDir))
             {
-                _tracks.AddRange(Directory.GetFiles(audioDir, "*.mp3")
+                _tracks.AddRange(Directory.GetFiles(audioDir, "ambient_*.mp3")
                     .OrderBy(f => f, StringComparer.OrdinalIgnoreCase));
             }
         }
@@ -93,8 +94,19 @@ public sealed class AmbientMusicPlayer : IDisposable
             int j = _rng.Next(i + 1);
             (_tracks[i], _tracks[j]) = (_tracks[j], _tracks[i]);
         }
+        // Always play the signature intro track (ambient_01_*) first on launch, then randomize the rest
+        if (!_playedIntroTrack)
+        {
+            int introIdx = _tracks.FindIndex(f =>
+                Path.GetFileName(f).StartsWith("ambient_01", StringComparison.OrdinalIgnoreCase));
+            if (introIdx > 0)
+            {
+                (_tracks[0], _tracks[introIdx]) = (_tracks[introIdx], _tracks[0]);
+            }
+            _playedIntroTrack = true;
+        }
         // Avoid repeating the exact same track back-to-back across reshuffles
-        if (_tracks.Count > 1 && _lastPlayedTrack != null && _tracks[0] == _lastPlayedTrack)
+        else if (_tracks.Count > 1 && _lastPlayedTrack != null && _tracks[0] == _lastPlayedTrack)
         {
             int swapIdx = _rng.Next(1, _tracks.Count);
             (_tracks[0], _tracks[swapIdx]) = (_tracks[swapIdx], _tracks[0]);

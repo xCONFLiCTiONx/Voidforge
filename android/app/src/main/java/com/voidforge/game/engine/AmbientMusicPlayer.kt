@@ -13,6 +13,7 @@ class AmbientMusicPlayer(private val context: Context) {
     private val tracks: MutableList<String> = mutableListOf()
     private var trackIndex = -1
     private var lastPlayedTrack: String? = null
+    private var playedIntroTrack = false
     private var player: MediaPlayer? = null
     private var enabled = true
     private var volume = 0.12f
@@ -93,7 +94,16 @@ class AmbientMusicPlayer(private val context: Context) {
 
     private fun shuffleTracks() {
         tracks.shuffle(Random.Default)
-        if (tracks.size > 1 && lastPlayedTrack != null && tracks[0] == lastPlayedTrack) {
+        // Always play the signature intro track (ambient_01_*) first on launch, then randomize the rest
+        if (!playedIntroTrack) {
+            val introIdx = tracks.indexOfFirst { it.substringAfterLast('/').startsWith("ambient_01", ignoreCase = true) }
+            if (introIdx > 0) {
+                val tmp = tracks[0]
+                tracks[0] = tracks[introIdx]
+                tracks[introIdx] = tmp
+            }
+            playedIntroTrack = true
+        } else if (tracks.size > 1 && lastPlayedTrack != null && tracks[0] == lastPlayedTrack) {
             val swapIdx = Random.nextInt(1, tracks.size)
             val tmp = tracks[0]
             tracks[0] = tracks[swapIdx]
