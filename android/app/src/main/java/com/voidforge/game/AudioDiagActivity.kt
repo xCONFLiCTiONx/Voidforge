@@ -70,6 +70,10 @@ class AudioDiagActivity : Activity() {
             text = "Test 3: AudioTrack Native Rate (8x MinBuf)"
             setOnClickListener { startTest(3) }
         }
+        val btn4 = Button(this).apply {
+            text = "Test 4: Desktop WAV (44.1kHz Stereo PCM)"
+            setOnClickListener { startTest(4) }
+        }
         val btnStop = Button(this).apply {
             text = "Stop Active Test"
             setOnClickListener { stopActiveTest() }
@@ -79,11 +83,12 @@ class AudioDiagActivity : Activity() {
         layout.addView(btn1)
         layout.addView(btn2)
         layout.addView(btn3)
+        layout.addView(btn4)
         layout.addView(btnStop)
         setContentView(layout)
 
         val requested = intent?.getStringExtra("test")?.toIntOrNull()
-        if (requested in 1..3) {
+        if (requested in 1..4) {
             startTest(requested!!)
         }
     }
@@ -122,6 +127,7 @@ class AudioDiagActivity : Activity() {
                 1 -> runTest1MediaPlayerWav()
                 2 -> runTest2AudioTrack48k8x()
                 3 -> runTest3AudioTrackNative()
+                4 -> runTest4DesktopWav()
             }
         }, "AudioDiagTest$testNumber").apply {
             isDaemon = true
@@ -219,6 +225,60 @@ class AudioDiagActivity : Activity() {
             sampleRate = nativeRate,
             bufferMultiplier = 8
         )
+    }
+
+    private fun runTest4DesktopWav() {
+        Log.i(TAG, "=== TEST 4 START: MediaPlayer Desktop WAV (clean_audio_test_44100_stereo_pcm.wav) ===")
+        logOutputDeviceInfo()
+        setStatus("Test 4: Loading clean_audio_test_44100_stereo_pcm.wav...")
+
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+
+        val mp = MediaPlayer()
+        activeMediaPlayer = mp
+        try {
+            mp.setAudioAttributes(attrs)
+            assets.openFd("audio/clean_audio_test_44100_stereo_pcm.wav").use { afd ->
+                mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            }
+            mp.isLooping = true
+            mp.prepare()
+            val startMs = SystemClock.elapsedRealtime()
+            mp.start()
+            val routed = mp.routedDevice
+            Log.i(
+                TAG,
+                "Test 4: MediaPlayer started at t=0ms | asset=audio/clean_audio_test_44100_stereo_pcm.wav " +
+                    "duration=${mp.duration}ms looping=true routedDevice=${routed?.productName}(type=${routed?.type})"
+            )
+            setStatus("Test 4 RUNNING: Desktop WAV (looping)\nclean_audio_test_44100_stereo_pcm.wav")
+
+            var nextLogSec = 5
+            while (running.get() && mp.isPlaying) {
+                val elapsedSec = ((SystemClock.elapsedRealtime() - startMs) / 1000L).toInt()
+                if (elapsedSec >= nextLogSec) {
+                    Log.i(TAG, "Test 4 [t=${elapsedSec}s]: pos=${mp.currentPosition}ms playing=${mp.isPlaying}")
+                    nextLogSec += 5
+                }
+                Thread.sleep(200)
+            }
+            val totalMs = SystemClock.elapsedRealtime() - startMs
+            Log.i(TAG, "=== TEST 4 COMPLETE: elapsed=${totalMs}ms ===")
+            setStatus("Test 4 STOPPED (${totalMs / 1000}s)")
+        } catch (t: Throwable) {
+            Log.e(TAG, "Test 4 error", t)
+            setStatus("Test 4 ERROR: ${t.message}")
+        } finally {
+            try {
+                if (mp.isPlaying) mp.stop()
+                mp.release()
+            } catch (_: Throwable) {
+            }
+            activeMediaPlayer = null
+        }
     }
 
     private fun runAudioTrackSine(testLabel: String, sampleRate: Int, bufferMultiplier: Int) {

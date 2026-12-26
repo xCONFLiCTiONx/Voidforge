@@ -2423,18 +2423,31 @@ class SpaceGLRenderer(
                     metallic = 0.68;
                     N = perturbNormal(N, vWorldPos, panelHeight, 0.12);
                 } else {
-                    // Interlocking machined aerospace hull plates + brushed titanium grain + beveled panel seams
-                    vec3 hullScale = vec3(5.5, 6.5, 3.8);
-                    vec3 pCell = floor(vLocalPos * hullScale);
-                    pHash = fract(sin(dot(pCell, vec3(19.19, 73.13, 37.71))) * 43758.5453);
-                    vec3 pFrac = abs(fract(vLocalPos * hullScale) - 0.5);
-                    float seamZ = smoothstep(0.455, 0.495, pFrac.z);
-                    float seamX = smoothstep(0.465, 0.496, pFrac.x);
-                    float seam = max(seamZ, seamX * 0.75);
-                    float brushed = 0.96 + 0.04 * sin(vLocalPos.z * 42.0 + vLocalPos.x * 16.0);
-                    panelHeight = (1.0 - seam) * (0.65 + 0.35 * pHash);
-                    panelShade = mix(0.86, 1.10, pHash) * brushed * (1.0 - seam * 0.24);
-                    N = perturbNormal(N, vWorldPos, panelHeight, 0.10);
+                    // Multi-scale machined aerospace hull plating: macro armor plates + staggered sub-panels + micro-fasteners + brushed titanium
+                    vec3 macroScale = vec3(3.4, 4.2, 2.4);
+                    vec3 mCell = floor(vLocalPos * macroScale);
+                    float mHash = fract(sin(dot(mCell, vec3(19.19, 73.13, 37.71))) * 43758.5453);
+                    vec3 mFrac = abs(fract(vLocalPos * macroScale) - 0.5);
+                    float mSeam = smoothstep(0.455, 0.494, max(mFrac.z, max(mFrac.x * 0.96, mFrac.y * 0.90)));
+
+                    // Staggered secondary sub-panel grid for fine mechanical greeble breakup
+                    vec3 subPos = vLocalPos * vec3(10.5, 12.0, 7.8) + vec3(mHash * 2.7, 0.0, mHash * 1.9);
+                    vec3 sCell = floor(subPos);
+                    float sHash = fract(sin(dot(sCell, vec3(41.7, 17.3, 89.1))) * 43758.5453);
+                    vec3 sFrac = abs(fract(subPos) - 0.5);
+                    float sSeam = smoothstep(0.450, 0.495, max(sFrac.z, sFrac.x * 0.95));
+
+                    // Micro-rivets / recessed fastener dots near sub-panel corners + brushed titanium anisotropy
+                    float rivetMask = smoothstep(0.38, 0.44, sFrac.x) * smoothstep(0.38, 0.44, sFrac.z) * (1.0 - sSeam);
+                    float brushed = 0.95 + 0.05 * sin(vLocalPos.z * 58.0 + vLocalPos.x * 22.0 + mHash * 6.28);
+
+                    pHash = mix(mHash, sHash, 0.42);
+                    float combinedSeam = max(mSeam, sSeam * 0.65);
+                    panelHeight = (1.0 - combinedSeam) * (0.55 + 0.30 * mHash + 0.15 * sHash) - rivetMask * 0.22;
+                    float plateAO = 1.0 - mSeam * 0.34 - sSeam * 0.18 - rivetMask * 0.14;
+                    panelShade = mix(0.80, 1.14, pHash) * brushed * plateAO;
+                    metallic = mix(0.70, 0.86, mHash);
+                    N = perturbNormal(N, vWorldPos, panelHeight, 0.24);
                 }
                 baseCol *= panelShade;
 
