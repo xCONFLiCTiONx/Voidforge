@@ -3,7 +3,9 @@ package com.voidforge.game.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,18 +42,20 @@ fun LoginScreen(
             shape = RoundedCornerShape(14.dp),
             border = BorderStroke(1.2.dp, XColors.Orange.copy(alpha = 0.75f)),
             modifier = Modifier
-                .widthIn(min = 320.dp, max = 440.dp)
-                .padding(16.dp)
+                .widthIn(min = 320.dp, max = 460.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
                     text = "VOIDFORGE",
                     color = XColors.Orange,
-                    fontSize = 26.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = 3.sp
                 )
@@ -171,7 +175,7 @@ fun LoginScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp),
+                        .height(40.dp),
                     shape = RoundedCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = XColors.Orange,
