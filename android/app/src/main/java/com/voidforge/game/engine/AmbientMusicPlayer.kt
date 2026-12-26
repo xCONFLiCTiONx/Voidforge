@@ -30,9 +30,15 @@ class AmbientMusicPlayer(private val context: Context) {
         }
     }
 
+    private fun scaledVolume(raw: Float): Float {
+        val c = raw.coerceIn(0f, 1f)
+        // Perceptual quadratic curve + headroom cap to prevent Android AudioFlinger/speaker distortion
+        return (c * c * 0.55f).coerceIn(0f, 0.55f)
+    }
+
     @Synchronized
     fun applySettings(enabled: Boolean, volume: Float) {
-        val clamped = volume.coerceIn(0f, 1f)
+        val clamped = scaledVolume(volume)
         this.enabled = enabled
         this.volume = clamped
 

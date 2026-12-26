@@ -142,11 +142,13 @@ class SpaceSfxPlayer(private val context: Context) {
     fun update(state: GameState) {
         if (isPaused) return
         val enabled = state.settings.sfxEnabled
-        val vol = state.settings.sfxVolume.coerceIn(0f, 1f)
-        val active = enabled && vol > 0.001f
+        val rawVol = state.settings.sfxVolume.coerceIn(0f, 1f)
+        // Perceptual quadratic curve + headroom cap to prevent clipping/distortion on phone speakers
+        val vol = (rawVol * rawVol * 0.50f).coerceIn(0f, 0.50f)
+        val active = enabled && rawVol > 0.001f
 
         // 1. Subtle distant ship idle hum in space (silent when docked), crossfaded to eliminate MP3 loop clicks
-        val targetIdle = if (active && state.flightMode != FlightMode.DOCKED) vol * 0.38f else 0f
+        val targetIdle = if (active && state.flightMode != FlightMode.DOCKED) vol * 0.22f else 0f
         updateIdleLoop(targetIdle)
 
         if (!active) {
