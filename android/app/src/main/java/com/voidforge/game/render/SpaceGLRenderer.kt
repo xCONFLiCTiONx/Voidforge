@@ -810,6 +810,7 @@ class SpaceGLRenderer(
 
         // Orbiting combat drones (orbit radius scales cleanly outside each ship's hull)
         val dronePositions = ArrayList<FloatArray>()
+        val wingmanDronePositions = ArrayList<FloatArray>()
         if (!isDocked && state.dronesDeployed && state.activeShip.droneBandwidth > 0 && !isWarping && !isJumping) {
             val droneOrbitR = when (state.activeShip.hullShapeId) {
                 8 -> 7.2f
@@ -1130,6 +1131,7 @@ class SpaceGLRenderer(
                                 val ddx = e.x + cos(a) * r
                                 val ddy = e.y + sin(a * 1.6f) * 0.8f
                                 val ddz = e.z + sin(a) * r
+                                wingmanDronePositions.add(floatArrayOf(ddx, ddy, ddz))
                                 drawPbrMesh(
                                     mesh = droneMesh,
                                     x = ddx, y = ddy, z = ddz,
@@ -1607,6 +1609,11 @@ class SpaceGLRenderer(
                     val parts = b.id.split("_")
                     val dIdx = parts.getOrNull(2)?.toIntOrNull() ?: 0
                     val dp = dronePositions[dIdx % dronePositions.size]
+                    bx1 = dp[0]; by1 = dp[1]; bz1 = dp[2]
+                } else if (wingmanDronePositions.isNotEmpty() && (b.id.startsWith("wm_drone_atk_") || b.id.startsWith("wm_drone_mine_"))) {
+                    val parts = b.id.split("_")
+                    val dIdx = parts.getOrNull(3)?.toIntOrNull() ?: 0
+                    val dp = wingmanDronePositions[dIdx % wingmanDronePositions.size]
                     bx1 = dp[0]; by1 = dp[1]; bz1 = dp[2]
                 }
                 val bx2 = if (b.id == "tether") renderShipX else b.toX

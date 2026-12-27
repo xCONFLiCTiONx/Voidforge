@@ -63,6 +63,7 @@ public sealed class SpaceRenderer : IDisposable
     private Matrix4 _proj = Matrix4.Identity;
     private Matrix4 _viewProj = Matrix4.Identity;
     private readonly List<Vector3> _dronePositions = new();
+    private readonly List<Vector3> _wingmanDronePositions = new();
     private int _playerDroneBandwidth;
     private Vector3 _camPos;
     private Vector3 _warpDustOffset;
@@ -738,6 +739,7 @@ public sealed class SpaceRenderer : IDisposable
         // Deployed Drones orbiting player ship (orbit radius scales cleanly outside each ship's hull)
         _playerDroneBandwidth = s.ActiveShip.DroneBandwidth;
         _dronePositions.Clear();
+        _wingmanDronePositions.Clear();
         if (s.DronesDeployed && s.ActiveShip.DroneBandwidth > 0 && s.FlightMode is not (FlightMode.Warping or FlightMode.Jumping))
         {
             int count = s.ActiveShip.DroneBandwidth;
@@ -897,6 +899,7 @@ public sealed class SpaceRenderer : IDisposable
                         float a = _time * 1.15f + di * (MathF.Tau / wmDrones) + 0.7f;
                         float r = baseR + (di % 2) * 0.75f;
                         var dPos = new Vector3(pos.X + MathF.Cos(a) * r, pos.Y + MathF.Sin(a * 1.6f) * 0.8f, pos.Z + MathF.Sin(a) * r);
+                        _wingmanDronePositions.Add(dPos);
                         var dModel = Matrix4.CreateScale(0.50f) * Matrix4.CreateRotationY(-a) * Matrix4.CreateTranslation(dPos);
                         DrawPbr(_droneMesh, dModel, new Vector3(0.58f, 0.56f, 0.54f), new Vector3(1.00f, 0.72f, 0.24f),
                             0.75f, 0.28f, false, 0f, 1f, nebulaCol, sunDir);
@@ -1224,6 +1227,14 @@ public sealed class SpaceRenderer : IDisposable
                     fromPos = _dronePositions[dIdx % _dronePositions.Count];
                 else
                     fromPos = _dronePositions[0];
+            }
+            else if (_wingmanDronePositions.Count > 0 && (b.Id.StartsWith("wm_drone_atk_") || b.Id.StartsWith("wm_drone_mine_")))
+            {
+                int lastUnderscore = b.Id.LastIndexOf('_');
+                if (lastUnderscore >= 0 && int.TryParse(b.Id[(lastUnderscore + 1)..], out int dIdx))
+                    fromPos = _wingmanDronePositions[dIdx % _wingmanDronePositions.Count];
+                else
+                    fromPos = _wingmanDronePositions[0];
             }
             if (b.IsElectric)
             {

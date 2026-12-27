@@ -63,6 +63,8 @@ public sealed class GameEngine
     private bool _wingmanPassiveMode;
     private float _wingmanMoonScoutTimer;
     private float _wingmanMineTimer;
+    private float _wingmanDroneTimer;
+    private float _wingmanRepairTimer;
     private bool _dirty;
     private bool _syncDirty;
     private bool _initialSyncDone;
@@ -8262,6 +8264,18 @@ public sealed class GameEngine
             wm.MaxHull = s.MaxHull;
             wm.Dps = (float)(38.0 * s.WingmanBonusMultiplier * (1.0 + s.SkillLevels.GetValueOrDefault(SkillType.Gunnery) * 0.14));
 
+            // Self-sufficient active tank: Wingman runs her own Shield Booster & Armor Repairer when damaged
+            _wingmanRepairTimer -= dt;
+            if (_wingmanRepairTimer <= 0f)
+            {
+                _wingmanRepairTimer = 2.2f;
+                if (wm.Shield < wm.MaxShield * 0.85f)
+                    wm.Shield = Math.Min(wm.MaxShield, wm.Shield + wm.MaxShield * 0.18f);
+                if (wm.Armor < wm.MaxArmor * 0.90f)
+                    wm.Armor = Math.Min(wm.MaxArmor, wm.Armor + wm.MaxArmor * 0.14f);
+            }
+            _wingmanDroneTimer -= dt;
+
             // 1. Combat priority (respects Passive Mode and Focus Fire vs Scatter radio command!)
             var hostiles = s.Entities.Where(e => e.Type == EntityType.PirateRat && !e.IsPolice && e.Hull > 0f).ToList();
             SpaceEntity? combatTarget = null;
@@ -8302,6 +8316,20 @@ public sealed class GameEngine
                     UpsertBeam(s, "wingman_atk", wm.X, wm.Y, wm.Z, combatTarget.X, combatTarget.Y, combatTarget.Z,
                         0.18f, 0.92f, 0.55f, 0.24f, false, 0.40f);
                     ApplyDamageToRat(s, combatTarget, wm.Dps, DamageType.Thermal, 0.25f, "ALLY");
+                }
+                // Wingman's active combat drones attack hostiles just like player drones!
+                int wmDroneCount = s.ActiveShip.DroneBandwidth;
+                if (wmDroneCount > 0 && _wingmanDroneTimer <= 0f && dist <= 48f && combatTarget.Hull > 0f)
+                {
+                    _wingmanDroneTimer = 1.75f;
+                    double droneMult = 1.0 + s.SkillLevels.GetValueOrDefault(SkillType.DroneOps) * 0.12;
+                    float droneDps = (float)(16.0 * wmDroneCount * droneMult * s.WingmanBonusMultiplier);
+                    for (int di = 0; di < wmDroneCount; di++)
+                    {
+                        UpsertBeam(s, $"wm_drone_atk_{di}", wm.X, wm.Y, wm.Z, combatTarget.X, combatTarget.Y, combatTarget.Z,
+                            1.00f, 0.72f, 0.24f, 0.16f, false, 0.45f);
+                    }
+                    ApplyDamageToRat(s, combatTarget, droneDps, DamageType.Kinetic, 0.22f, "ALLY");
                 }
                 return;
             }
@@ -8347,6 +8375,33 @@ public sealed class GameEngine
                     existingMineBeam.ToX = rock.X;
                     existingMineBeam.ToY = rock.Y;
                     existingMineBeam.ToZ = rock.Z;
+                }
+
+                // Wingman's active mining drones mine alongside her mining laser!
+                int wmMineDrones = s.ActiveShip.DroneBandwidth;
+                if (wmMineDrones > 0 && rDist <= mineOrbit + 14f && _wingmanDroneTimer <= 0f && rock.RemainingUnits > 0)
+                {
+                    _wingmanDroneTimer = 2.0f;
+                    for (int di = 0; di < wmMineDrones; di++)
+                    {
+                        UpsertBeam(s, $"wm_drone_mine_{di}", wm.X, wm.Y, wm.Z, rock.X, rock.Y, rock.Z,
+                            1.00f, 0.78f, 0.28f, 0.14f, true, 0.55f);
+                    }
+                    if (rock.OreType.HasValue && s.OreHoldUsedM3() < s.OreHoldCapacityM3())
+                    {
+                        var ore = rock.OreType.Value;
+                        double droneMult = 1.0 + s.SkillLevels.GetValueOrDefault(SkillType.DroneOps) * 0.12;
+                        int dUnits = Math.Min(rock.RemainingUnits, (int)Math.Max(1, Math.Round(2.5 * wmMineDrones * droneMult * s.WingmanBonusMultiplier)));
+                        rock.RemainingUnits -= dUnits;
+                        s.OreHold[ore] = s.OreHold.GetValueOrDefault(ore) + dUnits;
+                        s.Wealth.TotalOreMinedM3 += dUnits * ResourceCatalog.Ore(ore).VolumeM3;
+                        if (rock.RemainingUnits <= 0)
+                        {
+                            s.Entities.Remove(rock);
+                            _wingmanTargetRockId = null;
+                        }
+                        _dirty = true;
+                    }
                 }
 
                 _wingmanMineTimer -= dt;

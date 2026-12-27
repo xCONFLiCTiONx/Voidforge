@@ -53,6 +53,8 @@ class GameEngine(private val saveManager: SaveStorage) {
     private var wingmanFollowMode = false
     private var wingmanKeepDistanceMode = false
     private var wingmanPassiveMode = false
+    private var wingmanDroneTimer = 0f
+    private var wingmanRepairTimer = 0f
     private var wingmanMoonScoutTimer = 0f
     private var wingmanMineTimer = 0f
     private var npcWarpOutSfxCounter = 0
@@ -7313,6 +7315,18 @@ class GameEngine(private val saveManager: SaveStorage) {
                     while (yawDiff < -PI.toFloat()) yawDiff += (PI * 2.0).toFloat()
                     val nyaw = wm.headingYaw + yawDiff * min(1f, dt * 3.5f)
                     var cd = wm.aiFireCooldown - dt
+                    // Self-sufficient active tank: Wingman runs her own Shield Booster & Armor Repairer when damaged
+                    var curShield = wm.shield
+                    var curArmor = wm.armor
+                    wingmanRepairTimer -= dt
+                    if (wingmanRepairTimer <= 0f) {
+                        wingmanRepairTimer = 2.2f
+                        if (curShield < liveState.maxShield * 0.85f) curShield = (curShield + liveState.maxShield * 0.18f).coerceAtMost(liveState.maxShield)
+                        if (curArmor < liveState.maxArmor * 0.90f) curArmor = (curArmor + liveState.maxArmor * 0.14f).coerceAtMost(liveState.maxArmor)
+                    }
+                    wingmanDroneTimer -= dt
+                    val wmDroneCount = liveState.activeShip.droneBandwidth
+
                     if (!wingmanPassiveMode && liveState.gateCloakRemainingSec <= 0f && cd <= 0f) {
                         val hostiles = entities.filter { it.type == EntityType.PIRATE_RAT && !it.isPolice && it.hull > 0f }
                         val playerPrimary = liveState.selectedEntityId ?: liveState.lockedEntityIds.firstOrNull()
@@ -7332,9 +7346,47 @@ class GameEngine(private val saveManager: SaveStorage) {
                             applyDamageToRat(entities, hostile.id, wmDps, explosions, lockedIds, damageType = DamageType.THERMAL, armorPen = 0.25f, hitLabel = "ALLY")
                         }
                     }
+                    // Wingman's active drones attack hostiles or mine nearby asteroids just like player drones!
+                    if (wmDroneCount > 0 && wingmanDroneTimer <= 0f && liveState.gateCloakRemainingSec <= 0f) {
+                        val hostiles = if (!wingmanPassiveMode) entities.filter { it.type == EntityType.PIRATE_RAT && !it.isPolice && it.hull > 0f } else emptyList()
+                        val hostile = hostiles.minByOrNull { hypot(nx - it.x, nz - it.z) }
+                        if (hostile != null && hypot(nx - hostile.x, nz - hostile.z) <= 48f) {
+                            wingmanDroneTimer = 1.75f
+                            val droneMult = 1.0 + (liveState.skillLevels[SkillType.DRONE_OPS] ?: 0) * 0.12
+                            val droneDps = (16.0 * wmDroneCount * droneMult * liveState.wingmanBonusMultiplier).toFloat()
+                            for (di in 0 until wmDroneCount) {
+                                beams.add(
+                                    ActiveBeamVfx(
+                                        id = "wm_drone_atk_${di}_$tickCounter",
+                                        fromX = nx, fromY = ny, fromZ = nz,
+                                        toX = hostile.x, toY = hostile.y, toZ = hostile.z,
+                                        r = 1.00f, g = 0.72f, b = 0.24f, width = 1.1f, isMining = false, ttl = 0.45f
+                                    )
+                                )
+                            }
+                            applyDamageToRat(entities, hostile.id, droneDps, explosions, lockedIds, damageType = DamageType.KINETIC, armorPen = 0.22f, hitLabel = "ALLY")
+                        } else if (!wingmanFollowMode && !wingmanKeepDistanceMode) {
+                            val rock = entities.filter { it.type == EntityType.ASTEROID && it.remainingUnits > 0 && hypot(nx - it.x, nz - it.z) <= 38f }
+                                .minByOrNull { hypot(nx - it.x, nz - it.z) }
+                            if (rock != null) {
+                                wingmanDroneTimer = 2.0f
+                                for (di in 0 until wmDroneCount) {
+                                    beams.add(
+                                        ActiveBeamVfx(
+                                            id = "wm_drone_mine_${di}_$tickCounter",
+                                            fromX = nx, fromY = ny, fromZ = nz,
+                                            toX = rock.x, toY = rock.y, toZ = rock.z,
+                                            r = 1.00f, g = 0.78f, b = 0.28f, width = 1.0f, isMining = true, ttl = 0.55f
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (wmIdx < entities.size && entities[wmIdx].isWingman) {
                         entities[wmIdx] = wm.copy(
                             shipShapeId = liveState.activeShip.hullShapeId,
+                            shield = curShield, armor = curArmor,
                             maxShield = liveState.maxShield, maxArmor = liveState.maxArmor, maxHull = liveState.maxHull,
                             dps = wmDps, x = nx, y = ny, z = nz, headingYaw = nyaw, aiFireCooldown = cd
                         )
