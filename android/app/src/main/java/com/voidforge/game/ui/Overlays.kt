@@ -3601,7 +3601,7 @@ private fun SettingsOverlay(state: GameState, engine: GameEngine) {
                     }
                     HorizontalDivider(color = XColors.BorderDark)
                     Text(
-                        "POST-PROCESSING PIPELINE (ACES + 10 FX)",
+                        "POST-PROCESSING PIPELINE (ACES + 9 FX)",
                         color = XColors.OrangeBright,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold
@@ -3734,13 +3734,6 @@ private fun SettingsOverlay(state: GameState, engine: GameEngine) {
                         intensity = state.settings.ssaoIntensity,
                         onToggle = { v -> engine.updateSettings { it.copy(ssaoEnabled = v) } },
                         onValueChange = { v -> engine.updateSettings { it.copy(ssaoIntensity = v) } }
-                    )
-                    PostFxControl(
-                        label = "Motion Blur",
-                        enabled = state.settings.motionBlurEnabled,
-                        intensity = state.settings.motionBlurIntensity,
-                        onToggle = { v -> engine.updateSettings { it.copy(motionBlurEnabled = v) } },
-                        onValueChange = { v -> engine.updateSettings { it.copy(motionBlurIntensity = v) } }
                     )
                     PostFxControl(
                         label = "Lens Flare",

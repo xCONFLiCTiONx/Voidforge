@@ -5412,7 +5412,7 @@ public sealed class GameHud
 
             ImGui.Spacing();
             ImGui.Separator();
-            UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), "POST-PROCESSING PIPELINE (ACES + 10 FX)");
+            UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), "POST-PROCESSING PIPELINE (ACES + 9 FX)");
             string[] ppPresets = { "OFF", "LOW", "MED", "HIGH", "ULTRA" };
             for (int qi = 0; qi < ppPresets.Length; qi++)
             {
@@ -5476,10 +5476,6 @@ public sealed class GameHud
             bool ssaoEn = s.Settings.SsaoEnabled; float ssaoIn = s.Settings.SsaoIntensity;
             DrawPpRow("SSAO (Contact Shadows)", "ssao", ref ssaoEn, ref ssaoIn);
             s.Settings.SsaoEnabled = ssaoEn; s.Settings.SsaoIntensity = ssaoIn;
-
-            bool mbEn = s.Settings.MotionBlurEnabled; float mbIn = s.Settings.MotionBlurIntensity;
-            DrawPpRow("Motion Blur", "mb", ref mbEn, ref mbIn);
-            s.Settings.MotionBlurEnabled = mbEn; s.Settings.MotionBlurIntensity = mbIn;
 
             bool lfEn = s.Settings.LensFlareEnabled; float lfIn = s.Settings.LensFlareIntensity;
             DrawPpRow("Lens Flare", "lf", ref lfEn, ref lfIn);

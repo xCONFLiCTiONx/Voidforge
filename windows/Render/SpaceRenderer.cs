@@ -46,8 +46,6 @@ public sealed class SpaceRenderer : IDisposable
     private readonly int[] _bloomTex = new int[2];
     private int _fbWidth, _fbHeight, _renderWidth, _renderHeight, _msaaSamples = 4;
     private float _renderScale = 1f;
-    private float _prevCamYaw = 0.52f, _prevCamPitch = 0.30f;
-    private Vector2 _smoothCamVel;
 
     // Smooth Damped Orbit Camera
     public float CamYaw { get; set; } = 0.52f;
@@ -540,16 +538,6 @@ public sealed class SpaceRenderer : IDisposable
             sunVisible = Math.Clamp(1.35f - edgeDist * 1.15f, 0f, 1f);
         }
 
-        // Compute temporally smoothed camera angular velocity & ship speed factor for Motion Blur
-        var rawCamVel = new Vector2((CamYaw - _prevCamYaw) * 0.28f, -(CamPitch - _prevCamPitch) * 0.28f);
-        _prevCamYaw = CamYaw;
-        _prevCamPitch = CamPitch;
-        if (rawCamVel.LengthSquared > 0.0025f) rawCamVel = rawCamVel.Normalized() * 0.05f;
-        _smoothCamVel = Vector2.Lerp(_smoothCamVel, rawCamVel, 0.25f);
-        if (_smoothCamVel.LengthSquared < 1e-7f) _smoothCamVel = Vector2.Zero;
-        var camVel = _smoothCamVel;
-        float speedFactor = Math.Clamp(s.ShipSpeedMs / 1200f, 0f, 1f);
-
         // ===== PASS 4: AAA POST-PROCESSING & ACES FILMIC COMPOSITE =====
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
         GL.Viewport(0, 0, _fbWidth, _fbHeight);
@@ -579,9 +567,6 @@ public sealed class SpaceRenderer : IDisposable
         GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uColorGradingIntensity"), (ppQuality > 0 && cfg.ColorGradingEnabled) ? cfg.ColorGradingIntensity : 0f);
         GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uColorGradingPreset"), Math.Clamp(cfg.ColorGradingPreset, 0, 4));
         GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uSsaoIntensity"), (ppQuality > 0 && cfg.SsaoEnabled) ? cfg.SsaoIntensity : 0f);
-        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uMotionBlurIntensity"), (ppQuality > 0 && cfg.MotionBlurEnabled) ? cfg.MotionBlurIntensity : 0f);
-        GL.Uniform2(GL.GetUniformLocation(_compositeProg, "uCamVelocity"), camVel);
-        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uSpeedFactor"), speedFactor);
         GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uLensFlareIntensity"), (ppQuality > 0 && cfg.LensFlareEnabled) ? cfg.LensFlareIntensity : 0f);
         GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uDofIntensity"), (ppQuality > 0 && cfg.DepthOfFieldEnabled) ? cfg.DepthOfFieldIntensity : 0f);
         GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uGodRaysIntensity"), (ppQuality > 0 && cfg.GodRaysEnabled) ? cfg.GodRaysIntensity : 0f);

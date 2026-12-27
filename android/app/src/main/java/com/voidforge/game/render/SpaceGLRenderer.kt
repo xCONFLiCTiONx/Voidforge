@@ -109,10 +109,6 @@ class SpaceGLRenderer(
     private var bloomW = 1
     private var bloomH = 1
     private var postProcessReady = false
-    private var prevPostCamYaw = 0.72f
-    private var prevPostCamPitch = 0.22f
-    private var smoothCamVelX = 0f
-    private var smoothCamVelY = 0f
 
     // Geometry
     private lateinit var quadBuffer: FloatBuffer
@@ -1834,24 +1830,6 @@ class SpaceGLRenderer(
             sunVisible = (1.35f - edgeDist * 1.15f).coerceIn(0f, 1f)
         }
 
-        var rawVelX = (cameraYaw - prevPostCamYaw) * 0.28f
-        var rawVelY = -(cameraPitch - prevPostCamPitch) * 0.28f
-        prevPostCamYaw = cameraYaw
-        prevPostCamPitch = cameraPitch
-        val rawLen = sqrt(rawVelX * rawVelX + rawVelY * rawVelY)
-        if (rawLen > 0.05f) {
-            rawVelX = rawVelX / rawLen * 0.05f
-            rawVelY = rawVelY / rawLen * 0.05f
-        }
-        smoothCamVelX += (rawVelX - smoothCamVelX) * 0.25f
-        smoothCamVelY += (rawVelY - smoothCamVelY) * 0.25f
-        if (smoothCamVelX * smoothCamVelX + smoothCamVelY * smoothCamVelY < 1e-7f) {
-            smoothCamVelX = 0f; smoothCamVelY = 0f
-        }
-        val camVelX = smoothCamVelX
-        val camVelY = smoothCamVelY
-        val speedFactor = (state.shipSpeedMs / 1200f).coerceIn(0f, 1f)
-
         // Pass 4: AAA Post-Processing & ACES Filmic Composite to Screen (FBO 0)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, width, height)
@@ -1881,9 +1859,6 @@ class SpaceGLRenderer(
         GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uColorGradingIntensity"), if (ppQuality > 0 && cfg.colorGradingEnabled) cfg.colorGradingIntensity else 0f)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(compositeProgram, "uColorGradingPreset"), cfg.colorGradingPreset.coerceIn(0, 4))
         GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uSsaoIntensity"), if (ppQuality > 0 && cfg.ssaoEnabled) cfg.ssaoIntensity else 0f)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uMotionBlurIntensity"), if (ppQuality > 0 && cfg.motionBlurEnabled) cfg.motionBlurIntensity else 0f)
-        GLES30.glUniform2f(GLES30.glGetUniformLocation(compositeProgram, "uCamVelocity"), camVelX, camVelY)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uSpeedFactor"), speedFactor)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uLensFlareIntensity"), if (ppQuality > 0 && cfg.lensFlareEnabled) cfg.lensFlareIntensity else 0f)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uDofIntensity"), if (ppQuality > 0 && cfg.depthOfFieldEnabled) cfg.depthOfFieldIntensity else 0f)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uGodRaysIntensity"), if (ppQuality > 0 && cfg.godRaysEnabled) cfg.godRaysIntensity else 0f)
@@ -3016,9 +2991,6 @@ class SpaceGLRenderer(
             uniform float uColorGradingIntensity;
             uniform int uColorGradingPreset;
             uniform float uSsaoIntensity;
-            uniform float uMotionBlurIntensity;
-            uniform vec2 uCamVelocity;
-            uniform float uSpeedFactor;
             uniform float uLensFlareIntensity;
             uniform float uDofIntensity;
             uniform float uGodRaysIntensity;
@@ -3116,29 +3088,7 @@ class SpaceGLRenderer(
                     }
                 }
 
-                // 3) Motion Blur (smooth Gaussian-weighted camera orbit + radial speed/warp blur)
-                if (uMotionBlurIntensity > 0.001 && uQuality > 0) {
-                    vec2 radialVel = center * (uSpeedFactor * 0.007 + uWarpFactor * 0.022);
-                    vec2 vel = (uCamVelocity + radialVel) * uMotionBlurIntensity;
-                    float velLen = length(vel);
-                    if (velLen > 0.0006) {
-                        vel = (vel / velLen) * min(velLen, 0.018);
-                        int samples = (uQuality >= 4) ? 12 : (uQuality == 3 ? 10 : (uQuality == 2 ? 8 : 6));
-                        float jitter = hash12(gl_FragCoord.xy + fract(uTime * 19.37) * 100.0) - 0.5;
-                        vec3 mbAcc = scene;
-                        float wSum = 1.0;
-                        for (int i = 0; i < 12; i++) {
-                            if (i >= samples) break;
-                            float t = ((float(i) + 0.5 + jitter) / float(samples)) - 0.5;
-                            float w = exp(-t * t * 6.0);
-                            mbAcc += texture(uScene, clamp(vUv + vel * t, 0.001, 0.999)).rgb * w;
-                            wSum += w;
-                        }
-                        scene = mbAcc / wSum;
-                    }
-                }
-
-                // 4) SSAO (Contact Shadows on 3D geometry; skip skybox)
+                // 3) SSAO (Contact Shadows on 3D geometry; skip skybox)
                 if (uSsaoIntensity > 0.001 && uQuality > 0 && rawDepth < 0.9994) {
                     int taps = (uQuality >= 4) ? 12 : (uQuality == 3 ? 8 : (uQuality == 2 ? 6 : 4));
                     float occ = 0.0;

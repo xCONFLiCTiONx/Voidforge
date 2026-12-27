@@ -765,15 +765,11 @@ uniform float uColorGradingIntensity;
 uniform int uColorGradingPreset; // 0=Voidforge, 1=DeepSpace, 2=SolarAmber, 3=NeonSynth, 4=Neutral
 // 6. SSAO
 uniform float uSsaoIntensity;
-// 7. Motion Blur
-uniform float uMotionBlurIntensity;
-uniform vec2 uCamVelocity;
-uniform float uSpeedFactor;
-// 8. Lens Flare
+// 7. Lens Flare
 uniform float uLensFlareIntensity;
-// 9. Depth of Field
+// 8. Depth of Field
 uniform float uDofIntensity;
-// 10. God Rays
+// 9. God Rays
 uniform float uGodRaysIntensity;
 uniform vec2 uSunScreenPos;
 uniform float uSunVisible;
@@ -886,30 +882,7 @@ void main() {
         }
     }
 
-    // 3) Motion Blur (smooth Gaussian-weighted camera orbit + radial speed/warp blur)
-    if (uMotionBlurIntensity > 0.001 && uQuality > 0) {
-        vec2 radialVel = center * (uSpeedFactor * 0.007 + uWarpFactor * 0.022);
-        vec2 vel = (uCamVelocity + radialVel) * uMotionBlurIntensity;
-        float velLen = length(vel);
-        if (velLen > 0.0006) {
-            vel = (vel / velLen) * min(velLen, 0.018);
-            int samples = (uQuality >= 4) ? 16 : (uQuality == 3 ? 12 : (uQuality == 2 ? 8 : 6));
-            float jitter = hash12(gl_FragCoord.xy + fract(uTime * 19.37) * 100.0) - 0.5;
-            vec3 mbAcc = scene;
-            float wSum = 1.0;
-            for (int i = 0; i < 16; i++) {
-                if (i >= samples) break;
-                float t = ((float(i) + 0.5 + jitter) / float(samples)) - 0.5;
-                float w = exp(-t * t * 6.0);
-                vec2 suv = clamp(vUv + vel * t, 0.001, 0.999);
-                mbAcc += texture(uSceneTex, suv).rgb * w;
-                wSum += w;
-            }
-            scene = mbAcc / wSum;
-        }
-    }
-
-    // 4) Edge-Adaptive Spatial Sharpening
+    // 3) Edge-Adaptive Spatial Sharpening
     if (uEdgeSharpening > 0.001) {
         scene = edgeAdaptiveSharpen(uSceneTex, vUv, scene, clamp(uEdgeSharpening, 0.0, 1.0));
     }
