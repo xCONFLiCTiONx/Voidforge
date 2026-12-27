@@ -26,6 +26,7 @@ public sealed class SpaceSfxPlayer : IDisposable
     private WaveOutEvent? _output;
     private MixingSampleProvider? _mixer;
     private LoopingBufferProvider? _idleProvider;
+    private LoopingBufferProvider? _warpLoopProvider;
 
     private bool _enabled = true;
     private float _volume = 0.18f;
@@ -40,6 +41,7 @@ public sealed class SpaceSfxPlayer : IDisposable
     private int _prevNpcWarpInCounter;
     private int _prevNpcWarpOutCounter;
     private string? _lastSeenChatMsg;
+    private bool _chatInitialized;
     private long _lastChatPingMs;
 
     public SpaceSfxPlayer()
@@ -54,7 +56,8 @@ public sealed class SpaceSfxPlayer : IDisposable
                 "sfx_explosion_1",
                 "sfx_explosion_2",
                 "sfx_warp",
-                "sfx_warp_in"
+                "sfx_warp_in",
+                "sfx_warp_loop"
             };
             foreach (var name in names)
             {
@@ -74,6 +77,11 @@ public sealed class SpaceSfxPlayer : IDisposable
                     _idleProvider = new LoopingBufferProvider(idleBuf, format) { Gain = 0f };
                     _mixer.AddMixerInput(_idleProvider);
                 }
+                if (_clips.TryGetValue("sfx_warp_loop", out var warpLoopBuf))
+                {
+                    _warpLoopProvider = new LoopingBufferProvider(warpLoopBuf, format) { Gain = 0f };
+                    _mixer.AddMixerInput(_warpLoopProvider);
+                }
 
                 _output = new WaveOutEvent();
                 _output.Init(_mixer);
@@ -88,18 +96,23 @@ public sealed class SpaceSfxPlayer : IDisposable
 
     private static float[] BuildChatPingSamples()
     {
-        // Subtle, low-toned 110ms soft hum blip (185 Hz -> 215 Hz, stereo, no harsh overtones)
-        int frames = (int)(SampleRate * 0.11f);
+        // Warm, pleasant low-mid sci-fi comm chime (240 Hz -> 300 Hz, 210ms, clearly audible & non-annoying)
+        int frames = (int)(SampleRate * 0.21f);
         var buf = new float[frames * Channels];
-        double phase = 0.0;
+        double phase1 = 0.0;
+        double phase2 = 0.0;
         for (int i = 0; i < frames; i++)
         {
             float t = i / (float)SampleRate;
-            float progress = i / (float)frames;
-            float env = MathF.Min(1f, t / 0.015f) * MathF.Exp(-t * 24f) * (1f - progress * progress);
-            double freq = 185.0 + 30.0 * progress;
-            phase += 2.0 * Math.PI * freq / SampleRate;
-            float s = (float)(Math.Sin(phase) * env * 0.16);
+            // First warm pulse (0..110ms @ 240 Hz) + gentle second note (75..210ms @ 300 Hz)
+            float env1 = t < 0.12f ? MathF.Min(1f, t / 0.012f) * MathF.Exp(-t * 22f) : 0f;
+            float t2 = t - 0.075f;
+            float env2 = t2 > 0f ? MathF.Min(1f, t2 / 0.012f) * MathF.Exp(-t2 * 18f) : 0f;
+            phase1 += 2.0 * Math.PI * 240.0 / SampleRate;
+            phase2 += 2.0 * Math.PI * 300.0 / SampleRate;
+            float s1 = (float)(Math.Sin(phase1) + 0.18 * Math.Sin(phase1 * 2.0)) * env1;
+            float s2 = (float)(Math.Sin(phase2) + 0.15 * Math.Sin(phase2 * 2.0)) * env2;
+            float s = (s1 * 0.48f + s2 * 0.56f) * 0.58f;
             buf[i * 2] = s;
             buf[i * 2 + 1] = s;
         }
@@ -138,10 +151,17 @@ public sealed class SpaceSfxPlayer : IDisposable
             bool active = _enabled && _volume > 0.001f;
 
             // 1. Subtle distant ship idle hum in space (silent when docked)
+            bool isWarpingNow = s.FlightMode is FlightMode.Warping or FlightMode.Jumping;
             if (_idleProvider != null)
             {
                 float targetIdle = (active && s.FlightMode != FlightMode.Docked) ? _volume * 0.38f : 0f;
                 _idleProvider.TargetGain = targetIdle;
+            }
+            // 1b. Very low-toned continuous sub-bass drone while IN warp
+            if (_warpLoopProvider != null)
+            {
+                float targetWarpLoop = (active && isWarpingNow) ? _volume * 0.72f : 0f;
+                _warpLoopProvider.TargetGain = targetWarpLoop;
             }
 
             if (!active)
@@ -264,13 +284,17 @@ public sealed class SpaceSfxPlayer : IDisposable
                     break;
                 }
             }
-            if (latestChat != null && latestChat != _lastSeenChatMsg)
+            if (!_chatInitialized)
             {
-                bool hadPrev = _lastSeenChatMsg != null;
+                _chatInitialized = true;
                 _lastSeenChatMsg = latestChat;
-                if (hadPrev && s.Settings.ChatSoundEnabled && !latestChat.StartsWith("[LOCAL] You:", StringComparison.Ordinal) && nowMs - _lastChatPingMs >= 250)
+            }
+            else if (latestChat != null && latestChat != _lastSeenChatMsg)
+            {
+                _lastSeenChatMsg = latestChat;
+                if (s.Settings.ChatSoundEnabled && !latestChat.StartsWith("[LOCAL] You:", StringComparison.Ordinal) && nowMs - _lastChatPingMs >= 250)
                 {
-                    PlayOneShotLocked("sfx_chat_ping", _volume * 0.40f);
+                    PlayOneShotLocked("sfx_chat_ping", MathF.Max(_volume * 1.15f, 0.22f));
                     _lastChatPingMs = nowMs;
                 }
             }

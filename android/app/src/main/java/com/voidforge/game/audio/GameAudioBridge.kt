@@ -25,6 +25,7 @@ class GameAudioBridge(private val sfxMixer: NativeMiniAudioEngine) {
     private var prevSiteId: String? = null
     private var prevMissileCount = 0
     private var lastSeenChatMsg: String? = null
+    private var chatInitialized = false
     private var lastChatPingMs = 0L
     private var lastMissileMs = 0L
     private var lastExplosionMs = 0L
@@ -44,8 +45,12 @@ class GameAudioBridge(private val sfxMixer: NativeMiniAudioEngine) {
         val active = enabled && rawVol > 0.001f
 
         // 1. Subtle distant ship idle hum in space (silent when docked)
+        val isWarpingNow = state.flightMode == FlightMode.WARPING || state.flightMode == FlightMode.JUMPING
         val targetIdle = if (active && state.flightMode != FlightMode.DOCKED) 0.28f else 0f
         sfxMixer.setIdleLoopGain(targetIdle)
+        // 1b. Very low-toned continuous sub-bass drone while IN warp
+        val targetWarpLoop = if (active && isWarpingNow) 0.72f else 0f
+        sfxMixer.setWarpLoopGain(targetWarpLoop)
 
         if (!active) {
             prevFlightMode = state.flightMode
@@ -144,15 +149,16 @@ class GameAudioBridge(private val sfxMixer: NativeMiniAudioEngine) {
 
         // 6. Incoming Local Chat notification tone (ONLY for [LOCAL] chat messages)
         val latestChat = state.logs.firstOrNull { it.message.startsWith("[LOCAL]") }?.message
-        if (latestChat != null && latestChat != lastSeenChatMsg) {
-            val hadPrev = lastSeenChatMsg != null
+        if (!chatInitialized) {
+            chatInitialized = true
             lastSeenChatMsg = latestChat
-            if (hadPrev &&
-                state.settings.chatSoundEnabled &&
+        } else if (latestChat != null && latestChat != lastSeenChatMsg) {
+            lastSeenChatMsg = latestChat
+            if (state.settings.chatSoundEnabled &&
                 !latestChat.startsWith("[LOCAL] You:") &&
                 nowMs - lastChatPingMs >= 250L
             ) {
-                sfxMixer.playOneShot(SfxMixerEngine.CLIP_CHAT_TONE, gain = 0.55f, priority = 9)
+                sfxMixer.playOneShot(SfxMixerEngine.CLIP_CHAT_TONE, gain = 0.88f, priority = 9)
                 lastChatPingMs = nowMs
             }
         }

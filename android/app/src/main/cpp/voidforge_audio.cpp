@@ -61,6 +61,11 @@ static ma_sound gIdleSound;
 static bool gIdleInit = false;
 static float gCurrentIdleGain = 0.0f;
 
+static ma_audio_buffer gWarpBuffer;
+static ma_sound gWarpSound;
+static bool gWarpInit = false;
+static float gCurrentWarpGain = 0.0f;
+
 static std::mutex gMutex;
 
 static void uninitMusicLocked() {
@@ -89,6 +94,12 @@ static void uninitAllSfxVoicesLocked() {
         gIdleInit = false;
     }
     gCurrentIdleGain = 0.0f;
+    if (gWarpInit) {
+        ma_sound_uninit(&gWarpSound);
+        ma_audio_buffer_uninit(&gWarpBuffer);
+        gWarpInit = false;
+    }
+    gCurrentWarpGain = 0.0f;
 }
 
 static void applyZeroCrossingFades(std::vector<float> &samples, ma_uint64 frames) {
@@ -278,18 +289,23 @@ Java_com_voidforge_game_audio_NativeMiniAudioEngine_nativePreloadSfx(
 extern "C" JNIEXPORT void JNICALL
 Java_com_voidforge_game_audio_NativeMiniAudioEngine_nativeLoadChatTone(JNIEnv *env, jobject, jstring clipIdStr) {
     const char *clipId = env->GetStringUTFChars(clipIdStr, nullptr);
-    ma_uint64 frames = (ma_uint64)(ENGINE_SAMPLE_RATE * 0.11f);
+    // Warm, pleasant low-mid sci-fi comm chime (240 Hz -> 300 Hz, 210ms, clearly audible & non-annoying)
+    ma_uint64 frames = (ma_uint64)(ENGINE_SAMPLE_RATE * 0.21f);
     auto clip = std::make_shared<DecodedSfxClip>();
     clip->frameCount = frames;
     clip->samples.resize(frames * ENGINE_CHANNELS);
-    double phase = 0.0;
+    double phase1 = 0.0;
+    double phase2 = 0.0;
     for (ma_uint64 i = 0; i < frames; i++) {
         float t = (float)i / (float)ENGINE_SAMPLE_RATE;
-        float progress = (float)i / (float)frames;
-        float envAmp = std::min(1.0f, t / 0.015f) * std::exp(-t * 24.0f) * (1.0f - progress * progress);
-        double freq = 185.0 + 30.0 * progress;
-        phase += 2.0 * M_PI * freq / (double)ENGINE_SAMPLE_RATE;
-        float s = (float)(std::sin(phase) * envAmp * 0.32);
+        float env1 = (t < 0.12f) ? (std::min(1.0f, t / 0.012f) * std::exp(-t * 22.0f)) : 0.0f;
+        float t2 = t - 0.075f;
+        float env2 = (t2 > 0.0f) ? (std::min(1.0f, t2 / 0.012f) * std::exp(-t2 * 18.0f)) : 0.0f;
+        phase1 += 2.0 * M_PI * 240.0 / (double)ENGINE_SAMPLE_RATE;
+        phase2 += 2.0 * M_PI * 300.0 / (double)ENGINE_SAMPLE_RATE;
+        float s1 = (float)(std::sin(phase1) + 0.18 * std::sin(phase1 * 2.0)) * env1;
+        float s2 = (float)(std::sin(phase2) + 0.15 * std::sin(phase2 * 2.0)) * env2;
+        float s = (s1 * 0.48f + s2 * 0.56f) * 0.58f;
         clip->samples[i * 2] = s;
         clip->samples[i * 2 + 1] = s;
     }
@@ -391,6 +407,51 @@ Java_com_voidforge_game_audio_NativeMiniAudioEngine_nativeSetIdleLoopGain(JNIEnv
         ma_sound_start(&gIdleSound);
     } else {
         ma_sound_set_fade_in_milliseconds(&gIdleSound, -1.0f, clamped, 180);
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_voidforge_game_audio_NativeMiniAudioEngine_nativeSetWarpLoopGain(JNIEnv *env, jobject, jstring clipIdStr, jfloat gain) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    if (!gEngineInit) return;
+
+    float clamped = std::clamp(gain, 0.0f, 1.0f);
+    if (std::abs(clamped - gCurrentWarpGain) < 0.001f) return;
+    gCurrentWarpGain = clamped;
+
+    if (clamped <= 0.001f) {
+        if (gWarpInit) {
+            ma_sound_set_fade_in_milliseconds(&gWarpSound, -1.0f, 0.0f, 260);
+            ma_sound_set_stop_time_in_milliseconds(&gWarpSound, ma_engine_get_time_in_milliseconds(&gEngine) + 280);
+        }
+        return;
+    }
+
+    if (!gWarpInit) {
+        const char *clipId = env->GetStringUTFChars(clipIdStr, nullptr);
+        auto it = gSfxClips.find(clipId);
+        env->ReleaseStringUTFChars(clipIdStr, clipId);
+        if (it == gSfxClips.end() || !it->second) return;
+        const auto &clip = it->second;
+
+        ma_audio_buffer_config bcfg = ma_audio_buffer_config_init(
+                ma_format_f32, ENGINE_CHANNELS, clip->frameCount, clip->samples.data(), nullptr);
+        bcfg.sampleRate = ENGINE_SAMPLE_RATE;
+        if (ma_audio_buffer_init(&bcfg, &gWarpBuffer) != MA_SUCCESS) return;
+        if (ma_sound_init_from_data_source(&gEngine, &gWarpBuffer, 0, &gSfxGroup, &gWarpSound) != MA_SUCCESS) {
+            ma_audio_buffer_uninit(&gWarpBuffer);
+            return;
+        }
+        ma_sound_set_looping(&gWarpSound, MA_TRUE);
+        gWarpInit = true;
+    }
+
+    ma_sound_set_stop_time_in_milliseconds(&gWarpSound, (ma_uint64)-1);
+    if (!ma_sound_is_playing(&gWarpSound)) {
+        ma_sound_set_fade_in_milliseconds(&gWarpSound, 0.0f, clamped, 280);
+        ma_sound_start(&gWarpSound);
+    } else {
+        ma_sound_set_fade_in_milliseconds(&gWarpSound, -1.0f, clamped, 240);
     }
 }
 

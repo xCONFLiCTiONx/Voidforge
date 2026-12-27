@@ -111,6 +111,8 @@ class SpaceGLRenderer(
     private var postProcessReady = false
     private var prevPostCamYaw = 0.72f
     private var prevPostCamPitch = 0.22f
+    private var smoothCamVelX = 0f
+    private var smoothCamVelY = 0f
 
     // Geometry
     private lateinit var quadBuffer: FloatBuffer
@@ -660,6 +662,18 @@ class SpaceGLRenderer(
                     matType = 0,
                     timeSec = timeSec
                 )
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                GLES30.glDepthMask(false)
+                drawFxMesh(
+                    mesh = wmMesh,
+                    x = renderShipX + 4.6f, y = renderShipY, z = renderShipZ - 2.0f,
+                    scaleX = 0.92f * 1.028f, scaleY = 0.92f * 1.028f, scaleZ = 0.92f * 1.028f,
+                    rotY = -0.25f,
+                    r = 0.30f, g = 0.76f, b = 1.00f, alpha = 0.12f,
+                    mode = 7, timeSec = timeSec,
+                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                )
+                GLES30.glDepthMask(true)
             }
         }
         val shipMesh = shipMeshes[state.activeShip.hullShapeId] ?: shipMeshes[0]!!
@@ -704,19 +718,20 @@ class SpaceGLRenderer(
             timeSec = timeSec
         )
 
-        // Conformal Hexagonal Power-Grid Shield Skin (glows brighter when Shield Booster module is active)
-        if (!isDocked && state.shield > 1f) {
-            val shieldBoostActive = state.modules.any { m ->
+        // Conformal Hexagonal Power-Grid Shield Skin (active in space AND while docked)
+        if (isDocked || state.shield > 1f) {
+            val shieldBoostActive = !isDocked && state.modules.any { m ->
                 m.active && GameCatalog.moduleById[m.moduleId]?.category == ModuleCategory.SHIELD_BOOSTER
             }
-            val shAlpha = if (shieldBoostActive) (0.22f + 0.04f * sin(timeSec * 5.0f)) else 0.10f
+            val shAlpha = if (shieldBoostActive) (0.22f + 0.04f * sin(timeSec * 5.0f)) else if (isDocked) 0.12f else 0.10f
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
             GLES30.glDepthMask(false)
             drawFxMesh(
                 mesh = shipMesh,
                 x = renderShipX, y = renderShipY + hoverY, z = renderShipZ,
                 scaleX = shipScale * 1.028f, scaleY = shipScale * 1.028f, scaleZ = shipScale * 1.028f,
-                rotY = renderShipYaw, rotZ = renderShipRoll,
+                rotY = if (isDocked) 0f else renderShipYaw,
+                rotZ = if (isDocked) sin(timeSec * 0.65f) * 0.025f else renderShipRoll,
                 r = if (shieldBoostActive) 0.45f else 0.30f,
                 g = if (shieldBoostActive) 0.88f else 0.76f,
                 b = 1.00f,
@@ -804,6 +819,18 @@ class SpaceGLRenderer(
                                 matType = 0,
                                 timeSec = timeSec
                             )
+                            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                            GLES30.glDepthMask(false)
+                            drawFxMesh(
+                                mesh = finalBossMesh,
+                                x = e.x, y = e.y, z = e.z,
+                                scaleX = bScale * 1.028f, scaleY = bScale * 1.028f, scaleZ = bScale * 1.028f,
+                                rotY = timeSec * 0.035f,
+                                r = 0.30f, g = 0.76f, b = 1.00f, alpha = 0.14f,
+                                mode = 7, timeSec = timeSec,
+                                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                            )
+                            GLES30.glDepthMask(true)
                         } else {
                             val yaw = if (e.headingYaw != 0f) e.headingYaw else atan2(renderShipX - e.x, renderShipZ - e.z)
                             val isDreadnought = e.isDreadnought || e.shipShapeId == 12 || e.name.contains("Dreadnought", ignoreCase = true) || e.name.contains("Abyssal", ignoreCase = true)
@@ -837,6 +864,18 @@ class SpaceGLRenderer(
                                 matType = 0,
                                 timeSec = timeSec
                             )
+                            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                            GLES30.glDepthMask(false)
+                            drawFxMesh(
+                                mesh = pMesh,
+                                x = e.x, y = e.y, z = e.z,
+                                scaleX = pScale * 1.028f, scaleY = pScale * 1.028f, scaleZ = pScale * 1.028f,
+                                rotY = yaw,
+                                r = 0.30f, g = 0.76f, b = 1.00f, alpha = 0.11f,
+                                mode = 7, timeSec = timeSec,
+                                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                            )
+                            GLES30.glDepthMask(true)
                         }
                     }
                     EntityType.STATION -> {
@@ -971,6 +1010,18 @@ class SpaceGLRenderer(
                                 matType = 0,
                                 timeSec = timeSec
                             )
+                            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                            GLES30.glDepthMask(false)
+                            drawFxMesh(
+                                mesh = mMesh,
+                                x = e.x, y = e.y, z = e.z,
+                                scaleX = mScale * 1.028f, scaleY = mScale * 1.028f, scaleZ = mScale * 1.028f,
+                                rotY = e.headingYaw,
+                                r = 0.30f, g = 0.76f, b = 1.00f, alpha = 0.11f,
+                                mode = 7, timeSec = timeSec,
+                                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                            )
+                            GLES30.glDepthMask(true)
                         }
                     }
                     EntityType.NPC_ALLY -> {
@@ -993,6 +1044,18 @@ class SpaceGLRenderer(
                             matType = 0,
                             timeSec = timeSec
                         )
+                        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                        GLES30.glDepthMask(false)
+                        drawFxMesh(
+                            mesh = aMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = aScale * 1.028f, scaleY = aScale * 1.028f, scaleZ = aScale * 1.028f,
+                            rotY = e.headingYaw,
+                            r = 0.30f, g = 0.76f, b = 1.00f, alpha = 0.11f,
+                            mode = 7, timeSec = timeSec,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                        )
+                        GLES30.glDepthMask(true)
                     }
                     EntityType.NPC_TRAFFIC -> {
                         if (e.aiState != 3 && !(e.isTitanFreighter && e.riftPhase >= 3.4f)) {
@@ -1016,6 +1079,18 @@ class SpaceGLRenderer(
                                 matType = 0,
                                 timeSec = timeSec
                             )
+                            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                            GLES30.glDepthMask(false)
+                            drawFxMesh(
+                                mesh = tMesh,
+                                x = e.x, y = e.y, z = e.z,
+                                scaleX = tScale * 1.028f, scaleY = tScale * 1.028f, scaleZ = tScale * 1.028f,
+                                rotY = e.headingYaw,
+                                r = 0.30f, g = 0.76f, b = 1.00f, alpha = 0.11f,
+                                mode = 7, timeSec = timeSec,
+                                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                            )
+                            GLES30.glDepthMask(true)
                         }
                     }
                     EntityType.LANDMARK -> {
@@ -1759,10 +1834,22 @@ class SpaceGLRenderer(
             sunVisible = (1.35f - edgeDist * 1.15f).coerceIn(0f, 1f)
         }
 
-        val camVelX = (cameraYaw - prevPostCamYaw) * 0.42f
-        val camVelY = (cameraPitch - prevPostCamPitch) * 0.42f
+        var rawVelX = (cameraYaw - prevPostCamYaw) * 0.28f
+        var rawVelY = -(cameraPitch - prevPostCamPitch) * 0.28f
         prevPostCamYaw = cameraYaw
         prevPostCamPitch = cameraPitch
+        val rawLen = sqrt(rawVelX * rawVelX + rawVelY * rawVelY)
+        if (rawLen > 0.05f) {
+            rawVelX = rawVelX / rawLen * 0.05f
+            rawVelY = rawVelY / rawLen * 0.05f
+        }
+        smoothCamVelX += (rawVelX - smoothCamVelX) * 0.25f
+        smoothCamVelY += (rawVelY - smoothCamVelY) * 0.25f
+        if (smoothCamVelX * smoothCamVelX + smoothCamVelY * smoothCamVelY < 1e-7f) {
+            smoothCamVelX = 0f; smoothCamVelY = 0f
+        }
+        val camVelX = smoothCamVelX
+        val camVelY = smoothCamVelY
         val speedFactor = (state.shipSpeedMs / 1200f).coerceIn(0f, 1f)
 
         // Pass 4: AAA Post-Processing & ACES Filmic Composite to Screen (FBO 0)
@@ -3029,21 +3116,25 @@ class SpaceGLRenderer(
                     }
                 }
 
-                // 3) Motion Blur
+                // 3) Motion Blur (smooth Gaussian-weighted camera orbit + radial speed/warp blur)
                 if (uMotionBlurIntensity > 0.001 && uQuality > 0) {
-                    vec2 radialVel = center * (uSpeedFactor * 0.012 + uWarpFactor * 0.032);
+                    vec2 radialVel = center * (uSpeedFactor * 0.007 + uWarpFactor * 0.022);
                     vec2 vel = (uCamVelocity + radialVel) * uMotionBlurIntensity;
                     float velLen = length(vel);
-                    if (velLen > 0.0005) {
-                        vel = vel / max(velLen, 0.0001) * min(velLen, 0.042);
-                        int samples = (uQuality >= 4) ? 8 : (uQuality == 3 ? 6 : 4);
+                    if (velLen > 0.0006) {
+                        vel = (vel / velLen) * min(velLen, 0.018);
+                        int samples = (uQuality >= 4) ? 12 : (uQuality == 3 ? 10 : (uQuality == 2 ? 8 : 6));
+                        float jitter = hash12(gl_FragCoord.xy + fract(uTime * 19.37) * 100.0) - 0.5;
                         vec3 mbAcc = scene;
-                        for (int i = 1; i < 8; i++) {
+                        float wSum = 1.0;
+                        for (int i = 0; i < 12; i++) {
                             if (i >= samples) break;
-                            float t = (float(i) / float(samples - 1) - 0.5);
-                            mbAcc += texture(uScene, clamp(vUv + vel * t, 0.001, 0.999)).rgb;
+                            float t = ((float(i) + 0.5 + jitter) / float(samples)) - 0.5;
+                            float w = exp(-t * t * 6.0);
+                            mbAcc += texture(uScene, clamp(vUv + vel * t, 0.001, 0.999)).rgb * w;
+                            wSum += w;
                         }
-                        scene = mbAcc / float(samples);
+                        scene = mbAcc / wSum;
                     }
                 }
 

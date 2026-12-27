@@ -221,6 +221,25 @@ class SaveManager(private val context: Context) : SaveStorage {
                 put("regionStandings", JSONObject().apply {
                     state.regionStandings.forEach { (k, v) -> put(k, v) }
                 })
+                put("contracts", JSONArray().apply {
+                    state.contracts.forEach { c ->
+                        put(JSONObject().apply {
+                            put("id", c.id)
+                            put("title", c.title)
+                            put("description", c.description)
+                            put("type", c.type.name)
+                            put("tier", c.tier)
+                            put("targetAmount", c.targetAmount)
+                            put("currentAmount", c.currentAmount)
+                            put("rewardCr", c.rewardCr)
+                            if (c.bonusMineral != null) put("bonusMineral", c.bonusMineral.name)
+                            put("bonusMineralQty", c.bonusMineralQty)
+                            put("skillBoostSeconds", c.skillBoostSeconds)
+                            put("standingGain", c.standingGain.toDouble())
+                            put("accepted", c.accepted)
+                        })
+                    }
+                })
                 put("leasedShips", JSONArray().apply {
                     state.leasedShips.values.forEach { ls ->
                         put(JSONObject().apply {
@@ -569,6 +588,42 @@ class SaveManager(private val context: Context) : SaveStorage {
                     wingmanTotalPaidCr = root.optLong("wingmanTotalPaidCr", 0L),
                     completedContractsCount = root.optInt("completedContractsCount", 0),
                     contractStreak = root.optInt("contractStreak", 0),
+                    contracts = run {
+                        val arr = root.optJSONArray("contracts")
+                        if (arr != null) {
+                            buildList {
+                                for (i in 0 until arr.length()) {
+                                    val obj = arr.optJSONObject(i) ?: continue
+                                    val id = obj.optString("id", "")
+                                    if (id.isBlank()) continue
+                                    val cType = runCatching {
+                                        ContractType.valueOf(obj.optString("type", "MINING_QUOTA").uppercase())
+                                    }.getOrDefault(ContractType.MINING_QUOTA)
+                                    val bmName = obj.optString("bonusMineral", "")
+                                    val bonusMin = if (bmName.isNotBlank()) {
+                                        runCatching { MineralType.valueOf(bmName.uppercase()) }.getOrNull()
+                                    } else null
+                                    add(
+                                        AgentContract(
+                                            id = id,
+                                            title = obj.optString("title", ""),
+                                            description = obj.optString("description", ""),
+                                            type = cType,
+                                            tier = obj.optInt("tier", 1).coerceIn(1, 3),
+                                            targetAmount = obj.optInt("targetAmount", 1).coerceAtLeast(1),
+                                            currentAmount = obj.optInt("currentAmount", 0).coerceAtLeast(0),
+                                            rewardCr = obj.optLong("rewardCr", 0L),
+                                            bonusMineral = bonusMin,
+                                            bonusMineralQty = obj.optInt("bonusMineralQty", 0).coerceAtLeast(0),
+                                            skillBoostSeconds = obj.optInt("skillBoostSeconds", 0).coerceAtLeast(0),
+                                            standingGain = obj.optDouble("standingGain", 0.25).toFloat(),
+                                            accepted = obj.optBoolean("accepted", false)
+                                        )
+                                    )
+                                }
+                            }
+                        } else emptyList()
+                    },
                     agentStanding = root.optDouble("agentStanding", 0.0).toFloat(),
                     lastLoginBonusDate = root.optString("lastLoginBonusDate", ""),
                     loginStreakDays = root.optInt("loginStreakDays", 0),

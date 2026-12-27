@@ -47,6 +47,7 @@ public sealed class SpaceRenderer : IDisposable
     private int _fbWidth, _fbHeight, _renderWidth, _renderHeight, _msaaSamples = 4;
     private float _renderScale = 1f;
     private float _prevCamYaw = 0.52f, _prevCamPitch = 0.30f;
+    private Vector2 _smoothCamVel;
 
     // Smooth Damped Orbit Camera
     public float CamYaw { get; set; } = 0.52f;
@@ -474,6 +475,7 @@ public sealed class SpaceRenderer : IDisposable
                             * Matrix4.CreateTranslation(shipPos + new Vector3(4.6f, 0f, -2.0f));
                 DrawPbr(wmMesh, wmModel, new Vector3(0.38f, 0.24f, 0.18f), new Vector3(1.00f, 0.68f, 0.20f),
                     0.85f, 0.28f, false, 0f, 1f, nebulaCol, sunDir);
+                DrawFx(wmMesh, Matrix4.CreateScale(1.028f) * wmModel, new Vector4(0.30f, 0.76f, 1.0f, 0.12f), 0f, additive: false);
             }
 
             // 5. Additive VFX (Beams, Citadel Safe Tether, Explosions, Scan Wave, Warp Bubbles, Space Dust)
@@ -538,10 +540,14 @@ public sealed class SpaceRenderer : IDisposable
             sunVisible = Math.Clamp(1.35f - edgeDist * 1.15f, 0f, 1f);
         }
 
-        // Compute camera angular velocity & ship speed factor for Motion Blur
-        var camVel = new Vector2((CamYaw - _prevCamYaw) * 0.42f, (CamPitch - _prevCamPitch) * 0.42f);
+        // Compute temporally smoothed camera angular velocity & ship speed factor for Motion Blur
+        var rawCamVel = new Vector2((CamYaw - _prevCamYaw) * 0.28f, -(CamPitch - _prevCamPitch) * 0.28f);
         _prevCamYaw = CamYaw;
         _prevCamPitch = CamPitch;
+        if (rawCamVel.LengthSquared > 0.0025f) rawCamVel = rawCamVel.Normalized() * 0.05f;
+        _smoothCamVel = Vector2.Lerp(_smoothCamVel, rawCamVel, 0.25f);
+        if (_smoothCamVel.LengthSquared < 1e-7f) _smoothCamVel = Vector2.Zero;
+        var camVel = _smoothCamVel;
         float speedFactor = Math.Clamp(s.ShipSpeedMs / 1200f, 0f, 1f);
 
         // ===== PASS 4: AAA POST-PROCESSING & ACES FILMIC COMPOSITE =====
@@ -672,6 +678,8 @@ public sealed class SpaceRenderer : IDisposable
         var (hullTint, accentTint) = GetPlayerShipLivery(shape);
         DrawPbr(_shipMeshes[shape], shipModel, hullTint, accentTint,
             0.84f, 0.26f, false, 0f, 1f, hangarAmbient, hangarLightDir);
+        // Conformal Hexagonal Power-Grid Shield Skin active even while docked
+        DrawFx(_shipMeshes[shape], Matrix4.CreateScale(1.028f) * shipModel, new Vector4(0.30f, 0.76f, 1.0f, 0.12f), 0f, additive: false);
 
         // Soft idle thruster glow while docked
         float plumeDist = shape == 8 ? -4.35f : -1.85f;
@@ -786,6 +794,7 @@ public sealed class SpaceRenderer : IDisposable
                         new Vector3(0.11f, 0.10f, 0.13f),
                         new Vector3(1.00f * bossPulse, 0.10f, 0.14f),
                         0.86f, 0.24f, false, e.HitFlash, 1f, nebulaCol, sunDir);
+                    DrawFx(_finalBossMesh, Matrix4.CreateScale(1.028f) * bossModel, new Vector4(0.30f, 0.76f, 1.0f, 0.14f), 0f, additive: false);
                     break;
                 }
                 // Distinct enemy warship silhouettes: ship_9 (Mantis), ship_10 (Fang), ship_11 (Ravager), ship_12 (Dreadnought)
@@ -830,6 +839,7 @@ public sealed class SpaceRenderer : IDisposable
                     };
                 DrawPbr(_shipMeshes[shape], model, baseCol, glowCol,
                     0.82f, 0.30f, false, e.HitFlash, 1f, nebulaCol, sunDir);
+                DrawFx(_shipMeshes[shape], Matrix4.CreateScale(1.028f) * model, new Vector4(0.30f, 0.76f, 1.0f, 0.11f), 0f, additive: false);
                 // ECM Stunned Visual Effect on the stunned enemy ship (crackling electric cyan/violet disruption shell)
                 if (e.EcmJammedTimer > 0f)
                 {
@@ -849,6 +859,7 @@ public sealed class SpaceRenderer : IDisposable
                           * Matrix4.CreateTranslation(pos);
                 DrawPbr(_shipMeshes[shape], model, new Vector3(0.34f, 0.36f, 0.40f), new Vector3(0.95f, 0.72f, 0.22f),
                     0.78f, 0.32f, false, e.HitFlash, 1f, nebulaCol, sunDir);
+                DrawFx(_shipMeshes[shape], Matrix4.CreateScale(1.028f) * model, new Vector4(0.30f, 0.76f, 1.0f, 0.11f), 0f, additive: false);
                 break;
             }
 
@@ -862,6 +873,7 @@ public sealed class SpaceRenderer : IDisposable
                 var accent = e.IsWingman ? new Vector3(1.00f, 0.68f, 0.20f) : new Vector3(0.20f, 0.96f, 0.62f);
                 DrawPbr(mesh, model, tint, accent,
                     0.85f, 0.28f, false, e.HitFlash, 1f, nebulaCol, sunDir);
+                DrawFx(mesh, Matrix4.CreateScale(1.028f) * model, new Vector4(0.30f, 0.76f, 1.0f, 0.11f), 0f, additive: false);
                 break;
             }
 
@@ -878,6 +890,7 @@ public sealed class SpaceRenderer : IDisposable
                 var accentCol = e.IsTitanFreighter ? new Vector3(0.42f, 0.88f, 1.0f) : (isFreighter ? new Vector3(0.24f, 0.82f, 1.0f) : new Vector3(0.95f, 0.68f, 0.24f));
                 DrawPbr(_shipMeshes[shape], model, hullCol, accentCol,
                     0.82f, 0.30f, false, e.HitFlash, 1f, nebulaCol, sunDir);
+                DrawFx(_shipMeshes[shape], Matrix4.CreateScale(1.028f) * model, new Vector4(0.30f, 0.76f, 1.0f, 0.11f), 0f, additive: false);
                 break;
             }
 

@@ -519,6 +519,30 @@ public sealed class SaveManager
             regionObj[reg] = val;
         root["regionStandings"] = regionObj;
 
+        var contractsArr = new JsonArray();
+        foreach (var c in state.Contracts)
+        {
+            var cObj = new JsonObject
+            {
+                ["id"] = c.Id,
+                ["title"] = c.Title,
+                ["description"] = c.Description,
+                ["type"] = c.Type.ToString(),
+                ["tier"] = c.Tier,
+                ["targetAmount"] = c.TargetAmount,
+                ["currentAmount"] = c.CurrentAmount,
+                ["rewardCr"] = c.RewardCr,
+                ["bonusMineralQty"] = c.BonusMineralQty,
+                ["skillBoostSeconds"] = c.SkillBoostSeconds,
+                ["standingGain"] = (double)c.StandingGain,
+                ["accepted"] = c.Accepted
+            };
+            if (c.BonusMineral.HasValue)
+                cObj["bonusMineral"] = c.BonusMineral.Value.ToString();
+            contractsArr.Add(cObj);
+        }
+        root["contracts"] = contractsArr;
+
         var leasedArr = new JsonArray();
         foreach (var ls in state.LeasedShips.Values)
         {
@@ -1001,6 +1025,7 @@ public sealed class SaveManager
                 WingmanTotalPaidCr = GetLong(root["wingmanTotalPaidCr"]),
                 HasSeenPoliceStandingJumpWarning = GetBool(root["hasSeenPoliceStandingJumpWarning"]),
                 RegionStandings = regionStandings,
+                Contracts = ReadContracts(root["contracts"]),
                 CompletedContractsCount = GetInt(root["completedContractsCount"]),
                 ContractStreak = GetInt(root["contractStreak"]),
                 AgentStanding = GetFloat(root["agentStanding"]),
@@ -1013,6 +1038,41 @@ public sealed class SaveManager
         {
             return null;
         }
+    }
+
+    private static List<AgentContract> ReadContracts(JsonNode? node)
+    {
+        var list = new List<AgentContract>();
+        if (node is not JsonArray arr) return list;
+        foreach (var item in arr)
+        {
+            if (item is not JsonObject obj) continue;
+            var id = GetString(obj["id"]);
+            if (string.IsNullOrWhiteSpace(id)) continue;
+            var typeStr = GetString(obj["type"]);
+            var cType = ParseEnumNormalized<ContractType>(typeStr) ?? ContractType.MiningQuota;
+            MineralType? bonusMin = null;
+            var bmStr = GetString(obj["bonusMineral"]);
+            if (!string.IsNullOrWhiteSpace(bmStr))
+                bonusMin = ParseEnumNormalized<MineralType>(bmStr);
+            list.Add(new AgentContract
+            {
+                Id = id,
+                Title = GetString(obj["title"]),
+                Description = GetString(obj["description"]),
+                Type = cType,
+                Tier = Math.Clamp(GetInt(obj["tier"], 1), 1, 3),
+                TargetAmount = Math.Max(1, GetInt(obj["targetAmount"], 1)),
+                CurrentAmount = Math.Max(0, GetInt(obj["currentAmount"])),
+                RewardCr = GetLong(obj["rewardCr"]),
+                BonusMineral = bonusMin,
+                BonusMineralQty = Math.Max(0, GetInt(obj["bonusMineralQty"])),
+                SkillBoostSeconds = Math.Max(0, GetInt(obj["skillBoostSeconds"])),
+                StandingGain = GetFloat(obj["standingGain"], 0.25f),
+                Accepted = GetBool(obj["accepted"])
+            });
+        }
+        return list;
     }
 
     public static GameState MergeStates(GameState a, GameState b)

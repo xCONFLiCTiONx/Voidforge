@@ -886,22 +886,26 @@ void main() {
         }
     }
 
-    // 3) Motion Blur (camera orbit velocity + radial speed/warp blur)
+    // 3) Motion Blur (smooth Gaussian-weighted camera orbit + radial speed/warp blur)
     if (uMotionBlurIntensity > 0.001 && uQuality > 0) {
-        vec2 radialVel = center * (uSpeedFactor * 0.012 + uWarpFactor * 0.035);
+        vec2 radialVel = center * (uSpeedFactor * 0.007 + uWarpFactor * 0.022);
         vec2 vel = (uCamVelocity + radialVel) * uMotionBlurIntensity;
         float velLen = length(vel);
-        if (velLen > 0.0005) {
-            vel = vel / max(velLen, 0.0001) * min(velLen, 0.045);
-            int samples = (uQuality >= 4) ? 10 : (uQuality == 3 ? 8 : 5);
+        if (velLen > 0.0006) {
+            vel = (vel / velLen) * min(velLen, 0.018);
+            int samples = (uQuality >= 4) ? 16 : (uQuality == 3 ? 12 : (uQuality == 2 ? 8 : 6));
+            float jitter = hash12(gl_FragCoord.xy + fract(uTime * 19.37) * 100.0) - 0.5;
             vec3 mbAcc = scene;
-            for (int i = 1; i < 10; i++) {
+            float wSum = 1.0;
+            for (int i = 0; i < 16; i++) {
                 if (i >= samples) break;
-                float t = (float(i) / float(samples - 1) - 0.5);
+                float t = ((float(i) + 0.5 + jitter) / float(samples)) - 0.5;
+                float w = exp(-t * t * 6.0);
                 vec2 suv = clamp(vUv + vel * t, 0.001, 0.999);
-                mbAcc += texture(uSceneTex, suv).rgb;
+                mbAcc += texture(uSceneTex, suv).rgb * w;
+                wSum += w;
             }
-            scene = mbAcc / float(samples);
+            scene = mbAcc / wSum;
         }
     }
 

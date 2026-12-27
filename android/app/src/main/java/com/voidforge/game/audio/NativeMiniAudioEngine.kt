@@ -63,7 +63,8 @@ class NativeMiniAudioEngine(private val context: Context) {
                 Triple(SfxMixerEngine.CLIP_EXPLOSION_1, "audio/sfx_explosion_1.wav", false),
                 Triple(SfxMixerEngine.CLIP_EXPLOSION_2, "audio/sfx_explosion_2.wav", false),
                 Triple(SfxMixerEngine.CLIP_MISSILE, "audio/sfx_missile.wav", false),
-                Triple(SfxMixerEngine.CLIP_SHIP_IDLE, "audio/sfx_ship_idle.wav", true)
+                Triple(SfxMixerEngine.CLIP_SHIP_IDLE, "audio/sfx_ship_idle.wav", true),
+                Triple("sfx_warp_loop", "audio/sfx_warp_loop.wav", true)
             )
             for ((id, path, loop) in sfxList) {
                 if (released.get()) break
@@ -120,6 +121,11 @@ class NativeMiniAudioEngine(private val context: Context) {
     fun setIdleLoopGain(targetGain: Float) {
         if (released.get() || !initialized) return
         nativeSetIdleLoopGain(SfxMixerEngine.CLIP_SHIP_IDLE, targetGain.coerceIn(0f, 1f))
+    }
+
+    fun setWarpLoopGain(targetGain: Float) {
+        if (released.get() || !initialized) return
+        nativeSetWarpLoopGain("sfx_warp_loop", targetGain.coerceIn(0f, 1f))
     }
 
     fun onResume() {
@@ -218,6 +224,7 @@ class NativeMiniAudioEngine(private val context: Context) {
     private external fun nativePlaySfx(clipId: String, gain: Float)
     private external fun nativeSetSfxMasterVolume(volume: Float)
     private external fun nativeSetIdleLoopGain(clipId: String, gain: Float)
+    private external fun nativeSetWarpLoopGain(clipId: String, gain: Float)
     private external fun nativeSetPaused(paused: Boolean)
     private external fun nativeRelease()
 
