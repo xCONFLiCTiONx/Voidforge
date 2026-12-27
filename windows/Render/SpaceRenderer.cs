@@ -1270,6 +1270,47 @@ public sealed class SpaceRenderer : IDisposable
                     }
                 }
             }
+            else if (b.IsSwirl)
+            {
+                var toPos = new Vector3(b.ToX, b.ToY, b.ToZ);
+                float alpha = Math.Clamp(b.Ttl * 2.5f, 0.45f, 0.96f);
+                // Main yellow-orange energy stream
+                DrawVolumetricBeam(fromPos, toPos, b.Width, new Vector4(b.R, b.G, b.B, alpha));
+
+                // Smaller swirling pink helical streams wrapping around the main stream
+                var dir = toPos - fromPos;
+                float len = dir.Length;
+                if (len > 0.05f)
+                {
+                    var fwd = dir / len;
+                    var up = MathF.Abs(fwd.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX;
+                    var right = Vector3.Normalize(Vector3.Cross(fwd, up));
+                    var ortho = Vector3.Cross(right, fwd);
+                    float maxAmp = Math.Clamp(len * 0.035f, 0.22f, 0.75f);
+                    float swirlW = b.Width * 0.42f;
+                    const int segs = 18;
+                    for (int strand = 0; strand < 2; strand++)
+                    {
+                        var swirlCol = strand == 0
+                            ? new Vector4(1.0f, 0.28f, 0.72f, alpha * 0.92f)
+                            : new Vector4(1.0f, 0.45f, 0.84f, alpha * 0.80f);
+                        Vector3 prev = fromPos;
+                        for (int si = 1; si <= segs; si++)
+                        {
+                            float t = si / (float)segs;
+                            Vector3 pt = Vector3.Lerp(fromPos, toPos, t);
+                            if (si < segs)
+                            {
+                                float amp = MathF.Sin(t * MathF.PI) * maxAmp;
+                                float angle = t * MathF.PI * 6.0f - _time * 8.5f + strand * MathF.PI;
+                                pt += right * (MathF.Cos(angle) * amp) + ortho * (MathF.Sin(angle) * amp);
+                            }
+                            DrawVolumetricBeam(prev, pt, swirlW, swirlCol);
+                            prev = pt;
+                        }
+                    }
+                }
+            }
             else
             {
                 DrawVolumetricBeam(fromPos, new Vector3(b.ToX, b.ToY, b.ToZ),

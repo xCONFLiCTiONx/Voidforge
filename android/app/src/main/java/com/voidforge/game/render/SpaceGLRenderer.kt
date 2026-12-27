@@ -1602,9 +1602,9 @@ class SpaceGLRenderer(
 
             // 6c. Volumetric Camera-Billboarded Beams
             for (b in state.beams) {
-                var bx1 = if (b.id.startsWith("mine_")) renderShipX else b.fromX
-                var by1 = if (b.id.startsWith("mine_")) renderShipY else b.fromY
-                var bz1 = if (b.id.startsWith("mine_")) renderShipZ else b.fromZ
+                var bx1 = if (b.id.startsWith("mine_") || b.id.startsWith("claim_")) renderShipX else b.fromX
+                var by1 = if (b.id.startsWith("mine_") || b.id.startsWith("claim_")) renderShipY else b.fromY
+                var bz1 = if (b.id.startsWith("mine_") || b.id.startsWith("claim_")) renderShipZ else b.fromZ
                 if (dronePositions.isNotEmpty() && (b.id.startsWith("drone_atk_") || b.id.startsWith("drone_mine_"))) {
                     val parts = b.id.split("_")
                     val dIdx = parts.getOrNull(2)?.toIntOrNull() ?: 0
@@ -1648,6 +1648,69 @@ class SpaceGLRenderer(
                                 eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
                             )
                             px = nx; py = ny; pz = nz
+                        }
+                    }
+                } else if (b.isSwirl) {
+                    val mainHalfW = if (b.isMining) 0.16f else (b.width * 0.08f).coerceIn(0.08f, 0.42f)
+                    // Main yellow-orange energy stream
+                    drawBillboardBeam(
+                        bx1, by1, bz1,
+                        bx2, by2, bz2,
+                        b.r, b.g, b.b,
+                        halfWidth = mainHalfW,
+                        timeSec = timeSec,
+                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                    )
+                    // Smaller swirling pink helical streams wrapping around the main stream
+                    val dx = bx2 - bx1; val dy = by2 - by1; val dz = bz2 - bz1
+                    val len = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+                    if (len > 0.05f) {
+                        val fx = dx / len; val fy = dy / len; val fz = dz / len
+                        val upX = if (kotlin.math.abs(fy) < 0.9f) 0f else 1f
+                        val upY = if (kotlin.math.abs(fy) < 0.9f) 1f else 0f
+                        val upZ = 0f
+                        // right = normalize(cross(fwd, up))
+                        var rx = fy * upZ - fz * upY
+                        var ry = fz * upX - fx * upZ
+                        var rz = fx * upY - fy * upX
+                        val rLen = kotlin.math.sqrt(rx * rx + ry * ry + rz * rz).coerceAtLeast(0.001f)
+                        rx /= rLen; ry /= rLen; rz /= rLen
+                        // ortho = cross(right, fwd)
+                        val ox = ry * fz - rz * fy
+                        val oy = rz * fx - rx * fz
+                        val oz = rx * fy - ry * fx
+
+                        val maxAmp = (len * 0.035f).coerceIn(0.22f, 0.75f)
+                        val swirlHalfW = mainHalfW * 0.45f
+                        val segs = 18
+                        for (strand in 0..1) {
+                            val sr = 1.0f
+                            val sg = if (strand == 0) 0.28f else 0.45f
+                            val sb = if (strand == 0) 0.72f else 0.84f
+                            var px = bx1; var py = by1; var pz = bz1
+                            for (si in 1..segs) {
+                                val t = si.toFloat() / segs
+                                var nx = bx1 + dx * t
+                                var ny = by1 + dy * t
+                                var nz = bz1 + dz * t
+                                if (si < segs) {
+                                    val amp = kotlin.math.sin(t * kotlin.math.PI.toFloat()) * maxAmp
+                                    val angle = t * kotlin.math.PI.toFloat() * 6.0f - timeSec * 8.5f + strand * kotlin.math.PI.toFloat()
+                                    val ca = kotlin.math.cos(angle) * amp
+                                    val sa = kotlin.math.sin(angle) * amp
+                                    nx += rx * ca + ox * sa
+                                    ny += ry * ca + oy * sa
+                                    nz += rz * ca + oz * sa
+                                }
+                                drawBillboardBeam(
+                                    px, py, pz, nx, ny, nz,
+                                    sr, sg, sb,
+                                    halfWidth = swirlHalfW,
+                                    timeSec = timeSec,
+                                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                                )
+                                px = nx; py = ny; pz = nz
+                            }
                         }
                     }
                 } else {

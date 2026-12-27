@@ -276,6 +276,7 @@ public sealed class ActiveBeamVfx
     public float Width { get; set; }
     public bool IsMining { get; set; }
     public bool IsElectric { get; set; }
+    public bool IsSwirl { get; set; }
     public float Ttl { get; set; }
 }
 

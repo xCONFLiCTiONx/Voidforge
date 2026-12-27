@@ -149,7 +149,7 @@ class GameEngine(private val saveManager: SaveStorage) {
     private fun buildInitialModules(fitting: List<String>): List<FittedModuleState> {
         return fitting.mapIndexed { idx, modId ->
             val cat = GameCatalog.moduleById[modId]?.category
-            FittedModuleState(idx, modId, active = (cat == ModuleCategory.SHIELD_BOOSTER || cat == ModuleCategory.AUTO_LOOT))
+            FittedModuleState(idx, modId, active = (cat == ModuleCategory.SHIELD_BOOSTER || cat == ModuleCategory.AUTO_LOOT || cat == ModuleCategory.SECTOR_CLAIM_LINK))
         }
     }
 
@@ -2118,15 +2118,8 @@ class GameEngine(private val saveManager: SaveStorage) {
             val armorSkillMult = 1f + ((s.skillLevels[SkillType.ARMOR_OPS] ?: 1) - 1) * 0.08f
             val sovSkillMult = 1f + ((s.skillLevels[SkillType.SOVEREIGNTY] ?: 1) - 1) * 0.15f
 
-            val updatedModules = s.modules.map { rawModState ->
-                val def = GameCatalog.moduleById[rawModState.moduleId] ?: return@map rawModState
-                val modState = if (!rawModState.active &&
-                    (def.category == ModuleCategory.SHIELD_BOOSTER || def.category == ModuleCategory.AUTO_LOOT)
-                ) {
-                    rawModState.copy(active = true, cycleProgress = 0f)
-                } else {
-                    rawModState
-                }
+            val updatedModules = s.modules.map { modState ->
+                val def = GameCatalog.moduleById[modState.moduleId] ?: return@map modState
                 if (def.cycleSeconds <= 0f || !modState.active) {
                     return@map modState.copy(cycleProgress = 0f)
                 }
@@ -2147,7 +2140,6 @@ class GameEngine(private val saveManager: SaveStorage) {
                         }
                         if (selectedId == null) selectedId = modTarget.id
                         // Continuous mining / cryo-harvesting beam stream VFX while active
-                        val ore = modTarget.oreType ?: OreType.VELDITE
                         val isIceBeam = def.category == ModuleCategory.ICE_HARVESTING
                         val beamId = "mine_${modState.slotIndex}"
                         beams.removeAll { it.id == beamId }
@@ -2156,12 +2148,13 @@ class GameEngine(private val saveManager: SaveStorage) {
                                 id = beamId,
                                 fromX = shipX, fromY = shipY, fromZ = shipZ,
                                 toX = modTarget.x, toY = modTarget.y, toZ = modTarget.z,
-                                r = if (isIceBeam) 0.20f else ore.colorR,
-                                g = if (isIceBeam) 0.88f else ore.colorG,
-                                b = if (isIceBeam) 1.00f else ore.colorB,
-                                width = if (isIceBeam) 2.6f else if (def.category == ModuleCategory.STRIP_MINER) 2.4f else 1.4f,
+                                r = if (isIceBeam) 0.20f else 1.00f,
+                                g = if (isIceBeam) 0.88f else 0.78f,
+                                b = if (isIceBeam) 1.00f else 0.12f,
+                                width = if (isIceBeam) 2.6f else if (def.category == ModuleCategory.STRIP_MINER) 2.4f else 1.6f,
                                 isMining = true,
-                                ttl = 0.06f
+                                ttl = 0.06f,
+                                isSwirl = true
                             )
                         )
                     }
@@ -2189,10 +2182,50 @@ class GameEngine(private val saveManager: SaveStorage) {
                         }
                     }
                     ModuleCategory.SECTOR_CLAIM_LINK -> {
-                        modTarget = entities.firstOrNull { it.type == EntityType.SOV_BEACON }
-                        if (modTarget == null) {
-                            return@map modState.copy(active = false, cycleProgress = 0f)
+                        val beacon = entities.firstOrNull { it.type == EntityType.SOV_BEACON && it.crackProgress < 1f }
+                        val ratsAlive = entities.any { it.type == EntityType.PIRATE_RAT }
+                        val alreadyOwned = conqueredSystems.containsKey(s.currentSystemId)
+                        val beamId = "claim_${modState.slotIndex}"
+                        if (beacon == null || ratsAlive || alreadyOwned) {
+                            beams.removeAll { it.id == beamId }
+                            return@map modState.copy(cycleProgress = 0f)
                         }
+                        val dBeacon = (hypot(beacon.x - shipX, beacon.z - shipZ) - beacon.radius).coerceAtLeast(0f)
+                        val claimRange = maxOf(25f, def.rangeKm)
+                        if (dBeacon > claimRange) {
+                            beams.removeAll { it.id == beamId }
+                            return@map modState.copy(cycleProgress = 0f)
+                        }
+                        beams.removeAll { it.id == beamId }
+                        beams.add(
+                            ActiveBeamVfx(
+                                id = beamId,
+                                fromX = shipX, fromY = shipY, fromZ = shipZ,
+                                toX = beacon.x, toY = beacon.y, toZ = beacon.z,
+                                r = 1.00f, g = 0.78f, b = 0.12f,
+                                width = 2.4f,
+                                isMining = true,
+                                ttl = 0.25f,
+                                isSwirl = true
+                            )
+                        )
+                        val idx = entities.indexOfFirst { it.id == beacon.id }
+                        if (idx >= 0) {
+                            val np = (beacon.crackProgress + 0.25f * sovSkillMult * dt).coerceAtMost(1f)
+                            if (np >= 1f) {
+                                entities[idx] = beacon.copy(crackProgress = 1f, name = "${s.currentSystem.name} Sovereignty [CLAIMED]")
+                                beams.removeAll { it.id == beamId }
+                                if (!conqueredSystems.containsKey(s.currentSystemId)) {
+                                    conqueredSystems = conqueredSystems + (s.currentSystemId to ConqueredSystemState(s.currentSystemId))
+                                    logs = appendLog(logs, "CONQUEST COMPLETE! ${s.currentSystem.name} is now under your sovereignty!", 0xFFF38020)
+                                }
+                                return@map modState.copy(cycleProgress = 0f)
+                            } else {
+                                entities[idx] = beacon.copy(crackProgress = np)
+                                return@map modState.copy(cycleProgress = np)
+                            }
+                        }
+                        return@map modState.copy(cycleProgress = 0f)
                     }
                     else -> {}
                 }
@@ -3480,8 +3513,19 @@ class GameEngine(private val saveManager: SaveStorage) {
                     } else {
                         val list = s.entities.toMutableList()
                         list[idx] = entity.copy(crackProgress = np)
+                        val nextBeams = s.beams.filterNot { it.id == "sov_beam" } + ActiveBeamVfx(
+                            id = "sov_beam",
+                            fromX = s.shipX, fromY = s.shipY, fromZ = s.shipZ,
+                            toX = entity.x, toY = entity.y, toZ = entity.z,
+                            r = 1.00f, g = 0.78f, b = 0.12f,
+                            width = 2.4f,
+                            isMining = true,
+                            ttl = 1.5f,
+                            isSwirl = true
+                        )
                         s.copy(
                             entities = list,
+                            beams = nextBeams,
                             logs = appendLog(s.logs, "Claiming Sovereignty... ${(np * 100).toInt()}%", 0xFFF38020)
                         )
                     }
@@ -3876,7 +3920,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             val spawnZ = if (citadelEntity != null) citadelEntity.z + 28.125f else 28.125f
             val nextMods = s.modules.map { m ->
                 val cat = GameCatalog.moduleById[m.moduleId]?.category
-                if (cat == ModuleCategory.SHIELD_BOOSTER || cat == ModuleCategory.AUTO_LOOT) m.copy(active = true, cycleProgress = 0f) else m
+                if (cat == ModuleCategory.SHIELD_BOOSTER || cat == ModuleCategory.AUTO_LOOT || cat == ModuleCategory.SECTOR_CLAIM_LINK) m.copy(active = true, cycleProgress = 0f) else m
             }
             s.copy(
                 flightMode = FlightMode.IDLE,

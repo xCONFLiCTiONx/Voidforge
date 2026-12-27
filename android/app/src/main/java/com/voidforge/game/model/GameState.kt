@@ -205,7 +205,8 @@ data class ActiveBeamVfx(
     val width: Float,
     val isMining: Boolean,
     val ttl: Float,
-    val isElectric: Boolean = false
+    val isElectric: Boolean = false,
+    val isSwirl: Boolean = false
 )
 
 data class ExplosionVfx(

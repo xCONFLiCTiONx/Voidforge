@@ -132,7 +132,7 @@ public sealed class GameEngine
         {
             var id = fitting[i];
             bool autoOn = GameCatalog.ModuleById.TryGetValue(id, out var d) &&
-                          (d.Category == ModuleCategory.ShieldBooster || d.Category == ModuleCategory.AutoLoot);
+                          (d.Category == ModuleCategory.ShieldBooster || d.Category == ModuleCategory.AutoLoot || d.Category == ModuleCategory.SectorClaimLink);
             list.Add(new FittedModuleState
             {
                 SlotIndex = i,
@@ -1790,15 +1790,6 @@ public sealed class GameEngine
             if (s.PlayerEcmJammedTimer > 0f) s.PlayerEcmJammedTimer = Math.Max(0f, s.PlayerEcmJammedTimer - dt);
             if (s.PlayerEcmImmunityTimer > 0f) s.PlayerEcmImmunityTimer = Math.Max(0f, s.PlayerEcmImmunityTimer - dt);
             if (s.PlayerEccmActiveTimer > 0f) s.PlayerEccmActiveTimer = Math.Max(0f, s.PlayerEccmActiveTimer - dt);
-            foreach (var m in s.Modules)
-            {
-                if (!m.Active && GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var md) &&
-                    md.Category is ModuleCategory.ShieldBooster or ModuleCategory.AutoLoot)
-                {
-                    m.Active = true;
-                    m.CycleProgress = 0f;
-                }
-            }
         }
 
         float miningSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Mining, 1) - 1) * 0.10f;
@@ -1894,15 +1885,73 @@ public sealed class GameEngine
                     continue;
                 }
 
-                // Refresh live mining beam stream (cyan subzero beam for Cryo Harvesters)
+                // Refresh live mining beam stream (yellow-orange main stream with pink swirls; cyan for Cryo Harvesters)
                 bool isIceBeam = def.Category == ModuleCategory.IceHarvesting;
-                float beamR = isIceBeam ? 0.20f : (def.Category == ModuleCategory.StripMiner ? 1.0f : 0.25f);
-                float beamG = isIceBeam ? 0.88f : (def.Category == ModuleCategory.StripMiner ? 0.58f : 0.92f);
-                float beamB = isIceBeam ? 1.00f : (def.Category == ModuleCategory.StripMiner ? 0.14f : 0.72f);
-                float beamW = isIceBeam ? 0.32f : (def.Category == ModuleCategory.StripMiner ? 0.30f : 0.18f);
+                float beamR = isIceBeam ? 0.20f : 1.00f;
+                float beamG = isIceBeam ? 0.88f : 0.78f;
+                float beamB = isIceBeam ? 1.00f : 0.12f;
+                float beamW = isIceBeam ? 0.32f : (def.Category == ModuleCategory.StripMiner ? 0.30f : 0.22f);
 
                 UpsertBeam(s, $"mine_{m.SlotIndex}", s.ShipX, s.ShipY, s.ShipZ, rock.X, rock.Y, rock.Z,
-                    beamR, beamG, beamB, beamW, true, 0.25f);
+                    beamR, beamG, beamB, beamW, true, 0.25f, isSwirl: true);
+            }
+
+            // Continuous beam visual & smooth multi-second capture for active Sector Claim Link
+            if (def.Category == ModuleCategory.SectorClaimLink)
+            {
+                var beacon = s.Entities.FirstOrDefault(e => e.Type == EntityType.SovBeacon && e.CrackProgress < 1f);
+                bool ratsAlive = s.Entities.Any(x => x.Type == EntityType.PirateRat);
+                bool alreadyOwned = s.ConqueredSystems.ContainsKey(s.CurrentSystemId);
+                if (beacon == null || ratsAlive || alreadyOwned)
+                {
+                    s.Beams.RemoveAll(b => b.Id == $"claim_{m.SlotIndex}");
+                    m.CycleProgress = 0f;
+                    continue;
+                }
+
+                float dBeacon = Dist(s.ShipX, s.ShipY, s.ShipZ, beacon.X, beacon.Y, beacon.Z) - beacon.Radius;
+                float claimRange = Math.Max(25f, def.RangeKm);
+                if (dBeacon > claimRange)
+                {
+                    s.Beams.RemoveAll(b => b.Id == $"claim_{m.SlotIndex}");
+                    m.CycleProgress = 0f;
+                    continue;
+                }
+
+                UpsertBeam(s, $"claim_{m.SlotIndex}", s.ShipX, s.ShipY, s.ShipZ, beacon.X, beacon.Y, beacon.Z,
+                    1.00f, 0.78f, 0.12f, 0.28f, true, 0.25f, isSwirl: true);
+
+                float sovSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Sovereignty, 1) - 1) * 0.15f;
+                beacon.CrackProgress = Math.Min(1f, beacon.CrackProgress + 0.25f * sovSkill * dt);
+                m.CycleProgress = beacon.CrackProgress;
+
+                if (beacon.CrackProgress >= 1f)
+                {
+                    beacon.Name = $"{s.CurrentSystem.Name} Sovereignty [CLAIMED]";
+                    s.Beams.RemoveAll(b => b.Id == $"claim_{m.SlotIndex}");
+                    m.CycleProgress = 0f;
+                    if (!s.ConqueredSystems.ContainsKey(s.CurrentSystemId))
+                    {
+                        s.ConqueredSystems[s.CurrentSystemId] = new ConqueredSystemState { SystemId = s.CurrentSystemId };
+                        bool isApex = s.CurrentSystemId == "apex_throne";
+                        bool winTriggered = isApex && !s.HasWonGame;
+                        if (winTriggered)
+                        {
+                            s.Credits += 500_000_000L;
+                            s.HasWonGame = true;
+                            s.ActiveOverlay = ActiveOverlay.Victory;
+                            AppendLog("VICTORY! You conquered Apex Throne and now OWN VOIDFORGE! +500,000,000 CR!", 0xFFFFD700);
+                            ShowToast("GALAXY CONQUERED! YOU OWN VOIDFORGE!");
+                        }
+                        else
+                        {
+                            AppendLog($"SOVEREIGNTY CLAIMED: {s.CurrentSystem.Name} is now under your banner!", 0xFFFAAD3F);
+                            ShowToast($"Conquered {s.CurrentSystem.Name}!");
+                        }
+                        _dirty = true;
+                    }
+                }
+                continue;
             }
 
             m.CycleProgress += dt / def.CycleSeconds;
@@ -3737,7 +3786,7 @@ public sealed class GameEngine
                 m.Active = false;
                 m.CycleProgress = 0f;
                 m.TargetEntityId = null;
-                s.Beams.RemoveAll(b => b.Id == $"mine_{m.SlotIndex}" || b.Id == $"wpn_{m.SlotIndex}");
+                s.Beams.RemoveAll(b => b.Id == $"mine_{m.SlotIndex}" || b.Id == $"wpn_{m.SlotIndex}" || b.Id == $"claim_{m.SlotIndex}");
                 return;
             }
 
@@ -4061,7 +4110,7 @@ public sealed class GameEngine
                         bool hasClaimLink = s.Modules.Any(m => GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) && d.Category == ModuleCategory.SectorClaimLink);
                         float sovSkill = 1f + (s.SkillLevels.GetValueOrDefault(SkillType.Sovereignty, 1) - 1) * 0.15f;
                         e.CrackProgress = Math.Min(1f, e.CrackProgress + (hasClaimLink ? 0.50f : 0.25f) * sovSkill);
-                        UpsertBeam(s, "sov_beam", s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z, 0.96f, 0.50f, 0.12f, 0.28f, true, 0.9f);
+                        UpsertBeam(s, "sov_beam", s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z, 1.00f, 0.78f, 0.12f, 0.28f, true, 1.5f, isSwirl: true);
                         if (e.CrackProgress >= 1f)
                         {
                             if (!s.ConqueredSystems.ContainsKey(s.CurrentSystemId))
@@ -4694,7 +4743,7 @@ public sealed class GameEngine
         foreach (var m in s.Modules)
         {
             if (GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def) &&
-                (def.Category is ModuleCategory.ShieldBooster or ModuleCategory.AutoLoot))
+                (def.Category is ModuleCategory.ShieldBooster or ModuleCategory.AutoLoot or ModuleCategory.SectorClaimLink))
             {
                 m.Active = true;
                 m.CycleProgress = 0f;
@@ -7462,7 +7511,7 @@ public sealed class GameEngine
     }
 
     private static void UpsertBeam(GameState s, string id, float fx, float fy, float fz, float tx, float ty, float tz,
-        float r, float g, float b, float width, bool isMining, float ttl, bool isElectric = false)
+        float r, float g, float b, float width, bool isMining, float ttl, bool isElectric = false, bool isSwirl = false)
     {
         var existing = s.Beams.FirstOrDefault(x => x.Id == id);
         if (existing != null)
@@ -7470,14 +7519,14 @@ public sealed class GameEngine
             existing.FromX = fx; existing.FromY = fy; existing.FromZ = fz;
             existing.ToX = tx; existing.ToY = ty; existing.ToZ = tz;
             existing.R = r; existing.G = g; existing.B = b;
-            existing.Width = width; existing.IsMining = isMining; existing.IsElectric = isElectric; existing.Ttl = ttl;
+            existing.Width = width; existing.IsMining = isMining; existing.IsElectric = isElectric; existing.IsSwirl = isSwirl; existing.Ttl = ttl;
         }
         else
         {
             s.Beams.Add(new ActiveBeamVfx
             {
                 Id = id, FromX = fx, FromY = fy, FromZ = fz, ToX = tx, ToY = ty, ToZ = tz,
-                R = r, G = g, B = b, Width = width, IsMining = isMining, IsElectric = isElectric, Ttl = ttl
+                R = r, G = g, B = b, Width = width, IsMining = isMining, IsElectric = isElectric, IsSwirl = isSwirl, Ttl = ttl
             });
         }
     }
