@@ -32,10 +32,9 @@ window.VF_RENDERER = (() => {
   let playerShieldFlash = 0;
   let tacticalRing = null;
   let skyboxMesh = null;
+  let skyUniforms = null;
   let planetGroup = null;
-  let sunGroup = null;
-  let starField = null;
-  let warpLines = null;
+  let ringUniforms = null;
   let warpAlpha = 0;
 
   const entityMeshes = new Map(); // entityId -> THREE.Group
@@ -108,106 +107,201 @@ window.VF_RENDERER = (() => {
     return p;
   }
 
-  function makeSkyboxTexture() {
-    const c = document.createElement('canvas');
-    c.width = 2048;
-    c.height = 1024;
-    const g = c.getContext('2d');
-    const bg = g.createLinearGradient(0, 0, 0, 1024);
-    bg.addColorStop(0, '#02040a');
-    bg.addColorStop(0.35, '#071126');
-    bg.addColorStop(0.5, '#12264d');
-    bg.addColorStop(0.65, '#09152e');
-    bg.addColorStop(1, '#02040a');
-    g.fillStyle = bg;
-    g.fillRect(0, 0, 2048, 1024);
+  // --- EXACT Voidforge Skybox GLSL Shader (ported 1:1 from windows/Render/Shaders.cs) ---
+  const VF_SKYBOX_VERT = `
+    varying vec3 vWorldDir;
+    void main() {
+      vWorldDir = position;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `;
 
-    // Rich Milky Way diagonal dust band & Helios Prime nebula clouds
-    for (let i = 0; i < 85; i++) {
-      const t = i / 85;
-      const x = t * 2048 + (Math.random() - 0.5) * 260;
-      const y = 320 + Math.sin(t * Math.PI * 2) * 160 + (Math.random() - 0.5) * 240;
-      const r = 80 + Math.random() * 220;
-      const rad = g.createRadialGradient(x, y, 4, x, y, r);
-      const pick = i % 6;
-      const col = pick === 0 ? 'rgba(243, 128, 32, 0.14)'
-                : pick === 1 ? 'rgba(56, 189, 248, 0.18)'
-                : pick === 2 ? 'rgba(139, 92, 246, 0.13)'
-                : 'rgba(37, 99, 235, 0.16)';
-      rad.addColorStop(0, col);
-      rad.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = rad;
-      g.beginPath();
-      g.arc(x, y, r, 0, Math.PI * 2);
-      g.fill();
+  const VF_SKYBOX_FRAG = `
+    precision highp float;
+    varying vec3 vWorldDir;
+    uniform vec3 uNebulaColor;
+    uniform vec3 uSunDir;
+    uniform vec3 uWarpDir;
+    uniform float uTime;
+    uniform float uWarpFactor;
+
+    float hash31(vec3 p) {
+      p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+      p += dot(p, p.yxz + 33.33);
+      return fract((p.x + p.y) * p.z);
+    }
+    float noise3(vec3 x) {
+      vec3 i = floor(x);
+      vec3 f = fract(x);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
+            mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+        mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+            mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
+        f.z);
+    }
+    float fbm(vec3 p) {
+      float v = 0.0;
+      float a = 0.5;
+      for (int i = 0; i < 6; i++) {
+        v += a * noise3(p);
+        p = p * 2.03 + vec3(13.7, -7.3, 5.1);
+        a *= 0.5;
+      }
+      return v;
+    }
+    vec3 starLayer(vec3 d, float scale, float threshold, float brightness) {
+      vec3 cell = floor(d * scale);
+      vec3 f = fract(d * scale) - 0.5;
+      float h = hash31(cell);
+      if (h < threshold) return vec3(0.0);
+      vec3 offset = vec3(hash31(cell + 11.3), hash31(cell + 27.1), hash31(cell + 53.7)) - 0.5;
+      float dist = length(f - offset * 0.65);
+      float core = smoothstep(0.16, 0.0, dist);
+      float tint = hash31(cell + 91.7);
+      vec3 col = mix(vec3(0.68, 0.84, 1.0), vec3(1.0, 0.82, 0.60), tint);
+      float twinkle = 0.86 + 0.14 * sin(uTime * (2.0 + tint * 4.0) + h * 60.0);
+      return col * core * core * brightness * twinkle;
     }
 
-    // Crisp background stars baked into skybox
-    for (let i = 0; i < 2400; i++) {
-      const x = Math.random() * 2048;
-      const y = Math.random() * 1024;
-      const s = Math.random() < 0.85 ? 1.1 : 2.2;
-      g.fillStyle = Math.random() < 0.2 ? 'rgba(180,220,255,0.85)' : Math.random() < 0.15 ? 'rgba(255,215,165,0.85)' : 'rgba(255,255,255,0.8)';
-      g.fillRect(x, y, s, s);
+    void main() {
+      vec3 dir = normalize(vWorldDir);
+      vec3 col = vec3(0.001, 0.0015, 0.003);
+
+      // Ominous dark Milky Way dust band + subtle deep-space nebulae
+      float galPlane = exp(-abs(dir.y * 0.80 + dir.x * 0.36 - dir.z * 0.24) * 5.6);
+      float n1 = fbm(dir * 2.3 + vec3(0.0, uTime * 0.003, 0.0));
+      float n2 = fbm(dir * 5.1 - vec3(uTime * 0.002, 0.0, 0.0));
+      float darkLane = smoothstep(0.36, 0.68, fbm(dir * 3.8 + vec3(4.1, 1.9, -2.3)));
+
+      vec3 nebA = uNebulaColor * 0.52;
+      vec3 nebB = vec3(uNebulaColor.b * 0.32, uNebulaColor.r * 0.18 + 0.015, uNebulaColor.g * 0.38 + 0.03);
+      float cloudBody = smoothstep(0.34, 0.78, n1 * 0.62 + n2 * 0.38);
+      float filamentNoise = noise3(dir * 11.0 + vec3(n2 * 2.0, 0.0, n1 * 1.7));
+      float filaments = pow(smoothstep(0.48, 0.82, filamentNoise), 2.0);
+      float cavity = smoothstep(0.40, 0.72, noise3(dir * 4.6 + vec3(8.3, -3.1, 2.4)));
+      vec3 coolCloud = mix(nebB, nebA, n2);
+      vec3 warmCloud = vec3(0.42, 0.16, 0.30) * (0.35 + n1 * 0.65);
+      vec3 cloudColor = mix(coolCloud, warmCloud, smoothstep(0.58, 0.88, n2) * 0.48);
+      col += cloudColor * cloudBody * (0.06 + galPlane * 0.48) * (1.0 - darkLane * 0.82);
+      col += uNebulaColor * filaments * cloudBody * 0.16;
+      col *= 1.0 - cavity * galPlane * 0.10;
+      col += uNebulaColor * pow(max(0.0, n1 - 0.56), 2.4) * 0.55;
+
+      // 4-tier crisp pinprick starfield in pitch-black void
+      col += starLayer(dir, 135.0, 0.988, 1.55);
+      col += starLayer(dir, 235.0, 0.991, 0.95);
+      col += starLayer(dir, 370.0, 0.994, 0.52);
+      col += starLayer(dir, 540.0, 0.996, 0.30);
+
+      // Distant Star / Sun + Tight Corona + Animated Solar Shafts + Anamorphic Streak
+      vec3 sunD = normalize(uSunDir);
+      float sDot = max(dot(dir, sunD), 0.0);
+      float sunCore = smoothstep(0.9988, 0.9997, sDot);
+      float coronaNoise = 0.85 + 0.15 * fbm(dir * 18.0 + uTime * 0.25);
+      float sunHalo = pow(sDot, 84.0) * 1.10 * coronaNoise + pow(sDot, 16.0) * 0.07;
+      vec3 sunCol = mix(vec3(1.0, 0.46, 0.14), vec3(1.0, 0.94, 0.84), pow(sDot, 14.0));
+      col += sunCol * (sunCore * 6.0 + sunHalo);
+
+      vec3 rayRight = normalize(cross(vec3(0.0, 1.0, 0.0), sunD));
+      vec3 rayUp = normalize(cross(sunD, rayRight));
+      float rayAngle = atan(dot(dir, rayUp), dot(dir, rayRight));
+      float rayNoise = fbm(dir * 34.0 + vec3(0.0, uTime * 0.035, 0.0));
+      float rayBands = pow(max(0.0, 0.5 + 0.5 * sin(rayAngle * 24.0 + rayNoise * 4.0)), 3.2);
+      float rayEnvelope = pow(sDot, 2.2) * (1.0 - smoothstep(0.88, 0.995, sDot));
+      float rayFlicker = 0.88 + 0.12 * sin(uTime * 0.7 + rayAngle * 4.0);
+      col += vec3(1.0, 0.43, 0.16) * rayBands * rayEnvelope * rayFlicker * 1.35;
+
+      float hAlign = abs(dot(dir, rayRight));
+      float vAlign = abs(dot(dir, rayUp));
+      float flare = exp(-vAlign * 140.0) * exp(-hAlign * 6.5) * smoothstep(0.65, 0.99, sDot);
+      col += vec3(1.0, 0.58, 0.22) * flare * 0.55;
+
+      // Shooting star / bolide every ~16s
+      float cycleLen = 16.0;
+      float streakDur = 2.6;
+      float cycleIdx = floor(uTime / cycleLen);
+      float localT = mod(uTime, cycleLen);
+      if (localT < streakDur) {
+        float prog = localT / streakDur;
+        float fade = smoothstep(0.0, 0.14, prog) * (1.0 - smoothstep(0.72, 1.0, prog));
+        float az = hash31(vec3(cycleIdx, 1.7, 3.3)) * 6.28318;
+        float elev = 0.26 + hash31(vec3(cycleIdx, 5.1, 2.9)) * 0.42;
+        vec3 startDir = normalize(vec3(cos(az) * cos(elev), sin(elev), sin(az) * cos(elev)));
+        vec3 tangent = normalize(cross(vec3(0.0, 1.0, 0.0), startDir) + vec3(0.0, -0.32, 0.0));
+        vec3 headDir = normalize(startDir + tangent * ((prog - 0.5) * 1.15));
+        vec3 tailDir = normalize(startDir + tangent * ((prog - 0.5) * 1.15 - 0.22));
+        vec3 seg = headDir - tailDir;
+        float segLenSq = max(dot(seg, seg), 0.0001);
+        float u = clamp(dot(dir - tailDir, seg) / segLenSq, 0.0, 1.0);
+        vec3 closest = normalize(tailDir + seg * u);
+        float angDist = length(dir - closest);
+        float headGlow = exp(-length(dir - headDir) * 140.0) * 4.5 + exp(-length(dir - headDir) * 32.0) * 0.95;
+        float tailWidth = mix(0.0032, 0.0105, u);
+        float tailGlow = exp(-angDist / tailWidth) * pow(u, 1.85) * 2.2;
+        vec3 starCol = mix(vec3(0.32, 0.78, 1.0), vec3(1.0, 0.96, 0.85), u);
+        col += starCol * (headGlow + tailGlow) * fade;
+      }
+
+      if (uWarpFactor > 0.01) {
+        vec3 wFwd = normalize(uWarpDir);
+        vec3 upRef = abs(wFwd.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        vec3 wRight = normalize(cross(upRef, wFwd));
+        vec3 wUp = cross(wFwd, wRight);
+        float dFwd = dot(dir, wFwd);
+        float dRight = dot(dir, wRight);
+        float dUp = dot(dir, wUp);
+        float tunnel = pow(clamp(1.0 - abs(dFwd), 0.0, 1.0), 2.4);
+        float ang = (abs(dUp) + abs(dRight) > 0.0001) ? atan(dUp, dRight) : 0.0;
+        float streak = fbm(vec3(ang * 7.0, dFwd * 2.0 + uTime * 11.0, 1.0));
+        col += vec3(0.24, 0.70, 1.0) * tunnel * streak * uWarpFactor * 2.6;
+      }
+
+      gl_FragColor = vec4(col, 1.0);
     }
+  `;
 
-    const tex = new THREE.CanvasTexture(c);
-    tex.mapping = THREE.EquirectangularReflectionMapping;
-    return tex;
-  }
-
-  function makeSunFlareTexture() {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 512;
-    const g = c.getContext('2d');
-    const cx = 256, cy = 256;
-
-    // Outer blazing corona
-    const corona = g.createRadialGradient(cx, cy, 12, cx, cy, 250);
-    corona.addColorStop(0, 'rgba(255, 255, 250, 1.0)');
-    corona.addColorStop(0.14, 'rgba(255, 232, 165, 0.95)');
-    corona.addColorStop(0.32, 'rgba(255, 145, 40, 0.55)');
-    corona.addColorStop(0.65, 'rgba(220, 75, 20, 0.14)');
-    corona.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    g.fillStyle = corona;
-    g.fillRect(0, 0, 512, 512);
-
-    // Solar flare prominence rays
-    g.save();
-    g.translate(cx, cy);
-    for (let i = 0; i < 18; i++) {
-      const ang = (i / 18) * Math.PI * 2 + (Math.random() - 0.5) * 0.2;
-      const len = 135 + Math.random() * 110;
-      const w = 8 + Math.random() * 18;
-      g.save();
-      g.rotate(ang);
-      const rg = g.createLinearGradient(0, 0, len, 0);
-      rg.addColorStop(0, 'rgba(255, 240, 190, 0.75)');
-      rg.addColorStop(0.45, 'rgba(255, 130, 30, 0.35)');
-      rg.addColorStop(1, 'rgba(255, 80, 10, 0)');
-      g.fillStyle = rg;
-      g.beginPath();
-      g.moveTo(0, -w * 0.5);
-      g.lineTo(len, 0);
-      g.lineTo(0, w * 0.5);
-      g.closePath();
-      g.fill();
-      g.restore();
+  // --- EXACT Voidforge Planetary Ring GLSL Shader (Cassini gaps + planet shadow!) ---
+  const VF_RING_VERT = `
+    varying vec3 vWorldPos;
+    varying float vRad;
+    void main() {
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vWorldPos = wp.xyz;
+      vRad = (length(position.xy) - 195.0) / (315.0 - 195.0);
+      gl_Position = projectionMatrix * viewMatrix * wp;
     }
-    // Horizontal anamorphic lens flare streak
-    const streak = g.createLinearGradient(-256, 0, 256, 0);
-    streak.addColorStop(0, 'rgba(56,189,248,0)');
-    streak.addColorStop(0.35, 'rgba(255,210,130,0.28)');
-    streak.addColorStop(0.5, 'rgba(255,255,255,0.85)');
-    streak.addColorStop(0.65, 'rgba(255,210,130,0.28)');
-    streak.addColorStop(1, 'rgba(56,189,248,0)');
-    g.fillStyle = streak;
-    g.fillRect(-256, -6, 512, 12);
-    g.restore();
+  `;
 
-    return new THREE.CanvasTexture(c);
-  }
+  const VF_RING_FRAG = `
+    precision highp float;
+    varying vec3 vWorldPos;
+    varying float vRad;
+    uniform vec3 uNebulaColor;
+    uniform vec3 uSunDir;
+    uniform vec3 uPlanetCenter;
+    uniform float uPlanetRadius;
+    void main() {
+      float r = clamp(vRad, 0.0, 1.0);
+      float bands = 0.52 + 0.48 * sin(r * 52.0) * cos(r * 21.0);
+      float cassini = smoothstep(0.025, 0.055, abs(r - 0.62)) * smoothstep(0.012, 0.028, abs(r - 0.34));
+      float edgeFade = smoothstep(0.0, 0.08, r) * smoothstep(1.0, 0.88, r);
+      vec3 oc = vWorldPos - uPlanetCenter;
+      vec3 L = normalize(uSunDir);
+      float b = dot(oc, L);
+      float shadow = 1.0;
+      if (b < 0.0) {
+        float distSq = dot(oc, oc) - b * b;
+        float rSq = uPlanetRadius * uPlanetRadius;
+        shadow = smoothstep(rSq * 0.94, rSq * 1.06, distSq);
+      }
+      float alpha = bands * cassini * edgeFade * 0.62;
+      vec3 col = mix(vec3(0.46, 0.40, 0.34), uNebulaColor * 0.75 + vec3(0.22), 0.35) * (0.52 + 0.42 * bands);
+      col *= (0.015 + 0.985 * shadow);
+      gl_FragColor = vec4(col, alpha);
+    }
+  `;
 
   function makePlanetTexture() {
     const c = document.createElement('canvas');
@@ -459,83 +553,55 @@ window.VF_RENDERER = (() => {
     rimLight.position.set(160, -80, 180);
     scene.add(rimLight);
 
-    // Helios Prime Nebula Skybox Sphere + PMREM Environment Map (gives metallic ships rich reflections!)
-    const skyTex = makeSkyboxTexture();
+    // EXACT Voidforge Skybox Shader (Sun, Animated Solar Shafts, Milky Way, 4-Tier Stars, Bolides, Warp Tunnel!)
+    const sunDir = new THREE.Vector3(0.42, 0.26, -0.87).normalize();
+    skyUniforms = {
+      uNebulaColor: { value: new THREE.Vector3(0.16, 0.24, 0.42) },
+      uSunDir:      { value: sunDir },
+      uWarpDir:     { value: new THREE.Vector3(0, 0, -1) },
+      uTime:        { value: 0 },
+      uWarpFactor:  { value: 0 },
+    };
     skyboxMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(2800, 36, 24),
-      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false })
+      new THREE.SphereGeometry(2800, 32, 24),
+      new THREE.ShaderMaterial({
+        vertexShader: VF_SKYBOX_VERT,
+        fragmentShader: VF_SKYBOX_FRAG,
+        uniforms: skyUniforms,
+        side: THREE.BackSide,
+        depthWrite: false,
+      })
     );
     scene.add(skyboxMesh);
-    try {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      scene.environment = pmrem.fromEquirectangular(skyTex).texture;
-      pmrem.dispose();
-    } catch (_) {}
 
-    // Blazing Helios Sun with Animated Solar Flares & Corona Rays
-    sunGroup = new THREE.Group();
-    const sunCore = new THREE.Mesh(
-      new THREE.SphereGeometry(48, 24, 20),
-      new THREE.MeshBasicMaterial({ color: 0xfff8dc })
-    );
-    sunGroup.add(sunCore);
-    const flareMat = new THREE.SpriteMaterial({
-      map: makeSunFlareTexture(),
-      color: 0xffffff,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const flare1 = new THREE.Sprite(flareMat);
-    flare1.scale.set(520, 520, 1);
-    sunGroup.add(flare1);
-    const flare2 = new THREE.Sprite(flareMat.clone());
-    flare2.scale.set(360, 360, 1);
-    sunGroup.add(flare2);
-    sunGroup.userData.flares = [flare1, flare2];
-    sunGroup.position.set(420, 260, -980);
-    scene.add(sunGroup);
-
-    // Starfield
-    const starCount = 2400;
-    const starPos = new Float32Array(starCount * 3);
-    const starCol = new Float32Array(starCount * 3);
-    for (let i = 0; i < starCount; i++) {
-      const r = 900 + Math.random() * 1400;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      starPos[i * 3 + 1] = r * Math.cos(phi);
-      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
-      const tint = Math.random();
-      starCol[i * 3] = tint < 0.2 ? 0.75 : 1.0;
-      starCol[i * 3 + 1] = tint < 0.2 ? 0.88 : 0.96;
-      starCol[i * 3 + 2] = tint > 0.8 ? 0.78 : 1.0;
-    }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-    starGeo.setAttribute('color', new THREE.BufferAttribute(starCol, 3));
-    starField = new THREE.Points(
-      starGeo,
-      new THREE.PointsMaterial({ size: 2.3, vertexColors: true, transparent: true, opacity: 0.92 })
-    );
-    scene.add(starField);
-
-    // Ringed Gas Giant Planet (Helios Prime signature backdrop with atmospheric halo)
+    // Ringed Gas Giant Planet with EXACT Voidforge Cassini-Gap & Planet-Shadow Ring Shader!
     planetGroup = new THREE.Group();
     const planetMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(155, 40, 32),
-      new THREE.MeshStandardMaterial({ map: makePlanetTexture(), roughness: 0.72, metalness: 0.08 })
+      new THREE.SphereGeometry(155, 44, 34),
+      new THREE.MeshStandardMaterial({ map: makePlanetTexture(), roughness: 0.72, metalness: 0.06 })
     );
     planetGroup.add(planetMesh);
     const atmoMesh = new THREE.Mesh(
       new THREE.SphereGeometry(164, 32, 24),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.14, side: THREE.BackSide, blending: THREE.AdditiveBlending })
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.16, side: THREE.BackSide, blending: THREE.AdditiveBlending })
     );
     planetGroup.add(atmoMesh);
+    ringUniforms = {
+      uNebulaColor:  { value: new THREE.Vector3(0.16, 0.24, 0.42) },
+      uSunDir:       { value: sunDir },
+      uPlanetCenter: { value: new THREE.Vector3(-190, 195, -620) },
+      uPlanetRadius: { value: 155.0 },
+    };
     const ringMesh = new THREE.Mesh(
-      new THREE.RingGeometry(195, 315, 72),
-      new THREE.MeshBasicMaterial({ map: makeRingTexture(), side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+      new THREE.RingGeometry(195, 315, 84),
+      new THREE.ShaderMaterial({
+        vertexShader: VF_RING_VERT,
+        fragmentShader: VF_RING_FRAG,
+        uniforms: ringUniforms,
+        side: THREE.DoubleSide,
+        transparent: true,
+        depthWrite: false,
+      })
     );
     ringMesh.rotation.x = Math.PI / 2.3;
     ringMesh.rotation.y = 0.25;
@@ -554,23 +620,6 @@ window.VF_RENDERER = (() => {
       new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.3 })
     );
     scene.add(tacticalRing);
-
-    // Warp streaks
-    const warpGeo = new THREE.BufferGeometry();
-    const warpVerts = [];
-    for (let i = 0; i < 160; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const rad = 8 + Math.random() * 65;
-      const z = (Math.random() - 0.5) * 220;
-      warpVerts.push(Math.cos(a) * rad, Math.sin(a) * rad, z);
-      warpVerts.push(Math.cos(a) * rad, Math.sin(a) * rad, z - 28);
-    }
-    warpGeo.setAttribute('position', new THREE.Float32BufferAttribute(warpVerts, 3));
-    warpLines = new THREE.LineSegments(
-      warpGeo,
-      new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0 })
-    );
-    scene.add(warpLines);
 
     setPlayerShip('drifter');
     bindInputEvents(renderer.domElement);
@@ -742,23 +791,22 @@ window.VF_RENDERER = (() => {
 
   function spawnBeam(from, to, colorHex, duration = 0.55) {
     if (use2dFallback) {
-      beamMeshes.push({ from: { ...from }, to: { ...to }, colorHex, life: duration, maxLife: duration });
+      beamMeshes.push({ fromObj: from, toObj: to, colorHex, life: duration, maxLife: duration });
       return;
     }
-    const start = new THREE.Vector3(from.x, from.y, from.z);
-    const end = new THREE.Vector3(to.x, to.y, to.z);
-    const len = start.distanceTo(end);
-    if (len < 0.1) return;
-    const geo = new THREE.CylinderGeometry(0.18, 0.18, len, 6);
-    geo.translate(0, len / 2, 0);
+    const geo = new THREE.CylinderGeometry(0.18, 0.18, 1.0, 6);
+    geo.translate(0, 0.5, 0);
     geo.rotateX(Math.PI / 2);
     const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
       color: colorHex, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending,
     }));
+    const start = new THREE.Vector3(from.x, from.y, from.z);
+    const end = new THREE.Vector3(to.x, to.y, to.z);
     mesh.position.copy(start);
     mesh.lookAt(end);
+    mesh.scale.set(1, 1, Math.max(0.1, start.distanceTo(end)));
     scene.add(mesh);
-    beamMeshes.push({ mesh, life: duration, maxLife: duration });
+    beamMeshes.push({ mesh, fromObj: from, toObj: to, life: duration, maxLife: duration });
   }
 
   function spawnExplosion(pos, colorHex = 0xf38020, count = 28) {
@@ -879,28 +927,17 @@ window.VF_RENDERER = (() => {
     camera.position.set(cx, cy, cz);
     camera.lookAt(p.x, p.y, p.z);
 
-    if (skyboxMesh) skyboxMesh.position.set(p.x, p.y, p.z);
-    if (starField) starField.position.set(p.x, p.y, p.z);
+    warpAlpha += ((state.warping ? 1.0 : 0) - warpAlpha) * Math.min(1, dt * 5);
+    if (skyboxMesh && skyUniforms) {
+      skyboxMesh.position.set(p.x, p.y, p.z);
+      skyUniforms.uTime.value = now;
+      skyUniforms.uWarpFactor.value = warpAlpha;
+      skyUniforms.uWarpDir.value.set(-Math.sin(p.yaw), 0, -Math.cos(p.yaw)).normalize();
+    }
     if (planetGroup) {
       planetGroup.position.set(p.x - 190, p.y + 195, p.z - 620);
       planetGroup.rotation.y += dt * 0.008;
-    }
-    if (sunGroup) {
-      sunGroup.position.set(p.x + 420, p.y + 260, p.z - 980);
-      const fl = sunGroup.userData.flares;
-      if (fl) {
-        fl[0].material.rotation += dt * 0.08;
-        fl[1].material.rotation -= dt * 0.14;
-        const pulse = 1 + Math.sin(now * 2.4) * 0.06;
-        fl[0].scale.set(520 * pulse, 520 * pulse, 1);
-      }
-    }
-
-    warpAlpha += ((state.warping ? 0.78 : 0) - warpAlpha) * Math.min(1, dt * 6);
-    if (warpLines) {
-      warpLines.material.opacity = warpAlpha;
-      warpLines.position.set(p.x, p.y, p.z);
-      warpLines.rotation.y = p.yaw;
+      if (ringUniforms) ringUniforms.uPlanetCenter.value.copy(planetGroup.position);
     }
 
     syncEntities(state.entities);
@@ -912,6 +949,13 @@ window.VF_RENDERER = (() => {
         scene.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.dispose();
         beamMeshes.splice(i, 1);
       } else {
+        if (b.fromObj && b.toObj) {
+          const start = new THREE.Vector3(b.fromObj.x, b.fromObj.y, b.fromObj.z);
+          const end = new THREE.Vector3(b.toObj.x, b.toObj.y, b.toObj.z);
+          b.mesh.position.copy(start);
+          b.mesh.lookAt(end);
+          b.mesh.scale.set(1, 1, Math.max(0.1, start.distanceTo(end)));
+        }
         b.mesh.material.opacity = (b.life / b.maxLife) * 0.9;
       }
     }

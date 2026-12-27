@@ -44,6 +44,10 @@ public sealed class SpaceSfxPlayer : IDisposable
     private string? _lastSeenChatMsg;
     private bool _chatInitialized;
     private long _lastChatPingMs;
+    private bool _oreHoldInitialized;
+    private bool _wasOreHoldFull;
+    private string? _lastOreFullLogMsg;
+    private long _lastOreFullMs;
 
     public SpaceSfxPlayer()
     {
@@ -61,7 +65,8 @@ public sealed class SpaceSfxPlayer : IDisposable
                 "sfx_missile",
                 "sfx_warp",
                 "sfx_warp_in",
-                "sfx_warp_loop"
+                "sfx_warp_loop",
+                "sfx_ore_hold_full"
             };
             foreach (var name in names)
             {
@@ -351,6 +356,40 @@ public sealed class SpaceSfxPlayer : IDisposable
                 }
             }
             _prevMissileCount = s.Missiles.Count;
+
+            // 7. Ore hold full alert (triggers once on fill transition or full-hold mining log, 4s cooldown)
+            double oreCap = s.OreHoldCapacityM3();
+            double oreUsed = s.OreHoldUsedM3();
+            bool isOreHoldFull = oreCap > 0.0 && (oreUsed >= oreCap - 0.5 || oreUsed / oreCap >= 0.995);
+            string? latestOreFullLog = null;
+            for (int i = 0; i < s.Logs.Count; i++)
+            {
+                var msg = s.Logs[i].Message;
+                if (msg.StartsWith("Ore hold full", StringComparison.OrdinalIgnoreCase))
+                {
+                    latestOreFullLog = msg;
+                    break;
+                }
+            }
+            if (!_oreHoldInitialized)
+            {
+                _oreHoldInitialized = true;
+                _wasOreHoldFull = isOreHoldFull;
+                _lastOreFullLogMsg = latestOreFullLog;
+            }
+            else
+            {
+                bool becameFull = isOreHoldFull && !_wasOreHoldFull && inSpace;
+                bool newFullLog = latestOreFullLog != null && latestOreFullLog != _lastOreFullLogMsg;
+                _wasOreHoldFull = isOreHoldFull;
+                if (latestOreFullLog != null) _lastOreFullLogMsg = latestOreFullLog;
+
+                if ((becameFull || newFullLog) && nowMs - _lastOreFullMs >= 4000)
+                {
+                    PlayOneShotLocked("sfx_ore_hold_full", MathF.Max(_volume * 1.10f, 0.22f));
+                    _lastOreFullMs = nowMs;
+                }
+            }
         }
     }
 

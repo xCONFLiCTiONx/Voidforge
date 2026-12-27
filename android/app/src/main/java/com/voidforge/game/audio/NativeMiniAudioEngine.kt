@@ -67,6 +67,7 @@ class NativeMiniAudioEngine(private val context: Context) {
                 Triple(SfxMixerEngine.CLIP_RAILGUN, "audio/sfx_railgun.wav", false),
                 Triple(SfxMixerEngine.CLIP_TACHYON, "audio/sfx_tachyon.wav", false),
                 Triple(SfxMixerEngine.CLIP_MISSILE, "audio/sfx_missile.wav", false),
+                Triple(SfxMixerEngine.CLIP_ORE_HOLD_FULL, "audio/sfx_ore_hold_full.wav", false),
                 Triple("sfx_warp_loop", "audio/sfx_warp_loop.wav", true)
             )
             for ((id, path, loop) in sfxList) {

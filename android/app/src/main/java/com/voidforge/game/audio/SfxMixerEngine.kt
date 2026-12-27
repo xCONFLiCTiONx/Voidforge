@@ -251,7 +251,8 @@ class SfxMixerEngine(private val context: Context) {
                 CLIP_EXPLOSION_1 to "audio/sfx_explosion_1.wav",
                 CLIP_EXPLOSION_2 to "audio/sfx_explosion_2.wav",
                 CLIP_MISSILE to "audio/sfx_missile.wav",
-                CLIP_SHIP_IDLE to "audio/sfx_ship_idle.wav"
+                CLIP_SHIP_IDLE to "audio/sfx_ship_idle.wav",
+                CLIP_ORE_HOLD_FULL to "audio/sfx_ore_hold_full.wav"
             )
 
             for ((id, path) in assetList) {
@@ -542,5 +543,6 @@ class SfxMixerEngine(private val context: Context) {
         const val CLIP_MISSILE = "sfx_missile"
         const val CLIP_SHIP_IDLE = "sfx_ship_idle"
         const val CLIP_CHAT_TONE = "sfx_chat_tone"
+        const val CLIP_ORE_HOLD_FULL = "sfx_ore_hold_full"
     }
 }

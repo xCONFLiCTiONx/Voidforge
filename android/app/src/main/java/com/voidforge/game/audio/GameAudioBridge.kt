@@ -27,6 +27,10 @@ class GameAudioBridge(private val sfxMixer: NativeMiniAudioEngine) {
     private var lastSeenChatMsg: String? = null
     private var chatInitialized = false
     private var lastChatPingMs = 0L
+    private var oreHoldInitialized = false
+    private var wasOreHoldFull = false
+    private var lastOreFullLogMsg: String? = null
+    private var lastOreFullMs = 0L
     private var lastMissileMs = 0L
     private var lastExplosionMs = 0L
     private var lastImpactMs = 0L
@@ -203,6 +207,29 @@ class GameAudioBridge(private val sfxMixer: NativeMiniAudioEngine) {
             ) {
                 sfxMixer.playOneShot(SfxMixerEngine.CLIP_CHAT_TONE, gain = 0.88f, priority = 9)
                 lastChatPingMs = nowMs
+            }
+        }
+
+        // 7. Ore hold full alert (triggers once on fill transition or full-hold mining log, 4s cooldown)
+        val oreCap = state.oreHoldCapacityM3()
+        val oreUsed = state.oreHoldUsedM3()
+        val isOreHoldFull = oreCap > 0.0 && (oreUsed >= oreCap - 0.5 || oreUsed / oreCap >= 0.995)
+        val latestOreFullLog = state.logs.firstOrNull {
+            it.message.startsWith("Ore hold full", ignoreCase = true)
+        }?.message
+        if (!oreHoldInitialized) {
+            oreHoldInitialized = true
+            wasOreHoldFull = isOreHoldFull
+            lastOreFullLogMsg = latestOreFullLog
+        } else {
+            val becameFull = isOreHoldFull && !wasOreHoldFull && inSpace
+            val newFullLog = latestOreFullLog != null && latestOreFullLog != lastOreFullLogMsg
+            wasOreHoldFull = isOreHoldFull
+            if (latestOreFullLog != null) lastOreFullLogMsg = latestOreFullLog
+
+            if ((becameFull || newFullLog) && nowMs - lastOreFullMs >= 4000L) {
+                sfxMixer.playOneShot(SfxMixerEngine.CLIP_ORE_HOLD_FULL, gain = 0.92f, priority = 9)
+                lastOreFullMs = nowMs
             }
         }
     }

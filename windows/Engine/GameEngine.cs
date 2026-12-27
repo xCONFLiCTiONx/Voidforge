@@ -4214,7 +4214,7 @@ public sealed class GameEngine
         }
     }
 
-    private void WarpToSiteInternal(GameState s, WarpSite site, float landingRangeKm = 0f)
+    private void WarpToSiteInternal(GameState s, WarpSite site, float landingRangeKm = 0f, bool autoDock = false)
     {
         if (s.InAlienSpace)
         {
@@ -4270,7 +4270,7 @@ public sealed class GameEngine
         s.WarpArrivalOffset = 0f;
         s.WarpDestinationLoaded = false;
         s.FlightMode = FlightMode.Aligning;
-        s.AutoDockOnArrival = site.Type == WarpSiteType.Station && landingRangeKm <= 0.1f;
+        s.AutoDockOnArrival = autoDock && site.Type == WarpSiteType.Station;
         s.LockedEntityIds.Clear();
         s.Beams.Clear();
         foreach (var m in s.Modules)
@@ -4661,7 +4661,7 @@ public sealed class GameEngine
             }
             else
             {
-                WarpToSiteInternal(s, stationSite);
+                WarpToSiteInternal(s, stationSite, 0f, autoDock: true);
             }
         }
     }

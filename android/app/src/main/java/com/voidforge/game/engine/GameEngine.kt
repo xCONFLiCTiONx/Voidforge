@@ -3585,7 +3585,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             } else s
 
             if (site.type == WarpSiteType.STATION && baseState.currentSiteId == site.id) {
-                return@updateAction dockAtStation(baseState)
+                return@updateAction baseState.copy(statusToast = "Already at ${site.name}.")
             }
 
             if (site.type == WarpSiteType.STARGATE && baseState.currentSiteId == site.id && site.targetSystemId != null) {
@@ -3614,7 +3614,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             pendingWarpSite = site
             pendingWarpLandingRangeKm = clampedRange
             pendingAutoJumpAfterWarp = if (site.type == WarpSiteType.STARGATE && clampedRange <= 0.1f) site.targetSystemId else null
-            pendingAutoDockOnWarp = (site.type == WarpSiteType.STATION && clampedRange <= 0.1f)
+            pendingAutoDockOnWarp = false
             val rangeSuffix = if (clampedRange > 0.5f) " at ${clampedRange.toInt()} km" else ""
 
             baseState.copy(
@@ -3625,7 +3625,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 warpDistanceTotalAu = site.distanceAu,
                 warpDistanceRemainingAu = site.distanceAu,
                 warpTargetSiteName = site.name,
-                autoDockOnArrival = (site.type == WarpSiteType.STATION && clampedRange <= 0.1f),
+                autoDockOnArrival = false,
                 activeOverlay = ActiveOverlay.NONE,
                 lockedEntityIds = emptyList(),
                 selectedEntityId = null,
