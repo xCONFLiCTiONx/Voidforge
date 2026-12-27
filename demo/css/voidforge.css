@@ -93,35 +93,42 @@ html, body {
 .btn-danger { background: rgba(185, 28, 28, 0.85); border-color: var(--red); color: #fff; }
 .btn-green { background: rgba(21, 128, 61, 0.85); border-color: var(--green); color: #fff; }
 
-/* Left Sidebar */
+/* Left Sidebar — vertically centered on the left */
 #left-nav {
-  position: absolute; left: 8px; top: 114px;
+  position: absolute; left: 8px; top: 50%; transform: translateY(-50%);
   width: 96px; padding: 6px; display: flex; flex-direction: column; gap: 4px;
 }
 .nav-title { font-size: 10px; color: var(--cyan); font-weight: 700; text-align: center; padding-bottom: 2px; }
 #left-nav .btn { width: 100%; text-align: center; padding: 5px 4px; font-size: 10.5px; }
 
-/* Locked Targets Panel */
+/* Locked Targets — under top-center banner, compact circular icons same size as modules (42px) */
 #locked-panel {
-  position: absolute; top: 8px; right: 266px;
-  width: 215px; padding: 6px 8px;
+  position: absolute; top: 44px; left: 50%; transform: translateX(-50%);
+  padding: 5px 8px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  min-width: 140px;
 }
+#locked-list { display: flex; gap: 8px; align-items: center; justify-content: center; }
 .panel-hdr {
-  font-size: 10.5px; font-weight: 700; color: var(--cyan);
-  letter-spacing: 0.5px; margin-bottom: 5px;
-  display: flex; justify-content: space-between; align-items: center;
+  font-size: 10px; font-weight: 700; color: var(--cyan);
+  letter-spacing: 0.5px;
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
 }
 .locked-item {
-  background: rgba(20, 32, 52, 0.85); border: 1px solid rgba(56, 189, 248, 0.35);
-  border-radius: 5px; padding: 4px 6px; margin-bottom: 4px;
+  position: relative; width: 42px; height: 42px; border-radius: 50%;
+  background: rgba(16, 26, 44, 0.92); border: 2px solid var(--cyan);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  cursor: pointer; font-size: 8.5px; font-weight: 700; text-align: center;
 }
-.locked-top { display: flex; align-items: center; gap: 5px; font-size: 11px; }
+.locked-item.hostile { border-color: var(--red); box-shadow: 0 0 10px rgba(239, 68, 68, 0.45); }
+.locked-item.ore { border-color: var(--amber); }
 .locked-x {
-  background: rgba(239, 68, 68, 0.25); color: #fca5a5; border: none;
-  border-radius: 3px; width: 16px; height: 16px; cursor: pointer; font-weight: 700;
+  position: absolute; top: -4px; right: -4px;
+  background: rgba(185, 28, 28, 0.95); color: #fff; border: 1px solid #fca5a5;
+  border-radius: 50%; width: 15px; height: 15px; line-height: 12px;
+  cursor: pointer; font-weight: 700; font-size: 10px; padding: 0;
 }
-.hp-bars { display: flex; flex-direction: column; gap: 2px; margin-top: 3px; }
-.hp-bar { height: 3px; background: rgba(255,255,255,0.1); border-radius: 2px; overflow: hidden; }
+.hp-bars { width: 28px; display: flex; flex-direction: column; gap: 1px; margin-top: 2px; }
+.hp-bar { height: 2px; background: rgba(255,255,255,0.15); border-radius: 1px; overflow: hidden; }
 .hp-fill-s { height: 100%; background: var(--cyan); }
 .hp-fill-a { height: 100%; background: var(--amber); }
 .hp-fill-h { height: 100%; background: var(--red); }
@@ -264,10 +271,9 @@ html, body {
 /* Compact Embed / Small Window Responsive Support */
 @media (max-width: 900px), (max-height: 560px) {
   #comms-log { display: none; }
-  #locked-panel { right: 218px; width: 170px; }
   #overview { width: 205px; }
   #ship-hud { min-width: 310px; padding: 6px 8px; }
-  #left-nav { width: 82px; top: 102px; }
+  #left-nav { width: 82px; }
   #top-left { min-width: 210px; padding: 6px 8px; }
 }
 @media (max-width: 680px) {

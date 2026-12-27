@@ -25,8 +25,9 @@ window.VF_ENGINE = (() => {
       hull: 160, maxHull: 160,
       cap: 220, maxCap: 220,
     },
-    navMode: 'idle', // idle | approach | orbit | keep | forward
+    navMode: 'idle', // idle | approach | orbit | keep | forward | point
     navTargetId: null,
+    navPoint: null,
     orbitRangeKm: 10,
     selectedId: null,
     lockedIds: [],
@@ -250,6 +251,7 @@ window.VF_ENGINE = (() => {
 
   function setNav(mode, targetId = null) {
     if (state.docked || state.warping) return;
+    state.navPoint = null;
     if (mode === 'idle') {
       state.navMode = 'idle';
       state.navTargetId = null;
@@ -267,6 +269,13 @@ window.VF_ENGINE = (() => {
     }
     state.navMode = mode;
     state.navTargetId = tid;
+  }
+
+  function flyToPoint(x, y, z) {
+    if (state.docked || state.warping) return;
+    state.navMode = 'point';
+    state.navTargetId = null;
+    state.navPoint = { x, y, z };
   }
 
   function adjustOrbitRange(delta) {
@@ -331,24 +340,63 @@ window.VF_ENGINE = (() => {
     addLog('Undocked from Helios Prime Starforge.', 'nav');
   }
 
+  function engageEntity(entId) {
+    const ent = getEntity(entId);
+    if (!ent || state.docked || state.warping) return;
+    state.selectedId = ent.id;
+    if (ent.type === 'station') {
+      dockAtStation();
+      return;
+    }
+    if (ent.type === 'gate') {
+      window.dispatchEvent(new CustomEvent('vf-show-demo-modal', {
+        detail: { reason: 'Inter-system Jump Gates are locked in the Browser Demo. Download the full game for all 23 systems across 4 regions!' }
+      }));
+      return;
+    }
+    if (ent.type === 'wreck') {
+      lootWreck(ent);
+      return;
+    }
+    // Lock if not already locked (and move it to primary target index 0)
+    const idx = state.lockedIds.indexOf(ent.id);
+    if (idx < 0) {
+      if (state.lockedIds.length >= state.ship.maxTargets) {
+        state.lockedIds.pop();
+      }
+      state.lockedIds.unshift(ent.id);
+      addLog(`Target locked: ${ent.name}`, 'info');
+    } else if (idx > 0) {
+      state.lockedIds.splice(idx, 1);
+      state.lockedIds.unshift(ent.id);
+    }
+    setNav('orbit', ent.id);
+
+    // Activate matching modules (mining/ice for asteroids, turrets for pirates)
+    if (ent.type === 'asteroid') {
+      const wantCat = ent.oreId === 'ice_glacier' ? 'ice' : 'mining';
+      state.modules.forEach((m) => {
+        if (m.def.category === wantCat && !m.active) {
+          m.active = true;
+          m.timer = 0.05;
+        }
+      });
+    } else if (ent.type === 'pirate') {
+      state.modules.forEach((m) => {
+        if (m.def.category === 'turret' && !m.active) {
+          m.active = true;
+          m.timer = 0.05;
+        }
+      });
+    }
+  }
+
   function interactSelected() {
     if (state.docked) {
       undock();
       return;
     }
-    const ent = getEntity(state.selectedId);
-    if (!ent) return;
-    if (ent.type === 'station') {
-      dockAtStation();
-    } else if (ent.type === 'gate') {
-      window.dispatchEvent(new CustomEvent('vf-show-demo-modal', {
-        detail: { reason: 'Inter-system Jump Gates are locked in the Browser Demo. Download the full game for all 23 systems across 4 regions!' }
-      }));
-    } else if (ent.type === 'wreck') {
-      lootWreck(ent);
-    } else {
-      setNav('orbit', ent.id);
-    }
+    if (state.selectedId) engageEntity(state.selectedId);
   }
 
   function lootWreck(wreck) {
@@ -531,6 +579,19 @@ window.VF_ENGINE = (() => {
     if (state.navMode === 'forward') {
       desiredVx = -Math.sin(p.yaw) * maxWorldSpeed;
       desiredVz = -Math.cos(p.yaw) * maxWorldSpeed;
+    } else if (state.navMode === 'point' && state.navPoint) {
+      const dx = state.navPoint.x - p.x;
+      const dy = state.navPoint.y - p.y;
+      const dz = state.navPoint.z - p.z;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d > 2.0) {
+        desiredVx = (dx / d) * maxWorldSpeed;
+        desiredVy = (dy / d) * maxWorldSpeed;
+        desiredVz = (dz / d) * maxWorldSpeed;
+      } else {
+        state.navMode = 'idle';
+        state.navPoint = null;
+      }
     } else if (navTarget) {
       const dx = navTarget.x - p.x;
       const dy = navTarget.y - p.y;
@@ -664,14 +725,38 @@ window.VF_ENGINE = (() => {
       }
     }
 
-    // Defense Drones
-    if (state.dronesDeployed && primaryTarget && primaryTarget.type === 'pirate' && distKm(p, primaryTarget) <= 30) {
+    // Defense & Mining Drones (prioritize hostiles if present, otherwise mine locked/selected ore!)
+    if (state.dronesDeployed && state.ship.drones > 0) {
       state.droneFireTimer -= dt;
       if (state.droneFireTimer <= 0) {
-        state.droneFireTimer = 1.9;
-        const dmg = state.ship.drones * 9;
-        if (window.VF_RENDERER) window.VF_RENDERER.spawnBeam(p, primaryTarget, 0x22c55e, 0.3);
-        damageEntity(primaryTarget, dmg);
+        const hostile = (primaryTarget && primaryTarget.type === 'pirate' && distKm(p, primaryTarget) <= 32)
+          ? primaryTarget
+          : state.entities.find((e) => e.type === 'pirate' && distKm(p, e) <= 32);
+        if (hostile) {
+          state.droneFireTimer = 1.8;
+          const dmg = state.ship.drones * 10;
+          if (window.VF_RENDERER) window.VF_RENDERER.spawnBeam(p, hostile, 0x22c55e, 0.35);
+          damageEntity(hostile, dmg);
+        } else {
+          const rock = (primaryTarget && primaryTarget.type === 'asteroid' && distKm(p, primaryTarget) <= 25)
+            ? primaryTarget
+            : (state.selectedId ? getEntity(state.selectedId) : null);
+          if (rock && rock.type === 'asteroid' && distKm(p, rock) <= 25) {
+            state.droneFireTimer = 3.0;
+            const ore = D.ORES[rock.oreId];
+            if (ore) {
+              const m3 = state.ship.drones * 4.5;
+              const units = Math.max(1, Math.floor(m3 / ore.volumeM3));
+              const added = addCargo(ore.id, ore.name, units, ore.volumeM3, ore.price, ore.color, false);
+              if (window.VF_RENDERER) {
+                window.VF_RENDERER.spawnBeam(p, rock, rock.oreId === 'ice_glacier' ? 0x38bdf8 : 0xfbbf24, 1.4);
+              }
+              if (added > 0) {
+                progressContract('mine', added * ore.volumeM3);
+              }
+            }
+          }
+        }
       }
     }
 
@@ -726,6 +811,7 @@ window.VF_ENGINE = (() => {
     toggleLock,
     unlockTarget,
     setNav,
+    flyToPoint,
     adjustOrbitRange,
     toggleModule,
     allModulesOff,
@@ -733,6 +819,7 @@ window.VF_ENGINE = (() => {
     warpToSite,
     dockAtStation,
     undock,
+    engageEntity,
     interactSelected,
     sellAllCargo,
     buyOrSelectShip,

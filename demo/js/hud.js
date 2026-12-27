@@ -69,10 +69,15 @@ window.VF_HUD = (() => {
     layer.innerHTML = html;
   }
 
+  let lastOvSig = '';
+
   function renderOverview() {
     const list = $('ov-list');
     if (!list) return;
     if (ovTab === 'sites') {
+      const sig = 'sites:' + E.state.currentSiteId;
+      if (sig === lastOvSig) return;
+      lastOvSig = sig;
       list.innerHTML = D.WARP_SITES.map((s) => {
         const isHere = E.state.currentSiteId === s.id;
         const dotCls = s.type === 'station' ? 'dot-station' : s.type === 'combat' ? 'dot-pirate' : s.type === 'cryo' ? 'dot-ice' : s.type === 'gate' ? 'dot-gate' : 'dot-ore';
@@ -101,27 +106,39 @@ window.VF_HUD = (() => {
         if (ovFilter === 'hostiles') return e.type === 'pirate' || e.type === 'wreck';
         if (ovFilter === 'nav') return e.type === 'station' || e.type === 'gate' || e.type === 'npc_miner';
         return true;
-      })
-      .sort((a, b) => a.d - b.d);
+      });
 
-    list.innerHTML = ents.map(({ e, d }) => {
-      const sel = e.id === E.state.selectedId;
-      const dotCls = e.type === 'pirate' ? 'dot-pirate' : e.type === 'station' ? 'dot-station' : e.type === 'npc_miner' ? 'dot-npc' : e.type === 'wreck' ? 'dot-wreck' : e.type === 'gate' ? 'dot-gate' : (e.oreId === 'ice_glacier' ? 'dot-ice' : 'dot-ore');
-      return `<div class="ov-row ${sel ? 'selected' : ''}" data-ent="${e.id}">
-        <span class="ov-name"><span class="dot ${dotCls}"></span>${e.name}</span>
-        <span style="color:#94A3B8">${d.toFixed(1)} km</span>
-      </div>`;
-    }).join('');
+    const sig = 'space:' + ovFilter + ':' + ents.map(({ e }) => e.id).join(',');
+    if (sig !== lastOvSig) {
+      lastOvSig = sig;
+      list.innerHTML = ents.map(({ e, d }) => {
+        const dotCls = e.type === 'pirate' ? 'dot-pirate' : e.type === 'station' ? 'dot-station' : e.type === 'npc_miner' ? 'dot-npc' : e.type === 'wreck' ? 'dot-wreck' : e.type === 'gate' ? 'dot-gate' : (e.oreId === 'ice_glacier' ? 'dot-ice' : 'dot-ore');
+        return `<div class="ov-row" data-ent="${e.id}">
+          <span class="ov-name"><span class="dot ${dotCls}"></span>${e.name}</span>
+          <span class="ov-dist" style="color:#94A3B8">${d.toFixed(1)} km</span>
+        </div>`;
+      }).join('');
 
+      list.querySelectorAll('[data-ent]').forEach((el) => {
+        const id = el.getAttribute('data-ent');
+        el.onclick = () => { E.selectEntity(id); renderOverview(); };
+        el.ondblclick = () => { E.engageEntity(id); };
+        el.oncontextmenu = (ev) => {
+          ev.preventDefault();
+          E.selectEntity(id);
+          showContextMenu(ev.clientX, ev.clientY, id);
+        };
+      });
+    }
+
+    // Update selection & distances in-place (zero flicker!)
+    const distMap = new Map(ents.map(({ e, d }) => [e.id, d]));
     list.querySelectorAll('[data-ent]').forEach((el) => {
       const id = el.getAttribute('data-ent');
-      el.onclick = () => E.selectEntity(id);
-      el.ondblclick = () => { E.selectEntity(id); E.interactSelected(); };
-      el.oncontextmenu = (ev) => {
-        ev.preventDefault();
-        E.selectEntity(id);
-        showContextMenu(ev.clientX, ev.clientY, id);
-      };
+      el.classList.toggle('selected', id === E.state.selectedId);
+      const dEl = el.querySelector('.ov-dist');
+      const d = distMap.get(id);
+      if (dEl && d !== undefined) dEl.textContent = d.toFixed(1) + ' km';
     });
   }
 
@@ -151,51 +168,95 @@ window.VF_HUD = (() => {
     });
   }
 
+  let lastModSig = '';
+
   function renderModules() {
     const grid = $('mod-grid');
     if (!grid) return;
-    grid.innerHTML = E.state.modules.map((m, idx) => {
-      const pct = m.active && m.def.cycleSec > 0 ? Math.max(0, Math.min(100, (1 - m.timer / m.def.cycleSec) * 100)) : 0;
-      return `<button class="mod-btn ${m.active ? 'active' : ''}" data-mod="${idx}" title="${m.def.name}: ${m.def.desc}">
-        <span style="color:${m.def.color}">${m.def.shortName}</span>
-        <span style="font-size:8px;color:#94A3B8">${m.active ? Math.round(pct) + '%' : m.def.slot}</span>
-        <span class="mod-key">F${idx + 1}</span>
-      </button>`;
-    }).join('');
-    grid.querySelectorAll('[data-mod]').forEach((btn) => {
-      btn.onclick = () => E.toggleModule(Number(btn.getAttribute('data-mod')));
+    const sig = E.state.modules.map((m) => m.def.id).join(',');
+    if (sig !== lastModSig) {
+      lastModSig = sig;
+      grid.innerHTML = E.state.modules.map((m, idx) => `
+        <button class="mod-btn" data-mod="${idx}" title="${m.def.name}: ${m.def.desc}">
+          <span style="color:${m.def.color}">${m.def.shortName}</span>
+          <span class="mod-sub" style="font-size:8px;color:#94A3B8">${m.def.slot}</span>
+          <span class="mod-key">F${idx + 1}</span>
+        </button>`).join('');
+      grid.querySelectorAll('[data-mod]').forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          E.toggleModule(Number(btn.getAttribute('data-mod')));
+          renderModules();
+        };
+      });
+    }
+    // Update active state & cycle percentage in-place (zero DOM thrashing / flicker!)
+    const btns = grid.querySelectorAll('[data-mod]');
+    E.state.modules.forEach((m, idx) => {
+      const btn = btns[idx];
+      if (!btn) return;
+      btn.classList.toggle('active', !!m.active);
+      const sub = btn.querySelector('.mod-sub');
+      if (sub) {
+        const pct = m.active && m.def.cycleSec > 0 ? Math.max(0, Math.min(100, (1 - m.timer / m.def.cycleSec) * 100)) : 0;
+        sub.textContent = m.active ? Math.round(pct) + '%' : m.def.slot;
+      }
     });
   }
+
+  let lastLockedSig = '';
 
   function renderLocked() {
     const box = $('locked-list');
     const hdr = $('locked-hdr');
     if (!box || !hdr) return;
-    hdr.textContent = `LOCKED TARGETS (${E.state.lockedIds.length}/${E.state.ship.maxTargets})`;
-    if (E.state.lockedIds.length === 0) {
-      box.innerHTML = '<div style="color:#64748b;font-size:10.5px">Select a target and press [L] to lock.</div>';
-      return;
-    }
-    box.innerHTML = E.state.lockedIds.map((id) => {
-      const e = E.getEntity(id);
-      if (!e) return '';
-      const d = E.distKm(E.state.player, e).toFixed(1);
-      const bars = e.type === 'pirate' ? `
-        <div class="hp-bars">
-          <div class="hp-bar"><div class="hp-fill-s" style="width:${(e.shield / e.maxShield) * 100}%"></div></div>
-          <div class="hp-bar"><div class="hp-fill-a" style="width:${(e.armor / e.maxArmor) * 100}%"></div></div>
-          <div class="hp-bar"><div class="hp-fill-h" style="width:${(e.hull / e.maxHull) * 100}%"></div></div>
-        </div>` : '';
-      return `<div class="locked-item">
-        <div class="locked-top">
+    hdr.textContent = `TARGETS (${E.state.lockedIds.length}/${E.state.ship.maxTargets})`;
+    const sig = E.state.lockedIds.join(',');
+    if (sig !== lastLockedSig) {
+      lastLockedSig = sig;
+      if (E.state.lockedIds.length === 0) {
+        box.innerHTML = '<div style="color:#64748b;font-size:10px">None [L]</div>';
+        return;
+      }
+      box.innerHTML = E.state.lockedIds.map((id) => {
+        const e = E.getEntity(id);
+        if (!e) return '';
+        const cls = e.type === 'pirate' ? 'hostile' : e.type === 'asteroid' ? 'ore' : '';
+        const tag = e.type === 'pirate' ? 'PIR' : e.type === 'asteroid' ? (e.oreId === 'ice_glacier' ? 'ICE' : 'ORE') : 'TGT';
+        const bars = e.type === 'pirate' ? `
+          <div class="hp-bars">
+            <div class="hp-bar"><div class="hp-fill-s" style="width:100%"></div></div>
+            <div class="hp-bar"><div class="hp-fill-a" style="width:100%"></div></div>
+            <div class="hp-bar"><div class="hp-fill-h" style="width:100%"></div></div>
+          </div>` : '';
+        return `<div class="locked-item ${cls}" data-lt="${id}" title="${e.name}">
           <button class="locked-x" data-unlock="${id}">×</button>
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">${e.name}</span>
-          <span style="color:#38BDF8">${d}km</span>
-        </div>${bars}
-      </div>`;
-    }).join('');
-    box.querySelectorAll('[data-unlock]').forEach((b) => {
-      b.onclick = () => E.unlockTarget(b.getAttribute('data-unlock'));
+          <span>${tag}</span>
+          <span class="lt-dist" style="font-size:8px;color:#94A3B8">0km</span>
+          ${bars}
+        </div>`;
+      }).join('');
+      box.querySelectorAll('[data-unlock]').forEach((b) => {
+        b.onclick = (ev) => { ev.stopPropagation(); E.unlockTarget(b.getAttribute('data-unlock')); renderLocked(); };
+      });
+      box.querySelectorAll('[data-lt]').forEach((el) => {
+        el.onclick = () => E.selectEntity(el.getAttribute('data-lt'));
+      });
+    }
+    // Update distances & HP bars in-place
+    box.querySelectorAll('[data-lt]').forEach((el) => {
+      const e = E.getEntity(el.getAttribute('data-lt'));
+      if (!e) return;
+      const dEl = el.querySelector('.lt-dist');
+      if (dEl) dEl.textContent = E.distKm(E.state.player, e).toFixed(0) + 'km';
+      if (e.type === 'pirate') {
+        const s = el.querySelector('.hp-fill-s');
+        const a = el.querySelector('.hp-fill-a');
+        const h = el.querySelector('.hp-fill-h');
+        if (s) s.style.width = ((e.shield / e.maxShield) * 100) + '%';
+        if (a) a.style.width = ((e.armor / e.maxArmor) * 100) + '%';
+        if (h) h.style.width = ((e.hull / e.maxHull) * 100) + '%';
+      }
     });
   }
 
