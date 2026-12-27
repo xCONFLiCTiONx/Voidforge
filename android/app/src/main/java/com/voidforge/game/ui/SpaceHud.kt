@@ -1953,80 +1953,342 @@ private fun LockedTargetMedallion(
     onSelect: () -> Unit,
     onUnlock: () -> Unit
 ) {
-    TacticalGlassSurface(
-        cornerRadius = 10.dp,
-        accentColor = if (selected) XColors.Orange else null,
-        backgroundBrush = Brush.verticalGradient(
-            if (selected) listOf(XColors.OrangeTint.copy(alpha = 0.94f), XColors.GlassBottom)
-            else listOf(XColors.GlassTop, XColors.GlassBottom)
-        ),
-        modifier = Modifier.clickable { onSelect() }
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            if (entity.type == EntityType.PIRATE_RAT || entity.type == EntityType.WARP_BUBBLE) {
-                val sh = (entity.shield / entity.maxShield.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                val ar = (entity.armor / entity.maxArmor.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                val hu = (entity.hull / entity.maxHull.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                Canvas(modifier = Modifier.size(21.dp)) {
-                    drawArc(XColors.Cyan, -90f, 360f * sh, false, style = Stroke(2.3f))
-                    drawArc(XColors.Amber, -90f, 360f * ar, false, topLeft = Offset(3f, 3f), size = Size(size.width - 6f, size.height - 6f), style = Stroke(2.3f))
-                    drawArc(XColors.Red, -90f, 360f * hu, false, topLeft = Offset(6f, 6f), size = Size(size.width - 12f, size.height - 12f), style = Stroke(2.3f))
-                }
+    val maxTotalHp = entity.maxShield + entity.maxArmor + entity.maxHull
+    val ringFrac: Float
+    val ringColor: Color
+    val statText: String
+    val statColor: Color
+
+    when {
+        maxTotalHp > 0f && entity.type != EntityType.ASTEROID -> {
+            val curHp = entity.shield + entity.armor + entity.hull
+            ringFrac = (curHp / maxTotalHp).coerceIn(0f, 1f)
+            ringColor = when {
+                entity.shield > 0.5f -> XColors.Cyan
+                entity.armor > 0.5f -> XColors.Amber
+                else -> XColors.Red
             }
-            Column {
-                Text(
-                    text = entity.name,
-                    color = XColors.TextPrimary,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
+            val pct = (ringFrac * 100f).toInt()
+            statText = if (entity.scramStrength > 0) "$pct% SCRAM" else "$pct%"
+            statColor = if (entity.type == EntityType.PIRATE_RAT) XColors.Red else XColors.Cyan
+        }
+        entity.type == EntityType.ASTEROID && entity.maxUnits > 0 -> {
+            ringFrac = (entity.remainingUnits.toFloat() / entity.maxUnits.toFloat()).coerceIn(0f, 1f)
+            ringColor = Color(entity.oreType?.colorHex ?: 0xFFFAAD3F)
+            statText = "${entity.remainingUnits} u"
+            statColor = ringColor
+        }
+        entity.crackProgress > 0f -> {
+            ringFrac = entity.crackProgress.coerceIn(0f, 1f)
+            ringColor = XColors.Cyan
+            statText = "${(ringFrac * 100f).toInt()}%"
+            statColor = XColors.Cyan
+        }
+        else -> {
+            ringFrac = 1f
+            ringColor = XColors.Cyan
+            statText = ""
+            statColor = XColors.TextMuted
+        }
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(64.dp)
+            .clickable { onSelect() }
+    ) {
+        Box(
+            modifier = Modifier.size(56.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.size(52.dp)) {
+                val cx = size.width * 0.5f
+                val cy = size.height * 0.5f
+                val center = Offset(cx, cy)
+                val ringStroke = 3.6.dp.toPx()
+                val ringR = size.minDimension * 0.5f - ringStroke * 0.5f
+                val innerR = ringR - ringStroke * 0.6f
+
+                // Selected outer halo
+                if (selected) {
+                    drawCircle(
+                        color = XColors.Orange.copy(alpha = 0.22f),
+                        radius = size.minDimension * 0.5f + 2.dp.toPx(),
+                        center = center
+                    )
+                    drawCircle(
+                        color = XColors.Orange,
+                        radius = size.minDimension * 0.5f + 1.5.dp.toPx(),
+                        center = center,
+                        style = Stroke(1.6.dp.toPx())
+                    )
+                }
+
+                // Dark round medallion interior
+                drawCircle(
+                    color = if (selected) Color(0xEB1E242C) else Color(0xE6141418),
+                    radius = innerR,
+                    center = center
                 )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.22f),
+                    radius = innerR - 0.5.dp.toPx(),
+                    center = center,
+                    style = Stroke(0.8.dp.toPx())
+                )
+
+                // Outer-edge life / ore bar track
+                drawCircle(
+                    color = Color(0xAA1F1F26),
+                    radius = ringR,
+                    center = center,
+                    style = Stroke(ringStroke)
+                )
+
+                // Outer-edge life / ore progress arc (12 o'clock clockwise)
+                if (ringFrac > 0.005f) {
+                    val arcInset = ringStroke * 0.5f
+                    drawArc(
+                        color = ringColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f * ringFrac,
+                        useCenter = false,
+                        topLeft = Offset(arcInset, arcInset),
+                        size = Size(size.width - arcInset * 2f, size.height - arcInset * 2f),
+                        style = Stroke(width = ringStroke, cap = StrokeCap.Round)
+                    )
+                }
+
+                // Draw locked ship / ore / entity icon inside the circle
+                val r = innerR * 0.64f
                 when (entity.type) {
                     EntityType.ASTEROID -> {
-                        Text(
-                            text = "${entity.remainingUnits} units",
-                            color = Color(entity.oreType?.colorHex ?: 0xFFFAAD3F),
-                            fontSize = 8.sp,
-                            style = TnumStyle
+                        val oreCol = Color(entity.oreType?.colorHex ?: 0xFFFAAD3F)
+                        val lightCol = Color(
+                            red = (oreCol.red * 1.32f + 0.12f).coerceAtMost(1f),
+                            green = (oreCol.green * 1.32f + 0.12f).coerceAtMost(1f),
+                            blue = (oreCol.blue * 1.32f + 0.12f).coerceAtMost(1f),
+                            alpha = 1f
                         )
+                        val darkCol = Color(
+                            red = oreCol.red * 0.55f,
+                            green = oreCol.green * 0.55f,
+                            blue = oreCol.blue * 0.55f,
+                            alpha = 1f
+                        )
+                        val isIce = entity.oreType == OreType.ICE_GLACIER ||
+                            entity.oreType == OreType.ICE_CLEARICING ||
+                            entity.oreType == OreType.ICE_BLUE_GLAZE ||
+                            entity.oreType == OreType.ICE_DARK_GLAZE
+                        if (isIce) {
+                            val mainShard = Path().apply {
+                                moveTo(cx, cy - r * 0.95f)
+                                lineTo(cx - r * 0.45f, cy + r * 0.45f)
+                                lineTo(cx + r * 0.45f, cy + r * 0.45f)
+                                close()
+                            }
+                            drawPath(mainShard, oreCol)
+                            val litShard = Path().apply {
+                                moveTo(cx, cy - r * 0.95f)
+                                lineTo(cx - r * 0.45f, cy + r * 0.45f)
+                                lineTo(cx, cy + r * 0.25f)
+                                close()
+                            }
+                            drawPath(litShard, lightCol)
+                            val leftShard = Path().apply {
+                                moveTo(cx - r * 0.68f, cy - r * 0.25f)
+                                lineTo(cx - r * 0.82f, cy + r * 0.68f)
+                                lineTo(cx - r * 0.12f, cy + r * 0.68f)
+                                close()
+                            }
+                            drawPath(leftShard, darkCol)
+                            val rightShard = Path().apply {
+                                moveTo(cx + r * 0.65f, cy - r * 0.18f)
+                                lineTo(cx + r * 0.15f, cy + r * 0.68f)
+                                lineTo(cx + r * 0.85f, cy + r * 0.62f)
+                                close()
+                            }
+                            drawPath(rightShard, lightCol)
+                        } else {
+                            val rock = Path().apply {
+                                moveTo(cx - r * 0.15f, cy - r * 0.88f)
+                                lineTo(cx + r * 0.62f, cy - r * 0.55f)
+                                lineTo(cx + r * 0.88f, cy + r * 0.12f)
+                                lineTo(cx + r * 0.42f, cy + r * 0.82f)
+                                lineTo(cx - r * 0.48f, cy + r * 0.74f)
+                                lineTo(cx - r * 0.86f, cy + r * 0.08f)
+                                lineTo(cx - r * 0.62f, cy - r * 0.58f)
+                                close()
+                            }
+                            drawPath(rock, oreCol)
+                            val litFacet = Path().apply {
+                                moveTo(cx - r * 0.15f, cy - r * 0.88f)
+                                lineTo(cx - r * 0.62f, cy - r * 0.58f)
+                                lineTo(cx - r * 0.05f, cy - r * 0.05f)
+                                lineTo(cx + r * 0.62f, cy - r * 0.55f)
+                                close()
+                            }
+                            drawPath(litFacet, lightCol)
+                            val darkFacet = Path().apply {
+                                moveTo(cx + r * 0.88f, cy + r * 0.12f)
+                                lineTo(cx + r * 0.42f, cy + r * 0.82f)
+                                lineTo(cx - r * 0.48f, cy + r * 0.74f)
+                                lineTo(cx + r * 0.05f, cy + r * 0.15f)
+                                close()
+                            }
+                            drawPath(darkFacet, darkCol)
+                            drawCircle(Color.White.copy(alpha = 0.85f), r * 0.11f, Offset(cx + r * 0.22f, cy - r * 0.28f))
+                            drawCircle(Color.White.copy(alpha = 0.65f), r * 0.09f, Offset(cx - r * 0.30f, cy + r * 0.18f))
+                        }
                     }
-                    EntityType.PIRATE_RAT -> {
-                        val hpPct = (((entity.shield + entity.armor + entity.hull) /
-                            (entity.maxShield + entity.maxArmor + entity.maxHull).coerceAtLeast(1f)) * 100).toInt()
-                        Text(
-                            text = if (entity.scramStrength > 0) "HP $hpPct% • SCRAM" else "HP $hpPct%",
-                            color = XColors.Red,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            style = TnumStyle
-                        )
+                    EntityType.PIRATE_RAT, EntityType.NPC_MINER, EntityType.NPC_ALLY, EntityType.NPC_TRAFFIC -> {
+                        val hullCol = when (entity.type) {
+                            EntityType.PIRATE_RAT -> when {
+                                entity.isAlien -> Color(0xFF44FF88)
+                                entity.isGanker -> Color(0xFFFF2222)
+                                else -> Color(0xFFF04A4A)
+                            }
+                            EntityType.NPC_MINER -> Color(0xFFFAB83F)
+                            EntityType.NPC_ALLY -> XColors.Cyan
+                            else -> Color(0xFF94A8B8)
+                        }
+                        val accentCol = if (entity.type == EntityType.PIRATE_RAT) Color(0xFFFF9999) else Color.White
+                        val glowCol = if (entity.type == EntityType.PIRATE_RAT) Color(0xFFFF8020) else Color(0xFF40D8FF)
+
+                        when {
+                            entity.isDreadnought -> {
+                                val hull = Path().apply {
+                                    moveTo(cx, cy - r * 0.96f)
+                                    lineTo(cx - r * 0.78f, cy + r * 0.45f)
+                                    lineTo(cx + r * 0.78f, cy + r * 0.45f)
+                                    close()
+                                }
+                                drawPath(hull, hullCol)
+                                drawRect(hullCol, Offset(cx - r * 0.56f, cy + r * 0.25f), Size(r * 1.12f, r * 0.50f))
+                                drawLine(accentCol, Offset(cx, cy - r * 0.75f), Offset(cx, cy + r * 0.55f), 1.5.dp.toPx())
+                                drawCircle(glowCol, r * 0.13f, Offset(cx - r * 0.30f, cy + r * 0.78f))
+                                drawCircle(glowCol, r * 0.13f, Offset(cx + r * 0.30f, cy + r * 0.78f))
+                            }
+                            entity.isAlien -> {
+                                val leftProng = Path().apply {
+                                    moveTo(cx - r * 0.42f, cy - r * 0.92f)
+                                    lineTo(cx - r * 0.72f, cy + r * 0.52f)
+                                    lineTo(cx, cy + r * 0.18f)
+                                    close()
+                                }
+                                val rightProng = Path().apply {
+                                    moveTo(cx + r * 0.42f, cy - r * 0.92f)
+                                    lineTo(cx + r * 0.72f, cy + r * 0.52f)
+                                    lineTo(cx, cy + r * 0.18f)
+                                    close()
+                                }
+                                drawPath(leftProng, hullCol)
+                                drawPath(rightProng, hullCol)
+                                drawCircle(accentCol, r * 0.22f, Offset(cx, cy + r * 0.28f))
+                            }
+                            else -> {
+                                val fuselage = Path().apply {
+                                    moveTo(cx, cy - r * 0.95f)
+                                    lineTo(cx - r * 0.34f, cy + r * 0.55f)
+                                    lineTo(cx + r * 0.34f, cy + r * 0.55f)
+                                    close()
+                                }
+                                val leftWing = Path().apply {
+                                    moveTo(cx - r * 0.22f, cy - r * 0.10f)
+                                    lineTo(cx - r * 0.85f, cy + r * 0.62f)
+                                    lineTo(cx - r * 0.22f, cy + r * 0.45f)
+                                    close()
+                                }
+                                val rightWing = Path().apply {
+                                    moveTo(cx + r * 0.22f, cy - r * 0.10f)
+                                    lineTo(cx + r * 0.85f, cy + r * 0.62f)
+                                    lineTo(cx + r * 0.22f, cy + r * 0.45f)
+                                    close()
+                                }
+                                val cockpit = Path().apply {
+                                    moveTo(cx, cy - r * 0.42f)
+                                    lineTo(cx - r * 0.12f, cy - r * 0.05f)
+                                    lineTo(cx + r * 0.12f, cy - r * 0.05f)
+                                    close()
+                                }
+                                drawPath(fuselage, hullCol)
+                                drawPath(leftWing, hullCol)
+                                drawPath(rightWing, hullCol)
+                                drawPath(cockpit, accentCol)
+                                drawCircle(glowCol, r * 0.14f, Offset(cx, cy + r * 0.66f))
+                            }
+                        }
                     }
                     EntityType.WARP_BUBBLE -> {
-                        val maxHp = (entity.maxShield + entity.maxArmor + entity.maxHull).coerceAtLeast(1f)
-                        val curHp = entity.shield + entity.armor + entity.hull
-                        val hpPct = ((curHp / maxHp) * 100).toInt()
-                        Text(
-                            text = "HP $hpPct% • BUBBLE",
-                            color = XColors.BubblePink,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            style = TnumStyle
-                        )
+                        drawCircle(XColors.BubblePink, r * 0.78f, center, style = Stroke(1.6.dp.toPx()))
+                        drawCircle(XColors.BubblePink.copy(alpha = 0.65f), r * 0.44f, center, style = Stroke(1.1.dp.toPx()))
+                        drawCircle(Color.White, r * 0.16f, center)
+                    }
+                    EntityType.WRECK -> {
+                        drawLine(Color(0xFFAA9988), Offset(cx - r * 0.6f, cy - r * 0.5f), Offset(cx + r * 0.6f, cy + r * 0.5f), 2.dp.toPx())
+                        drawLine(Color(0xFF887766), Offset(cx + r * 0.5f, cy - r * 0.55f), Offset(cx - r * 0.45f, cy + r * 0.55f), 1.8.dp.toPx())
+                        drawCircle(XColors.Amber, r * 0.16f, center)
+                    }
+                    EntityType.STASH -> {
+                        drawRect(XColors.Cyan, Offset(cx - r * 0.52f, cy - r * 0.45f), Size(r * 1.04f, r * 0.90f))
+                        drawLine(Color(0xFF141418), Offset(cx - r * 0.52f, cy), Offset(cx + r * 0.52f, cy), 1.6.dp.toPx())
+                        drawCircle(Color.White, r * 0.14f, center)
+                    }
+                    EntityType.STARGATE, EntityType.RIFT_EXIT -> {
+                        drawCircle(XColors.Cyan, r * 0.72f, center, style = Stroke(2.dp.toPx()))
+                        drawCircle(XColors.Cyan.copy(alpha = 0.35f), r * 0.34f, center)
                     }
                     else -> {
-                        Text("${(entity.crackProgress * 100).toInt()}%", color = XColors.Cyan, fontSize = 8.sp, style = TnumStyle)
+                        val diamond = Path().apply {
+                            moveTo(cx, cy - r * 0.78f)
+                            lineTo(cx + r * 0.78f, cy)
+                            lineTo(cx, cy + r * 0.78f)
+                            lineTo(cx - r * 0.78f, cy)
+                            close()
+                        }
+                        drawPath(diamond, XColors.Orange)
+                        drawCircle(Color.White, r * 0.22f, center)
                     }
                 }
             }
+
+            // Small X button in top-right corner to untarget
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xF018181E))
+                    .border(1.dp, Color(0xBB666677), CircleShape)
+                    .clickable { onUnlock() },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "✕",
+                    color = XColors.TextPrimary,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Text(
+            text = entity.name,
+            color = if (selected) Color.White else XColors.TextPrimary,
+            fontSize = 8.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (statText.isNotEmpty()) {
             Text(
-                text = "✕",
-                color = XColors.TextMuted,
-                fontSize = 9.sp,
-                modifier = Modifier.clickable { onUnlock() }.padding(2.dp)
+                text = statText,
+                color = statColor,
+                fontSize = 7.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                style = TnumStyle
             )
         }
     }

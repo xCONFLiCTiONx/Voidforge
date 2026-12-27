@@ -443,44 +443,303 @@ public sealed class GameHud
         float panelW = 340f * scale;
         float rightEdge = width - panelW - 26f * scale;
         ImGui.SetNextWindowPos(new Vector2(rightEdge, 14f * scale), ImGuiCond.Always, new Vector2(1f, 0f));
-        ImGui.SetNextWindowBgAlpha(0.84f);
-        ImGui.Begin("##LockedTargets", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove);
-        UiTextColored(new Vector4(0.000f, 0.471f, 0.831f, 1f), $"LOCKED TARGETS ({s.LockedEntityIds.Count}/{s.ActiveShip.MaxTargets})");
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(6f * scale, 4f * scale));
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(8f * scale, 2f * scale));
+        ImGui.Begin("##LockedTargets",
+            ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize |
+            ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoScrollbar);
 
-        foreach (var id in s.LockedEntityIds.ToList())
+        var dl = ImGui.GetWindowDrawList();
+        var ids = s.LockedEntityIds.ToList();
+        float cellW = 76f * scale;
+        float circleR = 26f * scale;
+        float ringR = 28.5f * scale;
+        float ringThick = 4.0f * scale;
+        float xBtnR = 8.5f * scale;
+
+        for (int idx = 0; idx < ids.Count; idx++)
         {
+            var id = ids[idx];
             var e = s.Entities.FirstOrDefault(x => x.Id == id);
             if (e == null) continue;
+            if (idx > 0) ImGui.SameLine(0f, 8f * scale);
+
             float d = GameEngine.Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z);
             bool isSel = s.SelectedEntityId == e.Id;
 
-            if (ImGui.SmallButton($"X##ulk_{e.Id}"))
-                _engine.ToggleLockEntity(e.Id);
-            ImGui.SameLine();
-            var col = e.Type == EntityType.PirateRat
-                ? new Vector4(0.96f, 0.30f, 0.30f, 1f)
-                : isSel ? new Vector4(0.169f, 0.584f, 0.910f, 1f) : new Vector4(0.90f, 0.90f, 0.94f, 1f);
-            ImGui.PushStyleColor(ImGuiCol.Text, col);
-            string roleBadge = e.Type == EntityType.PirateRat && !string.IsNullOrEmpty(e.RoleTag) ? $"[{e.RoleTag}] " : "";
-            string ewarTag = (e.TargetPaintedTimer > 0f ? " [PNT]" : "") +
-                             (e.SensorDisruptedTimer > 0f ? " [DSR]" : "") +
-                             (e.EcmJammedTimer > 0f ? " [JAM]" : "");
-            if (ImGui.Selectable($"{roleBadge}{e.Name}{ewarTag} [{d:0.0} km]###lk_{e.Id}", isSel, ImGuiSelectableFlags.None, new Vector2(225f * scale, 0f)))
-                _engine.SelectEntity(e.Id);
-            ImGui.PopStyleColor();
+            ImGui.BeginGroup();
+            var cellOrigin = ImGui.GetCursorScreenPos();
+            var center = new Vector2(cellOrigin.X + cellW * 0.5f, cellOrigin.Y + ringR + 5f * scale);
+            var xCenter = new Vector2(center.X + circleR * 0.74f, center.Y - circleR * 0.74f);
 
-            if (e.Type == EntityType.PirateRat && e.MaxShield + e.MaxArmor + e.MaxHull > 0f)
+            // 1. Hit-test top-right X untarget button first
+            ImGui.SetCursorScreenPos(new Vector2(xCenter.X - xBtnR - 2f * scale, xCenter.Y - xBtnR - 2f * scale));
+            bool xClicked = ImGui.InvisibleButton($"##ulk_{e.Id}", new Vector2((xBtnR + 2f * scale) * 2f, (xBtnR + 2f * scale) * 2f));
+            bool xHovered = ImGui.IsItemHovered();
+            if (xHovered) ImGui.SetTooltip("Untarget");
+            if (xClicked) _engine.ToggleLockEntity(e.Id);
+
+            // 2. Hit-test main round target medallion
+            ImGui.SetCursorScreenPos(new Vector2(center.X - ringR - 2f * scale, center.Y - ringR - 2f * scale));
+            bool circleClicked = ImGui.InvisibleButton($"##lk_{e.Id}", new Vector2((ringR + 2f * scale) * 2f, (ringR + 2f * scale) * 2f));
+            bool circleHovered = ImGui.IsItemHovered() && !xHovered;
+            if (circleClicked && !xClicked) _engine.SelectEntity(e.Id);
+
+            // Compute outer-edge life/ore ring fraction & color
+            float ringFrac = 1f;
+            uint ringCol = 0xFF22D3EE; // cyan default
+            string subStat = $"{d:0.0} km";
+            uint subStatCol = 0xFFA1A1AA;
+
+            float maxTotalHp = e.MaxShield + e.MaxArmor + e.MaxHull;
+            if (maxTotalHp > 0f && e.Type != EntityType.Asteroid)
             {
-                float hp = (e.Shield + e.Armor + e.Hull) / (e.MaxShield + e.MaxArmor + e.MaxHull);
-                ImGui.ProgressBar(Math.Clamp(hp, 0f, 1f), new Vector2(210f * scale, 6f * scale), "");
+                float curHp = e.Shield + e.Armor + e.Hull;
+                ringFrac = Math.Clamp(curHp / maxTotalHp, 0f, 1f);
+                ringCol = e.Shield > 0.5f ? 0xFFEEB822u // ABGR cyan-blue
+                        : e.Armor > 0.5f  ? 0xFF0B9EF5u // ABGR amber
+                                          : 0xFF4444EFu; // ABGR red
+                int pct = (int)MathF.Round(ringFrac * 100f);
+                subStat = e.ScramStrength > 0 ? $"{pct}% SCRAM" : $"{pct}%";
+                subStatCol = e.Type == EntityType.PirateRat ? 0xFF5555F5u : 0xFFEED322u;
             }
             else if (e.Type == EntityType.Asteroid && e.MaxUnits > 0)
             {
-                float rem = e.RemainingUnits / (float)e.MaxUnits;
-                ImGui.ProgressBar(Math.Clamp(rem, 0f, 1f), new Vector2(210f * scale, 6f * scale), $"{e.RemainingUnits:N0} u");
+                ringFrac = Math.Clamp(e.RemainingUnits / (float)e.MaxUnits, 0f, 1f);
+                var oreVec = e.OreType.HasValue ? HexToVec4(ResourceCatalog.Ore(e.OreType.Value).ColorHex) : new Vector4(0.98f, 0.68f, 0.25f, 1f);
+                ringCol = ImGui.ColorConvertFloat4ToU32(oreVec);
+                subStat = $"{e.RemainingUnits:N0} u";
+                subStatCol = ringCol;
             }
+            else if (e.CrackProgress > 0f)
+            {
+                ringFrac = Math.Clamp(e.CrackProgress, 0f, 1f);
+                ringCol = 0xFFEED322u;
+                subStat = $"{(int)(ringFrac * 100f)}%";
+                subStatCol = ringCol;
+            }
+
+            // Draw selected halo
+            if (isSel)
+            {
+                dl.AddCircle(center, ringR + 3.5f * scale, 0xCCD47800u, 40, 2.0f * scale);
+                dl.AddCircleFilled(center, ringR + 2.5f * scale, 0x22D47800u, 40);
+            }
+            else if (circleHovered)
+            {
+                dl.AddCircle(center, ringR + 2.5f * scale, 0x88FFFFFFu, 40, 1.5f * scale);
+            }
+
+            // Draw dark round medallion interior
+            uint bgFill = isSel ? 0xEB1E242Cu : 0xE6141418u;
+            dl.AddCircleFilled(center, circleR, bgFill, 36);
+            dl.AddCircle(center, circleR - 1f * scale, 0x44FFFFFFu, 36, 1.0f * scale);
+
+            // Draw outer-edge life / ore ring track
+            dl.AddCircle(center, ringR, 0xAA1F1F26u, 40, ringThick);
+
+            // Draw outer-edge life / ore progress arc (12 o'clock clockwise)
+            if (ringFrac > 0.005f)
+            {
+                float startA = -MathF.PI * 0.5f;
+                float endA = startA + MathF.PI * 2f * ringFrac;
+                dl.PathClear();
+                dl.PathArcTo(center, ringR, startA, endA, 36);
+                dl.PathStroke(ringCol, ImDrawFlags.None, ringThick);
+            }
+
+            // Draw ship / ore / entity icon inside the circle
+            DrawLockedTargetEntityIcon(dl, center, circleR * 0.64f, e);
+
+            // Draw top-right small X untarget badge
+            uint xBg = xHovered ? 0xFF3333D8u : 0xF018181Eu;
+            uint xBorder = xHovered ? 0xFF6666FFu : 0xBB555566u;
+            uint xFg = xHovered ? 0xFFFFFFFFu : 0xFFD4D4DCu;
+            dl.AddCircleFilled(xCenter, xBtnR, xBg, 18);
+            dl.AddCircle(xCenter, xBtnR, xBorder, 18, 1.2f * scale);
+            float xr = xBtnR * 0.44f;
+            dl.AddLine(new Vector2(xCenter.X - xr, xCenter.Y - xr), new Vector2(xCenter.X + xr, xCenter.Y + xr), xFg, 1.6f * scale);
+            dl.AddLine(new Vector2(xCenter.X + xr, xCenter.Y - xr), new Vector2(xCenter.X - xr, xCenter.Y + xr), xFg, 1.6f * scale);
+
+            // Tooltip on circle hover
+            if (circleHovered)
+            {
+                ImGui.BeginTooltip();
+                string ewarTag = (e.TargetPaintedTimer > 0f ? " [PNT]" : "") +
+                                 (e.SensorDisruptedTimer > 0f ? " [DSR]" : "") +
+                                 (e.EcmJammedTimer > 0f ? " [JAM]" : "");
+                UiText($"{e.Name}{ewarTag} ({d:0.0} km)");
+                if (maxTotalHp > 0f && e.Type != EntityType.Asteroid)
+                    UiTextDisabled($"Shield {e.Shield:0}/{e.MaxShield:0}  |  Armor {e.Armor:0}/{e.MaxArmor:0}  |  Hull {e.Hull:0}/{e.MaxHull:0}");
+                else if (e.Type == EntityType.Asteroid && e.MaxUnits > 0)
+                    UiTextDisabled($"Ore remaining: {e.RemainingUnits:N0} / {e.MaxUnits:N0} units ({(int)(ringFrac * 100f)}%)");
+                ImGui.EndTooltip();
+            }
+
+            // Compact centered labels below the circle
+            float textTopY = center.Y + ringR + 5f * scale;
+            string shortName = e.Name.Length > 11 ? e.Name[..10] + "…" : e.Name;
+            var nameSz = ImGui.CalcTextSize(shortName);
+            dl.AddText(new Vector2(center.X - nameSz.X * 0.5f, textTopY),
+                isSel ? 0xFFFFFFFFu : 0xFFE4E4EAu, shortName);
+
+            var statSz = ImGui.CalcTextSize(subStat);
+            dl.AddText(new Vector2(center.X - statSz.X * 0.5f, textTopY + nameSz.Y + 1f * scale),
+                subStatCol, subStat);
+
+            string distStr = $"{d:0.0} km";
+            var distSz = ImGui.CalcTextSize(distStr);
+            dl.AddText(new Vector2(center.X - distSz.X * 0.5f, textTopY + nameSz.Y + statSz.Y + 2f * scale),
+                0xFF8A8A96u, distStr);
+
+            // Reserve layout box for this column
+            ImGui.SetCursorScreenPos(cellOrigin);
+            ImGui.Dummy(new Vector2(cellW, (textTopY - cellOrigin.Y) + nameSz.Y + statSz.Y + distSz.Y + 6f * scale));
+            ImGui.EndGroup();
         }
+
         ImGui.End();
+        ImGui.PopStyleVar(2);
+    }
+
+    private static void DrawLockedTargetEntityIcon(ImDrawListPtr dl, Vector2 c, float r, SpaceEntity e)
+    {
+        switch (e.Type)
+        {
+            case EntityType.Asteroid:
+            {
+                var oreVec = e.OreType.HasValue
+                    ? HexToVec4(ResourceCatalog.Ore(e.OreType.Value).ColorHex)
+                    : new Vector4(0.85f, 0.65f, 0.35f, 1f);
+                uint mainCol = ImGui.ColorConvertFloat4ToU32(oreVec);
+                uint lightCol = ImGui.ColorConvertFloat4ToU32(new Vector4(
+                    Math.Min(1f, oreVec.X * 1.32f + 0.12f),
+                    Math.Min(1f, oreVec.Y * 1.32f + 0.12f),
+                    Math.Min(1f, oreVec.Z * 1.32f + 0.12f), 1f));
+                uint darkCol = ImGui.ColorConvertFloat4ToU32(new Vector4(
+                    oreVec.X * 0.55f, oreVec.Y * 0.55f, oreVec.Z * 0.55f, 1f));
+
+                bool isIce = e.OreType is OreType.IceGlacier or OreType.IceClearicing or OreType.IceBlueGlaze or OreType.IceDarkGlaze;
+                if (isIce)
+                {
+                    // Crystalline ice shard cluster
+                    dl.AddTriangleFilled(
+                        new Vector2(c.X, c.Y - r * 0.95f),
+                        new Vector2(c.X - r * 0.45f, c.Y + r * 0.45f),
+                        new Vector2(c.X + r * 0.45f, c.Y + r * 0.45f), mainCol);
+                    dl.AddTriangleFilled(
+                        new Vector2(c.X, c.Y - r * 0.95f),
+                        new Vector2(c.X - r * 0.45f, c.Y + r * 0.45f),
+                        new Vector2(c.X, c.Y + r * 0.25f), lightCol);
+                    dl.AddTriangleFilled(
+                        new Vector2(c.X - r * 0.68f, c.Y - r * 0.25f),
+                        new Vector2(c.X - r * 0.82f, c.Y + r * 0.68f),
+                        new Vector2(c.X - r * 0.12f, c.Y + r * 0.68f), darkCol);
+                    dl.AddTriangleFilled(
+                        new Vector2(c.X + r * 0.65f, c.Y - r * 0.18f),
+                        new Vector2(c.X + r * 0.15f, c.Y + r * 0.68f),
+                        new Vector2(c.X + r * 0.85f, c.Y + r * 0.62f), lightCol);
+                }
+                else
+                {
+                    // Faceted asteroid ore rock
+                    var pts = new[]
+                    {
+                        new Vector2(c.X - r * 0.15f, c.Y - r * 0.88f),
+                        new Vector2(c.X + r * 0.62f, c.Y - r * 0.55f),
+                        new Vector2(c.X + r * 0.88f, c.Y + r * 0.12f),
+                        new Vector2(c.X + r * 0.42f, c.Y + r * 0.82f),
+                        new Vector2(c.X - r * 0.48f, c.Y + r * 0.74f),
+                        new Vector2(c.X - r * 0.86f, c.Y + r * 0.08f),
+                        new Vector2(c.X - r * 0.62f, c.Y - r * 0.58f)
+                    };
+                    dl.AddConvexPolyFilled(ref pts[0], pts.Length, mainCol);
+                    // Upper-left lit facet
+                    dl.AddTriangleFilled(pts[0], pts[6], new Vector2(c.X - r * 0.05f, c.Y - r * 0.05f), lightCol);
+                    dl.AddTriangleFilled(pts[0], pts[1], new Vector2(c.X - r * 0.05f, c.Y - r * 0.05f), lightCol);
+                    // Lower-right shadow facet
+                    dl.AddTriangleFilled(pts[2], pts[3], new Vector2(c.X + r * 0.05f, c.Y + r * 0.15f), darkCol);
+                    dl.AddTriangleFilled(pts[3], pts[4], new Vector2(c.X + r * 0.05f, c.Y + r * 0.15f), darkCol);
+                    // Ore vein glints
+                    dl.AddCircleFilled(new Vector2(c.X + r * 0.22f, c.Y - r * 0.28f), r * 0.11f, 0xDDFFFFFFu, 8);
+                    dl.AddCircleFilled(new Vector2(c.X - r * 0.30f, c.Y + r * 0.18f), r * 0.09f, 0xAAFFFFFFu, 8);
+                }
+                break;
+            }
+            case EntityType.PirateRat:
+            case EntityType.NpcMiner:
+            case EntityType.NpcAlly:
+            case EntityType.NpcTraffic:
+            {
+                uint hullCol = e.Type switch
+                {
+                    EntityType.PirateRat  => e.IsAlien ? 0xFF88FF44u : (e.IsGanker ? 0xFF2222FFu : 0xFF4A4AF0u),
+                    EntityType.NpcMiner   => 0xFF3FB8FAu,
+                    EntityType.NpcAlly    => 0xFFEED322u,
+                    _                     => 0xFFB8A894u
+                };
+                uint accentCol = e.Type == EntityType.PirateRat ? 0xFF9999FFu : 0xFFFFFFFFu;
+                uint glowCol = e.Type == EntityType.PirateRat ? 0xFF2080FFu : 0xFFFFD840u;
+
+                if (e.IsDreadnought)
+                {
+                    // Heavy capital hull
+                    dl.AddTriangleFilled(new Vector2(c.X, c.Y - r * 0.96f), new Vector2(c.X - r * 0.78f, c.Y + r * 0.45f), new Vector2(c.X + r * 0.78f, c.Y + r * 0.45f), hullCol);
+                    dl.AddRectFilled(new Vector2(c.X - r * 0.56f, c.Y + r * 0.25f), new Vector2(c.X + r * 0.56f, c.Y + r * 0.75f), hullCol, 2f);
+                    dl.AddLine(new Vector2(c.X, c.Y - r * 0.75f), new Vector2(c.X, c.Y + r * 0.55f), accentCol, 1.6f);
+                    dl.AddCircleFilled(new Vector2(c.X - r * 0.30f, c.Y + r * 0.78f), r * 0.13f, glowCol, 8);
+                    dl.AddCircleFilled(new Vector2(c.X + r * 0.30f, c.Y + r * 0.78f), r * 0.13f, glowCol, 8);
+                }
+                else if (e.IsAlien)
+                {
+                    // Twin-prong alien silhouette
+                    dl.AddTriangleFilled(new Vector2(c.X - r * 0.42f, c.Y - r * 0.92f), new Vector2(c.X - r * 0.72f, c.Y + r * 0.52f), new Vector2(c.X, c.Y + r * 0.18f), hullCol);
+                    dl.AddTriangleFilled(new Vector2(c.X + r * 0.42f, c.Y - r * 0.92f), new Vector2(c.X + r * 0.72f, c.Y + r * 0.52f), new Vector2(c.X, c.Y + r * 0.18f), hullCol);
+                    dl.AddCircleFilled(new Vector2(c.X, c.Y + r * 0.28f), r * 0.22f, accentCol, 12);
+                }
+                else
+                {
+                    // Classic sleek spaceship silhouette pointing up
+                    dl.AddTriangleFilled(new Vector2(c.X, c.Y - r * 0.95f), new Vector2(c.X - r * 0.34f, c.Y + r * 0.55f), new Vector2(c.X + r * 0.34f, c.Y + r * 0.55f), hullCol);
+                    // Swept wings
+                    dl.AddTriangleFilled(new Vector2(c.X - r * 0.22f, c.Y - r * 0.10f), new Vector2(c.X - r * 0.85f, c.Y + r * 0.62f), new Vector2(c.X - r * 0.22f, c.Y + r * 0.45f), hullCol);
+                    dl.AddTriangleFilled(new Vector2(c.X + r * 0.22f, c.Y - r * 0.10f), new Vector2(c.X + r * 0.85f, c.Y + r * 0.62f), new Vector2(c.X + r * 0.22f, c.Y + r * 0.45f), hullCol);
+                    // Cockpit & thruster glow
+                    dl.AddTriangleFilled(new Vector2(c.X, c.Y - r * 0.42f), new Vector2(c.X - r * 0.12f, c.Y - r * 0.05f), new Vector2(c.X + r * 0.12f, c.Y - r * 0.05f), accentCol);
+                    dl.AddCircleFilled(new Vector2(c.X, c.Y + r * 0.66f), r * 0.14f, glowCol, 8);
+                }
+                break;
+            }
+            case EntityType.WarpBubble:
+                dl.AddCircle(c, r * 0.78f, 0xFFCC44FFu, 20, 1.8f);
+                dl.AddCircle(c, r * 0.44f, 0xAAFF88FFu, 16, 1.3f);
+                dl.AddCircleFilled(c, r * 0.16f, 0xFFFFCCFFu, 10);
+                break;
+            case EntityType.Wreck:
+                dl.AddLine(new Vector2(c.X - r * 0.6f, c.Y - r * 0.5f), new Vector2(c.X + r * 0.6f, c.Y + r * 0.5f), 0xFF8899AAu, 2.4f);
+                dl.AddLine(new Vector2(c.X + r * 0.5f, c.Y - r * 0.55f), new Vector2(c.X - r * 0.45f, c.Y + r * 0.55f), 0xFF667788u, 2.0f);
+                dl.AddCircleFilled(c, r * 0.16f, 0xFF3FAAD4u, 8);
+                break;
+            case EntityType.Stash:
+                dl.AddRectFilled(new Vector2(c.X - r * 0.52f, c.Y - r * 0.45f), new Vector2(c.X + r * 0.52f, c.Y + r * 0.45f), 0xFF33B5E5u, 3f);
+                dl.AddLine(new Vector2(c.X - r * 0.52f, c.Y), new Vector2(c.X + r * 0.52f, c.Y), 0xFF141418u, 1.8f);
+                dl.AddCircleFilled(c, r * 0.14f, 0xFFFFFFFFu, 8);
+                break;
+            case EntityType.Stargate:
+            case EntityType.RiftExit:
+                dl.AddCircle(c, r * 0.72f, 0xFFEED322u, 20, 2.4f);
+                dl.AddCircleFilled(c, r * 0.34f, 0x66EED322u, 16);
+                break;
+            default:
+                // Station / Beacon / Turret / Landmark diamond
+                dl.AddQuadFilled(
+                    new Vector2(c.X, c.Y - r * 0.78f),
+                    new Vector2(c.X + r * 0.78f, c.Y),
+                    new Vector2(c.X, c.Y + r * 0.78f),
+                    new Vector2(c.X - r * 0.78f, c.Y), 0xFF2080F3u);
+                dl.AddCircleFilled(c, r * 0.22f, 0xFFFFFFFFu, 10);
+                break;
+        }
     }
 
     private void DrawTopLeftBar(GameState s, float scale, int width, int height, float fps, string gpuName)
