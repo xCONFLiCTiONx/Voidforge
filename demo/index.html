@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voidforge — Browser Demo (Helios Prime)</title>
+  <link rel="icon" href="favicon.ico" />
+  <link rel="stylesheet" href="css/voidforge.css" />
+</head>
+<body>
+  <div id="viewport"></div>
+  <div id="brackets-layer"></div>
+
+  <div id="hud">
+    <!-- Top-Left Pilot & System Card -->
+    <div id="top-left" class="panel">
+      <div class="tl-row1">
+        <img src="assets/icon.svg" alt="Voidforge" class="tl-logo" />
+        <span>VOIDFORGE</span>
+        <span class="badge-demo">DEMO</span>
+        <span style="color:#94A3B8">|</span>
+        <span>Helios Prime</span>
+        <span class="badge-sec">[CORE-SEC +1.0]</span>
+      </div>
+      <div id="tl-res" class="tl-row2">Aurelia Core | 60 FPS</div>
+      <div id="tl-ship" class="tl-row3">25,000 CR | Drifter Mk I (Scout) | HOLD: 0/180 m3 (0%)</div>
+      <div id="tl-contract" class="tl-contract">CONTRACT: Belt Extraction (0/100)</div>
+    </div>
+
+    <!-- Top-Center Demo Banner -->
+    <div id="top-center" class="panel">
+      <span id="tc-text" class="demo-pill">BROWSER DEMO — HELIOS PRIME (1 OF 23 SYSTEMS)</span>
+      <button id="btn-full-game" class="btn btn-orange">FULL GAME</button>
+    </div>
+
+    <!-- Left Sidebar -->
+    <div id="left-nav" class="panel">
+      <div class="nav-title">IN SPACE</div>
+      <button id="btn-dock-left" class="btn btn-primary">DOCK PORT</button>
+      <button id="btn-cargo-left" class="btn">CARGO 0%</button>
+      <button id="btn-map-left" class="btn">MAP [M]</button>
+      <button id="btn-fs-left" class="btn">FULLSCREEN</button>
+      <button id="btn-mute-left" class="btn">AUDIO: ON</button>
+    </div>
+
+    <!-- Locked Targets -->
+    <div id="locked-panel" class="panel">
+      <div id="locked-hdr" class="panel-hdr">LOCKED TARGETS (0/2)</div>
+      <div id="locked-list"></div>
+    </div>
+
+    <!-- Right Tactical Overview -->
+    <div id="overview" class="panel">
+      <div class="panel-hdr">
+        <span>TACTICAL OVERVIEW</span>
+        <span style="font-size:9.5px;color:#64748b">(Right-click row)</span>
+      </div>
+      <div class="ov-tabs">
+        <button class="ov-tab active" data-tab="space">SPACE</button>
+        <button class="ov-tab" data-tab="sites">WARP SITES</button>
+      </div>
+      <div class="ov-filters">
+        <button class="ov-flt active" data-flt="all">ALL</button>
+        <button class="ov-flt" data-flt="ore">ORE</button>
+        <button class="ov-flt" data-flt="hostiles">HOSTILES</button>
+        <button class="ov-flt" data-flt="nav">NAV</button>
+      </div>
+      <div id="ov-list"></div>
+    </div>
+
+    <!-- Bottom-Left Comms / Event Log -->
+    <div id="comms-log" class="panel">
+      <div class="panel-hdr">SYSTEM LOG • HELIOS PRIME</div>
+      <div id="log-lines"></div>
+    </div>
+
+    <!-- Bottom-Center Ship HUD -->
+    <div id="ship-hud" class="panel">
+      <div class="ship-top">
+        <canvas id="arc-canvas" width="72" height="42"></canvas>
+        <div class="ship-stats">
+          <div class="stat-line">
+            <span id="ship-hp-line">SHD 100%  ARM 100%  HUL 100% | 0 m/s • IDLE</span>
+          </div>
+          <div class="stat-line" style="font-size:10px;color:#38BDF8">
+            <span id="cap-pct">CAP 100%</span>
+            <span style="color:#94A3B8">Drag: Orbit • Wheel: Zoom • [R] Reset</span>
+          </div>
+          <div class="bar-wrap"><div id="bar-cap" class="bar-cap" style="width:100%"></div></div>
+          <div class="bar-wrap"><div id="bar-hold" class="bar-hold" style="width:0%"></div></div>
+        </div>
+      </div>
+      <div class="ship-controls">
+        <button id="btn-stop" class="btn">STOP</button>
+        <button id="btn-fwd" class="btn btn-primary">FWD [F]</button>
+        <button id="btn-orbit" class="btn">ORBIT 10km</button>
+        <button id="btn-orb-minus" class="btn">-</button>
+        <button id="btn-orb-plus" class="btn">+</button>
+        <button id="btn-appr" class="btn">APPR [Q]</button>
+        <button id="btn-keep" class="btn">KEEP</button>
+        <button id="btn-drn" class="btn btn-green">DRN ON (2)</button>
+      </div>
+    </div>
+
+    <!-- Bottom-Right Module Rack -->
+    <div id="module-rack" class="panel">
+      <div class="panel-hdr">
+        <span>MODULES</span>
+        <button id="btn-all-off" class="btn" style="padding:1px 6px;font-size:9.5px">ALL OFF</button>
+      </div>
+      <div id="mod-grid" class="mod-grid"></div>
+    </div>
+  </div>
+
+  <!-- Right-click Context Menu -->
+  <div id="ctx-menu" class="panel"></div>
+
+  <!-- Launch Splash Modal (Unlocks Chrome Audio cleanly on click!) -->
+  <div id="splash-modal" class="modal-backdrop open">
+    <div class="modal-box" style="max-width:500px;text-align:center">
+      <img src="assets/icon.svg" alt="Voidforge" style="width:54px;height:54px;margin-bottom:8px" />
+      <h1 class="modal-title" style="justify-content:center">VOIDFORGE <span class="badge-demo">BROWSER DEMO</span></h1>
+      <p class="modal-sub">
+        Playable 3D vertical slice of <strong>Helios Prime (System 1 of 23)</strong>.<br />
+        Mine asteroids &amp; glacial ice, hunt pirates, loot wrecks, dock at Helios Prime Starforge, and swap ships — right in your browser.
+      </p>
+      <div style="text-align:left;background:rgba(15,23,42,0.75);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:11.5px;line-height:1.6">
+        <strong>Quick Controls:</strong><br />
+        • <strong>Mouse Drag / Wheel</strong>: Orbit &amp; Zoom 3D Camera (<code>R</code> to reset)<br />
+        • <strong>Click Entity / Overview</strong>: Select Target • <code>L</code>: Lock Target<br />
+        • <code>F1</code>–<code>F8</code> (or <code>1</code>–<code>8</code>): Toggle Mining, Weapons &amp; Modules • <code>D</code>: Drones<br />
+        • <code>Q</code> Approach • <code>W</code> Orbit • <code>F</code> Burn Forward • <code>Space</code> Stop • <code>E</code> Interact/Dock
+      </div>
+      <button id="btn-launch" class="btn btn-primary" style="font-size:14px;padding:10px 26px;width:100%">
+        LAUNCH INTO HELIOS PRIME (ENABLE AUDIO)
+      </button>
+    </div>
+  </div>
+
+  <!-- Station Hangar Modal -->
+  <div id="station-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-title">Helios Prime Starforge <span class="badge-sec">[CORE-SEC +1.0]</span></div>
+      <div class="modal-sub">Hull, Armor, Shield &amp; Capacitor automatically restored. Sell your ore/loot or switch ships below.</div>
+      <div style="background:rgba(15,23,42,0.75);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:12px">
+        <div style="font-weight:700;color:#38BDF8;margin-bottom:6px">CARGO BAY</div>
+        <div id="station-cargo-info" style="font-size:11.5px;margin-bottom:8px"></div>
+        <button id="btn-sell-all" class="btn btn-green">SELL ALL CARGO</button>
+      </div>
+      <div style="font-weight:700;color:#38BDF8;margin-bottom:4px">SHIPYARD &amp; HANGAR (DEMO FLEET)</div>
+      <div id="station-ships" class="ship-cards"></div>
+      <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
+        <button id="btn-undock" class="btn btn-primary" style="padding:7px 18px">UNDOCK INTO SPACE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Galaxy Map Modal -->
+  <div id="galaxy-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-title">Galaxy Map <span class="badge-demo">1 OF 23 SYSTEMS UNLOCKED</span></div>
+      <div class="modal-sub">You are currently in <strong>Helios Prime</strong>. Inter-system Jump Gates and the remaining 22 systems (Border-Sec, Void-Sec, and Deep Void Dreadnought space) are available in the full Windows &amp; Android release.</div>
+      <canvas id="galaxy-canvas" class="galaxy-canvas"></canvas>
+      <div style="margin-top:12px;display:flex;justify-content:flex-end;gap:8px">
+        <button class="btn" data-close-modal>CLOSE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full Game CTA Modal -->
+  <div id="demo-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:480px">
+      <div class="modal-title">Voidforge — Full Version <span class="badge-demo">WINDOWS &amp; ANDROID</span></div>
+      <p id="demo-modal-reason" class="modal-sub">
+        You are playing the lightweight <strong>1-System Browser Demo</strong>. Download the full native game for the complete sandbox experience!
+      </p>
+      <ul style="font-size:12px;line-height:1.65;color:#cbd5e1;padding-left:18px;margin:0 0 14px">
+        <li><strong>23 Connected Star Systems</strong> across 4 regions (Core-Sec to Deep Void -1.0)</li>
+        <li><strong>15 Playable Ships</strong> — from Scouts to Capital Dreadnoughts</li>
+        <li><strong>Native OpenGL 4.6 HDR Graphics</strong> with 4x MSAA &amp; Bloom</li>
+        <li><strong>Moon Extractors, Manufacturing, 19 Skills, Sovereignty &amp; Alien Xenorift</strong></li>
+        <li><strong>Cross-Device Save Sync</strong> between Windows PC &amp; Android</li>
+      </ul>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button class="btn btn-primary" data-close-modal>CONTINUE DEMO</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/three.min.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/hud.js"></script>
+  <script>
+    (() => {
+      window.VF_RENDERER.init(document.getElementById('viewport'));
+      window.VF_HUD.bindUI();
+
+      let last = performance.now();
+      let frames = 0;
+      let fpsTimer = 0;
+      let hudAccum = 0;
+
+      function loop(now) {
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        frames++;
+        fpsTimer += dt;
+        if (fpsTimer >= 0.5) {
+          window.VF_ENGINE.state.fps = Math.round(frames / fpsTimer);
+          frames = 0;
+          fpsTimer = 0;
+        }
+
+        window.VF_ENGINE.update(dt);
+        window.VF_RENDERER.render(window.VF_ENGINE.state, dt);
+
+        hudAccum += dt;
+        if (hudAccum >= 0.1) {
+          hudAccum = 0;
+          window.VF_HUD.updateHud();
+        }
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
