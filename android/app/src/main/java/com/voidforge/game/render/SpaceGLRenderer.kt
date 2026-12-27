@@ -79,7 +79,7 @@ class SpaceGLRenderer(
     private var lastRenderedSystemId: String? = null
 
     // Lightweight GPU spark/ember particle pool (zero per-frame allocations)
-    private val maxSparks = 200
+    private val maxSparks = 1024
     private val sparkPos = FloatArray(maxSparks * 3)
     private val sparkVel = FloatArray(maxSparks * 3)
     private val sparkLife = FloatArray(maxSparks)
@@ -91,12 +91,23 @@ class SpaceGLRenderer(
     // Shader programs
     private var bgProgram = 0
     private var pbrProgram = 0
+    private var shadowProgram = 0
     private var fxProgram = 0
     private var beamProgram = 0
     private var lineProgram = 0
     private var bloomExtractProgram = 0
     private var blurProgram = 0
     private var compositeProgram = 0
+
+    // Directional Sun Shadow Map (1024x1024 depth-only FBO with 3x3 PCF)
+    private val shadowMapSize = 1024
+    private var shadowFbo = 0
+    private var shadowDepthTex = 0
+    private var shadowMapReady = false
+    private var shadowMapActive = false
+    private val lightViewMatrix = FloatArray(16)
+    private val lightProjMatrix = FloatArray(16)
+    private val lightVpMatrix = FloatArray(16)
 
     // Offscreen HDR + Bloom FBOs
     private var sceneFbo = 0
@@ -143,11 +154,19 @@ class SpaceGLRenderer(
     private lateinit var dustBuffer: FloatBuffer
     private var dustVertexCount = 0
 
+    // Dynamic point lights (up to 8: engine glow, explosions, mining/weapon beam impacts)
+    private val lightPosRadius = FloatArray(8 * 4)
+    private val lightColorIntensity = FloatArray(8 * 4)
+    private var activeLightCount = 0
+
     // Cached GLSL uniform & attribute locations (eliminates per-draw JNI string lookups)
     private var pbrUMvp = -1; private var pbrUModel = -1; private var pbrUSunDir = -1
     private var pbrUNebula = -1; private var pbrUEye = -1; private var pbrUTint = -1
     private var pbrUAccent = -1; private var pbrUMatType = -1; private var pbrUAlpha = -1; private var pbrUTime = -1; private var pbrUHitFlash = -1
+    private var pbrULightCount = -1; private var pbrULightPosRadius = -1; private var pbrULightColorIntensity = -1
+    private var pbrULightVp = -1; private var pbrUShadowMap = -1; private var pbrUShadowEnabled = -1
     private var pbrAPos = -1; private var pbrANorm = -1; private var pbrACol = -1; private var pbrAEm = -1
+    private var shadowULightVp = -1; private var shadowUModel = -1; private var shadowAPos = -1
 
     private var fxUMvp = -1; private var fxUModel = -1; private var fxUColor = -1
     private var fxUMode = -1; private var fxUTime = -1; private var fxUEye = -1
@@ -201,6 +220,7 @@ class SpaceGLRenderer(
 
         bgProgram = createProgram("BG", BG_VERT, BG_FRAG)
         pbrProgram = createProgram("PBR", PBR_VERT, PBR_FRAG)
+        shadowProgram = createProgram("SHADOW", SHADOW_VERT, SHADOW_FRAG)
         fxProgram = createProgram("FX", FX_VERT, FX_FRAG)
         beamProgram = createProgram("BEAM", BEAM_VERT, BEAM_FRAG)
         lineProgram = createProgram("LINE", LINE_VERT, LINE_FRAG)
@@ -220,10 +240,21 @@ class SpaceGLRenderer(
         pbrUAlpha = GLES30.glGetUniformLocation(pbrProgram, "uAlpha")
         pbrUTime = GLES30.glGetUniformLocation(pbrProgram, "uTime")
         pbrUHitFlash = GLES30.glGetUniformLocation(pbrProgram, "uHitFlash")
+        pbrULightCount = GLES30.glGetUniformLocation(pbrProgram, "uLightCount")
+        pbrULightPosRadius = GLES30.glGetUniformLocation(pbrProgram, "uLightPosRadius")
+        pbrULightColorIntensity = GLES30.glGetUniformLocation(pbrProgram, "uLightColorIntensity")
+        pbrULightVp = GLES30.glGetUniformLocation(pbrProgram, "uLightVp")
+        pbrUShadowMap = GLES30.glGetUniformLocation(pbrProgram, "uShadowMap")
+        pbrUShadowEnabled = GLES30.glGetUniformLocation(pbrProgram, "uShadowEnabled")
         pbrAPos = GLES30.glGetAttribLocation(pbrProgram, "aPos")
         pbrANorm = GLES30.glGetAttribLocation(pbrProgram, "aNorm")
         pbrACol = GLES30.glGetAttribLocation(pbrProgram, "aColor")
         pbrAEm = GLES30.glGetAttribLocation(pbrProgram, "aEmissive")
+
+        shadowULightVp = GLES30.glGetUniformLocation(shadowProgram, "uLightVp")
+        shadowUModel = GLES30.glGetUniformLocation(shadowProgram, "uModel")
+        shadowAPos = GLES30.glGetAttribLocation(shadowProgram, "aPos")
+        initShadowMapFbo()
 
         fxUMvp = GLES30.glGetUniformLocation(fxProgram, "uMvp")
         fxUModel = GLES30.glGetUniformLocation(fxProgram, "uModel")
@@ -577,6 +608,44 @@ class SpaceGLRenderer(
         var sz = sin(sunA) * 0.85f
         val sl = sqrt(sx * sx + sy * sy + sz * sz).coerceAtLeast(1e-5f)
         sx /= sl; sy /= sl; sz /= sl
+
+        // Gather up to 8 dynamic point lights (engine glow, explosions, weapon/mining beam impacts)
+        activeLightCount = 0
+        fun addPointLight(lx: Float, ly: Float, lz: Float, lRad: Float, lr: Float, lg: Float, lb: Float, lInt: Float) {
+            if (activeLightCount >= 8) return
+            val o = activeLightCount * 4
+            lightPosRadius[o] = lx; lightPosRadius[o + 1] = ly; lightPosRadius[o + 2] = lz; lightPosRadius[o + 3] = lRad
+            lightColorIntensity[o] = lr; lightColorIntensity[o + 1] = lg; lightColorIntensity[o + 2] = lb; lightColorIntensity[o + 3] = lInt
+            activeLightCount++
+        }
+        if (state.flightMode != FlightMode.DOCKED) {
+            val sfX = sin(renderShipYaw); val sfZ = cos(renderShipYaw)
+            val isWarp = state.flightMode == FlightMode.WARPING || state.flightMode == FlightMode.JUMPING
+            addPointLight(
+                renderShipX - sfX * 2.4f, renderShipY, renderShipZ - sfZ * 2.4f, 18f,
+                if (isWarp) 0.30f else 1.0f, if (isWarp) 0.78f else 0.52f, if (isWarp) 1.0f else 0.14f,
+                if (isWarp) 5.5f else 2.2f
+            )
+        }
+        for (ex in state.explosions) {
+            val t = (1f - (ex.age / ex.maxAge.coerceAtLeast(0.1f)).coerceIn(0f, 1f))
+            addPointLight(ex.x, ex.y, ex.z, 38f, ex.r, ex.g, ex.b, t * t * 9.0f)
+        }
+        for (b in state.beams) {
+            addPointLight(b.toX, b.toY, b.toZ, 16f, b.r, b.g, b.b, if (b.isMining) 3.2f else 4.2f)
+        }
+
+        // 0. Directional Sun Shadow Map (1024x1024)
+        renderShadowPass(state, sx, sy, sz, state.flightMode == FlightMode.DOCKED, warpAmt > 0.45f || jumpAmt > 0.42f)
+
+        // Re-bind scene target after shadow pass
+        if (postProcessReady) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, sceneFbo)
+            GLES30.glViewport(0, 0, sceneW, sceneH)
+        } else {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, width, height)
+        }
 
         // 1. 3D Spherical Skybox (Deep Obsidian Cosmos, Dust-Rifted Nebula, Pinpoint Stars, Blazing Sun & Warp Tunnel)
         drawSkybox(timeSec, sys.nebulaR, sys.nebulaG, sys.nebulaB, warpAmt, jumpAmt, fx, fy, fz, rx, ry, rz, ux, uy, uz, sx, sy, sz)
@@ -1052,6 +1121,30 @@ class SpaceGLRenderer(
                             eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
                         )
                         GLES30.glDepthMask(true)
+                        if (e.isWingman && state.activeShip.droneBandwidth > 0 && e.aiState != 4) {
+                            val wmDrones = state.activeShip.droneBandwidth
+                            val baseR = max(2.8f, e.radius * 1.45f)
+                            for (di in 0 until wmDrones) {
+                                val a = timeSec * 1.15f + di * ((PI * 2.0).toFloat() / wmDrones) + 0.7f
+                                val r = baseR + (di % 2) * 0.75f
+                                val ddx = e.x + cos(a) * r
+                                val ddy = e.y + sin(a * 1.6f) * 0.8f
+                                val ddz = e.z + sin(a) * r
+                                drawPbrMesh(
+                                    mesh = droneMesh,
+                                    x = ddx, y = ddy, z = ddz,
+                                    scaleX = 0.44f, scaleY = 0.44f, scaleZ = 0.44f,
+                                    rotY = -a,
+                                    sunX = sx, sunY = sy, sunZ = sz,
+                                    nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                                    tintR = 0.58f, tintG = 0.56f, tintB = 0.54f,
+                                    accentR = 1.00f, accentG = 0.72f, accentB = 0.24f,
+                                    matType = 0,
+                                    timeSec = timeSec
+                                )
+                            }
+                        }
                     }
                     EntityType.NPC_TRAFFIC -> {
                         if (e.aiState != 3 && !(e.isTitanFreighter && e.riftPhase >= 3.4f)) {
@@ -1982,6 +2075,109 @@ class SpaceGLRenderer(
         drawFullscreenQuad(bgProgram)
     }
 
+    private fun initShadowMapFbo() {
+        shadowMapReady = false
+        val fboIds = IntArray(1)
+        val texIds = IntArray(1)
+        val depthFormats = listOf(
+            GLES30.GL_DEPTH_COMPONENT24 to GLES30.GL_UNSIGNED_INT,
+            GLES30.GL_DEPTH_COMPONENT16 to GLES30.GL_UNSIGNED_SHORT
+        )
+        for ((internalFmt, type) in depthFormats) {
+            GLES30.glGenFramebuffers(1, fboIds, 0)
+            GLES30.glGenTextures(1, texIds, 0)
+            val fbo = fboIds[0]; val tex = texIds[0]
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, internalFmt, shadowMapSize, shadowMapSize, 0, GLES30.GL_DEPTH_COMPONENT, type, null)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT, GLES30.GL_TEXTURE_2D, tex, 0)
+            val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+            if (status == GLES30.GL_FRAMEBUFFER_COMPLETE) {
+                shadowFbo = fbo; shadowDepthTex = tex; shadowMapReady = true
+                break
+            } else {
+                GLES30.glDeleteFramebuffers(1, intArrayOf(fbo), 0)
+                GLES30.glDeleteTextures(1, intArrayOf(tex), 0)
+            }
+        }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+    }
+
+    private fun renderShadowPass(state: GameState, sx: Float, sy: Float, sz: Float, inDockyard: Boolean, inHyperspace: Boolean) {
+        if (!shadowMapReady || inDockyard || inHyperspace || shadowProgram == 0) {
+            shadowMapActive = false
+            return
+        }
+        shadowMapActive = true
+
+        val lpx = renderShipX + sx * 96f
+        val lpy = renderShipY + sy * 96f
+        val lpz = renderShipZ + sz * 96f
+        val upY = if (abs(sy) > 0.92f) 0f else 1f
+        val upZ = if (abs(sy) > 0.92f) 1f else 0f
+        Matrix.setLookAtM(lightViewMatrix, 0, lpx, lpy, lpz, renderShipX, renderShipY, renderShipZ, 0f, upY, upZ)
+        Matrix.orthoM(lightProjMatrix, 0, -48f, 48f, -48f, 48f, 1f, 200f)
+        Matrix.multiplyMM(lightVpMatrix, 0, lightProjMatrix, 0, lightViewMatrix, 0)
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, shadowFbo)
+        GLES30.glViewport(0, 0, shadowMapSize, shadowMapSize)
+        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthMask(true)
+        GLES30.glUseProgram(shadowProgram)
+        GLES30.glUniformMatrix4fv(shadowULightVp, 1, false, lightVpMatrix, 0)
+        GLES30.glEnableVertexAttribArray(shadowAPos)
+
+        fun drawCaster(mesh: MeshData, x: Float, y: Float, z: Float, sc: Float, rotY: Float, rotZ: Float = 0f) {
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, x, y, z)
+            if (rotY != 0f) Matrix.rotateM(modelMatrix, 0, Math.toDegrees(rotY.toDouble()).toFloat(), 0f, 1f, 0f)
+            if (rotZ != 0f) Matrix.rotateM(modelMatrix, 0, Math.toDegrees(rotZ.toDouble()).toFloat(), 0f, 0f, 1f)
+            Matrix.scaleM(modelMatrix, 0, sc, sc, sc)
+            GLES30.glUniformMatrix4fv(shadowUModel, 1, false, modelMatrix, 0)
+            if (mesh.vboId != 0) {
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, mesh.vboId)
+                GLES30.glVertexAttribPointer(shadowAPos, 3, GLES30.GL_FLOAT, false, 40, 0)
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, mesh.vertexCount)
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+            } else {
+                mesh.buffer.position(0)
+                GLES30.glVertexAttribPointer(shadowAPos, 3, GLES30.GL_FLOAT, false, 40, mesh.buffer)
+                GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, mesh.vertexCount)
+            }
+        }
+
+        // Player ship
+        val pShape = state.activeShip.hullShapeId
+        val pMesh = shipMeshes[pShape] ?: shipMeshes[0]!!
+        val pScale = when (pShape) { 0 -> 0.95f; 1 -> 1.05f; 2 -> 1.25f; 3 -> 1.35f; 4 -> 1.55f; 5 -> 1.75f; 6 -> 1.95f; 7 -> 2.15f; 8 -> 2.45f; else -> 2.85f }
+        drawCaster(pMesh, renderShipX, renderShipY, renderShipZ, pScale, renderShipYaw, renderShipRoll)
+
+        // Nearby entities within shadow frustum
+        for (e in state.entities) {
+            val dx = e.x - renderShipX; val dy = e.y - renderShipY; val dz = e.z - renderShipZ
+            if (dx * dx + dy * dy + dz * dz > 62f * 62f) continue
+            when (e.type) {
+                EntityType.ASTEROID, EntityType.MOON_NODE -> {
+                    val v = abs((e.seed * 13f).toInt()) % asteroidMeshes.size
+                    drawCaster(asteroidMeshes[v], e.x, e.y, e.z, e.radius, e.seed)
+                }
+                EntityType.STATION -> drawCaster(citadelMesh, e.x, e.y, e.z, e.radius * 0.85f, 0f)
+                EntityType.STARGATE -> drawCaster(stargateMesh, e.x, e.y, e.z, e.radius * 0.92f, 0f)
+                EntityType.PIRATE_RAT, EntityType.NPC_MINER, EntityType.NPC_ALLY, EntityType.NPC_TRAFFIC -> {
+                    val m = shipMeshes[e.shipShapeId] ?: pirateFrigateMesh
+                    drawCaster(m, e.x, e.y, e.z, e.radius * 0.62f, 0f)
+                }
+                else -> {}
+            }
+        }
+        GLES30.glDisableVertexAttribArray(shadowAPos)
+    }
+
     private fun drawPbrMesh(
         mesh: MeshData,
         x: Float, y: Float, z: Float,
@@ -2017,6 +2213,23 @@ class SpaceGLRenderer(
         GLES30.glUniform1f(pbrUAlpha, alpha)
         GLES30.glUniform1f(pbrUTime, timeSec)
         GLES30.glUniform1f(pbrUHitFlash, hitFlash)
+        if (pbrULightCount >= 0) {
+            GLES30.glUniform1i(pbrULightCount, activeLightCount)
+            if (activeLightCount > 0) {
+                GLES30.glUniform4fv(pbrULightPosRadius, activeLightCount, lightPosRadius, 0)
+                GLES30.glUniform4fv(pbrULightColorIntensity, activeLightCount, lightColorIntensity, 0)
+            }
+        }
+        if (pbrUShadowEnabled >= 0) {
+            GLES30.glUniform1i(pbrUShadowEnabled, if (shadowMapActive) 1 else 0)
+            if (shadowMapActive) {
+                GLES30.glUniformMatrix4fv(pbrULightVp, 1, false, lightVpMatrix, 0)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE4)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shadowDepthTex)
+                GLES30.glUniform1i(pbrUShadowMap, 4)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            }
+        }
 
         GLES30.glEnableVertexAttribArray(pbrAPos)
         GLES30.glEnableVertexAttribArray(pbrANorm)
@@ -2140,12 +2353,12 @@ class SpaceGLRenderer(
         GLES30.glDisableVertexAttribArray(beamAUv)
     }
 
-    private fun spawnSparkBurst(x: Float, y: Float, z: Float, count: Int, speed: Float) {
+    private fun spawnSparkBurst(x: Float, y: Float, z: Float, count: Int, speed: Float, planarRing: Boolean = false) {
         for (k in 0 until count) {
             val i = sparkCursor
             sparkCursor = (sparkCursor + 1) % maxSparks
             val a = ((i * 1.6180339f) % 1f) * 2f * PI.toFloat()
-            val u = ((i * 0.7548777f) % 1f) * 2f - 1f
+            val u = if (planarRing) ((((i * 0.7548777f) % 1f) * 2f - 1f) * 0.08f) else (((i * 0.7548777f) % 1f) * 2f - 1f)
             val r = sqrt((1f - u * u).coerceAtLeast(0f))
             val spd = speed * (0.45f + ((k * 0.37f) % 1f) * 0.85f)
             sparkPos[i * 3] = x
@@ -2154,7 +2367,7 @@ class SpaceGLRenderer(
             sparkVel[i * 3] = cos(a) * r * spd
             sparkVel[i * 3 + 1] = u * spd
             sparkVel[i * 3 + 2] = sin(a) * r * spd
-            sparkMaxLife[i] = 0.75f + ((k * 0.23f) % 0.55f)
+            sparkMaxLife[i] = if (planarRing) (0.45f + ((k * 0.17f) % 0.35f)) else (0.75f + ((k * 0.23f) % 0.65f))
             sparkLife[i] = sparkMaxLife[i]
         }
     }
@@ -2163,10 +2376,18 @@ class SpaceGLRenderer(
         if (state.explosions.size > lastSeenExplosionCount) {
             for (k in lastSeenExplosionCount until state.explosions.size) {
                 val ex = state.explosions[k]
-                spawnSparkBurst(ex.x, ex.y, ex.z, count = 24, speed = (ex.radius * 2.4f).coerceIn(2.5f, 10f))
+                val baseSpd = (ex.radius * 2.6f).coerceIn(2.8f, 12f)
+                // Layered explosion: fiery debris sphere + fast equatorial shockwave ring
+                spawnSparkBurst(ex.x, ex.y, ex.z, count = 48, speed = baseSpd, planarRing = false)
+                spawnSparkBurst(ex.x, ex.y, ex.z, count = 32, speed = baseSpd * 1.45f, planarRing = true)
             }
         }
         lastSeenExplosionCount = state.explosions.size
+
+        // Mining & weapon beam contact sparks
+        for (b in state.beams) {
+            spawnSparkBurst(b.toX, b.toY, b.toZ, count = if (b.isMining) 2 else 3, speed = if (b.isMining) 3.2f else 5.8f)
+        }
 
         var activeCount = 0
         sparkRenderBuffer.position(0)
@@ -2496,6 +2717,20 @@ class SpaceGLRenderer(
             }
         """
 
+        private const val SHADOW_VERT = """#version 300 es
+            in vec3 aPos;
+            uniform mat4 uModel;
+            uniform mat4 uLightVp;
+            void main() {
+                gl_Position = uLightVp * uModel * vec4(aPos, 1.0);
+            }
+        """
+
+        private const val SHADOW_FRAG = """#version 300 es
+            precision mediump float;
+            void main() { }
+        """
+
         private const val PBR_VERT = """#version 300 es
             in vec3 aPos;
             in vec3 aNorm;
@@ -2503,11 +2738,13 @@ class SpaceGLRenderer(
             in float aEmissive;
             uniform mat4 uMvp;
             uniform mat4 uModel;
+            uniform mat4 uLightVp;
             out vec3 vNorm;
             out vec3 vWorldPos;
             out vec3 vLocalPos;
             out vec3 vColor;
             out float vEmissive;
+            out vec4 vLightSpacePos;
             void main() {
                 vLocalPos = aPos;
                 vec4 wp = uModel * vec4(aPos, 1.0);
@@ -2515,6 +2752,7 @@ class SpaceGLRenderer(
                 vNorm = normalize(mat3(uModel) * aNorm);
                 vColor = aColor;
                 vEmissive = aEmissive;
+                vLightSpacePos = uLightVp * wp;
                 gl_Position = uMvp * vec4(aPos, 1.0);
             }
         """
@@ -2526,6 +2764,7 @@ class SpaceGLRenderer(
             in vec3 vLocalPos;
             in vec3 vColor;
             in float vEmissive;
+            in vec4 vLightSpacePos;
             uniform vec3 uSunDir;
             uniform vec3 uNebula;
             uniform vec3 uEye;
@@ -2535,7 +2774,33 @@ class SpaceGLRenderer(
             uniform float uAlpha;
             uniform float uTime;
             uniform float uHitFlash;
+            uniform int uLightCount;
+            uniform vec4 uLightPosRadius[8];
+            uniform vec4 uLightColorIntensity[8];
+            uniform sampler2D uShadowMap;
+            uniform int uShadowEnabled;
             out vec4 fragColor;
+
+            float sampleShadowMap(vec4 lightSpacePos, vec3 N, vec3 L) {
+                if (uShadowEnabled == 0) return 1.0;
+                vec3 proj = lightSpacePos.xyz / max(lightSpacePos.w, 0.0001);
+                proj = proj * 0.5 + 0.5;
+                if (proj.z > 1.0 || proj.x < 0.01 || proj.x > 0.99 || proj.y < 0.01 || proj.y > 0.99)
+                    return 1.0;
+                float bias = max(0.0032 * (1.0 - max(dot(N, L), 0.0)), 0.0010);
+                vec2 texel = vec2(1.0 / 1024.0);
+                float shadow = 0.0;
+                for (int x = -1; x <= 1; ++x) {
+                    for (int y = -1; y <= 1; ++y) {
+                        float pcfDepth = texture(uShadowMap, proj.xy + vec2(float(x), float(y)) * texel * 1.35).r;
+                        shadow += (proj.z - bias > pcfDepth) ? 1.0 : 0.0;
+                    }
+                }
+                shadow /= 9.0;
+                float edgeFade = smoothstep(0.01, 0.08, proj.x) * smoothstep(0.99, 0.92, proj.x)
+                               * smoothstep(0.01, 0.08, proj.y) * smoothstep(0.99, 0.92, proj.y);
+                return 1.0 - shadow * edgeFade * 0.86;
+            }
 
             float ggxSpec(vec3 N, vec3 H, float rough) {
                 float a = rough * rough;
@@ -2545,8 +2810,63 @@ class SpaceGLRenderer(
                 return a2 / max(3.14159 * denom * denom, 0.001);
             }
 
+            float geometrySchlickGGX(float NdotV, float rough) {
+                float r = rough + 1.0;
+                float k = (r * r) / 8.0;
+                return NdotV / max(NdotV * (1.0 - k) + k, 0.001);
+            }
+
+            float geometrySmith(vec3 N, vec3 V, vec3 L, float rough) {
+                return geometrySchlickGGX(max(dot(N, V), 0.0), rough) *
+                       geometrySchlickGGX(max(dot(N, L), 0.0), rough);
+            }
+
             vec3 fresnelSchlick(float cosTheta, vec3 F0) {
                 return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+            }
+
+            vec3 fresnelSchlickRoughness(float cosTheta, vec3 F0, float rough) {
+                return F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+            }
+
+            vec3 sampleSpaceIBL(vec3 R, vec3 Lsun, vec3 nebulaCol, float rough) {
+                float bandSharpness = mix(5.2, 1.3, rough);
+                float galPlane = exp(-abs(R.y * 0.80 + R.x * 0.36 - R.z * 0.24) * bandSharpness);
+                vec3 coolNeb = vec3(nebulaCol.b * 0.34, nebulaCol.r * 0.20 + 0.018, nebulaCol.g * 0.42 + 0.035);
+                vec3 nebEnv = mix(coolNeb, nebulaCol * 0.72, 0.45 + 0.55 * galPlane);
+                vec3 env = mix(vec3(0.012, 0.016, 0.026), nebEnv * (0.38 + 0.85 * galPlane), 0.78);
+                float sDot = max(dot(R, Lsun), 0.0);
+                float sunExp = mix(110.0, 5.0, rough * rough);
+                float sunSpec = pow(sDot, sunExp) * mix(2.4, 0.28, rough);
+                float corona = pow(sDot, mix(14.0, 3.0, rough)) * 0.24;
+                env += mix(vec3(1.0, 0.56, 0.24), vec3(1.0, 0.94, 0.84), pow(sDot, 8.0)) * (sunSpec + corona);
+                return env;
+            }
+
+            vec3 evalPointLights(vec3 N, vec3 V, vec3 worldPos, vec3 albedo, float metallic, float rough) {
+                vec3 acc = vec3(0.0);
+                vec3 F0 = mix(vec3(0.04), albedo, metallic);
+                for (int i = 0; i < 8; i++) {
+                    if (i >= uLightCount) break;
+                    vec3 toL = uLightPosRadius[i].xyz - worldPos;
+                    float d = length(toL);
+                    float lRad = uLightPosRadius[i].w;
+                    if (d < lRad) {
+                        float atten = clamp(1.0 - d / lRad, 0.0, 1.0);
+                        atten = atten * atten;
+                        vec3 Lp = toL / max(d, 0.001);
+                        vec3 Hp = normalize(V + Lp);
+                        float ndl = max(dot(N, Lp), 0.0);
+                        vec3 Fp = fresnelSchlick(max(dot(Hp, V), 0.0), F0);
+                        float Dp = ggxSpec(N, Hp, rough);
+                        float Gp = geometrySmith(N, V, Lp, rough);
+                        vec3 kDp = (vec3(1.0) - Fp) * (1.0 - metallic);
+                        vec3 spec = (Dp * Gp * Fp) / max(4.0 * max(dot(N, V), 0.0) * ndl, 0.001);
+                        vec3 rad = uLightColorIntensity[i].rgb * uLightColorIntensity[i].w * atten;
+                        acc += (kDp * albedo / 3.14159 + spec) * rad * ndl;
+                    }
+                }
+                return acc;
             }
 
             vec3 perturbNormal(vec3 N, vec3 pos, float height, float strength) {
@@ -2690,18 +3010,18 @@ class SpaceGLRenderer(
                 float ndl = max(dot(N, L), 0.0);
                 float ndv = max(dot(N, V), 0.0);
                 float rimFill = max(dot(N, rimFillDir), 0.0) * 0.06;
-                float rough = (uMatType == 5) ? mix(0.58, 0.76, pHash) : mix(0.24, 0.48, pHash);
+                float rough = (uMatType == 5) ? mix(0.58, 0.76, pHash) : mix(0.20, 0.46, pHash);
                 vec3 F0 = mix(vec3(0.04), baseCol, metallic);
                 vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
                 float D = ggxSpec(N, H, rough);
+                float G = geometrySmith(N, V, L, rough);
                 vec3 kD = (1.0 - F) * (1.0 - metallic);
 
-                // Subtle cosmic environment reflection (deep-space vacuum contrast)
+                // Physically based roughness-aware Deep-Space IBL
                 vec3 R = reflect(-V, N);
-                float envBand = exp(-pow((R.y * 0.78 - R.x * 0.48 + R.z * 0.22) * 3.0, 2.0));
-                vec3 envCol = uNebula * (0.12 + 0.22 * envBand) + vec3(0.04, 0.06, 0.09) * (0.5 + 0.5 * R.y);
-                float envSun = pow(max(dot(R, L), 0.0), mix(42.0, 10.0, rough));
-                envCol += vec3(0.95, 0.86, 0.74) * envSun * 0.42;
+                vec3 F_ibl = fresnelSchlickRoughness(ndv, F0, rough);
+                vec3 envCol = sampleSpaceIBL(R, L, uNebula, rough);
+                float brdfScale = 1.0 - rough * 0.58;
 
                 float shipBoost = (uMatType == 5) ? 4.2 : ((uMatType == 4) ? 3.2 : (uMatType == 0 ? 1.0 : 0.45));
                 vec3 ambient = (vec3(0.055, 0.065, 0.085) + uNebula * 0.18) * shipBoost * (0.78 + 0.22 * N.y);
@@ -2717,9 +3037,12 @@ class SpaceGLRenderer(
                                + vec3(0.76, 0.86, 1.00) * (wallFillA + wallFillB)
                                + vec3(0.95, 0.80, 0.48) * deckBounce;
                 }
-                vec3 lit = baseCol * kD * (ambient + (ndl + hangarKey) * vec3(1.05, 0.98, 0.90) + hangarFill + rimFill * mix(uNebula, vec3(0.28, 0.56, 0.92), 0.5));
-                lit += F * D * ndl * vec3(1.05, 0.98, 0.90) * 0.44;
-                lit += F * envCol * (1.0 - rough * 0.65) * (uMatType == 4 ? 0.85 : (uMatType == 0 ? 0.52 : 0.28));
+                float shadowVis = (uMatType == 4 || uMatType == 5) ? 1.0 : sampleShadowMap(vLightSpacePos, normalize(vNorm), L);
+                vec3 lit = baseCol * kD * (ambient + (ndl * shadowVis + hangarKey) * vec3(1.05, 0.98, 0.90) + hangarFill + rimFill * mix(uNebula, vec3(0.28, 0.56, 0.92), 0.5));
+                vec3 directSpec = (D * G * F) / max(4.0 * ndv * ndl, 0.001);
+                lit += directSpec * ndl * shadowVis * vec3(1.05, 0.98, 0.90) * 0.68;
+                lit += F_ibl * envCol * brdfScale * (uMatType == 4 ? 0.92 : (uMatType == 0 ? 0.72 : 0.38));
+                lit += evalPointLights(N, V, vWorldPos, baseCol, metallic, rough);
 
                 // Fine architectural micro-window strips along central Citadel decks (giant sense of scale)
                 float radialR = length(vLocalPos.xz);
@@ -3088,27 +3411,45 @@ class SpaceGLRenderer(
                     }
                 }
 
-                // 3) SSAO (Contact Shadows on 3D geometry; skip skybox)
+                // 3) SSAO + 1-Bounce SSGI (Contact Shadows + Colored Bounce Light on 3D geometry; skip skybox)
                 if (uSsaoIntensity > 0.001 && uQuality > 0 && rawDepth < 0.9994) {
                     int taps = (uQuality >= 4) ? 12 : (uQuality == 3 ? 8 : (uQuality == 2 ? 6 : 4));
                     float occ = 0.0;
-                    float radiusPx = clamp(200.0 / max(linDepth, 4.0), 3.0, 18.0);
+                    vec3 giBounce = vec3(0.0);
+                    float giWeight = 0.0;
+                    float radiusPx = clamp(200.0 / max(linDepth, 4.0), 3.0, 20.0);
                     float rot = hash12(gl_FragCoord.xy) * 6.28318;
                     float bias = max(0.08, linDepth * 0.015);
                     float range = max(2.0, linDepth * 0.14);
+                    float giRange = max(8.0, linDepth * 0.35);
                     for (int i = 0; i < 12; i++) {
                         if (i >= taps) break;
                         float a = rot + float(i) * (6.28318 / float(taps));
-                        float r = (0.35 + 0.65 * fract(float(i) * 0.6180339)) * radiusPx;
+                        float rFrac = 0.35 + 0.65 * fract(float(i) * 0.6180339);
+                        float r = rFrac * radiusPx;
                         vec2 suv = clamp(vUv + vec2(cos(a), sin(a)) * uTexelSize * r, 0.001, 0.999);
-                        float sDepth = linearizeDepth(texture(uDepth, suv).r);
+                        float sRaw = texture(uDepth, suv).r;
+                        float sDepth = linearizeDepth(sRaw);
                         float diff = linDepth - sDepth;
                         if (diff > bias && diff < range) {
                             occ += smoothstep(range, bias, diff);
                         }
+                        if (sRaw < 0.9994 && abs(diff) < giRange) {
+                            vec3 sCol = texture(uScene, suv).rgb;
+                            float sLuma = dot(sCol, vec3(0.2126, 0.7152, 0.0722));
+                            if (sLuma > 0.45) {
+                                float w = (1.0 - rFrac * 0.65) * (1.0 - abs(diff) / giRange);
+                                giBounce += min(sCol, vec3(4.0)) * w;
+                                giWeight += w;
+                            }
+                        }
                     }
                     float ao = 1.0 - clamp((occ / float(taps)) * uSsaoIntensity * 1.45, 0.0, 0.78);
                     scene *= ao;
+                    if (giWeight > 0.001) {
+                        float giStrength = clamp(uSsaoIntensity * 0.22, 0.0, 0.32);
+                        scene += (giBounce / float(taps)) * giStrength;
+                    }
                 }
 
                 // 5) HDR Bloom

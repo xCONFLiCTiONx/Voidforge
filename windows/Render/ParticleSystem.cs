@@ -11,17 +11,19 @@ namespace Voidforge.Render;
 /// </summary>
 public sealed class ParticleSystem : IDisposable
 {
-    private const int MaxParticles = 4096;
+    private const int MaxParticles = 8192;
 
     private struct Particle
     {
         public Vector3 Pos;
         public Vector3 Vel;
         public Vector3 Color;
+        public Vector3 EndColor;
         public float Size;
         public float Age;
         public float MaxAge;
         public float Drag;
+        public bool ExpandOverLife;
     }
 
     private readonly Particle[] _particles = new Particle[MaxParticles];
@@ -50,7 +52,7 @@ public sealed class ParticleSystem : IDisposable
         GL.BindVertexArray(0);
     }
 
-    public void Emit(Vector3 pos, Vector3 vel, Vector3 color, float size, float maxAge, float drag = 0.96f)
+    public void Emit(Vector3 pos, Vector3 vel, Vector3 color, float size, float maxAge, float drag = 0.96f, Vector3? endColor = null, bool expandOverLife = false)
     {
         if (_aliveCount >= MaxParticles) return;
         _particles[_aliveCount++] = new Particle
@@ -58,29 +60,60 @@ public sealed class ParticleSystem : IDisposable
             Pos = pos,
             Vel = vel,
             Color = color,
+            EndColor = endColor ?? (color * 0.45f),
             Size = size,
             Age = 0f,
             MaxAge = maxAge,
-            Drag = drag
+            Drag = drag,
+            ExpandOverLife = expandOverLife
         };
     }
 
     public void EmitExplosion(Vector3 pos, float radius, Vector3 tint)
     {
-        // Bright arcade flash core + fiery embers + fast shockwave sparks
-        for (int i = 0; i < 110; i++)
+        // Layered explosion: (1) white-hot flash core, (2) expanding equatorial shockwave ring,
+        // (3) cooling fiery embers/debris, (4) billowing dark-amber plasma smoke puffs
+        float scale = Math.Clamp(radius * 0.48f, 0.8f, 2.8f);
+        for (int i = 0; i < 165; i++)
         {
             var dir = RandomUnitVec();
-            bool shockRing = i >= 80;
-            if (shockRing) dir = new Vector3(dir.X, dir.Y * 0.12f, dir.Z).Normalized();
-            float spd = (shockRing ? 12f + (float)_rng.NextDouble() * 14f : 4.0f + (float)_rng.NextDouble() * 16f) * Math.Clamp(radius * 0.48f, 0.8f, 2.6f);
-            bool hotCore = i < 28;
-            var col = hotCore
-                ? new Vector3(1.0f, 0.95f, 0.75f)
-                : (shockRing ? new Vector3(MathF.Min(1f, tint.X + 0.35f), MathF.Min(1f, tint.Y + 0.35f), MathF.Min(1f, tint.Z + 0.35f)) : tint * (0.9f + (float)_rng.NextDouble() * 0.4f));
-            Emit(pos + dir * (radius * 0.25f), dir * spd, col,
-                hotCore ? 2.1f + (float)_rng.NextDouble() * 1.5f : (shockRing ? 1.1f + (float)_rng.NextDouble() * 0.8f : 0.85f + (float)_rng.NextDouble() * 1.2f),
-                0.45f + (float)_rng.NextDouble() * 1.2f, shockRing ? 0.89f : 0.92f);
+            if (i < 24)
+            {
+                // Layer 1: Blazing white-hot plasma flash core
+                float spd = (1.5f + (float)_rng.NextDouble() * 5.5f) * scale;
+                Emit(pos + dir * (radius * 0.15f), dir * spd,
+                    new Vector3(1.0f, 0.97f, 0.84f),
+                    2.4f + (float)_rng.NextDouble() * 1.6f,
+                    0.28f + (float)_rng.NextDouble() * 0.25f, 0.88f, tint, expandOverLife: true);
+            }
+            else if (i < 64)
+            {
+                // Layer 2: Fast equatorial shockwave ring
+                var ringDir = new Vector3(dir.X, dir.Y * 0.08f, dir.Z).Normalized();
+                float spd = (14f + (float)_rng.NextDouble() * 14f) * scale;
+                var ringCol = new Vector3(MathF.Min(1f, tint.X + 0.4f), MathF.Min(1f, tint.Y + 0.4f), MathF.Min(1f, tint.Z + 0.4f));
+                Emit(pos + ringDir * (radius * 0.35f), ringDir * spd,
+                    ringCol, 1.15f + (float)_rng.NextDouble() * 0.75f,
+                    0.45f + (float)_rng.NextDouble() * 0.45f, 0.90f, tint * 0.35f);
+            }
+            else if (i < 135)
+            {
+                // Layer 3: High-velocity fiery debris & sparks cooling to deep crimson
+                float spd = (5.0f + (float)_rng.NextDouble() * 18.0f) * scale;
+                var startCol = tint * (0.95f + (float)_rng.NextDouble() * 0.35f);
+                var coolCol = new Vector3(tint.X * 0.55f, tint.Y * 0.15f, tint.Z * 0.08f);
+                Emit(pos + dir * (radius * 0.25f), dir * spd,
+                    startCol, 0.75f + (float)_rng.NextDouble() * 1.15f,
+                    0.65f + (float)_rng.NextDouble() * 1.25f, 0.93f, coolCol);
+            }
+            else
+            {
+                // Layer 4: Expanding plasma smoke/ash puffs
+                float spd = (1.8f + (float)_rng.NextDouble() * 4.8f) * scale;
+                Emit(pos + dir * (radius * 0.30f), dir * spd,
+                    tint * 0.42f, 2.2f + (float)_rng.NextDouble() * 1.8f,
+                    1.1f + (float)_rng.NextDouble() * 1.1f, 0.94f, new Vector3(0.08f, 0.06f, 0.07f), expandOverLife: true);
+            }
         }
     }
 
@@ -137,15 +170,18 @@ public sealed class ParticleSystem : IDisposable
             p.Vel *= dragFactor;
             _particles[writeIdx] = p;
 
-            float life = 1f - (p.Age / p.MaxAge);
+            float t = p.Age / p.MaxAge;
+            float life = 1f - t;
+            var col = Vector3.Lerp(p.Color, p.EndColor, t);
+            float sz = p.ExpandOverLife ? p.Size * (0.65f + t * 1.15f) : p.Size * (0.35f + life * 0.85f);
             int b = writeIdx * 8;
             _gpuBuffer[b + 0] = p.Pos.X;
             _gpuBuffer[b + 1] = p.Pos.Y;
             _gpuBuffer[b + 2] = p.Pos.Z;
-            _gpuBuffer[b + 3] = p.Size * (0.4f + life * 0.85f);
-            _gpuBuffer[b + 4] = p.Color.X;
-            _gpuBuffer[b + 5] = p.Color.Y;
-            _gpuBuffer[b + 6] = p.Color.Z;
+            _gpuBuffer[b + 3] = sz;
+            _gpuBuffer[b + 4] = col.X;
+            _gpuBuffer[b + 5] = col.Y;
+            _gpuBuffer[b + 6] = col.Z;
             _gpuBuffer[b + 7] = life * life;
             writeIdx++;
         }

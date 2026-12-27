@@ -8337,6 +8337,18 @@ public sealed class GameEngine
                 while (yawDiff < -MathF.PI) yawDiff += MathF.Tau;
                 wm.HeadingYaw += yawDiff * Math.Min(1f, dt * 3.0f);
 
+                // Keep active wingman mining beam anchored to her live position as she orbits the asteroid
+                var existingMineBeam = s.Beams.FirstOrDefault(b => b.Id == "wingman_mine");
+                if (existingMineBeam != null)
+                {
+                    existingMineBeam.FromX = wm.X;
+                    existingMineBeam.FromY = wm.Y;
+                    existingMineBeam.FromZ = wm.Z;
+                    existingMineBeam.ToX = rock.X;
+                    existingMineBeam.ToY = rock.Y;
+                    existingMineBeam.ToZ = rock.Z;
+                }
+
                 _wingmanMineTimer -= dt;
                 if (rDist <= mineOrbit + 8f && _wingmanMineTimer <= 0f)
                 {
@@ -8527,17 +8539,27 @@ public sealed class GameEngine
         }
 
         // Continuous balanced reinforcements while player watches the station undock war
+        // Pirates can ONLY call for support/reinforcements when AEGIS Police are actively involved on grid!
         _stationWarReinforceTimer -= dt;
         if (_stationWarReinforceTimer <= 0f)
         {
             _stationWarReinforceTimer = 4.5f;
-            int polCount = s.Entities.Count(e => e.IsPolice);
-            int gankCount = s.Entities.Count(e => e.IsGanker);
-            bool needPol = polCount < 6 || !s.Entities.Any(e => e.IsPolice && e.IsDreadnought);
-            bool needGank = gankCount < 6 || !s.Entities.Any(e => e.IsGanker && e.IsDreadnought);
-            if (needPol || needGank)
+            int polCount = s.Entities.Count(e => e.IsPolice && e.Hull > 0f);
+            int gankCount = s.Entities.Count(e => e.IsGanker && e.Hull > 0f);
+            bool policeInvolved = polCount > 0;
+            if (!policeInvolved && gankCount == 0)
             {
-                SpawnStationWarWave(s, spawnPolice: needPol, spawnGankers: needGank);
+                _stationWarActive = false;
+                _stationWarSiteId = null;
+            }
+            else if (policeInvolved)
+            {
+                bool needPol = polCount < 6 || !s.Entities.Any(e => e.IsPolice && e.IsDreadnought);
+                bool needGank = gankCount < 6 || !s.Entities.Any(e => e.IsGanker && e.IsDreadnought);
+                if (needPol || needGank)
+                {
+                    SpawnStationWarWave(s, spawnPolice: needPol, spawnGankers: needGank);
+                }
             }
         }
 
@@ -8931,7 +8953,8 @@ public sealed class GameEngine
                             0.18f, 0.95f, 0.62f, 0.26f, false, 0.42f);
                         if (target.Type == EntityType.PirateRat)
                         {
-                            ApplyDamageToRat(s, target, ally.Dps * 0.85f, DamageType.EM, 0.45f, "ALLY");
+                            float dmgMult = target.IsPolice ? 0.85f : 1.55f;
+                            ApplyDamageToRat(s, target, ally.Dps * dmgMult, DamageType.EM, 0.45f, "ALLY");
                         }
                         else
                         {
@@ -9536,8 +9559,8 @@ public sealed class GameEngine
                     bool hasHostiles = s.Entities.Any(e => e.Type == EntityType.PirateRat);
                     if (hasHostiles)
                     {
-                        AppendLog("[LOCAL] Cmdr. Vance (Defense Fleet): Copy that! First defense team warping in now — additional teams on standby until hostiles are cleared!", 0xFF22C55E);
-                        SpawnAlliedHelp(s, teamSize: 2);
+                        AppendLog("[LOCAL] Cmdr. Vance (Defense Fleet): Copy that! Defense strike wing warping in now — we'll clear every hostile on grid!", 0xFF22C55E);
+                        SpawnAlliedHelp(s, teamSize: 3);
                         _allyHelpActive = true;
                         _allyReinforceWavesSpawned = 1;
                         _allyReinforceTimer = 5.5f;

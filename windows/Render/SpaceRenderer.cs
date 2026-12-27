@@ -21,8 +21,14 @@ public sealed class SpaceRenderer : IDisposable
     }
 
     // Shaders
-    private int _skyboxProg, _pbrProg, _planetProg, _ringProg, _fxProg, _dustProg, _particleProg;
+    private int _skyboxProg, _pbrProg, _shadowProg, _planetProg, _ringProg, _fxProg, _dustProg, _particleProg;
     private int _bloomExtractProg, _blurProg, _compositeProg;
+
+    // Directional Sun Shadow Map (2048x2048 depth-only FBO with 3x3 PCF)
+    private const int ShadowMapSize = 2048;
+    private int _shadowFbo, _shadowDepthTex;
+    private Matrix4 _lightViewProj = Matrix4.Identity;
+    private bool _shadowMapActive;
 
     // Procedural 1K PBR Texture Maps + 3D Particle System & Dynamic Point Lights
     private readonly ProceduralTextureSet _textures = new();
@@ -57,6 +63,7 @@ public sealed class SpaceRenderer : IDisposable
     private Matrix4 _proj = Matrix4.Identity;
     private Matrix4 _viewProj = Matrix4.Identity;
     private readonly List<Vector3> _dronePositions = new();
+    private int _playerDroneBandwidth;
     private Vector3 _camPos;
     private Vector3 _warpDustOffset;
     private float _time;
@@ -75,6 +82,7 @@ public sealed class SpaceRenderer : IDisposable
 
         _skyboxProg = CreateProgram(Shaders.FullscreenVert, Shaders.SkyboxFrag);
         _pbrProg = CreateProgram(Shaders.PbrVert, Shaders.PbrFrag);
+        _shadowProg = CreateProgram(Shaders.ShadowVert, Shaders.ShadowFrag);
         _planetProg = CreateProgram(Shaders.PbrVert, Shaders.PlanetFrag);
         _ringProg = CreateProgram(Shaders.PbrVert, Shaders.RingFrag);
         _fxProg = CreateProgram(Shaders.PbrVert, Shaders.FxFrag);
@@ -150,6 +158,23 @@ public sealed class SpaceRenderer : IDisposable
         GL.BufferData(BufferTarget.ArrayBuffer, ringVerts.Length * sizeof(float), ringVerts, BufferUsageHint.StaticDraw);
         SetupPbrVertexLayout();
         GL.BindVertexArray(0);
+
+        // Directional Shadow Map FBO (2048x2048 depth texture)
+        _shadowFbo = GL.GenFramebuffer();
+        _shadowDepthTex = GL.GenTexture();
+        GL.BindTexture(TextureTarget.Texture2D, _shadowDepthTex);
+        GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.DepthComponent24, ShadowMapSize, ShadowMapSize, 0, PixelFormat.DepthComponent, PixelType.Float, IntPtr.Zero);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToBorder);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToBorder);
+        float[] borderColor = { 1f, 1f, 1f, 1f };
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureBorderColor, borderColor);
+        GL.BindFramebuffer(FramebufferTarget.Framebuffer, _shadowFbo);
+        GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthAttachment, TextureTarget.Texture2D, _shadowDepthTex, 0);
+        GL.DrawBuffer(DrawBufferMode.None);
+        GL.ReadBuffer(ReadBufferMode.None);
+        GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
 
         Resize(width, height, renderScale);
     }
@@ -374,6 +399,9 @@ public sealed class SpaceRenderer : IDisposable
 
         // Update 3D particles (mining sparks, engine trails, explosions) & gather up to 8 dynamic point lights
         _particles.UpdateAndGatherLights(s, dt);
+
+        // ===== PASS 0: DIRECTIONAL SUN SHADOW MAP (2048x2048) =====
+        RenderShadowPass(s, shipPos, sunDir, entityOffset, inDockyard, hideEntitiesInHyperspace);
 
         // ===== PASS 1: 4x MSAA HDR SCENE =====
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, _msaaFbo);
@@ -708,6 +736,7 @@ public sealed class SpaceRenderer : IDisposable
         DrawFx(_thrusterMesh, plumeModel, new Vector4(1.0f, 0.58f, 0.16f, 0.75f), 5f, additive: true);
 
         // Deployed Drones orbiting player ship (orbit radius scales cleanly outside each ship's hull)
+        _playerDroneBandwidth = s.ActiveShip.DroneBandwidth;
         _dronePositions.Clear();
         if (s.DronesDeployed && s.ActiveShip.DroneBandwidth > 0 && s.FlightMode is not (FlightMode.Warping or FlightMode.Jumping))
         {
@@ -859,6 +888,20 @@ public sealed class SpaceRenderer : IDisposable
                 DrawPbr(mesh, model, tint, accent,
                     0.85f, 0.28f, false, e.HitFlash, 1f, nebulaCol, sunDir);
                 DrawFx(mesh, Matrix4.CreateScale(1.028f) * model, new Vector4(0.30f, 0.76f, 1.0f, 0.11f), 0f, additive: false);
+                if (e.IsWingman && _playerDroneBandwidth > 0 && e.AiState != 4)
+                {
+                    int wmDrones = _playerDroneBandwidth;
+                    float baseR = MathF.Max(2.8f, e.Radius * 1.45f);
+                    for (int di = 0; di < wmDrones; di++)
+                    {
+                        float a = _time * 1.15f + di * (MathF.Tau / wmDrones) + 0.7f;
+                        float r = baseR + (di % 2) * 0.75f;
+                        var dPos = new Vector3(pos.X + MathF.Cos(a) * r, pos.Y + MathF.Sin(a * 1.6f) * 0.8f, pos.Z + MathF.Sin(a) * r);
+                        var dModel = Matrix4.CreateScale(0.50f) * Matrix4.CreateRotationY(-a) * Matrix4.CreateTranslation(dPos);
+                        DrawPbr(_droneMesh, dModel, new Vector3(0.58f, 0.56f, 0.54f), new Vector3(1.00f, 0.72f, 0.24f),
+                            0.75f, 0.28f, false, 0f, 1f, nebulaCol, sunDir);
+                    }
+                }
                 break;
             }
 
@@ -1474,6 +1517,12 @@ public sealed class SpaceRenderer : IDisposable
         GL.BindTexture(TextureTarget.Texture2D, _textures.HullEmissive);
         GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uEmissiveTex"), 3);
 
+        GL.ActiveTexture(TextureUnit.Texture4);
+        GL.BindTexture(TextureTarget.Texture2D, _shadowDepthTex);
+        GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uShadowMap"), 4);
+        GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uShadowMapEnabled"), _shadowMapActive ? 1 : 0);
+        GL.UniformMatrix4(GL.GetUniformLocation(_pbrProg, "uLightViewProj"), false, ref _lightViewProj);
+
         // Upload up to 8 real-time dynamic point lights
         int lc = _particles.ActiveLightCount;
         GL.Uniform1(GL.GetUniformLocation(_pbrProg, "uLightCount"), lc);
@@ -1606,15 +1655,87 @@ public sealed class SpaceRenderer : IDisposable
         }
     }
 
+    private void RenderShadowPass(GameState s, Vector3 shipPos, Vector3 sunDir, Vector3 entityOffset, bool inDockyard, bool hideEntities)
+    {
+        if (inDockyard || hideEntities || _shadowFbo == 0)
+        {
+            _shadowMapActive = false;
+            return;
+        }
+        _shadowMapActive = true;
+
+        var lightPos = shipPos + sunDir * 110f;
+        var lightUp = MathF.Abs(sunDir.Y) > 0.92f ? Vector3.UnitZ : Vector3.UnitY;
+        var lightView = Matrix4.LookAt(lightPos, shipPos, lightUp);
+        var lightProj = Matrix4.CreateOrthographicOffCenter(-58f, 58f, -58f, 58f, 1f, 230f);
+        _lightViewProj = lightView * lightProj;
+
+        GL.BindFramebuffer(FramebufferTarget.Framebuffer, _shadowFbo);
+        GL.Viewport(0, 0, ShadowMapSize, ShadowMapSize);
+        GL.Clear(ClearBufferMask.DepthBufferBit);
+        GL.Enable(EnableCap.DepthTest);
+        GL.DepthMask(true);
+        GL.UseProgram(_shadowProg);
+        int uLvp = GL.GetUniformLocation(_shadowProg, "uLightViewProj");
+        int uMod = GL.GetUniformLocation(_shadowProg, "uModel");
+        GL.UniformMatrix4(uLvp, false, ref _lightViewProj);
+
+        void DrawShadowCaster(GpuMesh mesh, Matrix4 model)
+        {
+            GL.UniformMatrix4(uMod, false, ref model);
+            DrawMesh(mesh);
+        }
+
+        // Player ship
+        int shipIdx = Math.Clamp(s.ActiveShip.HullShapeId, 0, _shipMeshes.Length - 1);
+        float shipScale = shipIdx switch { 0 => 0.95f, 1 => 1.05f, 2 => 1.25f, 3 => 1.35f, 4 => 1.55f, 5 => 1.75f, 6 => 1.95f, 7 => 2.15f, 8 => 2.45f, _ => 2.85f };
+        var playerMat = Matrix4.CreateScale(shipScale) * Matrix4.CreateRotationZ(s.ShipRoll) * Matrix4.CreateRotationY(s.ShipYaw) * Matrix4.CreateTranslation(shipPos);
+        DrawShadowCaster(_shipMeshes[shipIdx], playerMat);
+
+        // Nearby entities within shadow frustum
+        foreach (var e in s.Entities)
+        {
+            var pos = new Vector3(e.X, e.Y, e.Z) + entityOffset;
+            if ((pos - shipPos).LengthSquared > 75f * 75f) continue;
+            if (e.Type is EntityType.Asteroid or EntityType.MoonNode)
+            {
+                int v = Math.Abs((int)(e.Seed * 13f)) % _asteroidMeshes.Length;
+                var m = Matrix4.CreateScale(e.Radius) * Matrix4.CreateRotationY(_time * 0.08f + e.Seed) * Matrix4.CreateTranslation(pos);
+                DrawShadowCaster(_asteroidMeshes[v], m);
+            }
+            else if (e.Type == EntityType.Station)
+            {
+                var m = Matrix4.CreateScale(e.Radius * 0.85f) * Matrix4.CreateTranslation(pos);
+                DrawShadowCaster(_citadelMesh, m);
+            }
+            else if (e.Type == EntityType.Stargate)
+            {
+                var m = Matrix4.CreateScale(e.Radius * 0.92f) * Matrix4.CreateTranslation(pos);
+                DrawShadowCaster(_stargateMesh, m);
+            }
+            else if (e.Type is EntityType.PirateRat or EntityType.NpcMiner or EntityType.NpcAlly or EntityType.NpcTraffic)
+            {
+                int mIdx = Math.Clamp(e.ShipShapeId, 0, _shipMeshes.Length - 1);
+                var m = Matrix4.CreateScale(e.Radius * 0.62f) * Matrix4.CreateTranslation(pos);
+                DrawShadowCaster(_shipMeshes[mIdx], m);
+            }
+        }
+
+        GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+    }
+
     public void Dispose()
     {
         ReleaseFbos();
+        if (_shadowFbo != 0) { GL.DeleteFramebuffer(_shadowFbo); _shadowFbo = 0; }
+        if (_shadowDepthTex != 0) { GL.DeleteTexture(_shadowDepthTex); _shadowDepthTex = 0; }
         _textures.Dispose();
         _particles.Dispose();
         if (_ringLoopVao != 0) { GL.DeleteVertexArray(_ringLoopVao); _ringLoopVao = 0; }
         if (_ringLoopVbo != 0) { GL.DeleteBuffer(_ringLoopVbo); _ringLoopVbo = 0; }
         GL.DeleteProgram(_skyboxProg);
         GL.DeleteProgram(_pbrProg);
+        GL.DeleteProgram(_shadowProg);
         GL.DeleteProgram(_planetProg);
         GL.DeleteProgram(_ringProg);
         GL.DeleteProgram(_fxProg);

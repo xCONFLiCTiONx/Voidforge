@@ -172,6 +172,17 @@ void main() {
     FragColor = vec4(col, 1.0);
 }";
 
+    public const string ShadowVert = @"#version 450 core
+layout(location = 0) in vec3 aPos;
+uniform mat4 uModel;
+uniform mat4 uLightViewProj;
+void main() {
+    gl_Position = uLightViewProj * uModel * vec4(aPos, 1.0);
+}";
+
+    public const string ShadowFrag = @"#version 450 core
+void main() { }";
+
     public const string PbrVert = @"#version 450 core
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
@@ -180,12 +191,14 @@ layout(location = 3) in float aMatId;
 
 uniform mat4 uModel;
 uniform mat4 uViewProj;
+uniform mat4 uLightViewProj;
 
 out vec3 vWorldPos;
 out vec3 vNormal;
 out vec3 vLocalPos;
 out vec2 vUv;
 out float vMatId;
+out vec4 vLightSpacePos;
 
 void main() {
     vec4 wp = uModel * vec4(aPos, 1.0);
@@ -194,6 +207,7 @@ void main() {
     vLocalPos = aPos;
     vUv = aUv;
     vMatId = aMatId;
+    vLightSpacePos = uLightViewProj * wp;
     gl_Position = uViewProj * wp;
 }";
 
@@ -204,6 +218,7 @@ in vec3 vNormal;
 in vec3 vLocalPos;
 in vec2 vUv;
 in float vMatId;
+in vec4 vLightSpacePos;
 
 out vec4 FragColor;
 
@@ -220,6 +235,8 @@ uniform float uCloakAlpha;
 uniform float uTime;
 uniform vec4 uShadowSpheres[32];
 uniform int uShadowCount;
+uniform sampler2D uShadowMap;
+uniform int uShadowMapEnabled;
 
 uniform sampler2D uAlbedoTex;
 uniform sampler2D uNormalTex;
@@ -253,6 +270,35 @@ float GeometrySmith(vec3 N, vec3 V, vec3 L, float roughness) {
 
 vec3 FresnelSchlick(float cosTheta, vec3 F0) {
     return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+vec3 FresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness) {
+    return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+// Roughness-aware procedural deep-space IBL matching the system's galactic band, nebula, and star corona.
+vec3 sampleSpaceIBL(vec3 R, vec3 Lsun, vec3 nebulaCol, float roughness) {
+    float bandSharpness = mix(5.2, 1.3, roughness);
+    float galPlane = exp(-abs(R.y * 0.80 + R.x * 0.36 - R.z * 0.24) * bandSharpness);
+    vec3 coolNeb = vec3(nebulaCol.b * 0.34, nebulaCol.r * 0.20 + 0.018, nebulaCol.g * 0.42 + 0.035);
+    vec3 nebEnv = mix(coolNeb, nebulaCol * 0.72, 0.45 + 0.55 * galPlane);
+    vec3 env = mix(vec3(0.012, 0.016, 0.026), nebEnv * (0.38 + 0.85 * galPlane), 0.78);
+
+    // Sun specular reflection lobe + warm corona
+    float sDot = max(dot(R, Lsun), 0.0);
+    float sunExp = mix(110.0, 5.0, roughness * roughness);
+    float sunSpec = pow(sDot, sunExp) * mix(2.6, 0.28, roughness);
+    float corona = pow(sDot, mix(14.0, 3.0, roughness)) * 0.24;
+    env += mix(vec3(1.0, 0.56, 0.24), vec3(1.0, 0.94, 0.84), pow(sDot, 8.0)) * (sunSpec + corona);
+
+    // Subtle starfield glints on smooth metallic hulls
+    if (roughness < 0.42) {
+        vec3 cell = floor(R * 64.0);
+        float h = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        float glint = smoothstep(0.965, 0.998, h) * (1.0 - roughness / 0.42);
+        env += mix(vec3(0.72, 0.86, 1.0), vec3(1.0, 0.86, 0.68), fract(h * 19.3)) * glint * 1.15;
+    }
+    return env;
 }
 
 // Low-cost deterministic 3D value noise for layered mineral strata and surface breakup.
@@ -297,6 +343,28 @@ float sunVisibility(vec3 worldPos, vec3 L) {
         if (visibility < 0.02) break;
     }
     return visibility;
+}
+
+float sampleShadowMap(vec4 lightSpacePos, vec3 N, vec3 L) {
+    if (uShadowMapEnabled == 0) return 1.0;
+    vec3 proj = lightSpacePos.xyz / max(lightSpacePos.w, 0.0001);
+    proj = proj * 0.5 + 0.5;
+    if (proj.z > 1.0 || proj.x < 0.01 || proj.x > 0.99 || proj.y < 0.01 || proj.y > 0.99)
+        return 1.0;
+    float bias = max(0.0028 * (1.0 - max(dot(N, L), 0.0)), 0.0008);
+    vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
+    float shadow = 0.0;
+    for (int x = -1; x <= 1; ++x) {
+        for (int y = -1; y <= 1; ++y) {
+            float pcfDepth = texture(uShadowMap, proj.xy + vec2(x, y) * texel * 1.35).r;
+            shadow += (proj.z - bias > pcfDepth) ? 1.0 : 0.0;
+        }
+    }
+    shadow /= 9.0;
+    // Soft fade near the edges of the orthographic shadow frustum
+    float edgeFade = smoothstep(0.01, 0.08, proj.x) * smoothstep(0.99, 0.92, proj.x)
+                   * smoothstep(0.01, 0.08, proj.y) * smoothstep(0.99, 0.92, proj.y);
+    return 1.0 - shadow * edgeFade * 0.88;
 }
 
 vec3 evalPbrLight(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo, float metallic, float roughness) {
@@ -407,7 +475,7 @@ void main() {
 
     // 1. Harsh Direct Starlight from the system Sun (high contrast against deep-space shadow)
     vec3 starRad = uIsAsteroid > 0.5 ? vec3(3.15, 2.70, 2.25) : vec3(2.35, 1.98, 1.68);
-    float directSunVisibility = sunVisibility(vWorldPos, Lsun);
+    float directSunVisibility = min(sunVisibility(vWorldPos, Lsun), sampleShadowMap(vLightSpacePos, Ngeom, Lsun));
     vec3 Lo = evalPbrLight(N, V, Lsun, starRad * directSunVisibility, albedo, metallic, roughness);
 
     // 2. Dynamic Point Lights (explosions, mining beams, engine glow!)
@@ -424,20 +492,30 @@ void main() {
         }
     }
 
-    // 3. Dark Deep-Space IBL (ore/asteroids have deep dark-side opposite the Sun with subtle dimmed artificial fill)
+    // 3. Physically Based Deep-Space IBL (Split-Sum Fresnel Specular + Irradiance Hemisphere)
     vec3 R = reflect(-V, N);
-    float envSpec = pow(max(dot(R, Lsun), 0.0), mix(56.0, 6.0, roughness)) * (0.25 + metallic * 0.65);
-    vec3 hemi = mix(uNebulaColor * 0.018, uNebulaColor * 0.075 + vec3(0.006), N.y * 0.5 + 0.5);
+    float NdotV = max(dot(N, V), 0.0);
+    vec3 F0 = mix(vec3(0.04), albedo, metallic);
+    vec3 F_ibl = FresnelSchlickRoughness(NdotV, F0, roughness);
+    vec3 kD_ibl = (vec3(1.0) - F_ibl) * (1.0 - metallic);
+
+    vec3 envSpecCol = sampleSpaceIBL(R, Lsun, uNebulaColor, roughness);
+    // Analytic split-sum BRDF scale/bias approximation (energy-conserving metallic reflections)
+    float brdfScale = 1.0 - roughness * 0.58;
     float sunSide = smoothstep(-0.18, 0.28, dot(Ngeom, Lsun)) * directSunVisibility;
     float asteroidDarkFactor = uIsAsteroid > 0.5 ? mix(0.28, 1.0, sunSide) : 1.0;
-    vec3 ambient = (albedo * hemi * 0.20 + uNebulaColor * envSpec * 0.18 * asteroidDarkFactor) * ao;
+
+    vec3 hemi = mix(uNebulaColor * 0.025 + vec3(0.008, 0.011, 0.018), uNebulaColor * 0.11 + vec3(0.018, 0.022, 0.032), N.y * 0.5 + 0.5);
+    vec3 diffuseIBL = kD_ibl * albedo * hemi * 0.42;
+    vec3 specIBL = F_ibl * envSpecCol * brdfScale * (uIsAsteroid > 0.5 ? 0.32 * asteroidDarkFactor : 0.72);
+    vec3 ambient = (diffuseIBL + specIBL) * ao;
     if (uIsAsteroid > 0.5) {
         // Subtle dimmed artificial/nebula bounce on the shadowed side so dark rocks remain barely legible
         ambient += albedo * (uNebulaColor * 0.032 + vec3(0.018, 0.022, 0.028)) * ao;
         emissive *= mix(0.32, 1.0, sunSide);
     }
-    float rim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 4.4);
-    vec3 rimCol = mix(uNebulaColor * 0.75, vec3(0.95, 0.52, 0.18), 0.25) * rim * (uIsAsteroid > 0.5 ? mix(0.07, 0.24, sunSide) : 0.24);
+    float rim = pow(clamp(1.0 - NdotV, 0.0, 1.0), 4.2);
+    vec3 rimCol = mix(uNebulaColor * 0.78, vec3(0.95, 0.52, 0.18), 0.25) * rim * (uIsAsteroid > 0.5 ? mix(0.07, 0.24, sunSide) : 0.26);
 
     vec3 color = ambient + Lo + rimCol + emissive;
     color += vec3(1.8, 0.58, 0.20) * uHitFlash;
@@ -887,27 +965,46 @@ void main() {
         scene = edgeAdaptiveSharpen(uSceneTex, vUv, scene, clamp(uEdgeSharpening, 0.0, 1.0));
     }
 
-    // 5) Screen-Space Ambient Occlusion (SSAO on 3D geometry; skip skybox)
+    // 5) Screen-Space Ambient Occlusion (SSAO) + 1-Bounce Screen-Space Global Illumination (SSGI)
     if (uSsaoIntensity > 0.001 && uQuality > 0 && rawDepth < 0.9994) {
         int taps = (uQuality >= 4) ? 16 : (uQuality == 3 ? 12 : (uQuality == 2 ? 8 : 4));
         float occ = 0.0;
-        float radiusPx = clamp(240.0 / max(linDepth, 4.0), 3.0, 22.0);
+        vec3 giBounce = vec3(0.0);
+        float giWeight = 0.0;
+        float radiusPx = clamp(240.0 / max(linDepth, 4.0), 3.0, 24.0);
         float rot = hash12(gl_FragCoord.xy) * 6.28318;
         float bias = max(0.08, linDepth * 0.015);
         float range = max(2.0, linDepth * 0.14);
+        float giRange = max(8.0, linDepth * 0.35);
         for (int i = 0; i < 16; i++) {
             if (i >= taps) break;
             float a = rot + float(i) * (6.28318 / float(taps));
-            float r = (0.35 + 0.65 * fract(float(i) * 0.6180339)) * radiusPx;
+            float rFrac = 0.35 + 0.65 * fract(float(i) * 0.6180339);
+            float r = rFrac * radiusPx;
             vec2 suv = clamp(vUv + vec2(cos(a), sin(a)) * texel * r, 0.001, 0.999);
-            float sDepth = linearizeDepth(texture(uDepthTex, suv).r);
+            float sRaw = texture(uDepthTex, suv).r;
+            float sDepth = linearizeDepth(sRaw);
             float diff = linDepth - sDepth;
             if (diff > bias && diff < range) {
                 occ += smoothstep(range, bias, diff);
             }
+            // 1-bounce SSGI: bright nearby engines, beams, and explosions bounce colored light onto adjacent hulls
+            if (sRaw < 0.9994 && abs(diff) < giRange) {
+                vec3 sCol = texture(uSceneTex, suv).rgb;
+                float sLuma = dot(sCol, vec3(0.2126, 0.7152, 0.0722));
+                if (sLuma > 0.45) {
+                    float w = (1.0 - rFrac * 0.65) * (1.0 - abs(diff) / giRange);
+                    giBounce += min(sCol, vec3(4.0)) * w;
+                    giWeight += w;
+                }
+            }
         }
         float ao = 1.0 - clamp((occ / float(taps)) * uSsaoIntensity * 1.45, 0.0, 0.78);
         scene *= ao;
+        if (giWeight > 0.001) {
+            float giStrength = clamp(uSsaoIntensity * 0.22, 0.0, 0.32);
+            scene += (giBounce / float(taps)) * giStrength;
+        }
     }
 
     // 6) HDR Bloom

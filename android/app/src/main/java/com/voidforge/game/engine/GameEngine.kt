@@ -7074,15 +7074,21 @@ class GameEngine(private val saveManager: SaveStorage) {
                 stationWarReinforceTimer -= dt
                 if (stationWarReinforceTimer <= 0f) {
                     stationWarReinforceTimer = 4.5f
-                    val polCount = entities.count { it.isPolice }
-                    val gankCount = entities.count { it.isGanker }
-                    val needPol = polCount < 6 || entities.none { it.isPolice && it.isDreadnought }
-                    val needGank = gankCount < 6 || entities.none { it.isGanker && it.isDreadnought }
-                    if (needPol || needGank) {
-                        val beforeSize = outLogs.size
-                        val tmpLogs = spawnStationWarWave(liveState, entities, emptyList(), spawnPolice = needPol, spawnGankers = needGank)
-                        for (entry in tmpLogs) outLogs.add(entry.message to entry.colorHex)
-                        if (outLogs.size == beforeSize) { /* no-op */ }
+                    val polCount = entities.count { it.isPolice && it.hull > 0f }
+                    val gankCount = entities.count { it.isGanker && it.hull > 0f }
+                    val policeInvolved = polCount > 0
+                    if (!policeInvolved && gankCount == 0) {
+                        stationWarActive = false
+                        stationWarSiteId = null
+                    } else if (policeInvolved) {
+                        val needPol = polCount < 6 || entities.none { it.isPolice && it.isDreadnought }
+                        val needGank = gankCount < 6 || entities.none { it.isGanker && it.isDreadnought }
+                        if (needPol || needGank) {
+                            val beforeSize = outLogs.size
+                            val tmpLogs = spawnStationWarWave(liveState, entities, emptyList(), spawnPolice = needPol, spawnGankers = needGank)
+                            for (entry in tmpLogs) outLogs.add(entry.message to entry.colorHex)
+                            if (outLogs.size == beforeSize) { /* no-op */ }
+                        }
                     }
                 }
                 val polList = entities.filter { it.isPolice && it.hull > 0f }
@@ -8029,7 +8035,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                         logs = appendLog(logs, "[LOCAL] Local Patrol: You're safe inside the Starport hangar, pilot.", 0xFF22C55E)
                     } else if (entities.any { it.type == EntityType.PIRATE_RAT }) {
                         logs = appendLog(logs, "[LOCAL] Cmdr. Vance (Defense Fleet): Copy that! First defense team warping in now â€” additional teams on standby until hostiles are cleared!", 0xFF22C55E)
-                        spawnAlliedHelp(entities, explosions, s.shipX, s.shipY, s.shipZ, teamSize = 2)
+                        spawnAlliedHelp(entities, explosions, s.shipX, s.shipY, s.shipZ, teamSize = 3)
                         allyHelpActive = true
                         allyReinforceWavesSpawned = 1
                         allyReinforceTimer = 5.5f
