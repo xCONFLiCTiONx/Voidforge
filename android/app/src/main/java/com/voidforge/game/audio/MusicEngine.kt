@@ -174,9 +174,10 @@ class MusicEngine(private val context: Context) {
             .setBufferDurationsMs(
                 /* minBufferMs = */ 15_000,
                 /* maxBufferMs = */ 45_000,
-                /* bufferForPlaybackMs = */ 1_000,
-                /* bufferForPlaybackAfterRebufferMs = */ 2_000
+                /* bufferForPlaybackMs = */ 500,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_000
             )
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
         val audioAttrs = AudioAttributes.Builder()

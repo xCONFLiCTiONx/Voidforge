@@ -259,9 +259,9 @@ class SfxMixerEngine(private val context: Context) {
                 val decoded = AudioAssetDecoder.decodeAsset(context, path, id)
                 if (decoded != null) {
                     clips[id] = if (id == CLIP_SHIP_IDLE) {
-                        AudioAssetDecoder.applySeamlessLoopCrossfade(decoded, crossfadeFrames = 4800)
+                        AudioAssetDecoder.applySeamlessLoopCrossfade(decoded, crossfadeFrames = 4410)
                     } else {
-                        decoded
+                        AudioAssetDecoder.applyZeroCrossingFades(decoded)
                     }
                 }
             }
@@ -294,8 +294,9 @@ class SfxMixerEngine(private val context: Context) {
             return
         }
 
-        // 6x min buffer in native PCM_16BIT gives generous headroom against GC/scheduling jitter
-        val trackBufferBytes = (minBufBytes * 6).coerceAtLeast(MIX_BLOCK_FRAMES * 2 * 2 * 6)
+        // "Best Performance" DSP buffer: 8x min buffer (>= 6 mix blocks) to eliminate underruns
+        // on emulators and mid-range Android devices under heavy GPU/CPU load.
+        val trackBufferBytes = (minBufBytes * 8).coerceAtLeast(MIX_BLOCK_FRAMES * 2 * 2 * 6)
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_GAME)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -312,6 +313,7 @@ class SfxMixerEngine(private val context: Context) {
                 .setAudioFormat(audioFormat)
                 .setBufferSizeInBytes(trackBufferBytes)
                 .setTransferMode(AudioTrack.MODE_STREAM)
+                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_NONE)
                 .build()
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to create SfxMixerEngine AudioTrack", t)
@@ -322,22 +324,55 @@ class SfxMixerEngine(private val context: Context) {
 
         val mixBuffer = FloatArray(MIX_BLOCK_FRAMES * 2)
         val outPcm16 = ShortArray(MIX_BLOCK_FRAMES * 2)
+        val silenceBlock = ShortArray(MIX_BLOCK_FRAMES * 2)
         var trackPlaying = false
         var smoothedMaster = masterGain * duckMultiplier
+        var compGain = 1f
+        var drainBlocksRemaining = 0
 
         try {
             while (running.get() && !released) {
                 drainCommandsOnAudioThread()
 
-                if (paused || !hasActiveVoices()) {
+                val activeNow = !paused && hasActiveVoices()
+                if (activeNow) {
+                    drainBlocksRemaining = DRAIN_SILENCE_BLOCKS
+                } else if (trackPlaying && !paused && drainBlocksRemaining > 0) {
+                    // Drain the AudioTrack ring buffer with silence so the tail of the last
+                    // SFX plays out completely instead of being hard-cut by pause()+flush().
+                    drainBlocksRemaining--
+                    track.write(silenceBlock, 0, silenceBlock.size, AudioTrack.WRITE_BLOCKING)
+                    continue
+                } else {
                     if (trackPlaying) {
                         try {
+                            // Smooth 11.6 ms fade-out ramp on pause/stop so waveform reaches exact 0
+                            // before pausing/flushing (prevents zero-crossing cut pops).
+                            if (paused && hasActiveVoices()) {
+                                val fadeFrames = PAUSE_FADE_FRAMES.coerceAtMost(MIX_BLOCK_FRAMES)
+                                for (f in 0 until fadeFrames) {
+                                    val ramp = 1f - ((f + 1).toFloat() / fadeFrames.toFloat())
+                                    val idx = f * 2
+                                    outPcm16[idx] = (outPcm16[idx] * ramp).toInt().toShort()
+                                    outPcm16[idx + 1] = (outPcm16[idx + 1] * ramp).toInt().toShort()
+                                }
+                                for (f in fadeFrames until MIX_BLOCK_FRAMES) {
+                                    val idx = f * 2
+                                    outPcm16[idx] = 0
+                                    outPcm16[idx + 1] = 0
+                                }
+                                track.write(outPcm16, 0, outPcm16.size, AudioTrack.WRITE_BLOCKING)
+                            } else {
+                                track.write(silenceBlock, 0, silenceBlock.size, AudioTrack.WRITE_BLOCKING)
+                            }
                             track.pause()
                             track.flush()
                         } catch (t: Throwable) {
                             Log.w(TAG, "Error pausing/flushing AudioTrack", t)
                         }
                         trackPlaying = false
+                        drainBlocksRemaining = 0
+                        compGain = 1f
                     }
                     synchronized(wakeLock) {
                         if (running.get() && !released && commandQueue.isEmpty() && (paused || !hasActiveVoices())) {
@@ -352,6 +387,10 @@ class SfxMixerEngine(private val context: Context) {
 
                 if (!trackPlaying) {
                     try {
+                        // Pre-fill 2 silent blocks before play() so the AudioTrack never
+                        // starts with an empty buffer and underruns on the first HAL callback.
+                        track.write(silenceBlock, 0, silenceBlock.size, AudioTrack.WRITE_BLOCKING)
+                        track.write(silenceBlock, 0, silenceBlock.size, AudioTrack.WRITE_BLOCKING)
                         track.play()
                         trackPlaying = true
                     } catch (t: Throwable) {
@@ -419,13 +458,28 @@ class SfxMixerEngine(private val context: Context) {
                     v.currentGain = gain
                 }
 
-                // Apply smoothed master volume + ducking + tanh soft-clipping limiter, convert to PCM16
+                // Apply smoothed master volume + ducking + Master Compressor/Limiter, convert to PCM16
                 val targetMaster = masterGain * duckMultiplier
                 for (f in 0 until MIX_BLOCK_FRAMES) {
                     smoothedMaster += (targetMaster - smoothedMaster) * 0.005f
                     val idx = f * 2
-                    val l = softLimit(mixBuffer[idx] * smoothedMaster)
-                    val r = softLimit(mixBuffer[idx + 1] * smoothedMaster)
+                    val rawL = mixBuffer[idx] * smoothedMaster
+                    val rawR = mixBuffer[idx + 1] * smoothedMaster
+
+                    // Master Bus Compressor (4:1 above 0.65 threshold, ~1 ms attack, ~80 ms release)
+                    val peak = maxOf(abs(rawL), abs(rawR))
+                    val desiredCompGain = if (peak > COMP_THRESHOLD) {
+                        val compressed = COMP_THRESHOLD + (peak - COMP_THRESHOLD) * COMP_INV_RATIO
+                        compressed / peak
+                    } else {
+                        1f
+                    }
+                    val coeff = if (desiredCompGain < compGain) COMP_ATTACK_COEFF else COMP_RELEASE_COEFF
+                    compGain += (desiredCompGain - compGain) * coeff
+
+                    // Brickwall C1-continuous soft limiter on top of compressor
+                    val l = softLimit(rawL * compGain)
+                    val r = softLimit(rawR * compGain)
                     outPcm16[idx] = (l * 32767f).toInt().coerceIn(-32768, 32767).toShort()
                     outPcm16[idx + 1] = (r * 32767f).toInt().coerceIn(-32768, 32767).toShort()
                 }
@@ -453,19 +507,29 @@ class SfxMixerEngine(private val context: Context) {
     }
 
     private fun softLimit(x: Float): Float {
-        // Linear below 0.85, smooth tanh saturation above to prevent hard clipping
+        // C1-continuous soft knee: linear below 0.85, smooth tanh saturation from 0.85 -> 1.0
         val ax = abs(x)
         if (ax <= 0.85f) return x
-        return tanh(x.toDouble()).toFloat()
+        val excess = ax - 0.85f
+        val limited = 0.85f + 0.15f * tanh((excess / 0.15f).toDouble()).toFloat()
+        return if (x >= 0f) limited else -limited
     }
 
     companion object {
         private const val TAG = "VoidforgeSfxMixer"
-        private const val MAX_VOICES = 16
-        private const val MIX_BLOCK_FRAMES = 1024 // ~21.3 ms at 48 kHz (aligned with 1088-frame HAL period)
-        private const val ATTACK_FRAMES = 144    // 3 ms attack
-        private const val IDLE_FADE_FRAMES = 9600 // 200 ms smooth idle fade
+        private const val MAX_VOICES = 24
+        private const val MIX_BLOCK_FRAMES = 2048 // ~46.4 ms at 44.1 kHz ("Best Performance" DSP buffer)
+        private const val DRAIN_SILENCE_BLOCKS = 8 // ~371 ms drain before pausing AudioTrack
+        private const val PAUSE_FADE_FRAMES = 512  // ~11.6 ms zero-crossing fade-out on pause
+        private const val ATTACK_FRAMES = 220      // ~5 ms attack at 44.1 kHz
+        private const val IDLE_FADE_FRAMES = 8820  // 200 ms smooth idle fade at 44.1 kHz
         private const val INV_SHORT_MAX = 1f / 32768f
+
+        // Master bus compressor constants (44.1 kHz)
+        private const val COMP_THRESHOLD = 0.65f
+        private const val COMP_INV_RATIO = 0.25f   // 4:1 compression ratio
+        private const val COMP_ATTACK_COEFF = 0.022f  // ~1 ms fast attack
+        private const val COMP_RELEASE_COEFF = 0.00028f // ~80 ms smooth release
 
         const val CLIP_WARP = "sfx_warp"
         const val CLIP_WARP_IN = "sfx_warp_in"

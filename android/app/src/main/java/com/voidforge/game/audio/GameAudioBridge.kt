@@ -17,7 +17,7 @@ import kotlin.random.Random
  * - Missile launches
  * - Local chat notification tone (`[LOCAL]` messages not from `You:`)
  */
-class GameAudioBridge(private val sfxMixer: SfxMixerEngine) {
+class GameAudioBridge(private val sfxMixer: NativeMiniAudioEngine) {
 
     private val seenBeamIds = HashSet<String>()
     private val seenShipIds = HashSet<String>()

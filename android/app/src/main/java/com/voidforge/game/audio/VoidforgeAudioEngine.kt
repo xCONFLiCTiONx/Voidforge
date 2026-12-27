@@ -21,9 +21,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class VoidforgeAudioEngine(context: Context) : AudioFocusController.Listener {
 
     private val appContext = context.applicationContext
-    private val musicEngine = MusicEngine(appContext)
-    private val sfxMixer = SfxMixerEngine(appContext)
-    private val gameAudioBridge = GameAudioBridge(sfxMixer)
+    private val nativeAudio = NativeMiniAudioEngine(appContext)
+    private val gameAudioBridge = GameAudioBridge(nativeAudio)
     private val focusController = AudioFocusController(appContext, this)
     private val stateExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "VoidforgeAudioBridge").apply { isDaemon = true }
@@ -34,13 +33,13 @@ class VoidforgeAudioEngine(context: Context) : AudioFocusController.Listener {
     @Volatile private var hasAudioFocus = false
 
     init {
-        sfxMixer.start()
-        Log.i(TAG, "VoidforgeAudioEngine initialized")
+        nativeAudio.start()
+        Log.i(TAG, "VoidforgeAudioEngine initialized (miniaudio native C++ engine)")
     }
 
     fun applyMusicSettings(enabled: Boolean, volume: Float) {
         if (released.get()) return
-        musicEngine.applySettings(enabled, volume)
+        nativeAudio.applyMusicSettings(enabled, volume)
     }
 
     fun onGameStateChanged(state: GameState) {
@@ -58,8 +57,7 @@ class VoidforgeAudioEngine(context: Context) : AudioFocusController.Listener {
         isActivityResumed = true
         hasAudioFocus = focusController.requestFocus()
         if (hasAudioFocus) {
-            musicEngine.onResume()
-            sfxMixer.onResume()
+            nativeAudio.onResume()
         }
         Log.d(TAG, "onResume (hasAudioFocus=$hasAudioFocus)")
     }
@@ -68,8 +66,7 @@ class VoidforgeAudioEngine(context: Context) : AudioFocusController.Listener {
     fun onPause() {
         if (released.get()) return
         isActivityResumed = false
-        musicEngine.onPause()
-        sfxMixer.onPause()
+        nativeAudio.onPause()
         focusController.abandonFocus()
         hasAudioFocus = false
         Log.d(TAG, "onPause")
@@ -78,12 +75,8 @@ class VoidforgeAudioEngine(context: Context) : AudioFocusController.Listener {
     @Synchronized
     fun onWindowFocusChanged(hasFocus: Boolean) {
         if (released.get()) return
-        // Only resume if we regained focus while active; do NOT pause on transient window focus loss
-        // (e.g. Compose dialogs, IME, or clicking outside the emulator window).
-        // Backgrounding, screen lock, and other apps are handled by onPause() and AudioFocusController.
         if (hasFocus && isActivityResumed && hasAudioFocus) {
-            musicEngine.onResume()
-            sfxMixer.onResume()
+            nativeAudio.onResume()
         }
     }
 
@@ -94,8 +87,7 @@ class VoidforgeAudioEngine(context: Context) : AudioFocusController.Listener {
         hasAudioFocus = false
         focusController.release()
         stateExecutor.shutdownNow()
-        sfxMixer.release()
-        musicEngine.release()
+        nativeAudio.release()
         Log.i(TAG, "VoidforgeAudioEngine released")
     }
 
@@ -106,8 +98,7 @@ class VoidforgeAudioEngine(context: Context) : AudioFocusController.Listener {
         if (released.get()) return
         hasAudioFocus = true
         if (isActivityResumed) {
-            musicEngine.onResume()
-            sfxMixer.onResume()
+            nativeAudio.onResume()
         }
     }
 
@@ -115,21 +106,18 @@ class VoidforgeAudioEngine(context: Context) : AudioFocusController.Listener {
     override fun onAudioFocusLost(transient: Boolean) {
         if (released.get()) return
         hasAudioFocus = false
-        musicEngine.onPause()
-        sfxMixer.onPause()
+        nativeAudio.onPause()
     }
 
     override fun onAudioFocusDuck(duck: Boolean) {
         if (released.get()) return
-        musicEngine.setDucking(duck)
-        sfxMixer.setDucking(duck)
+        nativeAudio.setDucking(duck)
     }
 
     @Synchronized
     override fun onAudioBecomingNoisy() {
         if (released.get()) return
-        musicEngine.onPause()
-        sfxMixer.onPause()
+        nativeAudio.onPause()
     }
 
     companion object {

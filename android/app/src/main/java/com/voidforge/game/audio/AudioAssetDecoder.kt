@@ -27,7 +27,7 @@ data class PcmClip(
     val frameCount: Int get() = samples.size / channels
 
     companion object {
-        const val TARGET_SAMPLE_RATE = 48000
+        const val TARGET_SAMPLE_RATE = 44100
         const val TARGET_CHANNELS = 2
     }
 }
@@ -275,6 +275,37 @@ object AudioAssetDecoder {
             pcm[i * 2 + 1] = s16
         }
         return PcmClip(id = clipId, samples = pcm)
+    }
+
+    /**
+     * Applies tiny fade-in (5 ms) and fade-out (8 ms) ramps to one-shot clips so every
+     * clip starts and ends at exact zero amplitude (zero-crossing cut prevention).
+     */
+    fun applyZeroCrossingFades(
+        clip: PcmClip,
+        fadeInFrames: Int = 220,   // ~5 ms at 44.1 kHz
+        fadeOutFrames: Int = 352   // ~8 ms at 44.1 kHz
+    ): PcmClip {
+        val totalFrames = clip.frameCount
+        if (totalFrames <= 4) return clip
+        val out = clip.samples.copyOf()
+        val inLen = fadeInFrames.coerceAtMost(totalFrames / 2)
+        val outLen = fadeOutFrames.coerceAtMost(totalFrames / 2)
+
+        for (f in 0 until inLen) {
+            val g = f.toFloat() / inLen.toFloat()
+            val idx = f * 2
+            out[idx] = (out[idx] * g).toInt().toShort()
+            out[idx + 1] = (out[idx + 1] * g).toInt().toShort()
+        }
+        val outStart = totalFrames - outLen
+        for (f in 0 until outLen) {
+            val g = 1f - ((f + 1).toFloat() / outLen.toFloat())
+            val idx = (outStart + f) * 2
+            out[idx] = (out[idx] * g).toInt().toShort()
+            out[idx + 1] = (out[idx + 1] * g).toInt().toShort()
+        }
+        return clip.copy(samples = out)
     }
 
     /**
