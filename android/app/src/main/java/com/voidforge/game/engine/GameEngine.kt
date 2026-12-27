@@ -1009,7 +1009,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             val mwdActive = s.modules.any { m ->
                 m.active && GameCatalog.moduleById[m.moduleId]?.category == ModuleCategory.MICROWARPDRIVE
             }
-            val maxSpeed = s.activeShip.maxSpeedMs * (if (mwdActive) 3.2f else if (abActive) 1.75f else 1f)
+            val maxSpeed = s.activeShip.maxSpeedMs * (if (mwdActive) 3.2f else if (abActive) 1.75f else 1f) * (if (s.finalBossWebbed) 0.45f else 1f)
 
             // Gate Cloak decay & danger evaluation
             var cloakSec = (s.gateCloakRemainingSec - dt).coerceAtLeast(0f)
@@ -1650,7 +1650,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                             }
                         }
 
-                        ModuleCategory.TARGET_PAINTER, ModuleCategory.SENSOR_DISRUPTOR, ModuleCategory.ECM_JAMMER -> {
+                        ModuleCategory.TARGET_PAINTER, ModuleCategory.SENSOR_DISRUPTOR, ModuleCategory.ECM_JAMMER, ModuleCategory.SHIELD_SIPHON -> {
                             if (s.playerEcmJammedTimer <= 0f) {
                                 val rat = modTarget
                                 if (rat != null && rat.type == EntityType.PIRATE_RAT) {
@@ -1684,8 +1684,21 @@ class GameEngine(private val saveManager: SaveStorage) {
                                                         ecmJammedTimer = def.powerValue,
                                                         ecmImmunityTimer = def.powerValue + 5.5f
                                                     )
-                                                    floatingTexts.add(FloatingTextVfx(rat.x, rat.y + rat.radius + 0.8f, rat.z, "JAMMED!", 0.22f, 0.95f, 1.0f, 0f, 1.15f, true))
-                                                    logs = appendLog(logs, "ECM Jammer locked out ${rat.name} sensors for ${def.powerValue}s!", 0xFF38BDF8)
+                                                    floatingTexts.add(FloatingTextVfx(rat.x, rat.y + rat.radius + 0.8f, rat.z, "STUNNED!", 0.22f, 0.95f, 1.0f, 0f, 1.15f, true))
+                                                    logs = appendLog(logs, "ECM Jammer completely disabled ${rat.name} for ${def.powerValue}s!", 0xFF38BDF8)
+                                                }
+                                            }
+                                            ModuleCategory.SHIELD_SIPHON -> {
+                                                if (rat.shield > 0.5f) {
+                                                    val drainRate = max(def.powerValue, rat.maxShield * 0.22f)
+                                                    val drained = min(rat.shield, drainRate * max(0.5f, def.cycleSeconds))
+                                                    entities[idx] = rat.copy(shield = (rat.shield - drained).coerceAtLeast(0f))
+                                                    nextShield = (nextShield + drained).coerceAtMost(s.maxShield)
+                                                    beams.add(ActiveBeamVfx("siphon_${modState.slotIndex}_$tickCounter", rat.x, rat.y, rat.z, shipX, shipY, shipZ, 0.22f, 0.88f, 1.0f, 2.2f, false, def.cycleSeconds + 0.35f, isElectric = true))
+                                                    floatingTexts.add(FloatingTextVfx(rat.x, rat.y + rat.radius + 0.8f, rat.z, "-${drained.toInt()} SHD", 0.25f, 0.88f, 1.0f, 0f, 0.95f))
+                                                    floatingTexts.add(FloatingTextVfx(shipX, shipY + 1.4f, shipZ, "+${drained.toInt()} SHD", 0.35f, 0.96f, 1.0f, 0f, 0.95f))
+                                                } else {
+                                                    floatingTexts.add(FloatingTextVfx(rat.x, rat.y + rat.radius + 0.8f, rat.z, "SHIELDS DEPLETED", 0.65f, 0.75f, 0.85f, 0f, 0.85f))
                                                 }
                                             }
                                             else -> Unit
@@ -2132,6 +2145,17 @@ class GameEngine(private val saveManager: SaveStorage) {
                 val nextDisrupted = (e.sensorDisruptedTimer - dt).coerceAtLeast(0f)
                 val nextJammed = (e.ecmJammedTimer - dt).coerceAtLeast(0f)
                 val nextEcmImm = (e.ecmImmunityTimer - dt).coerceAtLeast(0f)
+                if (nextJammed > 0f && !e.isFinalBossStructure) {
+                    entities[i] = e.copy(
+                        targetPaintedTimer = nextPainted,
+                        sensorDisruptedTimer = nextDisrupted,
+                        ecmJammedTimer = nextJammed,
+                        ecmImmunityTimer = nextEcmImm,
+                        lastVx = 0f,
+                        lastVz = 0f
+                    )
+                    continue
+                }
                 var nextEwarCd = e.ewarCooldown - dt
                 var nextRepCd = e.repairCooldown - dt
 
@@ -2401,14 +2425,88 @@ class GameEngine(private val saveManager: SaveStorage) {
                 logs = appendLog(logs, "Hostiles cleared â€” Warp Disruption Bubble collapsed!", 0xFF22C55E)
             }
 
-            val inBubble = !inTether && entities.any { e ->
-                e.type == EntityType.WARP_BUBBLE && hypot(shipX - e.x, shipZ - e.z) <= e.bubbleRadius
+            // Final Boss Arena: Stationary Structure + 5-min wave spawner + massive inescapable forcefield + bubble/tackle/web
+            val bossIdx = entities.indexOfFirst { it.isFinalBossStructure }
+            var nextBossArena = s.finalBossArenaActive
+            var nextBossTimer = s.finalBossWaveTimer
+            var nextBossSpawnCd = s.finalBossSpawnCooldown
+            var nextBossWaves = s.finalBossWavesSpawned
+            var nextBossWebbed = false
+            var nextBossDefeated = s.finalBossDefeated
+            val ffRadius = s.finalBossForcefieldRadius
+
+            if (bossIdx >= 0) {
+                val boss = entities[bossIdx]
+                if (!nextBossArena) {
+                    nextBossArena = true
+                    nextBossTimer = 300f // Solid 5 minutes of enemy waves
+                    nextBossSpawnCd = 6f
+                    nextBossWaves = 0
+                    logs = appendLog(logs, "FINAL BOSS ARENA LOCKED! Inescapable forcefield, bubble, tackle & web active — survive 5 min & destroy The Obsidian Sovereign!", 0xFFEF4444)
+                }
+                // Keep boss permanently stationary
+                entities[bossIdx] = boss.copy(x = s.finalBossCenterX, y = s.finalBossCenterY, z = s.finalBossCenterZ, lastVx = 0f, lastVz = 0f)
+                nextBossWebbed = true
+                // Clamp player inside massive inescapable forcefield
+                val fdx = shipX - s.finalBossCenterX
+                val fdy = shipY - s.finalBossCenterY
+                val fdz = shipZ - s.finalBossCenterZ
+                val fdist = sqrt(fdx * fdx + fdy * fdy + fdz * fdz)
+                val maxR = ffRadius - 2.0f
+                if (fdist > maxR && fdist > 0.001f) {
+                    val sc = maxR / fdist
+                    shipX = s.finalBossCenterX + fdx * sc
+                    shipY = s.finalBossCenterY + fdy * sc
+                    shipZ = s.finalBossCenterZ + fdz * sc
+                }
+                // 5-minute continuous enemy wave spawner
+                if (nextBossTimer > 0f) {
+                    val prevT = nextBossTimer
+                    nextBossTimer = (nextBossTimer - dt).coerceAtLeast(0f)
+                    nextBossSpawnCd -= dt
+                    val activeAdds = entities.count { it.type == EntityType.PIRATE_RAT && !it.isFinalBossStructure }
+                    if (nextBossSpawnCd <= 0f && activeAdds < 10) {
+                        nextBossSpawnCd = 18f
+                        nextBossWaves++
+                        val waveRoles = listOf(EnemyRole.INTERCEPTOR, EnemyRole.BRAWLER, EnemyRole.EWAR, EnemyRole.LOGISTICS, EnemyRole.SNIPER)
+                        val count = minOf(4, 10 - activeAdds)
+                        val rng = Random(System.nanoTime())
+                        for (wi in 0 until count) {
+                            val ang = rng.nextFloat() * (PI * 2f).toFloat()
+                            val spR = boss.radius + 10f + rng.nextFloat() * 8f
+                            val wRole = waveRoles[(nextBossWaves + wi) % waveRoles.size]
+                            entities.add(createPirateRat("boss_wave_${nextBossWaves}_$wi", 5, boss.x + cos(ang) * spR, boss.z + sin(ang) * spR, rng, isApexBoss = false, roleOverride = wRole))
+                        }
+                        logs = appendLog(logs, "FINAL BOSS WAVE #$nextBossWaves: $count Void-Sec warships launched from The Obsidian Sovereign!", 0xFFFAAD3F)
+                    }
+                    if (prevT > 0f && nextBossTimer <= 0f) {
+                        logs = appendLog(logs, "5-MINUTE ASSAULT SURVIVED! Boss hangars exhausted — destroy The Obsidian Sovereign!", 0xFF22C55E)
+                    }
+                }
+            } else if (nextBossArena) {
+                // Boss destroyed! Victory!
+                nextBossArena = false
+                nextBossWebbed = false
+                nextBossDefeated = true
+                credits += 250_000_000L
+                logs = appendLog(logs, "FINAL BOSS DEFEATED! The Obsidian Sovereign's forcefield collapsed! +250,000,000 CR!", 0xFFFFD700)
             }
 
+            val inBubble = nextBossArena || (!inTether && entities.any { e ->
+                e.type == EntityType.WARP_BUBBLE && hypot(shipX - e.x, shipZ - e.z) <= e.bubbleRadius
+            })
+            val finalScram = if (nextBossArena) maxOf(scramTotal, 99) else scramTotal
+
             val alertMsg = when {
+                nextBossArena -> {
+                    val m = (nextBossTimer / 60f).toInt()
+                    val sec = (nextBossTimer % 60f).toInt()
+                    if (nextBossTimer > 0f) "FINAL BOSS ARENA LOCKED • BUBBLED/TACKLED/WEBBED • WAVES: %02d:%02d".format(m, sec)
+                    else "FINAL BOSS ARENA LOCKED • BUBBLED/TACKLED/WEBBED • FINISH THE STRUCTURE!"
+                }
                 isCloaked && anyRatsLeft -> "GATECAMP! Cloak ${cloakSec.toInt() + 1}s â€” Crash gate or engage Surge Drive!"
                 inBubble -> "INTERDICTION BUBBLE! Burn past perimeter or crash gate!"
-                scramTotal > s.playerWarpStability() -> "WARP SCRAMBLED ($scramTotal vs ${s.playerWarpStability()} stab)! Destroy tackler!"
+                finalScram > s.playerWarpStability() -> "WARP SCRAMBLED ($finalScram vs ${s.playerWarpStability()} stab)! Destroy tackler!"
                 else -> null
             }
 
@@ -2444,7 +2542,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 regionStandings = regionStandings,
                 gateCloakRemainingSec = cloakSec,
                 isInCitadelTether = inTether,
-                warpScrambleStrength = scramTotal,
+                warpScrambleStrength = finalScram,
                 playerTargetPaintedTimer = nextPlayerPaintedTimer,
                 playerTargetPaintStrength = nextPlayerPaintedStrength,
                 playerSensorDisruptedTimer = nextPlayerDisruptedTimer,
@@ -2454,6 +2552,12 @@ class GameEngine(private val saveManager: SaveStorage) {
                 playerEccmActiveTimer = nextPlayerEccmTimer,
                 inWarpBubble = inBubble,
                 dangerAlertText = alertMsg,
+                finalBossArenaActive = nextBossArena,
+                finalBossWaveTimer = nextBossTimer,
+                finalBossSpawnCooldown = nextBossSpawnCd,
+                finalBossWavesSpawned = nextBossWaves,
+                finalBossWebbed = nextBossWebbed,
+                finalBossDefeated = nextBossDefeated,
                 wealth = wealth,
                 logs = logs
             )
@@ -2795,7 +2899,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     val match = if (isOre) {
                         cat == ModuleCategory.MINING_LASER || cat == ModuleCategory.STRIP_MINER || cat == ModuleCategory.ICE_HARVESTING
                     } else {
-                        cat == ModuleCategory.TURRET || cat == ModuleCategory.MISSILE || cat == ModuleCategory.TARGET_PAINTER || cat == ModuleCategory.SENSOR_DISRUPTOR || cat == ModuleCategory.ECM_JAMMER
+                        cat == ModuleCategory.TURRET || cat == ModuleCategory.MISSILE || cat == ModuleCategory.TARGET_PAINTER || cat == ModuleCategory.SENSOR_DISRUPTOR || cat == ModuleCategory.ECM_JAMMER || cat == ModuleCategory.SHIELD_SIPHON
                     }
                     if (match) m.copy(active = true, targetEntityId = entityId) else m
                 }
@@ -5953,16 +6057,32 @@ class GameEngine(private val saveManager: SaveStorage) {
                     )
                 )
                 if (!alreadyOwned) {
-                    val sovRoles = when {
-                        sys.security <= -0.65 -> listOf(EnemyRole.COMMANDER, EnemyRole.LOGISTICS, EnemyRole.EWAR, EnemyRole.SNIPER, EnemyRole.BRAWLER, EnemyRole.INTERCEPTOR)
-                        else -> listOf(EnemyRole.COMMANDER, EnemyRole.LOGISTICS, EnemyRole.BRAWLER, EnemyRole.SKIRMISHER, EnemyRole.INTERCEPTOR)
-                    }
-                    for (i in sovRoles.indices) {
-                        val angle = (i.toFloat() / sovRoles.size) * (PI * 2f).toFloat()
-                        val isApexBoss = sys.id == "apex_throne" && i == 0
-                        val defTier = if (isApexBoss) 6 else if (sys.security > 0.0 && i > 0) (site.difficultyTier - 1).coerceAtLeast(3) else site.difficultyTier
-                        val role = if (isApexBoss) EnemyRole.DREADNOUGHT else sovRoles[i]
-                        list.add(createPirateRat("sov_def_${sys.id}_$i", defTier, cos(angle) * 14f, sin(angle) * 14f - 9f, rng, isApexBoss = isApexBoss, roleOverride = role))
+                    if (sys.id == "apex_throne") {
+                        // FINAL BOSS ARENA: Stationary Gothic Fortress Structure
+                        val baseBoss = createPirateRat("final_boss_obsidian_sovereign", 6, 0f, -16f, rng, isApexBoss = true, roleOverride = EnemyRole.DREADNOUGHT)
+                        list.add(
+                            baseBoss.copy(
+                                name = "The Obsidian Sovereign [FINAL BOSS]",
+                                isFinalBossStructure = true,
+                                isDreadnought = true,
+                                radius = 15.0f,
+                                shield = 120_000f, maxShield = 120_000f,
+                                armor = 160_000f, maxArmor = 160_000f,
+                                hull = 120_000f, maxHull = 120_000f,
+                                attackRangeKm = 150f,
+                                scramStrength = 99
+                            )
+                        )
+                    } else {
+                        val sovRoles = when {
+                            sys.security <= -0.65 -> listOf(EnemyRole.COMMANDER, EnemyRole.LOGISTICS, EnemyRole.EWAR, EnemyRole.SNIPER, EnemyRole.BRAWLER, EnemyRole.INTERCEPTOR)
+                            else -> listOf(EnemyRole.COMMANDER, EnemyRole.LOGISTICS, EnemyRole.BRAWLER, EnemyRole.SKIRMISHER, EnemyRole.INTERCEPTOR)
+                        }
+                        for (i in sovRoles.indices) {
+                            val angle = (i.toFloat() / sovRoles.size) * (PI * 2f).toFloat()
+                            val defTier = if (sys.security > 0.0 && i > 0) (site.difficultyTier - 1).coerceAtLeast(3) else site.difficultyTier
+                            list.add(createPirateRat("sov_def_${sys.id}_$i", defTier, cos(angle) * 14f, sin(angle) * 14f - 9f, rng, isApexBoss = false, roleOverride = sovRoles[i]))
+                        }
                     }
                 }
             }
@@ -7945,6 +8065,12 @@ class GameEngine(private val saveManager: SaveStorage) {
                 if (bId !in baseModuleIds && GameCatalog.moduleById.containsKey(bId)) {
                     baseModuleIds.add(bId)
                 }
+            }
+        }
+        // Always stock illicit EWAR, Shield Siphon, and high-tier weapon tech on the Black Market
+        for (bmStockId in listOf("ecm_mk1", "shield_siphon_mk1", "painter_mk1", "disruptor_mk1", "eccm_mk1", "rail_mk2", "missile_mk2", "tachyon_mk3")) {
+            if (bmStockId !in baseModuleIds && GameCatalog.moduleById.containsKey(bmStockId)) {
+                baseModuleIds.add(bmStockId)
             }
         }
 

@@ -31,7 +31,7 @@ public sealed class SpaceRenderer : IDisposable
     // Meshes
     private readonly GpuMesh[] _shipMeshes = new GpuMesh[14];
     private readonly GpuMesh[] _asteroidMeshes = new GpuMesh[8];
-    private GpuMesh _citadelMesh, _citadelRingMesh, _dockyardHangarMesh, _stargateMesh, _portalMesh;
+    private GpuMesh _citadelMesh, _citadelRingMesh, _dockyardHangarMesh, _stargateMesh, _portalMesh, _finalBossMesh;
     private GpuMesh _sphereMesh, _ringDiskMesh, _sovMesh, _anomRockMesh, _anomCombatMesh, _anomRelicMesh, _stashMesh, _wreckMesh, _sentryMesh, _droneMesh, _thrusterMesh;
     private int _emptyVao, _dustVao, _dustVbo, _dustCount;
     private int _beamVao, _beamVbo;
@@ -95,6 +95,7 @@ public sealed class SpaceRenderer : IDisposable
             _asteroidMeshes[i] = UploadMesh(VfMeshLoader.LoadOrFallback($"asteroid_{i}", () => MeshFactory.CreateAsteroidVariant(i)));
 
         _citadelMesh = UploadMesh(VfMeshLoader.LoadOrFallback("citadel", MeshFactory.CreateCitadelMesh));
+        _finalBossMesh = UploadMesh(VfMeshLoader.LoadOrFallback("final_boss", MeshFactory.CreateCitadelMesh));
         _citadelRingMesh = UploadMesh(VfMeshLoader.LoadOrFallback("citadel_ring", MeshFactory.CreateCitadelOuterRingMesh));
         _dockyardHangarMesh = UploadMesh(VfMeshLoader.LoadOrFallback("dockyard_hangar", MeshFactory.CreateCitadelMesh));
         _stargateMesh = UploadMesh(VfMeshLoader.LoadOrFallback("stargate", MeshFactory.CreateStargateMesh));
@@ -715,6 +716,18 @@ public sealed class SpaceRenderer : IDisposable
 
             case EntityType.PirateRat:
             {
+                if (e.IsFinalBossStructure)
+                {
+                    var bossModel = Matrix4.CreateScale(e.Radius * 0.95f)
+                                  * Matrix4.CreateRotationY(_time * 0.035f)
+                                  * Matrix4.CreateTranslation(pos);
+                    float bossPulse = 0.85f + 0.15f * MathF.Sin(_time * 3.5f);
+                    DrawPbr(_finalBossMesh, bossModel,
+                        new Vector3(0.11f, 0.10f, 0.13f),
+                        new Vector3(1.00f * bossPulse, 0.10f, 0.14f),
+                        0.86f, 0.24f, false, e.HitFlash, 1f, nebulaCol, sunDir);
+                    break;
+                }
                 // Distinct enemy warship silhouettes: ship_9 (Mantis), ship_10 (Fang), ship_11 (Ravager), ship_12 (Dreadnought)
                 int shape = e.IsDreadnought ? 12 : e.ShipShapeId switch
                 {
@@ -757,6 +770,13 @@ public sealed class SpaceRenderer : IDisposable
                     };
                 DrawPbr(_shipMeshes[shape], model, baseCol, glowCol,
                     0.82f, 0.30f, false, e.HitFlash, 1f, nebulaCol, sunDir);
+                // ECM Stunned Visual Effect on the stunned enemy ship (crackling electric cyan/violet disruption shell)
+                if (e.EcmJammedTimer > 0f)
+                {
+                    float ecmFlicker = 0.55f + 0.45f * MathF.Sin(_time * 28f + e.Seed * 13f);
+                    var ecmCol = new Vector4(0.30f, 0.88f, 1.00f, 0.36f * ecmFlicker);
+                    DrawFx(_shipMeshes[shape], Matrix4.CreateScale(1.10f) * model, ecmCol, 0f, additive: true);
+                }
                 break;
             }
 
@@ -1104,8 +1124,79 @@ public sealed class SpaceRenderer : IDisposable
                 else
                     fromPos = _dronePositions[0];
             }
-            DrawVolumetricBeam(fromPos, new Vector3(b.ToX, b.ToY, b.ToZ),
-                b.Width, new Vector4(b.R, b.G, b.B, Math.Clamp(b.Ttl * 2.5f, 0.35f, 0.95f)));
+            if (b.IsElectric)
+            {
+                // Crackling multi-segment electric lightning stream (Shield Siphon)
+                var toPos = new Vector3(b.ToX, b.ToY, b.ToZ);
+                var dir = toPos - fromPos;
+                float len = dir.Length;
+                if (len > 0.01f)
+                {
+                    var fwd = dir / len;
+                    var up = MathF.Abs(fwd.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX;
+                    var right = Vector3.Normalize(Vector3.Cross(fwd, up));
+                    var ortho = Vector3.Cross(right, fwd);
+                    float alpha = Math.Clamp(b.Ttl * 2.5f, 0.45f, 0.98f);
+                    for (int strand = 0; strand < 2; strand++)
+                    {
+                        const int segs = 10;
+                        Vector3 prev = fromPos;
+                        for (int si = 1; si <= segs; si++)
+                        {
+                            float t = si / (float)segs;
+                            Vector3 pt = Vector3.Lerp(fromPos, toPos, t);
+                            if (si < segs)
+                            {
+                                float amp = MathF.Sin(t * MathF.PI) * Math.Min(1.6f, len * 0.08f);
+                                float phase = _time * 32f + si * 3.7f + strand * 5.1f;
+                                pt += right * (MathF.Sin(phase) * amp) + ortho * (MathF.Cos(phase * 1.3f) * amp);
+                            }
+                            DrawVolumetricBeam(prev, pt, strand == 0 ? b.Width : b.Width * 0.55f,
+                                strand == 0 ? new Vector4(b.R, b.G, b.B, alpha) : new Vector4(0.75f, 0.96f, 1.0f, alpha * 0.85f));
+                            prev = pt;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                DrawVolumetricBeam(fromPos, new Vector3(b.ToX, b.ToY, b.ToZ),
+                    b.Width, new Vector4(b.R, b.G, b.B, Math.Clamp(b.Ttl * 2.5f, 0.35f, 0.95f)));
+            }
+        }
+
+        // ECM Stunned Enemy Electric Arcs (visual arcs snapping around stunned enemy hulls)
+        foreach (var e in s.Entities)
+        {
+            if (e.Type == EntityType.PirateRat && e.EcmJammedTimer > 0f && !e.IsFinalBossStructure)
+            {
+                var c = new Vector3(e.X, e.Y, e.Z);
+                float r = e.Radius * 1.15f;
+                for (int a = 0; a < 3; a++)
+                {
+                    float ang1 = _time * 9f + a * 2.1f + e.Seed;
+                    float ang2 = ang1 + 1.4f;
+                    var p1 = c + new Vector3(MathF.Cos(ang1) * r, MathF.Sin(ang1 * 1.7f) * r * 0.6f, MathF.Sin(ang1) * r);
+                    var p2 = c + new Vector3(MathF.Cos(ang2) * r, MathF.Sin(ang2 * 1.3f) * r * 0.6f, MathF.Sin(ang2) * r);
+                    var mid = (p1 + p2) * 0.5f + new Vector3(MathF.Sin(_time * 40f + a) * 0.45f, MathF.Cos(_time * 35f + a) * 0.45f, 0f);
+                    var col = new Vector4(0.35f, 0.90f, 1.0f, 0.85f);
+                    DrawVolumetricBeam(p1, mid, 0.09f, col);
+                    DrawVolumetricBeam(mid, p2, 0.09f, col);
+                }
+            }
+        }
+
+        // Final Boss Arena: Massive Inescapable Forcefield Dome + Permanent Web/Tackle Tether
+        if (s.FinalBossArenaActive)
+        {
+            var arenaCenter = new Vector3(s.FinalBossCenterX, s.FinalBossCenterY, s.FinalBossCenterZ);
+            float distToEdge = Math.Max(0f, s.FinalBossForcefieldRadius - (shipPos - arenaCenter).Length);
+            float edgeGlow = distToEdge < 25f ? (1f - distToEdge / 25f) * 0.18f : 0f;
+            float ffPulse = 0.08f + 0.03f * MathF.Sin(_time * 2.5f) + edgeGlow;
+            DrawFx(_sphereMesh, Matrix4.CreateScale(s.FinalBossForcefieldRadius) * Matrix4.CreateTranslation(arenaCenter),
+                new Vector4(0.95f, 0.14f, 0.24f, ffPulse), 0f, additive: true);
+            // Web/Tackle beam from Final Boss Structure to player
+            DrawVolumetricBeam(arenaCenter, shipPos, 0.20f, new Vector4(1.0f, 0.22f, 0.18f, 0.35f + 0.12f * MathF.Sin(_time * 8f)));
         }
 
         // Guided Missile Salvos with Curving Exhaust Trails

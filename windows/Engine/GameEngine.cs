@@ -1352,6 +1352,7 @@ public sealed class GameEngine
             {
                 s.InWarpBubble = false;
                 s.WarpScrambleStrength = 0;
+                s.FinalBossWebbed = false;
             }
             else
             {
@@ -1362,10 +1363,26 @@ public sealed class GameEngine
                                 !(e.IsGanker && !string.IsNullOrEmpty(e.NpcTargetEntityId)) &&
                                 Dist(s.ShipX, s.ShipY, s.ShipZ, e.X, e.Y, e.Z) <= e.AttackRangeKm + 4f)
                     .Sum(e => e.ScramStrength);
+                s.FinalBossWebbed = false;
             }
 
+            // Final Boss Arena: Stationary structure + 5-min wave spawner + inescapable massive forcefield + bubble/tackle/web
+            TickFinalBossArena(s, dt);
+
             bool warpBlocked = IsWarpDisrupted(s);
-            if (warpBlocked)
+            if (s.FinalBossArenaActive)
+            {
+                int mins = (int)(s.FinalBossWaveTimer / 60f);
+                int secs = (int)(s.FinalBossWaveTimer % 60f);
+                s.DangerAlertText = s.FinalBossWaveTimer > 0f
+                    ? $"FINAL BOSS ARENA LOCKED • BUBBLED/TACKLED/WEBBED • WAVES: {mins:D2}:{secs:D2} • DESTROY THE OBSIDIAN SOVEREIGN!"
+                    : "FINAL BOSS ARENA LOCKED • BUBBLED/TACKLED/WEBBED • HANGARS EXHAUSTED — FINISH THE STRUCTURE!";
+                if (s.AutopilotActive)
+                {
+                    s.AutopilotActive = false;
+                }
+            }
+            else if (warpBlocked)
             {
                 s.DangerAlertText = s.InWarpBubble
                     ? "INTERDICTION BUBBLE ACTIVE — BURN OUT WITH AB/MWD OR CRASH GATE!"
@@ -1427,6 +1444,7 @@ public sealed class GameEngine
                 speedMult += d.PowerValue;
         }
         float maxSpeedMs = s.ActiveShip.MaxSpeedMs * speedMult;
+        if (s.FinalBossWebbed) maxSpeedMs *= 0.45f; // Final Boss Stasis Webifier slows ship by 55%
         float worldSpeedScale = 0.024f; // visual world units per m/s
 
         if (s.FlightMode == FlightMode.Jumping)
@@ -2129,6 +2147,31 @@ public sealed class GameEngine
                     break;
                 }
 
+                case ModuleCategory.ShieldSiphon:
+                {
+                    if (s.PlayerEcmJammedTimer > 0f) break;
+                    var rat = ResolveHostileTarget(s, m);
+                    if (rat == null || rat.Type != EntityType.PirateRat) break;
+                    float dist = Math.Max(0f, Dist(s.ShipX, s.ShipY, s.ShipZ, rat.X, rat.Y, rat.Z) - rat.Radius);
+                    if (dist > def.RangeKm + 4f) break;
+                    if (rat.Shield > 0.5f)
+                    {
+                        float drainRate = Math.Max(def.PowerValue, rat.MaxShield * 0.22f);
+                        float drained = Math.Min(rat.Shield, drainRate * Math.Max(0.5f, def.CycleSeconds));
+                        rat.Shield = Math.Max(0f, rat.Shield - drained);
+                        s.Shield = Math.Min(s.MaxShield, s.Shield + drained);
+                        UpsertBeam(s, $"siphon_{m.SlotIndex}", rat.X, rat.Y, rat.Z, s.ShipX, s.ShipY, s.ShipZ,
+                            0.22f, 0.88f, 1.0f, 0.26f, false, def.CycleSeconds + 0.35f, isElectric: true);
+                        AddFloatingText(s, rat.X, rat.Y + rat.Radius + 0.8f, rat.Z, $"-{drained:F0} SHD", 0.25f, 0.88f, 1.0f, maxAge: 0.95f);
+                        AddFloatingText(s, s.ShipX, s.ShipY + 1.4f, s.ShipZ, $"+{drained:F0} SHD", 0.35f, 0.96f, 1.0f, maxAge: 0.95f);
+                    }
+                    else
+                    {
+                        AddFloatingText(s, rat.X, rat.Y + rat.Radius + 0.8f, rat.Z, "SHIELDS DEPLETED", 0.65f, 0.75f, 0.85f, maxAge: 0.85f);
+                    }
+                    break;
+                }
+
                 case ModuleCategory.EccmArray:
                 {
                     bool purged = s.PlayerTargetPaintedTimer > 0f || s.PlayerSensorDisruptedTimer > 0f || s.PlayerEcmJammedTimer > 0f;
@@ -2417,6 +2460,18 @@ public sealed class GameEngine
             if (rat.SensorDisruptedTimer > 0f) rat.SensorDisruptedTimer = Math.Max(0f, rat.SensorDisruptedTimer - dt);
             if (rat.EcmJammedTimer > 0f) rat.EcmJammedTimer = Math.Max(0f, rat.EcmJammedTimer - dt);
             if (rat.EcmImmunityTimer > 0f) rat.EcmImmunityTimer = Math.Max(0f, rat.EcmImmunityTimer - dt);
+
+            // ECM Full 5-Second Stun: completely disables enemy movement, firing, and warping
+            if (rat.EcmJammedTimer > 0f && !rat.IsFinalBossStructure)
+            {
+                rat.LastVx = 0f; rat.LastVz = 0f;
+                continue;
+            }
+            // Final Boss Structure is completely stationary (anchored in the arena)
+            if (rat.IsFinalBossStructure)
+            {
+                rat.LastVx = 0f; rat.LastVz = 0f;
+            }
 
             // Heavily tanked gankers regenerate shields/armor steadily
             if (rat.IsGanker)
@@ -3409,7 +3464,7 @@ public sealed class GameEngine
                     if (!GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def)) continue;
                     bool match = isOre
                         ? def.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.IceHarvesting
-                        : def.Category is ModuleCategory.Turret or ModuleCategory.Missile or ModuleCategory.TargetPainter or ModuleCategory.SensorDisruptor or ModuleCategory.EcmJammer;
+                        : def.Category is ModuleCategory.Turret or ModuleCategory.Missile or ModuleCategory.TargetPainter or ModuleCategory.SensorDisruptor or ModuleCategory.EcmJammer or ModuleCategory.ShieldSiphon;
                     if (match)
                     {
                         m.TargetEntityId = ent.Id;
@@ -6939,12 +6994,42 @@ public sealed class GameEngine
                     var sovRoles = deepVoid
                         ? new[] { EnemyRole.Commander, EnemyRole.Logistics, EnemyRole.Ewar, EnemyRole.Sniper, EnemyRole.Brawler, EnemyRole.Interceptor }
                         : new[] { EnemyRole.Commander, EnemyRole.Logistics, EnemyRole.Brawler, EnemyRole.Skirmisher, EnemyRole.Interceptor };
-                    for (int i = 0; i < sovRoles.Length; i++)
+                    if (sys.Id == "apex_throne")
                     {
-                        float a = i * (MathF.PI * 2f / sovRoles.Length);
-                        bool isDreadBoss = (i == 0 && sys.Id == "apex_throne");
-                        var role = isDreadBoss ? EnemyRole.Dreadnought : sovRoles[i];
-                        list.Add(CreatePirateRatWithRole(sys, MathF.Cos(a) * 18f, 1.5f, -16f + MathF.Sin(a) * 18f, deepVoid ? 3 : 2, role));
+                        // FINAL BOSS ARENA: Stationary Gothic Fortress Structure + 5-min wave assault + massive inescapable forcefield
+                        var boss = CreatePirateRatWithRole(sys, 0f, 0f, -16f, 4, EnemyRole.Dreadnought);
+                        boss.Id = "final_boss_obsidian_sovereign";
+                        boss.Name = "The Obsidian Sovereign [FINAL BOSS]";
+                        boss.IsFinalBossStructure = true;
+                        boss.IsDreadnought = true;
+                        boss.Radius = 15.0f;
+                        boss.Shield = 120_000f; boss.MaxShield = 120_000f;
+                        boss.Armor = 160_000f; boss.MaxArmor = 160_000f;
+                        boss.Hull = 120_000f; boss.MaxHull = 120_000f;
+                        boss.AttackRangeKm = 150f;
+                        boss.ScramStrength = 99;
+                        boss.SpeedMs = 0f;
+                        list.Add(boss);
+
+                        // Activate inescapable arena state
+                        State.FinalBossArenaActive = true;
+                        State.FinalBossWaveTimer = 300f; // Solid 5 minutes of enemy waves
+                        State.FinalBossSpawnCooldown = 6f;
+                        State.FinalBossForcefieldRadius = 140f; // Massive playable arena inside forcefield
+                        State.FinalBossCenterX = 0f;
+                        State.FinalBossCenterY = 0f;
+                        State.FinalBossCenterZ = -16f;
+                        State.FinalBossWavesSpawned = 0;
+                        ShowToast("FINAL BOSS ARENA LOCKED! INESCAPABLE FORCEFIELD DEPLOYED — SURVIVE 5 MIN & DESTROY THE OBSIDIAN SOVEREIGN!");
+                        AppendLog("FINAL BOSS ARENA: The Obsidian Sovereign has locked the grid with an inescapable forcefield, bubble, tackle, and stasis web!", 0xFFEF4444);
+                    }
+                    else
+                    {
+                        for (int i = 0; i < sovRoles.Length; i++)
+                        {
+                            float a = i * (MathF.PI * 2f / sovRoles.Length);
+                            list.Add(CreatePirateRatWithRole(sys, MathF.Cos(a) * 18f, 1.5f, -16f + MathF.Sin(a) * 18f, deepVoid ? 3 : 2, sovRoles[i]));
+                        }
                     }
                 }
                 break;
@@ -7350,7 +7435,7 @@ public sealed class GameEngine
     }
 
     private static void UpsertBeam(GameState s, string id, float fx, float fy, float fz, float tx, float ty, float tz,
-        float r, float g, float b, float width, bool isMining, float ttl)
+        float r, float g, float b, float width, bool isMining, float ttl, bool isElectric = false)
     {
         var existing = s.Beams.FirstOrDefault(x => x.Id == id);
         if (existing != null)
@@ -7358,15 +7443,94 @@ public sealed class GameEngine
             existing.FromX = fx; existing.FromY = fy; existing.FromZ = fz;
             existing.ToX = tx; existing.ToY = ty; existing.ToZ = tz;
             existing.R = r; existing.G = g; existing.B = b;
-            existing.Width = width; existing.IsMining = isMining; existing.Ttl = ttl;
+            existing.Width = width; existing.IsMining = isMining; existing.IsElectric = isElectric; existing.Ttl = ttl;
         }
         else
         {
             s.Beams.Add(new ActiveBeamVfx
             {
                 Id = id, FromX = fx, FromY = fy, FromZ = fz, ToX = tx, ToY = ty, ToZ = tz,
-                R = r, G = g, B = b, Width = width, IsMining = isMining, Ttl = ttl
+                R = r, G = g, B = b, Width = width, IsMining = isMining, IsElectric = isElectric, Ttl = ttl
             });
+        }
+    }
+
+    private void TickFinalBossArena(GameState s, float dt)
+    {
+        if (!s.FinalBossArenaActive) return;
+
+        var boss = s.Entities.FirstOrDefault(e => e.IsFinalBossStructure);
+        if (boss == null)
+        {
+            // Boss destroyed! Victory!
+            s.FinalBossArenaActive = false;
+            s.FinalBossWebbed = false;
+            s.FinalBossDefeated = true;
+            s.Credits += 250_000_000L;
+            ShowToast("VICTORY! THE OBSIDIAN SOVEREIGN HAS FALLEN! +250,000,000 CR BOUNTY!");
+            AppendLog("FINAL BOSS DEFEATED! The Obsidian Sovereign's forcefield collapsed! You earned 250,000,000 CR!", 0xFFFFD700);
+            return;
+        }
+
+        // Keep boss permanently anchored & stationary
+        boss.X = s.FinalBossCenterX;
+        boss.Y = s.FinalBossCenterY;
+        boss.Z = s.FinalBossCenterZ;
+        boss.LastVx = 0f; boss.LastVz = 0f;
+
+        // Permanently Bubble, Tackle, and Web the player while the structure stands
+        s.InWarpBubble = true;
+        s.WarpScrambleStrength = Math.Max(s.WarpScrambleStrength, 99);
+        s.FinalBossWebbed = true;
+
+        // Enforce massive inescapable forcefield dome
+        float dx = s.ShipX - s.FinalBossCenterX;
+        float dy = s.ShipY - s.FinalBossCenterY;
+        float dz = s.ShipZ - s.FinalBossCenterZ;
+        float dist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+        float maxR = s.FinalBossForcefieldRadius - 2.0f;
+        if (dist > maxR && dist > 0.001f)
+        {
+            float scale = maxR / dist;
+            s.ShipX = s.FinalBossCenterX + dx * scale;
+            s.ShipY = s.FinalBossCenterY + dy * scale;
+            s.ShipZ = s.FinalBossCenterZ + dz * scale;
+        }
+
+        // 5-Minute continuous enemy wave spawner
+        if (s.FinalBossWaveTimer > 0f)
+        {
+            float prev = s.FinalBossWaveTimer;
+            s.FinalBossWaveTimer = Math.Max(0f, s.FinalBossWaveTimer - dt);
+            s.FinalBossSpawnCooldown -= dt;
+
+            int activeAdds = s.Entities.Count(e => e.Type == EntityType.PirateRat && !e.IsFinalBossStructure);
+            if (s.FinalBossSpawnCooldown <= 0f && activeAdds < 10)
+            {
+                s.FinalBossSpawnCooldown = 18f;
+                s.FinalBossWavesSpawned++;
+                var sys = s.CurrentSystem;
+                var waveRoles = new[] { EnemyRole.Interceptor, EnemyRole.Brawler, EnemyRole.Ewar, EnemyRole.Logistics, EnemyRole.Sniper };
+                int count = Math.Min(4, 10 - activeAdds);
+                for (int i = 0; i < count; i++)
+                {
+                    float ang = (float)(_rng.NextDouble() * Math.PI * 2.0);
+                    float spawnR = boss.Radius + 10f + (float)_rng.NextDouble() * 8f;
+                    var role = waveRoles[(s.FinalBossWavesSpawned + i) % waveRoles.Length];
+                    s.Entities.Add(CreatePirateRatWithRole(sys,
+                        boss.X + MathF.Cos(ang) * spawnR,
+                        boss.Y + ((float)_rng.NextDouble() - 0.5f) * 6f,
+                        boss.Z + MathF.Sin(ang) * spawnR,
+                        3, role));
+                }
+                AppendLog($"FINAL BOSS WAVE #{s.FinalBossWavesSpawned}: {count} Void-Sec warships launched from The Obsidian Sovereign!", 0xFFFAAD3F);
+            }
+
+            if (prev > 0f && s.FinalBossWaveTimer <= 0f)
+            {
+                ShowToast("5-MINUTE ASSAULT SURVIVED! BOSS HANGARS EXHAUSTED — DESTROY THE OBSIDIAN SOVEREIGN!");
+                AppendLog("The Obsidian Sovereign's launch bays are exhausted! Destroy the structure to collapse the forcefield!", 0xFF22C55E);
+            }
         }
     }
 
@@ -9630,6 +9794,12 @@ public sealed class GameEngine
                 if (!baseModuleIds.Contains(bId) && GameCatalog.ModuleById.ContainsKey(bId))
                     baseModuleIds.Add(bId);
             }
+        }
+        // Always stock illicit EWAR, Shield Siphon, and high-tier weapon tech on the Black Market
+        foreach (var bmStockId in new[] { "ecm_mk1", "shield_siphon_mk1", "painter_mk1", "disruptor_mk1", "eccm_mk1", "rail_mk2", "missile_mk2", "tachyon_mk3" })
+        {
+            if (!baseModuleIds.Contains(bmStockId) && GameCatalog.ModuleById.ContainsKey(bmStockId))
+                baseModuleIds.Add(bmStockId);
         }
 
         int idx = 0;

@@ -115,6 +115,7 @@ class SpaceGLRenderer(
     private lateinit var beamQuadBuffer: FloatBuffer
     private lateinit var dustStreakBuffer: FloatBuffer
     private lateinit var citadelMesh: MeshData
+    private lateinit var finalBossMesh: MeshData
     private lateinit var citadelRingMesh: MeshData
     private lateinit var dockyardHangarMesh: MeshData
     private lateinit var stargateMesh: MeshData
@@ -255,6 +256,7 @@ class SpaceGLRenderer(
 
         // Upload Blender-generated .vfmesh models (with procedural fallback) to GPU VBOs
         citadelMesh = uploadMeshToVbo(VfMeshLoader.loadOrFallback(assets, "citadel") { MeshFactory.createCitadelMesh() })
+        finalBossMesh = uploadMeshToVbo(VfMeshLoader.loadOrFallback(assets, "final_boss") { MeshFactory.createCitadelMesh() })
         citadelRingMesh = uploadMeshToVbo(VfMeshLoader.loadOrFallback(assets, "citadel_ring") { MeshFactory.createCitadelOuterRingMesh() })
         dockyardHangarMesh = uploadMeshToVbo(VfMeshLoader.loadOrFallback(assets, "dockyard_hangar") { MeshFactory.createCitadelMesh() })
         stargateMesh = uploadMeshToVbo(VfMeshLoader.loadOrFallback(assets, "stargate") { MeshFactory.createStargateMesh() })
@@ -782,36 +784,56 @@ class SpaceGLRenderer(
                         )
                     }
                     EntityType.PIRATE_RAT -> {
-                        val yaw = if (e.headingYaw != 0f) e.headingYaw else atan2(renderShipX - e.x, renderShipZ - e.z)
-                        val isDreadnought = e.isDreadnought || e.shipShapeId == 12 || e.name.contains("Dreadnought", ignoreCase = true) || e.name.contains("Abyssal", ignoreCase = true)
-                        val pMesh = when {
-                            isDreadnought -> pirateDreadMesh
-                            e.shipShapeId == 9 -> shipMeshes[9] ?: pirateFrigateMesh
-                            e.shipShapeId == 11 || e.shipShapeId == 4 || e.shipShapeId == 5 -> pirateCruiserMesh
-                            else -> pirateFrigateMesh
+                        if (e.isFinalBossStructure) {
+                            val bossPulse = 0.85f + 0.15f * kotlin.math.sin(timeSec * 3.5f)
+                            val bScale = e.radius * 0.95f
+                            drawPbrMesh(
+                                mesh = finalBossMesh,
+                                x = e.x, y = e.y, z = e.z,
+                                scaleX = bScale, scaleY = bScale, scaleZ = bScale,
+                                rotY = timeSec * 0.035f,
+                                sunX = sx, sunY = sy, sunZ = sz,
+                                nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                                tintR = 0.11f, tintG = 0.10f, tintB = 0.13f,
+                                accentR = 1.00f * bossPulse, accentG = 0.10f, accentB = 0.14f,
+                                matType = 0,
+                                timeSec = timeSec
+                            )
+                        } else {
+                            val yaw = if (e.headingYaw != 0f) e.headingYaw else atan2(renderShipX - e.x, renderShipZ - e.z)
+                            val isDreadnought = e.isDreadnought || e.shipShapeId == 12 || e.name.contains("Dreadnought", ignoreCase = true) || e.name.contains("Abyssal", ignoreCase = true)
+                            val pMesh = when {
+                                isDreadnought -> pirateDreadMesh
+                                e.shipShapeId == 9 -> shipMeshes[9] ?: pirateFrigateMesh
+                                e.shipShapeId == 11 || e.shipShapeId == 4 || e.shipShapeId == 5 -> pirateCruiserMesh
+                                else -> pirateFrigateMesh
+                            }
+                            val livery = abs((e.seed * 7f).toInt()) % 3
+                            val gankPulse = if (e.isGanker) (0.65f + 0.35f * kotlin.math.sin(timeSec * 10f)) else 1f
+                            val npcR = if (e.isGanker) 0.42f else if (isDreadnought) 0.24f else when (livery) { 0 -> 0.26f; 1 -> 0.34f; else -> 0.22f }
+                            val npcG = if (e.isGanker) 0.05f else if (isDreadnought) 0.22f else when (livery) { 0 -> 0.26f; 1 -> 0.20f; else -> 0.28f }
+                            val npcB = if (e.isGanker) 0.06f else if (isDreadnought) 0.28f else when (livery) { 0 -> 0.32f; 1 -> 0.24f; else -> 0.34f }
+                            val ecmStunned = e.ecmJammedTimer > 0f
+                            val ecmFlicker = if (ecmStunned) (0.55f + 0.45f * kotlin.math.sin(timeSec * 28f + e.seed * 13f)) else 1f
+                            val accR = if (ecmStunned) 0.25f * ecmFlicker else if (e.isGanker) 1.00f * gankPulse else if (isDreadnought) 1.00f else when (livery) { 0 -> 1.00f; 1 -> 1.00f; else -> 0.86f }
+                            val accG = if (ecmStunned) 0.90f * ecmFlicker else if (e.isGanker) 0.08f else if (isDreadnought) 0.28f else when (livery) { 0 -> 0.18f; 1 -> 0.48f; else -> 0.22f }
+                            val accB = if (ecmStunned) 1.00f * ecmFlicker else if (e.isGanker) 0.08f else if (isDreadnought) 0.10f else when (livery) { 0 -> 0.20f; 1 -> 0.10f; else -> 0.92f }
+                            val pScale = if (isDreadnought) e.radius * 0.55f else e.radius * 0.72f
+                            drawPbrMesh(
+                                mesh = pMesh,
+                                x = e.x, y = e.y, z = e.z,
+                                scaleX = pScale, scaleY = pScale, scaleZ = pScale,
+                                rotY = yaw,
+                                sunX = sx, sunY = sy, sunZ = sz,
+                                nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
+                                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                                tintR = npcR, tintG = npcG, tintB = npcB,
+                                accentR = accR, accentG = accG, accentB = accB,
+                                matType = 0,
+                                timeSec = timeSec
+                            )
                         }
-                        val livery = abs((e.seed * 7f).toInt()) % 3
-                        val gankPulse = if (e.isGanker) (0.65f + 0.35f * kotlin.math.sin(timeSec * 10f)) else 1f
-                        val npcR = if (e.isGanker) 0.42f else if (isDreadnought) 0.24f else when (livery) { 0 -> 0.26f; 1 -> 0.34f; else -> 0.22f }
-                        val npcG = if (e.isGanker) 0.05f else if (isDreadnought) 0.22f else when (livery) { 0 -> 0.26f; 1 -> 0.20f; else -> 0.28f }
-                        val npcB = if (e.isGanker) 0.06f else if (isDreadnought) 0.28f else when (livery) { 0 -> 0.32f; 1 -> 0.24f; else -> 0.34f }
-                        val accR = if (e.isGanker) 1.00f * gankPulse else if (isDreadnought) 1.00f else when (livery) { 0 -> 1.00f; 1 -> 1.00f; else -> 0.86f }
-                        val accG = if (e.isGanker) 0.08f else if (isDreadnought) 0.28f else when (livery) { 0 -> 0.18f; 1 -> 0.48f; else -> 0.22f }
-                        val accB = if (e.isGanker) 0.08f else if (isDreadnought) 0.10f else when (livery) { 0 -> 0.20f; 1 -> 0.10f; else -> 0.92f }
-                        val pScale = if (isDreadnought) e.radius * 0.55f else e.radius * 0.72f
-                        drawPbrMesh(
-                            mesh = pMesh,
-                            x = e.x, y = e.y, z = e.z,
-                            scaleX = pScale, scaleY = pScale, scaleZ = pScale,
-                            rotY = yaw,
-                            sunX = sx, sunY = sy, sunZ = sz,
-                            nr = sys.nebulaR, ng = sys.nebulaG, nb = sys.nebulaB,
-                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
-                            tintR = npcR, tintG = npcG, tintB = npcB,
-                            accentR = accR, accentG = accG, accentB = accB,
-                            matType = 0,
-                            timeSec = timeSec
-                        )
                     }
                     EntityType.STATION -> {
                         val cScale = e.radius * 0.72f
@@ -1422,13 +1444,75 @@ class SpaceGLRenderer(
                 val bx2 = if (b.id == "tether") renderShipX else b.toX
                 val by2 = if (b.id == "tether") renderShipY else b.toY
                 val bz2 = if (b.id == "tether") renderShipZ else b.toZ
+                if (b.isElectric) {
+                    // Crackling multi-segment electric lightning stream (Shield Siphon)
+                    val dx = bx2 - bx1; val dy = by2 - by1; val dz = bz2 - bz1
+                    val len = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
+                    val segs = 10
+                    for (strand in 0..1) {
+                        var px = bx1; var py = by1; var pz = bz1
+                        for (si in 1..segs) {
+                            val t = si.toFloat() / segs
+                            var nx = bx1 + dx * t
+                            var ny = by1 + dy * t
+                            var nz = bz1 + dz * t
+                            if (si < segs) {
+                                val amp = kotlin.math.sin(t * kotlin.math.PI.toFloat()) * minOf(1.6f, len * 0.08f)
+                                val ph = timeSec * 32f + si * 3.7f + strand * 5.1f
+                                nx += kotlin.math.sin(ph) * amp
+                                ny += kotlin.math.cos(ph * 1.3f) * amp
+                                nz += kotlin.math.sin(ph * 0.9f) * amp * 0.6f
+                            }
+                            drawBillboardBeam(
+                                px, py, pz, nx, ny, nz,
+                                if (strand == 0) b.r else 0.75f,
+                                if (strand == 0) b.g else 0.96f,
+                                if (strand == 0) b.b else 1.0f,
+                                halfWidth = if (strand == 0) 0.16f else 0.09f,
+                                timeSec = timeSec,
+                                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                            )
+                            px = nx; py = ny; pz = nz
+                        }
+                    }
+                } else {
+                    drawBillboardBeam(
+                        bx1, by1, bz1,
+                        bx2, by2, bz2,
+                        b.r, b.g, b.b,
+                        halfWidth = if (b.isMining) 0.15f else (b.width * 0.08f).coerceIn(0.06f, 0.42f),
+                        timeSec = timeSec,
+                        eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                    )
+                }
+            }
+
+            // 6c1. ECM Stunned Enemy Electric Arcs + Final Boss Arena Web/Tackle Beam
+            for (e in state.entities) {
+                if (e.type == EntityType.PIRATE_RAT && e.ecmJammedTimer > 0f && !e.isFinalBossStructure) {
+                    val r = e.radius * 1.15f
+                    for (a in 0..2) {
+                        val ang1 = timeSec * 9f + a * 2.1f + e.seed
+                        val ang2 = ang1 + 1.4f
+                        val p1x = e.x + kotlin.math.cos(ang1) * r
+                        val p1y = e.y + kotlin.math.sin(ang1 * 1.7f) * r * 0.6f
+                        val p1z = e.z + kotlin.math.sin(ang1) * r
+                        val p2x = e.x + kotlin.math.cos(ang2) * r
+                        val p2y = e.y + kotlin.math.sin(ang2 * 1.3f) * r * 0.6f
+                        val p2z = e.z + kotlin.math.sin(ang2) * r
+                        val mx = (p1x + p2x) * 0.5f + kotlin.math.sin(timeSec * 40f + a) * 0.45f
+                        val my = (p1y + p2y) * 0.5f + kotlin.math.cos(timeSec * 35f + a) * 0.45f
+                        val mz = (p1z + p2z) * 0.5f
+                        drawBillboardBeam(p1x, p1y, p1z, mx, my, mz, 0.35f, 0.90f, 1.0f, 0.08f, timeSec, eyeX, eyeY, eyeZ)
+                        drawBillboardBeam(mx, my, mz, p2x, p2y, p2z, 0.35f, 0.90f, 1.0f, 0.08f, timeSec, eyeX, eyeY, eyeZ)
+                    }
+                }
+            }
+            if (state.finalBossArenaActive) {
                 drawBillboardBeam(
-                    bx1, by1, bz1,
-                    bx2, by2, bz2,
-                    b.r, b.g, b.b,
-                    halfWidth = if (b.isMining) 0.15f else (b.width * 0.08f).coerceIn(0.06f, 0.42f),
-                    timeSec = timeSec,
-                    eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                    state.finalBossCenterX, state.finalBossCenterY, state.finalBossCenterZ,
+                    renderShipX, renderShipY, renderShipZ,
+                    1.0f, 0.22f, 0.18f, 0.16f, timeSec, eyeX, eyeY, eyeZ
                 )
             }
 

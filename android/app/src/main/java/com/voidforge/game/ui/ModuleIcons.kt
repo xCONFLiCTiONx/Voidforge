@@ -41,6 +41,7 @@ internal fun moduleAccentColor(category: ModuleCategory): Color = when (category
     ModuleCategory.SENSOR_DISRUPTOR  -> Color(0xFFFF6B4A)
     ModuleCategory.ECM_JAMMER        -> Color(0xFFB86BFF)
     ModuleCategory.ECCM_ARRAY        -> Color(0xFF4CE6C8)
+    ModuleCategory.SHIELD_SIPHON     -> Color(0xFF33E0FF)
 }
 
 @Composable
@@ -396,6 +397,14 @@ internal fun ModuleVectorIcon(
                 drawPath(shield, tint, style = Stroke(width = sw * 1.15f))
                 drawLine(tint, Offset(c.x - r * 0.34f, c.y + r * 0.02f), Offset(c.x - r * 0.06f, c.y + r * 0.32f), strokeWidth = sw * 1.45f, cap = StrokeCap.Round)
                 drawLine(tint, Offset(c.x - r * 0.06f, c.y + r * 0.32f), Offset(c.x + r * 0.40f, c.y - r * 0.28f), strokeWidth = sw * 1.45f, cap = StrokeCap.Round)
+            }
+
+            ModuleCategory.SHIELD_SIPHON -> {
+                // Lightning bolt siphoning into a shield ring
+                drawCircle(dim, radius = r * 0.74f, center = c, style = Stroke(width = sw * 1.25f))
+                drawLine(tint, Offset(c.x + r * 0.22f, c.y - r * 0.72f), Offset(c.x - r * 0.20f, c.y + r * 0.02f), strokeWidth = sw * 1.55f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(c.x - r * 0.20f, c.y + r * 0.02f), Offset(c.x + r * 0.18f, c.y + r * 0.02f), strokeWidth = sw * 1.55f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(c.x + r * 0.18f, c.y + r * 0.02f), Offset(c.x - r * 0.24f, c.y + r * 0.74f), strokeWidth = sw * 1.55f, cap = StrokeCap.Round)
             }
         }
     }

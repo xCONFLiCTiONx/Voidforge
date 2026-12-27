@@ -1537,6 +1537,7 @@ public sealed class GameHud
         ModuleCategory.SensorDisruptor => new Vector4(1.00f, 0.42f, 0.29f, 1f),
         ModuleCategory.EcmJammer       => new Vector4(0.72f, 0.42f, 1.00f, 1f),
         ModuleCategory.EccmArray       => new Vector4(0.30f, 0.90f, 0.78f, 1f),
+        ModuleCategory.ShieldSiphon    => new Vector4(0.20f, 0.88f, 1.00f, 1f),
         _                              => new Vector4(0.85f, 0.85f, 0.90f, 1f)
     };
 
@@ -1812,6 +1813,14 @@ public sealed class GameHud
                 dl.PathArcTo(c, r * 0.82f, MathF.PI - 0.85f, MathF.PI + 0.85f, 12);
                 dl.PathStroke(col, ImDrawFlags.None, t * 1.2f);
                 dl.AddLine(new Vector2(c.X - r * 0.74f, c.Y + r * 0.74f), new Vector2(c.X + r * 0.74f, c.Y - r * 0.74f), col, t * 1.6f);
+                break;
+
+            case ModuleCategory.ShieldSiphon:
+                // Lightning bolt siphoning into a shield arc
+                dl.AddCircle(c, r * 0.74f, dim, 18, t * 1.3f);
+                dl.AddLine(new Vector2(c.X + r * 0.22f, c.Y - r * 0.72f), new Vector2(c.X - r * 0.20f, c.Y + r * 0.02f), col, t * 1.6f);
+                dl.AddLine(new Vector2(c.X - r * 0.20f, c.Y + r * 0.02f), new Vector2(c.X + r * 0.18f, c.Y + r * 0.02f), col, t * 1.6f);
+                dl.AddLine(new Vector2(c.X + r * 0.18f, c.Y + r * 0.02f), new Vector2(c.X - r * 0.24f, c.Y + r * 0.74f), col, t * 1.6f);
                 break;
 
             case ModuleCategory.EccmArray:

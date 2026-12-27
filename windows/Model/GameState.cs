@@ -206,6 +206,7 @@ public sealed class SpaceEntity
     public float SensorDisruptedTimer { get; set; }
     public float SensorDisruptStrength { get; set; }
     public float EcmJammedTimer { get; set; }
+    public bool IsFinalBossStructure { get; set; }
     public float EcmImmunityTimer { get; set; }
     public float EwarCooldown { get; set; } = 3.0f;
     public float RepairCooldown { get; set; } = 2.0f;
@@ -274,6 +275,7 @@ public sealed class ActiveBeamVfx
     public float B { get; set; }
     public float Width { get; set; }
     public bool IsMining { get; set; }
+    public bool IsElectric { get; set; }
     public float Ttl { get; set; }
 }
 
@@ -615,6 +617,17 @@ public sealed class GameState
     [System.Text.Json.Serialization.JsonIgnore] public float PlayerSensorDisruptedTimer { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public float PlayerSensorDisruptStrength { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public float PlayerEcmJammedTimer { get; set; }
+    // Final Boss Arena state (Stationary Structure + 5-min wave survival + massive inescapable forcefield)
+    [System.Text.Json.Serialization.JsonIgnore] public bool FinalBossArenaActive { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public float FinalBossWaveTimer { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public float FinalBossSpawnCooldown { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public float FinalBossForcefieldRadius { get; set; } = 140f;
+    [System.Text.Json.Serialization.JsonIgnore] public float FinalBossCenterX { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public float FinalBossCenterY { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public float FinalBossCenterZ { get; set; } = -16f;
+    [System.Text.Json.Serialization.JsonIgnore] public int FinalBossWavesSpawned { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public bool FinalBossWebbed { get; set; }
+    public bool FinalBossDefeated { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public float PlayerEcmImmunityTimer { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public float PlayerEccmActiveTimer { get; set; }
 

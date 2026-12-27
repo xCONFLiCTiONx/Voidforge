@@ -146,6 +146,7 @@ data class SpaceEntity(
     val sensorDisruptedTimer: Float = 0f,
     val sensorDisruptStrength: Float = 0f,
     val ecmJammedTimer: Float = 0f,
+    val isFinalBossStructure: Boolean = false,
     val ecmImmunityTimer: Float = 0f,
     val ewarCooldown: Float = 3.0f,
     val repairCooldown: Float = 2.0f
@@ -203,7 +204,8 @@ data class ActiveBeamVfx(
     val r: Float, val g: Float, val b: Float,
     val width: Float,
     val isMining: Boolean,
-    val ttl: Float
+    val ttl: Float,
+    val isElectric: Boolean = false
 )
 
 data class ExplosionVfx(
@@ -525,6 +527,17 @@ data class GameState(
     val playerEccmActiveTimer: Float = 0f,
     val inWarpBubble: Boolean = false,
     val dangerAlertText: String? = null,
+    // Final Boss Arena state (Stationary Structure + 5-min wave survival + massive inescapable forcefield)
+    val finalBossArenaActive: Boolean = false,
+    val finalBossWaveTimer: Float = 0f,
+    val finalBossSpawnCooldown: Float = 0f,
+    val finalBossForcefieldRadius: Float = 140f,
+    val finalBossCenterX: Float = 0f,
+    val finalBossCenterY: Float = 0f,
+    val finalBossCenterZ: Float = -16f,
+    val finalBossWavesSpawned: Int = 0,
+    val finalBossWebbed: Boolean = false,
+    val finalBossDefeated: Boolean = false,
 
     // Targeting & Scanning
     val selectedEntityId: String? = null,

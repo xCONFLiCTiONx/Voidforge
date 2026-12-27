@@ -50,7 +50,8 @@ enum class ModuleCategory {
     TARGET_PAINTER,
     SENSOR_DISRUPTOR,
     ECM_JAMMER,
-    ECCM_ARRAY
+    ECCM_ARRAY,
+    SHIELD_SIPHON
 }
 
 data class ModuleDef(
@@ -263,8 +264,13 @@ object GameCatalog {
         ),
         ModuleDef(
             "ecm_mk1", "ECM Jammer I", "ECM1", ModuleSlotType.MID, ModuleCategory.ECM_JAMMER,
-            price = 340_000L, cycleSeconds = 8.0f, capCost = 32f, rangeKm = 32f, powerValue = 4.5f,
-            description = "EWAR: Multi-spectrum jammer that breaks hostile locks and silences enemy weapons/logistics for 4.5s."
+            price = 340_000L, cycleSeconds = 8.0f, capCost = 32f, rangeKm = 32f, powerValue = 5.0f,
+            description = "Blackmarket EWAR: Completely disables target ship for 5.0s — halts movement, silences weapons, and blocks warping."
+        ),
+        ModuleDef(
+            "shield_siphon_mk1", "Blackmarket Shield Siphon", "SIPH", ModuleSlotType.MID, ModuleCategory.SHIELD_SIPHON,
+            price = 2_400_000L, cycleSeconds = 1.0f, capCost = 18f, rangeKm = 34f, powerValue = 160f,
+            description = "Illicit Blackmarket Siphon: Channels a continuous stream of electricity that drains all of the target's shields over time and transfers them directly to yours."
         ),
         ModuleDef(
             "eccm_mk1", "ECCM Countermeasure Array", "ECCM", ModuleSlotType.MID, ModuleCategory.ECCM_ARRAY,

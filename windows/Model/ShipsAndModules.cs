@@ -56,7 +56,8 @@ public enum ModuleCategory
     TargetPainter,
     SensorDisruptor,
     EcmJammer,
-    EccmArray
+    EccmArray,
+    ShieldSiphon
 }
 
 public sealed record ModuleDef(
@@ -259,8 +260,11 @@ public static class GameCatalog
             210_000L, 6.5f, 22f, 34f, 0.30f, false,
             "EWAR: Disrupts hostile targeting computers, reducing enemy weapon range and accuracy by 30%."),
         new("ecm_mk1", "ECM Jammer I", "ECM1", ModuleSlotType.Mid, ModuleCategory.EcmJammer,
-            340_000L, 8.0f, 32f, 32f, 4.5f, false,
-            "EWAR: Multi-spectrum jammer that breaks hostile locks and silences enemy weapons/logistics for 4.5s."),
+            340_000L, 8.0f, 32f, 32f, 5.0f, false,
+            "Blackmarket EWAR: Completely disables target ship for 5.0s — halts movement, silences weapons, and blocks warping."),
+        new("shield_siphon_mk1", "Blackmarket Shield Siphon", "SIPH", ModuleSlotType.Mid, ModuleCategory.ShieldSiphon,
+            2_400_000L, 1.0f, 18f, 34f, 160f, false,
+            "Illicit Blackmarket Siphon: Channels a continuous stream of electricity that drains all of the target's shields over time and transfers them directly to yours."),
         new("eccm_mk1", "ECCM Countermeasure Array", "ECCM", ModuleSlotType.Mid, ModuleCategory.EccmArray,
             290_000L, 8.0f, 24f, 0f, 0.65f, false,
             "Countermeasure: Purges active EWAR debuffs on cycle and grants +65% resistance to enemy ECM, painting, and disruption."),
