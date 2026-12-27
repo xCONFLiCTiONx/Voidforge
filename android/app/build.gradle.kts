@@ -12,8 +12,8 @@ android {
         applicationId = "com.voidforge.game"
         minSdk = 26
         targetSdk = 36
-        versionCode = 26
-        versionName = "1.0.17"
+        versionCode = 27
+        versionName = "1.0.18"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
