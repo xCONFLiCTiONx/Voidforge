@@ -75,7 +75,7 @@ def cut(midi_note):
 TRACKS = [
     {
         "name": "01 Lamento Sub Floor (B1 -> F1)",
-        "volume_db": -10.5, "pan": 0.0, "color": "#1B2A4A", "reverb": None,
+        "volume_db": -11.5, "pan": 0.0, "color": "#1B2A4A", "reverb": None,
         "params": {
             "osc1_on": 1.0, "osc1_lvl": 0.86, "osc1_uni_v": 0.0, "osc1_spread": 0.0, "osc1_dest": 0.0,
             "osc2_on": 0.0,
@@ -100,11 +100,11 @@ TRACKS = [
     },
     {
         "name": "03 Dying Heart Pulse",
-        "volume_db": -9.5, "pan": 0.0, "color": "#4A1418", "reverb": {"wet_db": -16.0, "room": 0.55, "damp": 0.85},
+        "volume_db": -4.5, "pan": 0.0, "color": "#4A1418", "reverb": {"wet_db": -16.0, "room": 0.55, "damp": 0.85},
         "params": {
             "osc1_on": 1.0, "osc1_lvl": 0.90, "osc1_uni_v": 0.0, "osc1_spread": 0.0, "osc1_dest": 0.0,
             "osc2_on": 0.0,
-            "flt1_on": 1.0, "flt1_model": LADDER, "flt1_cut": cut(40.0), "flt1_res": 0.22, "flt1_drv": 0.42, "flt1_mix": 1.0,
+            "flt1_on": 1.0, "flt1_model": LADDER, "flt1_cut": cut(45.0), "flt1_res": 0.24, "flt1_drv": 0.46, "flt1_mix": 1.0,
             "env1_atk": 0.0, "env1_dec": 0.32, "env1_sus": 0.0, "env1_rel": 0.26,
             "cho_on": 0.0, "del_on": 0.0, "dist_on": 0.0,
             "rev_on": 1.0, "rev_mix": 0.22, "rev_size": 0.60, "rev_dec": 0.45, "rev_pre_hi": 0.30,
@@ -113,7 +113,7 @@ TRACKS = [
     },
     {
         "name": "04 Sinking Music-Box Lullaby",
-        "volume_db": -14.0, "pan": -0.10, "color": "#2C4A52", "reverb": {"wet_db": -8.0, "room": 0.90, "damp": 0.55},
+        "volume_db": -4.0, "pan": -0.10, "color": "#2C4A52", "reverb": {"wet_db": -8.0, "room": 0.90, "damp": 0.55},
         "params": {
             "osc1_on": 1.0, "osc1_lvl": 0.62, "osc1_uni_v": 0.12, "osc1_uni_d": 0.08, "osc1_spread": 0.6, "osc1_dest": 0.0,
             "osc2_on": 1.0, "osc2_lvl": 0.34, "osc2_tr": tr(24), "osc2_tune": 0.53, "osc2_uni_v": 0.0, "osc2_dest": 0.0,
@@ -122,12 +122,12 @@ TRACKS = [
             "cho_on": 1.0, "cho_mix": 0.38, "cho_freq": 0.08,
             "del_on": 1.0, "del_mix": 0.30, "del_fb": 0.52,
             "rev_on": 1.0, "rev_mix": 0.62, "rev_size": 0.92, "rev_dec": 0.86, "rev_pre_hi": 0.48,
-            "dist_on": 0.0, "vol": 0.66,
+            "dist_on": 0.0, "vol": 0.76,
         },
     },
     {
         "name": "05 Tritone Foghorn (B-F)",
-        "volume_db": -13.0, "pan": 0.08, "color": "#5A3A12", "reverb": {"wet_db": -10.0, "room": 0.96, "damp": 0.70},
+        "volume_db": -8.0, "pan": 0.08, "color": "#5A3A12", "reverb": {"wet_db": -10.0, "room": 0.96, "damp": 0.70},
         "params": {
             "osc1_on": 1.0, "osc1_lvl": 0.80, "osc1_uni_v": 0.44, "osc1_uni_d": 0.22, "osc1_spread": 0.85, "osc1_dest": 0.0,
             "osc2_on": 1.0, "osc2_lvl": 0.66, "osc2_tr": tr(-12), "osc2_uni_v": 0.30, "osc2_uni_d": 0.18, "osc2_spread": 0.80, "osc2_dest": 0.0,
@@ -140,7 +140,7 @@ TRACKS = [
     },
     {
         "name": "06 Bowed Iron Resonance (Comb)",
-        "volume_db": -17.0, "pan": 0.18, "color": "#3C3F46", "reverb": {"wet_db": -7.0, "room": 0.97, "damp": 0.45},
+        "volume_db": -11.0, "pan": 0.18, "color": "#3C3F46", "reverb": {"wet_db": -7.0, "room": 0.97, "damp": 0.45},
         "params": {
             "osc1_on": 1.0, "osc1_lvl": 0.70, "osc1_uni_v": 0.30, "osc1_uni_d": 0.12, "osc1_spread": 0.9, "osc1_dest": 0.0,
             "osc2_on": 0.0,
@@ -154,7 +154,7 @@ TRACKS = [
     },
     {
         "name": "07 Dead-Star Solar Wind",
-        "volume_db": -19.0, "pan": 0.0, "color": "#1E2E33", "reverb": None,
+        "volume_db": -10.0, "pan": 0.0, "color": "#1E2E33", "reverb": None,
         "params": {
             "osc1_on": 1.0, "osc1_lvl": 0.66, "osc1_uni_v": 1.0, "osc1_uni_d": 0.86, "osc1_spread": 1.0, "osc1_dest": 0.0,
             "osc2_on": 1.0, "osc2_lvl": 0.50, "osc2_tr": tr(7), "osc2_uni_v": 1.0, "osc2_uni_d": 0.92, "osc2_spread": 1.0, "osc2_dest": 0.0,
@@ -294,7 +294,8 @@ def build_composition():
 
 AUTOMATION = [
     # (track, target, points)
-    (WIND, "volume", [(0.0, -30.0), (12.0, 0.0), (128.0, 0.0), (128.6, -8.0), (160.0, -8.0), (188.0, -40.0)]),
+    # trim envelope stacks with the fader level
+    (WIND, "trim", [(0.0, -30.0), (12.0, 0.0), (128.0, 0.0), (128.6, -8.0), (160.0, -8.0), (188.0, -40.0)]),
     (WIND, {"fx": 0, "param": V["flt1_cut"]},
      [(0.0, cut(54.0)), (80.0, cut(60.0)), (124.0, cut(84.0)), (127.9, cut(84.0)), (128.3, cut(50.0)), (188.0, cut(44.0))]),
     (FOGHORN, {"fx": 0, "param": V["flt1_cut"]},
