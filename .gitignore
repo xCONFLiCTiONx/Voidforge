@@ -73,6 +73,8 @@ Desktop.ini
 *-Setup.exe
 /android/.kotlin/
 
-# Oversized Lossless Soundtrack Masters (>100 MB GitHub limit; MP3 masters are tracked)
-audio/soundtrack/Voidforge_INSIDE_Suite_Master.wav
-audio/soundtrack/Voidforge_Ambient_Suite_Master.wav
+# Lossless Soundtrack Masters & REAPER Caches (MP3 masters & .rpp projects are tracked)
+audio/soundtrack/*.wav
+audio/soundtrack/wav/
+*.reapeaks
+*.rpp-bak
