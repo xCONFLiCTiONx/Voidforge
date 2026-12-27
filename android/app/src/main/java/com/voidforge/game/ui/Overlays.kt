@@ -3599,6 +3599,171 @@ private fun SettingsOverlay(state: GameState, engine: GameEngine) {
                             colors = switchColors
                         )
                     }
+                    HorizontalDivider(color = XColors.BorderDark)
+                    Text(
+                        "POST-PROCESSING PIPELINE (ACES + 10 FX)",
+                        color = XColors.OrangeBright,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val presets = listOf("OFF", "LOW", "MED", "HIGH", "ULTRA")
+                        presets.forEachIndexed { idx, label ->
+                            val selected = state.settings.postProcessQuality == idx
+                            Button(
+                                onClick = { engine.updateSettings { it.withPostProcessPreset(idx) } },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (selected) XColors.Orange else XColors.RaisedDark,
+                                    contentColor = if (selected) XColors.BgDark else XColors.TextPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.weight(1f).height(30.dp)
+                            ) {
+                                Text(label, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    }
+
+                    @Composable
+                    fun PostFxControl(
+                        label: String,
+                        enabled: Boolean,
+                        intensity: Float,
+                        valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+                        onToggle: (Boolean) -> Unit,
+                        onValueChange: (Float) -> Unit
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "$label (${(intensity * 100).toInt()}%)",
+                                    color = if (enabled && state.settings.postProcessQuality > 0) XColors.TextPrimary else XColors.TextMuted,
+                                    fontSize = 10.5.sp
+                                )
+                                Switch(
+                                    checked = enabled,
+                                    onCheckedChange = onToggle,
+                                    colors = switchColors
+                                )
+                            }
+                            if (enabled && state.settings.postProcessQuality > 0) {
+                                Slider(
+                                    value = intensity.coerceIn(valueRange.start, valueRange.endInclusive),
+                                    onValueChange = onValueChange,
+                                    valueRange = valueRange,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = XColors.Orange,
+                                        activeTrackColor = XColors.Orange,
+                                        inactiveTrackColor = XColors.RaisedDark
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    PostFxControl(
+                        label = "Bloom",
+                        enabled = state.settings.bloomEnabled,
+                        intensity = state.settings.bloomIntensity,
+                        valueRange = 0f..1.8f,
+                        onToggle = { v -> engine.updateSettings { it.copy(bloomEnabled = v) } },
+                        onValueChange = { v -> engine.updateSettings { it.copy(bloomIntensity = v) } }
+                    )
+                    PostFxControl(
+                        label = "Chromatic Aberration",
+                        enabled = state.settings.chromaticAberrationEnabled,
+                        intensity = state.settings.chromaticAberrationIntensity,
+                        onToggle = { v -> engine.updateSettings { it.copy(chromaticAberrationEnabled = v) } },
+                        onValueChange = { v -> engine.updateSettings { it.copy(chromaticAberrationIntensity = v) } }
+                    )
+                    PostFxControl(
+                        label = "Vignette",
+                        enabled = state.settings.vignetteEnabled,
+                        intensity = state.settings.vignetteIntensity,
+                        onToggle = { v -> engine.updateSettings { it.copy(vignetteEnabled = v) } },
+                        onValueChange = { v -> engine.updateSettings { it.copy(vignetteIntensity = v) } }
+                    )
+                    PostFxControl(
+                        label = "Film Grain",
+                        enabled = state.settings.filmGrainEnabled,
+                        intensity = state.settings.filmGrainIntensity,
+                        onToggle = { v -> engine.updateSettings { it.copy(filmGrainEnabled = v) } },
+                        onValueChange = { v -> engine.updateSettings { it.copy(filmGrainIntensity = v) } }
+                    )
+                    PostFxControl(
+                        label = "Color Grading",
+                        enabled = state.settings.colorGradingEnabled,
+                        intensity = state.settings.colorGradingIntensity,
+                        onToggle = { v -> engine.updateSettings { it.copy(colorGradingEnabled = v) } },
+                        onValueChange = { v -> engine.updateSettings { it.copy(colorGradingIntensity = v) } }
+                    )
+                    if (state.settings.colorGradingEnabled && state.settings.postProcessQuality > 0) {
+                        val palettes = listOf("Voidforge", "Cold", "Amber", "Synth", "Neutral")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            palettes.forEachIndexed { pIdx, pLabel ->
+                                val sel = state.settings.colorGradingPreset == pIdx
+                                Button(
+                                    onClick = { engine.updateSettings { it.copy(colorGradingPreset = pIdx) } },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (sel) XColors.Cyan else XColors.RaisedDark,
+                                        contentColor = if (sel) XColors.BgDark else XColors.TextPrimary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.weight(1f).height(26.dp)
+                                ) {
+                                    Text(pLabel, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                    PostFxControl(
+                        label = "SSAO (Contact Shadows)",
+                        enabled = state.settings.ssaoEnabled,
+                        intensity = state.settings.ssaoIntensity,
+                        onToggle = { v -> engine.updateSettings { it.copy(ssaoEnabled = v) } },
+                        onValueChange = { v -> engine.updateSettings { it.copy(ssaoIntensity = v) } }
+                    )
+                    PostFxControl(
+                        label = "Motion Blur",
+                        enabled = state.settings.motionBlurEnabled,
+                        intensity = state.settings.motionBlurIntensity,
+                        onToggle = { v -> engine.updateSettings { it.copy(motionBlurEnabled = v) } },
+                        onValueChange = { v -> engine.updateSettings { it.copy(motionBlurIntensity = v) } }
+                    )
+                    PostFxControl(
+                        label = "Lens Flare",
+                        enabled = state.settings.lensFlareEnabled,
+                        intensity = state.settings.lensFlareIntensity,
+                        onToggle = { v -> engine.updateSettings { it.copy(lensFlareEnabled = v) } },
+                        onValueChange = { v -> engine.updateSettings { it.copy(lensFlareIntensity = v) } }
+                    )
+                    PostFxControl(
+                        label = "Depth of Field",
+                        enabled = state.settings.depthOfFieldEnabled,
+                        intensity = state.settings.depthOfFieldIntensity,
+                        onToggle = { v -> engine.updateSettings { it.copy(depthOfFieldEnabled = v) } },
+                        onValueChange = { v -> engine.updateSettings { it.copy(depthOfFieldIntensity = v) } }
+                    )
+                    PostFxControl(
+                        label = "God Rays",
+                        enabled = state.settings.godRaysEnabled,
+                        intensity = state.settings.godRaysIntensity,
+                        onToggle = { v -> engine.updateSettings { it.copy(godRaysEnabled = v) } },
+                        onValueChange = { v -> engine.updateSettings { it.copy(godRaysIntensity = v) } }
+                    )
+                    HorizontalDivider(color = XColors.BorderDark)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,

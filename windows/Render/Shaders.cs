@@ -742,25 +742,66 @@ out vec4 FragColor;
 
 uniform sampler2D uSceneTex;
 uniform sampler2D uBloomTex;
-uniform float uBloomIntensity;
+uniform sampler2D uDepthTex;
+
+uniform int uQuality; // 0=Off, 1=Low, 2=Medium, 3=High, 4=Ultra
+uniform float uTime;
 uniform float uWarpFactor;
 uniform float uEdgeSharpening;
+uniform float uNear;
+uniform float uFar;
+uniform float uFocusDist;
+
+// 1. Bloom
+uniform float uBloomIntensity;
+// 2. Chromatic Aberration
+uniform float uChromaticIntensity;
+// 3. Vignette
+uniform float uVignetteIntensity;
+// 4. Film Grain
+uniform float uFilmGrainIntensity;
+// 5. Color Grading
+uniform float uColorGradingIntensity;
+uniform int uColorGradingPreset; // 0=Voidforge, 1=DeepSpace, 2=SolarAmber, 3=NeonSynth, 4=Neutral
+// 6. SSAO
+uniform float uSsaoIntensity;
+// 7. Motion Blur
+uniform float uMotionBlurIntensity;
+uniform vec2 uCamVelocity;
+uniform float uSpeedFactor;
+// 8. Lens Flare
+uniform float uLensFlareIntensity;
+// 9. Depth of Field
+uniform float uDofIntensity;
+// 10. God Rays
+uniform float uGodRaysIntensity;
+uniform vec2 uSunScreenPos;
+uniform float uSunVisible;
+
+float linearizeDepth(float d) {
+    float z = d * 2.0 - 1.0;
+    return (2.0 * uNear * uFar) / max(uFar + uNear - z * (uFar - uNear), 0.0001);
+}
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
 
 // VoidForge edge-adaptive spatial sharpening pass.
-// Runs in the final composite, so it costs no extra render target or draw call.
-vec3 edgeAdaptiveSharpen(sampler2D imageTex, vec2 uv, float strength) {
+vec3 edgeAdaptiveSharpen(sampler2D imageTex, vec2 uv, vec3 centerCol, float strength) {
     vec2 texel = 1.0 / vec2(textureSize(imageTex, 0));
-    vec3 c = texture(imageTex, uv).rgb;
     vec3 n = texture(imageTex, uv + vec2(0.0, texel.y)).rgb;
     vec3 s = texture(imageTex, uv - vec2(0.0, texel.y)).rgb;
     vec3 e = texture(imageTex, uv + vec2(texel.x, 0.0)).rgb;
     vec3 w = texture(imageTex, uv - vec2(texel.x, 0.0)).rgb;
     vec3 average = (n + s + e + w) * 0.25;
-    vec3 localMin = min(c, min(min(n, s), min(e, w)));
-    vec3 localMax = max(c, max(max(n, s), max(e, w)));
+    vec3 localMin = min(centerCol, min(min(n, s), min(e, w)));
+    vec3 localMax = max(centerCol, max(max(n, s), max(e, w)));
     float contrast = max(max(localMax.r - localMin.r, localMax.g - localMin.g), localMax.b - localMin.b);
     float edgeProtection = 1.0 - smoothstep(0.08, 0.42, contrast);
-    vec3 sharpened = c + (c - average) * strength * mix(0.45, 1.0, edgeProtection);
+    vec3 sharpened = centerCol + (centerCol - average) * strength * mix(0.45, 1.0, edgeProtection);
     return clamp(sharpened, localMin - 0.035, localMax + 0.035);
 }
 
@@ -769,34 +810,207 @@ vec3 ACESFilm(vec3 x) {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
+vec3 applyColorGrading(vec3 col, int preset, float intensity) {
+    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    vec3 graded = col;
+    if (preset == 0) {
+        // Voidforge Cinematic: cool cobalt shadows, crisp neutral mids, warm amber-orange highlights
+        vec3 shadowTint = vec3(0.84, 0.93, 1.12);
+        vec3 highlightTint = vec3(1.10, 0.97, 0.86);
+        graded *= mix(shadowTint, highlightTint, smoothstep(0.15, 0.85, luma));
+        graded = mix(vec3(luma), graded, 1.12);
+        graded = pow(max(graded, vec3(0.0)), vec3(1.04));
+    } else if (preset == 1) {
+        // Deep Space Cold: icy cyan/indigo shadows, crisp steel highlights
+        vec3 shadowTint = vec3(0.76, 0.90, 1.18);
+        vec3 highlightTint = vec3(0.95, 1.03, 1.10);
+        graded *= mix(shadowTint, highlightTint, smoothstep(0.15, 0.85, luma));
+        graded = mix(vec3(luma), graded, 1.08);
+    } else if (preset == 2) {
+        // Solar Amber: warm bronze/gold highlights, deep charcoal shadows
+        vec3 shadowTint = vec3(0.96, 0.88, 0.82);
+        vec3 highlightTint = vec3(1.18, 1.02, 0.78);
+        graded *= mix(shadowTint, highlightTint, smoothstep(0.12, 0.82, luma));
+        graded = mix(vec3(luma), graded, 1.14);
+    } else if (preset == 3) {
+        // Neon Synth: violet-magenta shadow lift, electric cyan highlights
+        vec3 shadowTint = vec3(1.06, 0.84, 1.18);
+        vec3 highlightTint = vec3(0.86, 1.08, 1.16);
+        graded *= mix(shadowTint, highlightTint, smoothstep(0.18, 0.85, luma));
+        graded = mix(vec3(luma), graded, 1.22);
+    }
+    return clamp(mix(col, graded, intensity), 0.0, 1.0);
+}
+
 void main() {
+    vec2 texel = 1.0 / vec2(textureSize(uSceneTex, 0));
     vec2 center = vUv - 0.5;
     float dist = length(center);
+    float rawDepth = texture(uDepthTex, vUv).r;
+    float linDepth = linearizeDepth(rawDepth);
 
+    // 1) Base scene sample + Chromatic Aberration (radial + dynamic warp boost)
     vec3 scene;
-    if (uWarpFactor > 0.01) {
-        vec2 ca = center * uWarpFactor * 0.018;
-        scene.r = texture(uSceneTex, vUv + ca).r;
+    float caAmount = uChromaticIntensity * 0.0055 * smoothstep(0.10, 0.75, dist) + uWarpFactor * 0.018;
+    if (caAmount > 0.0001) {
+        vec2 ca = center * caAmount;
+        scene.r = texture(uSceneTex, clamp(vUv + ca, 0.001, 0.999)).r;
         scene.g = texture(uSceneTex, vUv).g;
-        scene.b = texture(uSceneTex, vUv - ca).b;
+        scene.b = texture(uSceneTex, clamp(vUv - ca, 0.001, 0.999)).b;
     } else {
         scene = texture(uSceneTex, vUv).rgb;
     }
 
-    if (uEdgeSharpening > 0.001)
-        scene = edgeAdaptiveSharpen(uSceneTex, vUv, clamp(uEdgeSharpening, 0.0, 1.0));
+    // 2) Depth of Field (golden-angle bokeh disc around player ship focus distance)
+    if (uDofIntensity > 0.001 && uQuality > 0) {
+        float focusDist = max(uFocusDist, 2.0);
+        float coc = clamp(abs(linDepth - focusDist) / (focusDist * 2.8 + 18.0), 0.0, 1.0);
+        // Keep skybox subtly softened rather than overly smeared
+        if (rawDepth > 0.9995) coc *= 0.45;
+        float radius = coc * uDofIntensity * 5.5;
+        if (radius > 0.35) {
+            int taps = (uQuality >= 4) ? 14 : (uQuality == 3 ? 10 : 6);
+            vec3 acc = scene;
+            float wSum = 1.0;
+            float angle = hash12(gl_FragCoord.xy) * 6.28318;
+            for (int i = 1; i <= 14; i++) {
+                if (i > taps) break;
+                float r = sqrt(float(i) / float(taps)) * radius;
+                angle += 2.3999632; // golden angle
+                vec2 off = vec2(cos(angle), sin(angle)) * texel * r;
+                vec2 suv = clamp(vUv + off, 0.001, 0.999);
+                acc += texture(uSceneTex, suv).rgb;
+                wSum += 1.0;
+            }
+            scene = acc / wSum;
+        }
+    }
 
+    // 3) Motion Blur (camera orbit velocity + radial speed/warp blur)
+    if (uMotionBlurIntensity > 0.001 && uQuality > 0) {
+        vec2 radialVel = center * (uSpeedFactor * 0.012 + uWarpFactor * 0.035);
+        vec2 vel = (uCamVelocity + radialVel) * uMotionBlurIntensity;
+        float velLen = length(vel);
+        if (velLen > 0.0005) {
+            vel = vel / max(velLen, 0.0001) * min(velLen, 0.045);
+            int samples = (uQuality >= 4) ? 10 : (uQuality == 3 ? 8 : 5);
+            vec3 mbAcc = scene;
+            for (int i = 1; i < 10; i++) {
+                if (i >= samples) break;
+                float t = (float(i) / float(samples - 1) - 0.5);
+                vec2 suv = clamp(vUv + vel * t, 0.001, 0.999);
+                mbAcc += texture(uSceneTex, suv).rgb;
+            }
+            scene = mbAcc / float(samples);
+        }
+    }
+
+    // 4) Edge-Adaptive Spatial Sharpening
+    if (uEdgeSharpening > 0.001) {
+        scene = edgeAdaptiveSharpen(uSceneTex, vUv, scene, clamp(uEdgeSharpening, 0.0, 1.0));
+    }
+
+    // 5) Screen-Space Ambient Occlusion (SSAO on 3D geometry; skip skybox)
+    if (uSsaoIntensity > 0.001 && uQuality > 0 && rawDepth < 0.9994) {
+        int taps = (uQuality >= 4) ? 16 : (uQuality == 3 ? 12 : (uQuality == 2 ? 8 : 4));
+        float occ = 0.0;
+        float radiusPx = clamp(240.0 / max(linDepth, 4.0), 3.0, 22.0);
+        float rot = hash12(gl_FragCoord.xy) * 6.28318;
+        float bias = max(0.08, linDepth * 0.015);
+        float range = max(2.0, linDepth * 0.14);
+        for (int i = 0; i < 16; i++) {
+            if (i >= taps) break;
+            float a = rot + float(i) * (6.28318 / float(taps));
+            float r = (0.35 + 0.65 * fract(float(i) * 0.6180339)) * radiusPx;
+            vec2 suv = clamp(vUv + vec2(cos(a), sin(a)) * texel * r, 0.001, 0.999);
+            float sDepth = linearizeDepth(texture(uDepthTex, suv).r);
+            float diff = linDepth - sDepth;
+            if (diff > bias && diff < range) {
+                occ += smoothstep(range, bias, diff);
+            }
+        }
+        float ao = 1.0 - clamp((occ / float(taps)) * uSsaoIntensity * 1.45, 0.0, 0.78);
+        scene *= ao;
+    }
+
+    // 6) HDR Bloom
     vec3 bloom = texture(uBloomTex, vUv).rgb;
     if (any(isnan(scene)) || any(isinf(scene))) scene = vec3(0.0);
     if (any(isnan(bloom)) || any(isinf(bloom))) bloom = vec3(0.0);
     vec3 hdr = max(scene, vec3(0.0)) + max(bloom, vec3(0.0)) * uBloomIntensity;
 
+    // 7) God Rays (Screen-Space Volumetric Light Scattering from Sun)
+    if (uGodRaysIntensity > 0.001 && uSunVisible > 0.001 && uQuality > 0) {
+        int steps = (uQuality >= 4) ? 40 : (uQuality == 3 ? 28 : (uQuality == 2 ? 20 : 12));
+        vec2 delta = (uSunScreenPos - vUv) * (0.92 / float(steps));
+        vec2 rayUv = vUv;
+        float decay = 0.94;
+        float illum = 1.0;
+        vec3 shaft = vec3(0.0);
+        for (int i = 0; i < 40; i++) {
+            if (i >= steps) break;
+            rayUv += delta;
+            if (rayUv.x < 0.0 || rayUv.x > 1.0 || rayUv.y < 0.0 || rayUv.y > 1.0) break;
+            float d = texture(uDepthTex, rayUv).r;
+            if (d > 0.999) {
+                vec3 sCol = texture(uBloomTex, rayUv).rgb;
+                shaft += sCol * illum;
+            }
+            illum *= decay;
+        }
+        float sunDist = length(vUv - uSunScreenPos);
+        float falloff = exp(-sunDist * 1.35);
+        hdr += (shaft / float(steps)) * vec3(1.0, 0.78, 0.52) * uGodRaysIntensity * uSunVisible * falloff * 1.85;
+    }
+
+    // 8) Lens Flare (Anamorphic Streak + Chromatic Ghost Reflections)
+    if (uLensFlareIntensity > 0.001 && uQuality > 0) {
+        vec3 flare = vec3(0.0);
+        // Bloom-driven ghost reflections mirrored across screen center
+        vec2 ghostVec = (vec2(0.5) - vUv) * 0.42;
+        for (int g = 1; g <= 3; g++) {
+            vec2 guv = vUv + ghostVec * float(g);
+            if (guv.x > 0.0 && guv.x < 1.0 && guv.y > 0.0 && guv.y < 1.0) {
+                float w = pow(max(0.0, 1.0 - length(guv - 0.5) * 1.6), 2.5);
+                vec3 gs = texture(uBloomTex, guv).rgb;
+                vec3 tint = (g == 1) ? vec3(0.45, 0.75, 1.0) : (g == 2 ? vec3(1.0, 0.65, 0.30) : vec3(0.70, 0.55, 1.0));
+                flare += gs * tint * w * 0.24;
+            }
+        }
+        // Sun-driven anamorphic horizontal streak & iris halo
+        if (uSunVisible > 0.001) {
+            vec2 dSun = vUv - uSunScreenPos;
+            float hStreak = exp(-abs(dSun.y) * 95.0) * exp(-abs(dSun.x) * 3.8);
+            float halo = exp(-abs(length(vUv - (vec2(1.0) - uSunScreenPos)) - 0.16) * 28.0) * 0.35;
+            flare += (vec3(1.0, 0.68, 0.32) * hStreak * 0.95 + vec3(0.35, 0.72, 1.0) * halo) * uSunVisible;
+        }
+        hdr += flare * uLensFlareIntensity;
+    }
+
+    // 9) ACES Filmic Tone Mapping + Gamma + Custom Sci-Fi Color Grading
     vec3 mapped = ACESFilm(hdr * 0.84);
     mapped = pow(mapped, vec3(1.0 / 2.2));
+    if (uColorGradingIntensity > 0.001 && uColorGradingPreset != 4) {
+        mapped = applyColorGrading(mapped, uColorGradingPreset, uColorGradingIntensity);
+    }
 
-    float vig = smoothstep(0.92, 0.28, dist);
-    mapped *= mix(0.60, 1.0, vig);
+    // 10) Vignette + Animated Film Grain
+    if (uVignetteIntensity > 0.001) {
+        float vig = smoothstep(0.95, 0.25, dist);
+        mapped *= mix(1.0 - uVignetteIntensity * 0.68, 1.0, vig);
+    }
 
-    FragColor = vec4(mapped, 1.0);
+    if (uFilmGrainIntensity > 0.001) {
+        float g = hash12(gl_FragCoord.xy + fract(uTime * 17.31) * 400.0) - 0.5;
+        float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+        float grainMask = 1.0 - smoothstep(0.65, 1.0, luma) * 0.6;
+        mapped += g * uFilmGrainIntensity * 0.085 * grainMask;
+    } else {
+        // Subtle 1-bit dither to prevent dark-space banding when grain is off
+        float dither = hash12(gl_FragCoord.xy) - 0.5;
+        mapped += dither / 255.0;
+    }
+
+    FragColor = vec4(clamp(mapped, 0.0, 1.0), 1.0);
 }";
 }

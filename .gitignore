@@ -3,6 +3,7 @@
 # Gradle & Android Build Outputs
 # ==========================================
 .gradle/
+.cxx/
 build/
 app/build/
 captures/
@@ -71,3 +72,7 @@ Desktop.ini
 # ==========================================
 *-Setup.exe
 /android/.kotlin/
+
+# Oversized Lossless Soundtrack Masters (>100 MB GitHub limit; MP3 masters are tracked)
+audio/soundtrack/Voidforge_INSIDE_Suite_Master.wav
+audio/soundtrack/Voidforge_Ambient_Suite_Master.wav

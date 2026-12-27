@@ -51,6 +51,8 @@ class GameEngine(private val saveManager: SaveStorage) {
     private var wingmanTargetRockId: String? = null
     private var wingmanScatterMode = false
     private var wingmanFollowMode = false
+    private var wingmanKeepDistanceMode = false
+    private var wingmanPassiveMode = false
     private var wingmanMoonScoutTimer = 0f
     private var wingmanMineTimer = 0f
     private var npcWarpOutSfxCounter = 0
@@ -892,115 +894,1009 @@ class GameEngine(private val saveManager: SaveStorage) {
         }
     }
 
+    private class TickCtx(
+        val entities: MutableList<SpaceEntity>,
+        val beams: MutableList<ActiveBeamVfx>,
+        val explosions: MutableList<ExplosionVfx>,
+        val floatingTexts: MutableList<FloatingTextVfx>,
+        val missiles: MutableList<MissileVfx>,
+        val oreHold: MutableMap<OreType, Int>,
+        val lootHold: MutableMap<LootItemType, Int>,
+        var lockedIds: MutableList<String>,
+        var logs: List<CombatLogEntry>,
+        var credits: Long,
+        var wealth: WealthStats,
+        var conqueredSystems: Map<String, ConqueredSystemState>,
+        var regionStandings: Map<String, Int>,
+        var shipX: Float,
+        var shipY: Float,
+        var shipZ: Float,
+        var shipYaw: Float,
+        var shipSpeed: Float,
+        var nextCap: Float,
+        var nextShield: Float,
+        var nextArmor: Float,
+        var nextHull: Float,
+        var cameraShake: Float,
+        var selectedId: String?,
+        var cloakSec: Float,
+        val isCloaked: Boolean,
+        val bastionActive: Boolean,
+        var inTether: Boolean,
+        val updatedModules: List<FittedModuleState>,
+        var nextPlayerPaintedTimer: Float,
+        var nextPlayerPaintedStrength: Float,
+        var nextPlayerDisruptedTimer: Float,
+        var nextPlayerDisruptStrength: Float,
+        var nextPlayerJammedTimer: Float,
+        var nextPlayerEcmImmunityTimer: Float,
+        var nextPlayerEccmTimer: Float,
+        val passiveMiningMult: Float,
+        val miningSkillMult: Float,
+        val stripSkillMult: Float,
+        val maxSpeed: Float
+    ) {
+        fun addFloatText(x: Float, y: Float, z: Float, text: String, r: Float, g: Float, b: Float, isCrit: Boolean = false, isPlayerHit: Boolean = false, maxAge: Float = 1.05f) {
+            if (floatingTexts.size >= 24) floatingTexts.removeAt(0)
+            val jx = (Random.nextFloat() - 0.5f) * 1.1f
+            val jy = Random.nextFloat() * 0.6f
+            val jz = (Random.nextFloat() - 0.5f) * 1.1f
+            floatingTexts.add(FloatingTextVfx(x + jx, y + jy, z + jz, text, r, g, b, 0f, maxAge, isCrit, isPlayerHit))
+        }
+        fun addShake(amount: Float) {
+            cameraShake = max(cameraShake, amount).coerceAtMost(0.45f)
+        }
+    }
+
+    private fun tickTimersAndVfx(current: GameState, dt: Float, now: Long): GameState {
+        var s = current
+        // Passive timers every ~5 seconds
+        offlineCheckTimer += dt
+        if (offlineCheckTimer >= 5.0f) {
+            offlineCheckTimer = 0f
+            s = processOfflineProgress(s, isResumeFromOffline = false)
+        }
+
+        if (trophyToastTtl > 0f) {
+            trophyToastTtl -= dt
+            if (trophyToastTtl <= 0f) {
+                val nextToast = trophyToastQueue.removeFirstOrNull()
+                s = if (nextToast != null) {
+                    trophyToastTtl = 4.5f
+                    s.copy(trophyToastTitle = nextToast.first, trophyToastDifficulty = nextToast.second)
+                } else {
+                    s.copy(trophyToastTitle = null)
+                }
+            }
+        } else if (trophyToastQueue.isNotEmpty()) {
+            val nextToast = trophyToastQueue.removeFirst()
+            trophyToastTtl = 4.5f
+            s = s.copy(trophyToastTitle = nextToast.first, trophyToastDifficulty = nextToast.second)
+        }
+
+        trophyEvalTimer += dt
+        if (trophyEvalTimer >= 2.0f) {
+            trophyEvalTimer = 0f
+            s = evaluateTrophies(s)
+        }
+
+        if (gameJolt.isAuthenticated) {
+            gameJoltPingTimer += dt
+            if (gameJoltPingTimer >= 30.0f) {
+                gameJoltPingTimer = 0f
+                scope.launch(Dispatchers.IO) { gameJolt.pingSession() }
+            }
+            gameJoltScoreSyncTimer += dt
+            if (gameJoltScoreSyncTimer >= 60.0f) {
+                gameJoltScoreSyncTimer = 0f
+                syncGameJoltScores(force = false)
+            }
+        }
+
+        // Smart timed autosave: only writes & syncs every 2 minutes if progression actually changed
+        if (hasUnsavedProgress && now - lastAutoSaveMs >= 120_000L) {
+            lastAutoSaveMs = now
+            hasUnsavedProgress = false
+            s = s.copy(saveUpdatedAtMs = now)
+            saveManager.save(s)
+            scheduleCloudPush(debounceMs = 1_500L)
+        }
+
+        // Decay scan wave
+        if (s.movePingAge >= 0f) {
+            val nextPing = s.movePingAge + dt
+            s = s.copy(movePingAge = if (nextPing >= 1.25f) -1f else nextPing)
+        }
+        if (s.scanWaveProgress >= 0f) {
+            val nextScan = s.scanWaveProgress + dt * 0.42f
+            s = if (nextScan >= 1f) {
+                revealHiddenStashes(s).copy(scanWaveProgress = -1f)
+            } else {
+                s.copy(scanWaveProgress = nextScan)
+            }
+        }
+
+        // Decay VFX
+        val nextBeams = s.beams.mapNotNull { b ->
+            val rem = b.ttl - dt
+            if (rem <= 0f) null else b.copy(ttl = rem)
+        }
+        val nextExplosions = s.explosions.mapNotNull { ex ->
+            val age = ex.age + dt
+            if (age >= ex.maxAge) null else ex.copy(age = age)
+        }
+        val nextFloatingTexts = s.floatingTexts.mapNotNull { ft ->
+            val age = ft.age + dt
+            if (age >= ft.maxAge) null else ft.copy(age = age)
+        }
+        val impactExplosions = mutableListOf<ExplosionVfx>()
+        val nextMissiles = s.missiles.mapNotNull { ms ->
+            val age = ms.age + dt
+            val tgt = if (ms.targetEntityId != null) s.entities.firstOrNull { it.id == ms.targetEntityId } else null
+            val ex = tgt?.x ?: ms.endX
+            val ey = tgt?.y ?: ms.endY
+            val ez = tgt?.z ?: ms.endZ
+            if (age >= ms.flightDuration) {
+                impactExplosions.add(ExplosionVfx(ex, ey, ez, 0.85f, ms.r, ms.g, ms.b, 0f, 0.34f))
+                null
+            } else {
+                ms.copy(endX = ex, endY = ey, endZ = ez, age = age)
+            }
+        }
+        val nextShake = (s.cameraShakeIntensity - dt * 2.8f).coerceAtLeast(0f)
+        s = s.copy(
+            beams = nextBeams,
+            explosions = if (impactExplosions.isEmpty()) nextExplosions else nextExplosions + impactExplosions,
+            floatingTexts = nextFloatingTexts,
+            missiles = nextMissiles,
+            cameraShakeIntensity = nextShake
+        )
+
+        if (s.flightMode == FlightMode.DOCKED) return s
+        return s
+    }
+
+    private fun tickWarpAndTransit(s: GameState, dt: Float, maxSpeed: Float): GameState? {
+        // Stage 1: ALIGNING to warp vector (disruptable by scramblers / bubbles!)
+        if (s.flightMode == FlightMode.ALIGNING) {
+            if (s.warpScrambleStrength > s.playerWarpStability() || s.inWarpBubble) {
+                pendingWarpSite = null
+                pendingAutoJumpAfterWarp = null
+                pendingAutoDockOnWarp = false
+                return s.copy(
+                    flightMode = FlightMode.IDLE,
+                    alignProgress = 0f,
+                    warpTargetSiteName = null,
+                    autoDockOnArrival = false,
+                    autopilotActive = false,
+                    dangerAlertText = if (s.inWarpBubble) "WARP BLOCKED BY INTERDICTION BUBBLE!" else "WARP SCRAMBLED BY TACKLER!",
+                    logs = appendLog(s.logs, "Warp aborted! Enemy tackle/interdiction collapsed warp alignment!", 0xFFEF4444)
+                )
+            }
+            val alignDur = s.activeShip.alignTimeSec.coerceIn(1.6f, 6.0f)
+            val nextAlign = s.alignProgress + dt / alignDur
+            val targetSpeed = maxSpeed * 0.78f
+            val nextSpd = lerp(s.shipSpeedMs, targetSpeed, dt * 2.2f)
+            val nextYaw = lerpAngle(s.shipYaw, atan2(0f - s.shipX, -20f - s.shipZ), dt * 2.5f)
+            val move = (nextSpd / 100f) * dt
+            val nx = s.shipX + sin(nextYaw) * move
+            val nz = s.shipZ + cos(nextYaw) * move
+            if (nextAlign >= 1f) {
+                return s.copy(
+                    flightMode = FlightMode.WARPING,
+                    alignProgress = 1f,
+                    warpProgress = 0f,
+                    warpCurrentSpeedAu = 0.5f,
+                    shipX = nx, shipZ = nz, shipYaw = nextYaw,
+                    shipSpeedMs = s.activeShip.warpSpeedAu * 1_000_000f * 0.25f,
+                    gateCloakRemainingSec = 0f,
+                    isInCitadelTether = false,
+                    dangerAlertText = null,
+                    beams = emptyList(),
+                    modules = s.modules.map { it.copy(active = false, cycleProgress = 0f, targetEntityId = null) }
+                )
+            }
+            return s.copy(
+                alignProgress = nextAlign,
+                shipX = nx, shipZ = nz, shipYaw = nextYaw,
+                shipSpeedMs = nextSpd,
+                gateCloakRemainingSec = 0f
+            )
+        }
+
+        // Stage 2: WARPING in-system (realistic AU distance scaling: 3.8s to 12.5s)
+        if (s.flightMode == FlightMode.WARPING) {
+            val totalAu = s.warpDistanceTotalAu.coerceAtLeast(2.0f)
+            val totalSec = ((totalAu / s.activeShip.warpSpeedAu.coerceAtLeast(2.0f)) * 2.1f + 2.4f).coerceIn(3.8f, 12.5f)
+            val nextProg = (s.warpProgress + dt / totalSec).coerceAtMost(1f)
+            val bellCurve = sin(nextProg * PI.toFloat()).coerceAtLeast(0.15f)
+            val curAuPerSec = s.activeShip.warpSpeedAu * bellCurve
+            val remAu = (totalAu * (1f - nextProg)).coerceAtLeast(0f)
+            if (nextProg >= 1f) {
+                val dest = pendingWarpSite
+                pendingWarpSite = null
+                return arriveAtSite(s, dest)
+            }
+            return s.copy(
+                warpProgress = nextProg,
+                warpDistanceRemainingAu = remAu,
+                warpCurrentSpeedAu = curAuPerSec,
+                shipSpeedMs = curAuPerSec * 1_000_000f,
+                isInCitadelTether = false
+            )
+        }
+
+        // Stage 3: STARGATE HYPERSPACE JUMPING (3.2s transit)
+        if (s.flightMode == FlightMode.JUMPING) {
+            val nextJump = (s.jumpProgress + dt / 3.2f).coerceAtMost(1f)
+            if (nextJump >= 1f) {
+                val destId = pendingJumpSystemId
+                pendingJumpSystemId = null
+                return arriveThroughStargate(s, destId)
+            }
+            return s.copy(
+                jumpProgress = nextJump,
+                shipSpeedMs = 0f,
+                isInCitadelTether = false
+            )
+        }
+
+        return null
+    }
+
+    private fun tickDronesAndWorldSystems(s: GameState, ctx: TickCtx, dt: Float, now: Long) {
+        // Drones assist (attack locked/nearby rats within 55 km OR mine selected/locked/nearest asteroid within 34 km every 2.0s)
+        if (s.dronesDeployed && s.activeShip.droneBandwidth > 0 && !ctx.isCloaked &&
+            s.flightMode != FlightMode.WARPING && s.flightMode != FlightMode.JUMPING) {
+            droneAttackTimer += dt
+            if (droneAttackTimer >= 2.0f) {
+                droneAttackTimer = 0f
+                val droneMult = 1f + ((s.skillLevels[SkillType.DRONE_OPS] ?: 1) - 1) * 0.10f
+                val droneCombatRangeKm = 55f
+                val droneMiningRangeKm = 34f
+                fun droneDistKm(e: SpaceEntity): Float {
+                    val dx = e.x - ctx.shipX
+                    val dy = e.y - ctx.shipY
+                    val dz = e.z - ctx.shipZ
+                    return (sqrt(dx * dx + dy * dy + dz * dz) - e.radius).coerceAtLeast(0f)
+                }
+                fun isDroneHostile(e: SpaceEntity): Boolean =
+                    e.type == EntityType.PIRATE_RAT || e.type == EntityType.WARP_BUBBLE
+
+                val targetRat = ctx.entities
+                    .firstOrNull { it.id == s.selectedEntityId && isDroneHostile(it) && droneDistKm(it) <= droneCombatRangeKm }
+                    ?: ctx.entities
+                        .filter { it.id in ctx.lockedIds && isDroneHostile(it) && droneDistKm(it) <= droneCombatRangeKm }
+                        .minByOrNull { droneDistKm(it) }
+                    ?: if (!s.isInCitadelTether && !ctx.isCloaked) {
+                        ctx.entities
+                            .filter { isDroneHostile(it) && droneDistKm(it) <= droneCombatRangeKm }
+                            .minByOrNull { droneDistKm(it) }
+                    } else null
+                if (targetRat != null) {
+                    val dmg = 28f * s.activeShip.droneBandwidth * droneMult
+                    for (di in 0 until s.activeShip.droneBandwidth) {
+                        ctx.beams.add(
+                            ActiveBeamVfx(
+                                id = "drone_atk_${di}_${tickCounter}",
+                                fromX = ctx.shipX, fromY = ctx.shipY, fromZ = ctx.shipZ,
+                                toX = targetRat.x, toY = targetRat.y, toZ = targetRat.z,
+                                r = 0.22f, g = 0.85f, b = 0.95f, width = 1.0f, isMining = false, ttl = 0.35f
+                            )
+                        )
+                    }
+                    if ((targetRat.type == EntityType.NPC_MINER || targetRat.type == EntityType.NPC_ALLY) && attackedFriendlyIds.add(targetRat.id)) {
+                        val (nextSt, nextLogs) = recordFriendlyCrime(s.currentSystem, ctx.regionStandings, ctx.entities, ctx.logs, ctx.shipX, ctx.shipY, ctx.shipZ, killed = false)
+                        ctx.regionStandings = nextSt
+                        ctx.logs = nextLogs
+                    }
+                    val killRes = applyDamageToRat(ctx.entities, targetRat.id, dmg, ctx.explosions, ctx.lockedIds, ctx.floatingTexts, ctx::addShake)
+                    if (killRes != null) {
+                        if (killRes.type == EntityType.NPC_MINER || killRes.type == EntityType.NPC_ALLY) {
+                            val (nextSt, nextLogs) = recordFriendlyCrime(s.currentSystem, ctx.regionStandings, ctx.entities, ctx.logs, ctx.shipX, ctx.shipY, ctx.shipZ, killed = true)
+                            ctx.regionStandings = nextSt
+                            ctx.logs = nextLogs
+                        }
+                        if (killRes.type == EntityType.WARP_BUBBLE) {
+                            ctx.logs = appendLog(ctx.logs, "Drones destroyed ${killRes.name}! Interdiction collapsed.", 0xFF22C55E)
+                        } else {
+                            var earned = killRes.bountyCr
+                            ctx.logs = appendLog(ctx.logs, "Drones destroyed ${killRes.name}! +${formatCr(killRes.bountyCr)}", 0xFF22C55E)
+                            if (s.currentSiteId.startsWith("anom_") && ctx.entities.none { it.type == EntityType.PIRATE_RAT }) {
+                                val siteTier = s.warpSites.firstOrNull { it.id == s.currentSiteId }?.difficultyTier ?: 2
+                                val clearBonus = 45_000L * siteTier * siteTier
+                                earned += clearBonus
+                                if (siteTier >= 3) {
+                                    val drop = if (siteTier >= 4 && Random.nextFloat() < 0.45f) LootItemType.FACTION_DATACORE else LootItemType.ANCIENT_CORE
+                                    ctx.lootHold[drop] = (ctx.lootHold[drop] ?: 0) + 1
+                                    ctx.logs = appendLog(ctx.logs, "ANOMALY CLEARED! Bonus: +${formatCr(clearBonus)} + 1x ${drop.displayName}!", 0xFFFAAD3F)
+                                } else {
+                                    ctx.logs = appendLog(ctx.logs, "ANOMALY CLEARED! Completion Bonus: +${formatCr(clearBonus)}!", 0xFFFAAD3F)
+                                }
+                            }
+                            ctx.credits += earned
+                            ctx.wealth = ctx.wealth.copy(
+                                lifetimeRattingCr = ctx.wealth.lifetimeRattingCr + earned,
+                                sessionEarnedCr = ctx.wealth.sessionEarnedCr + earned,
+                                totalRatsDestroyed = ctx.wealth.totalRatsDestroyed + 1
+                            )
+                        }
+                    }
+                } else {
+                    val lockedRock = ctx.entities.firstOrNull { it.id in ctx.lockedIds && it.type == EntityType.ASTEROID && droneDistKm(it) <= droneMiningRangeKm }
+                        ?: ctx.entities.firstOrNull { it.id == s.selectedEntityId && it.type == EntityType.ASTEROID && droneDistKm(it) <= droneMiningRangeKm }
+                        ?: ctx.entities.filter { it.type == EntityType.ASTEROID && droneDistKm(it) <= droneMiningRangeKm }
+                            .minByOrNull { droneDistKm(it) }
+                    if (lockedRock != null && lockedRock.oreType != null) {
+                        val usedM3 = ctx.oreHold.entries.sumOf { (o, q) -> o.volumeM3 * q } +
+                            s.moonHold.entries.sumOf { (m, q) -> m.volumeM3 * q } +
+                            ctx.lootHold.values.sum() * 2.0
+                        val freeM3 = (s.oreHoldCapacityM3() - usedM3).coerceAtLeast(0.0)
+                        val yieldM3 = 5.0 * s.activeShip.droneBandwidth * droneMult
+                        val minedUnits = (yieldM3 / lockedRock.oreType.volumeM3).toInt()
+                            .coerceAtLeast(if (freeM3 >= lockedRock.oreType.volumeM3) 1 else 0)
+                            .coerceAtMost(lockedRock.remainingUnits)
+                            .coerceAtMost((freeM3 / lockedRock.oreType.volumeM3).toInt())
+                        if (minedUnits > 0) {
+                            ctx.oreHold[lockedRock.oreType] = (ctx.oreHold[lockedRock.oreType] ?: 0) + minedUnits
+                            ctx.wealth = ctx.wealth.copy(totalOreMinedM3 = ctx.wealth.totalOreMinedM3 + minedUnits * lockedRock.oreType.volumeM3)
+                            for (di in 0 until s.activeShip.droneBandwidth) {
+                                ctx.beams.add(
+                                    ActiveBeamVfx(
+                                        id = "drone_mine_${di}_${tickCounter}",
+                                        fromX = ctx.shipX, fromY = ctx.shipY, fromZ = ctx.shipZ,
+                                        toX = lockedRock.x, toY = lockedRock.y, toZ = lockedRock.z,
+                                        r = 0.22f, g = 0.90f, b = 1.0f, width = 0.95f, isMining = true, ttl = 0.40f
+                                    )
+                                )
+                            }
+                            val idx = ctx.entities.indexOfFirst { it.id == lockedRock.id }
+                            if (idx >= 0) {
+                                val rem = lockedRock.remainingUnits - minedUnits
+                                if (rem <= 0) {
+                                    ctx.entities.removeAt(idx)
+                                    ctx.lockedIds.remove(lockedRock.id)
+                                    ctx.explosions.add(ExplosionVfx(lockedRock.x, lockedRock.y, lockedRock.z, lockedRock.radius * 1.4f, lockedRock.oreType.colorR, lockedRock.oreType.colorG, lockedRock.oreType.colorB, 0f, 0.8f))
+                                } else {
+                                    ctx.entities[idx] = lockedRock.copy(remainingUnits = rem)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Check Safe Citadel Tether Sanctuary (covers 45km undock spawn safely)
+        val nearbyCitadel = ctx.entities.firstOrNull {
+            it.type == EntityType.STATION && hypot(it.x - ctx.shipX, it.z - ctx.shipZ) <= maxOf(55f, it.radius * 7.5f + 26f)
+        }
+        ctx.inTether = nearbyCitadel != null
+        if (ctx.inTether && nearbyCitadel != null) {
+            ctx.nextShield = (ctx.nextShield + s.maxShield * 0.18f * dt).coerceAtMost(s.maxShield)
+            ctx.nextArmor = (ctx.nextArmor + s.maxArmor * 0.18f * dt).coerceAtMost(s.maxArmor)
+            ctx.nextCap = (ctx.nextCap + s.maxCapacitor * 0.18f * dt).coerceAtMost(s.maxCapacitor)
+            ctx.beams.removeAll { it.id == "tether" }
+            ctx.beams.add(
+                ActiveBeamVfx(
+                    id = "tether",
+                    fromX = nearbyCitadel.x, fromY = nearbyCitadel.y, fromZ = nearbyCitadel.z,
+                    toX = ctx.shipX, toY = ctx.shipY, toZ = ctx.shipZ,
+                    r = 0.18f, g = 0.88f, b = 0.72f, width = 2.0f, isMining = true, ttl = 0.06f
+                )
+            )
+        }
+
+        // Periodic belt pirate respawn while mining in asteroid belts so drones actively defend!
+        if (s.currentSiteId.startsWith("belt_") && s.flightMode != FlightMode.WARPING && s.flightMode != FlightMode.JUMPING) {
+            beltRatRespawnTimer += dt
+            val respawnInterval = 150f + (Random.nextFloat() * 120f)
+            if (beltRatRespawnTimer >= respawnInterval) {
+                beltRatRespawnTimer = 0f
+                val activeRats = ctx.entities.count { it.type == EntityType.PIRATE_RAT }
+                val maxRats = if (s.currentSystem.security >= 0.5) 1 else 2
+                if (activeRats < maxRats) {
+                    val spawnCount = if (maxRats > 1 && Random.nextFloat() < 0.45f) 2 else 1
+                    val tier = if (s.currentSystem.security <= 0.0) 3 else if (s.currentSystem.security <= 0.4) 2 else 1
+                    for (k in 0 until spawnCount) {
+                        if (activeRats + k >= maxRats) break
+                        val ang = Random.nextFloat() * (PI * 2f).toFloat()
+                        val dist = 14f + Random.nextFloat() * 6f
+                        val newRat = createPirateRat("belt_wave_${now}_$k", tier, ctx.shipX + cos(ang) * dist, ctx.shipZ + sin(ang) * dist, Random(now + k))
+                        ctx.entities.add(newRat)
+                        spawnWormholeVfx(ctx.explosions, newRat.x, newRat.y, newRat.z, isHostile = true, scale = newRat.radius * 3.8f)
+                        val caller = ctx.entities.firstOrNull { it.type == EntityType.NPC_MINER || it.type == EntityType.NPC_ALLY }?.name ?: "Local Patrol"
+                        val callouts = listOf(
+                            "CONTACT! Hostile ${newRat.name} just landed on grid â€” weapons hot!",
+                            "HEADS UP! ${newRat.name} just dropped out of warp right on top of us!",
+                            "RED ON GRID! ${newRat.name} just landed in the belt â€” watch your shields!",
+                            "INCOMING! ${newRat.name} warped in on grid! Engage or align out!"
+                        )
+                        ctx.logs = appendLog(ctx.logs, "[LOCAL] $caller: ${callouts[Random.nextInt(callouts.size)]}", 0xFFEF4444)
+                    }
+                }
+            }
+        } else {
+            beltRatRespawnTimer = 0f
+        }
+
+        // Friendly Sentry Turrets assist against nearby hostile pirates (or fire on player at -5 standing unless tethered!)
+        sentryFireTimer += dt
+        if (sentryFireTimer >= 1.8f) {
+            sentryFireTimer = 0f
+            val regStanding = s.getRegionStanding()
+            val sentries = ctx.entities.filter { it.type == EntityType.SENTRY_TURRET }
+            if (sentries.isNotEmpty()) {
+                if (regStanding <= -5 && !ctx.inTether && !ctx.isCloaked) {
+                    for (sentry in sentries) {
+                        if (hypot(sentry.x - ctx.shipX, sentry.z - ctx.shipZ) <= 55f) {
+                            ctx.beams.add(
+                                ActiveBeamVfx(
+                                    id = "sentry_${sentry.id}_$tickCounter",
+                                    fromX = sentry.x, fromY = sentry.y, fromZ = sentry.z,
+                                    toX = ctx.shipX, toY = ctx.shipY, toZ = ctx.shipZ,
+                                    r = 1.0f, g = 0.22f, b = 0.22f, width = 1.9f, isMining = false, ttl = 0.30f
+                                )
+                            )
+                            var remDmg = 110f
+                            if (ctx.nextShield > 0f) { val a = min(ctx.nextShield, remDmg); ctx.nextShield -= a; remDmg -= a }
+                            if (remDmg > 0f && ctx.nextArmor > 0f) { val a = min(ctx.nextArmor, remDmg); ctx.nextArmor -= a; remDmg -= a }
+                            if (remDmg > 0f) { ctx.nextHull = (ctx.nextHull - remDmg).coerceAtLeast(0f) }
+                        }
+                    }
+                } else {
+                    val sentry = sentries.first()
+                    val hostile = ctx.entities.firstOrNull { it.type == EntityType.PIRATE_RAT && !it.isPolice }
+                    if (hostile != null) {
+                        ctx.beams.add(
+                            ActiveBeamVfx(
+                                id = "sentry_${tickCounter}",
+                                fromX = sentry.x, fromY = sentry.y, fromZ = sentry.z,
+                                toX = hostile.x, toY = hostile.y, toZ = hostile.z,
+                                r = 0.25f, g = 0.75f, b = 1.0f, width = 1.8f, isMining = false, ttl = 0.25f
+                            )
+                        )
+                        applyDamageToRat(ctx.entities, hostile.id, 110f, ctx.explosions, ctx.lockedIds)
+                    }
+                }
+            }
+        }
+
+        // At -5 standing, every NPC miner & ally fires on the player unless tethered!
+        if (s.getRegionStanding() <= -5 && !ctx.inTether && !ctx.isCloaked && npcMinerBeamTimer <= dt) {
+            for (npc in ctx.entities) {
+                if ((npc.type == EntityType.NPC_MINER && npc.aiState == 0) || npc.type == EntityType.NPC_ALLY) {
+                    if (hypot(npc.x - ctx.shipX, npc.z - ctx.shipZ) <= 55f) {
+                        ctx.beams.add(
+                            ActiveBeamVfx(
+                                id = "npc_kos_${npc.id}_$tickCounter",
+                                fromX = npc.x, fromY = npc.y, fromZ = npc.z,
+                                toX = ctx.shipX, toY = ctx.shipY, toZ = ctx.shipZ,
+                                r = 1.0f, g = 0.24f, b = 0.18f, width = 1.4f, isMining = false, ttl = 0.40f
+                            )
+                        )
+                        var remDmg = if (npc.type == EntityType.NPC_ALLY) 55f else 28f
+                        if (ctx.nextShield > 0f) { val a = min(ctx.nextShield, remDmg); ctx.nextShield -= a; remDmg -= a }
+                        if (remDmg > 0f && ctx.nextArmor > 0f) { val a = min(ctx.nextArmor, remDmg); ctx.nextArmor -= a; remDmg -= a }
+                        if (remDmg > 0f) { ctx.nextHull = (ctx.nextHull - remDmg).coerceAtLeast(0f) }
+                    }
+                }
+            }
+        }
+
+        // Player solid boundary bumping (disabled only while actively in warp/jump)
+        if (s.flightMode != FlightMode.WARPING && s.flightMode != FlightMode.JUMPING && s.flightMode != FlightMode.DOCKED && !ctx.isCloaked) {
+            val playerR = if (s.activeShip.hullShapeId >= 5) 3.2f else 1.35f
+            for (e in ctx.entities) {
+                if (e.type != EntityType.PIRATE_RAT && e.type != EntityType.NPC_MINER && e.type != EntityType.NPC_ALLY && e.type != EntityType.STATION) continue
+                val minSep = playerR + e.radius.coerceAtLeast(0.8f) + 1.1f
+                var dx = ctx.shipX - e.x; var dy = ctx.shipY - e.y; var dz = ctx.shipZ - e.z
+                val d2 = dx * dx + dy * dy + dz * dz
+                if (d2 < minSep * minSep) {
+                    var d = sqrt(d2)
+                    if (d < 0.01f) { dx = 1f; dy = 0f; dz = 0f; d = 1f }
+                    val push = minSep - d
+                    ctx.shipX += (dx / d) * push
+                    ctx.shipY += (dy / d) * push * 0.4f
+                    ctx.shipZ += (dz / d) * push
+                }
+            }
+        }
+
+        // Outer-rim NPC miners, ambient gankers, and Allied Defense Response
+        val chatTickLogs = tickNpcMinersAndAllies(ctx.entities, ctx.beams, ctx.explosions, ctx.lockedIds, dt, ctx.shipX, ctx.shipY, ctx.shipZ)
+        for ((msg, col) in chatTickLogs) {
+            ctx.logs = appendLog(ctx.logs, msg, col)
+        }
+        if (minerUnderAttackRewardPending && ctx.entities.none { it.type == EntityType.PIRATE_RAT && it.isGanker }) {
+            minerUnderAttackRewardPending = false
+            val survivor = ctx.entities.firstOrNull { it.type == EntityType.NPC_MINER }
+            if (survivor != null) {
+                val reward = 250_000L
+                ctx.credits += reward
+                ctx.wealth = ctx.wealth.copy(sessionEarnedCr = ctx.wealth.sessionEarnedCr + reward)
+                ctx.logs = appendLog(ctx.logs, "[LOCAL] ${survivor.name}: Holy shit, you actually wasted them! Thank you! Sending ${formatCr(reward)} to your wallet!", 0xFF22C55E)
+                hasUnsavedProgress = true
+            }
+        }
+
+    }
+
+    private fun tickPirateAiAndFinalize(s: GameState, ctx: TickCtx, dt: Float, now: Long): GameState {
+        // Tactical Pirate Rats AI: Intercept (0), Flank (1), AttackRun (2), Evade (3), Kite (4)
+        var shipDestroyed = false
+        var scramTotal = 0
+        var ratIndex = 0
+        val hasCommander = ctx.entities.any { it.type == EntityType.PIRATE_RAT && it.role == EnemyRole.COMMANDER && it.ecmJammedTimer <= 0f }
+        for (i in ctx.entities.indices) {
+            val e = ctx.entities[i]
+            if (e.type != EntityType.PIRATE_RAT) continue
+            if (stationWarActive && e.isGanker) continue
+            if (e.isPolice) {
+                val regStanding = ctx.regionStandings[s.currentSystem.region] ?: 0
+                if (s.currentSystem.security <= 0.0 && regStanding > -5) continue
+                if (regStanding >= 1) continue
+                if (regStanding == 0) {
+                    if (warnedPoliceRegion != s.currentSystem.region) {
+                        warnedPoliceRegion = s.currentSystem.region
+                        ctx.logs = appendLog(ctx.logs, "[LOCAL] AEGIS Police: WARNING! Your standing in ${s.currentSystem.region} is 0. Any further infraction will be met with lethal force!", 0xFFFAAD3F)
+                    }
+                    continue
+                }
+                if (ctx.inTether) continue
+                if (escalatedPoliceSiteId != s.currentSiteId) {
+                    escalatedPoliceSiteId = s.currentSiteId
+                    ctx.logs = spawnPoliceResponse(s.currentSystem, ctx.regionStandings, ctx.entities, ctx.logs, ctx.shipX, ctx.shipY, ctx.shipZ, forceImmediate = false)
+                }
+                // Anti-kite & anti-lure: prevent player from luring police far away or staying out of firing range
+                val pDistToPlayer = hypot(e.x - ctx.shipX, e.z - ctx.shipZ)
+                val pDistFromCenter = hypot(e.x, e.z)
+                if (pDistFromCenter > 75f) {
+                    val guardTarget = ctx.entities.firstOrNull { it.type == EntityType.NPC_MINER }
+                    val gx = if (guardTarget != null) guardTarget.x + 8f else 10f
+                    val gy = guardTarget?.y ?: 0f
+                    val gz = if (guardTarget != null) guardTarget.z - 8f else -10f
+                    ctx.entities[i] = e.copy(x = gx, y = gy, z = gz)
+                    npcWarpInSfxCounter++
+                    continue
+                } else if (pDistToPlayer > 38f && !ctx.isCloaked) {
+                    val angle = atan2(e.z - ctx.shipZ, e.x - ctx.shipX)
+                    val wx = ctx.shipX + cos(angle) * 11f
+                    val wz = ctx.shipZ + sin(angle) * 11f
+                    ctx.entities[i] = e.copy(x = wx, y = ctx.shipY, z = wz)
+                    npcWarpInSfxCounter++
+                    continue
+                }
+            }
+            ratIndex++
+
+            val nextPainted = (e.targetPaintedTimer - dt).coerceAtLeast(0f)
+            val nextDisrupted = (e.sensorDisruptedTimer - dt).coerceAtLeast(0f)
+            val nextJammed = (e.ecmJammedTimer - dt).coerceAtLeast(0f)
+            val nextEcmImm = (e.ecmImmunityTimer - dt).coerceAtLeast(0f)
+            if (nextJammed > 0f && !e.isFinalBossStructure) {
+                ctx.entities[i] = e.copy(
+                    targetPaintedTimer = nextPainted,
+                    sensorDisruptedTimer = nextDisrupted,
+                    ecmJammedTimer = nextJammed,
+                    ecmImmunityTimer = nextEcmImm,
+                    lastVx = 0f,
+                    lastVz = 0f
+                )
+                continue
+            }
+            var nextEwarCd = e.ewarCooldown - dt
+            var nextRepCd = e.repairCooldown - dt
+
+            val dx = ctx.shipX - e.x
+            val dy = ctx.shipY - e.y
+            val dz = ctx.shipZ - e.z
+            val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.1f)
+            val dirX = dx / dist
+            val dirY = dy / dist
+            val dirZ = dz / dist
+
+            val optRange = when {
+                e.scramStrength > 0 -> 5.5f
+                e.role == EnemyRole.INTERCEPTOR -> (e.attackRangeKm * 0.30f).coerceIn(5.0f, 8.0f)
+                e.role == EnemyRole.SKIRMISHER -> (e.attackRangeKm * 0.48f).coerceIn(8.5f, 14f)
+                e.role == EnemyRole.SNIPER -> (e.attackRangeKm * 0.62f).coerceIn(15f, 23f)
+                e.role == EnemyRole.EWAR -> (e.attackRangeKm * 0.56f).coerceIn(12f, 19f)
+                e.role == EnemyRole.LOGISTICS -> (e.attackRangeKm * 0.55f).coerceIn(12f, 18f)
+                else -> (e.attackRangeKm * 0.42f).coerceAtLeast(6.5f)
+            }
+            val roleSpdFactor = when (e.role) {
+                EnemyRole.INTERCEPTOR -> 1.24f
+                EnemyRole.SKIRMISHER -> 1.08f
+                EnemyRole.SNIPER -> 0.92f
+                EnemyRole.LOGISTICS -> 0.95f
+                else -> 1.0f
+            }
+            val baseSpd = e.speedMs * 0.0042f * roleSpdFactor
+
+            val maxTotalHp = (e.maxShield + e.maxArmor + e.maxHull).coerceAtLeast(1f)
+            val curHpRatio = (e.shield + e.armor + e.hull) / maxTotalHp
+
+            var aiState = e.aiState
+            var aiTimer = e.aiTimer - dt
+            var aiStrafeDir = if (e.aiStrafeDir == 0f) 1f else e.aiStrafeDir
+            var aiBurst = e.aiBurstRemaining
+            var aiVert = e.aiVertOffset
+
+            if (aiTimer <= 0f) {
+                val distKm = dist * 1.6f
+                aiState = when {
+                    distKm > e.attackRangeKm * 0.95f -> 0
+                    (e.role == EnemyRole.SNIPER || e.role == EnemyRole.EWAR || e.role == EnemyRole.LOGISTICS) && dist < optRange - 3.0f -> 4
+                    else -> 1
+                }
+                if (e.role == EnemyRole.SKIRMISHER && Random.nextFloat() < 0.45f) aiStrafeDir = -aiStrafeDir
+                if (e.role == EnemyRole.INTERCEPTOR && dist <= optRange + 4f && Random.nextFloat() < 0.35f) {
+                    aiState = 2
+                    aiBurst = 2
+                }
+                aiTimer = (if (e.role == EnemyRole.INTERCEPTOR) 3.0f else 4.5f) + Random.nextFloat() * 3.0f
+                aiVert = (Random.nextFloat() - 0.5f) * (if (e.role == EnemyRole.INTERCEPTOR) 5.0f else 3.0f)
+            }
+
+            val tanX = -dirZ * aiStrafeDir
+            val tanZ = dirX * aiStrafeDir
+
+            var vx: Float
+            var vy: Float
+            var vz: Float
+            var targetBank: Float
+            var nextRatShield = e.shield
+
+            if (e.isDreadnought && !e.isPolice) {
+                vx = 0f; vy = 0f; vz = 0f; targetBank = 0f
+                if (nextRatShield > 0f && nextRatShield < e.maxShield) {
+                    nextRatShield = min(e.maxShield, nextRatShield + e.maxShield * 0.012f * dt)
+                }
+            } else if (aiState == 4) {
+                vx = (-dirX * 0.75f + tanX * 0.50f) * baseSpd
+                vy = (((ctx.shipY + aiVert) - e.y) * 0.14f).coerceIn(-0.35f, 0.35f) * baseSpd
+                vz = (-dirZ * 0.75f + tanZ * 0.50f) * baseSpd
+                targetBank = aiStrafeDir * 0.16f
+            } else if (aiState == 0) {
+                vx = (dirX * 0.72f + tanX * 0.45f) * baseSpd
+                vy = (dirY * 0.25f) * baseSpd
+                vz = (dirZ * 0.72f + tanZ * 0.45f) * baseSpd
+                targetBank = aiStrafeDir * 0.14f
+            } else {
+                val radial = if (dist > optRange + 2.5f) 0.30f else if (dist < optRange - 2.2f) -0.45f else 0.0f
+                val vertTarget = (ctx.shipY + aiVert) - e.y
+                vx = (tanX * 0.85f + dirX * radial) * baseSpd
+                vy = (vertTarget * 0.16f).coerceIn(-0.38f, 0.38f) * baseSpd
+                vz = (tanZ * 0.85f + dirZ * radial) * baseSpd
+                targetBank = aiStrafeDir * (if (e.role == EnemyRole.INTERCEPTOR) 0.28f else 0.18f)
+            }
+
+            val nx = e.x + vx * dt
+            val ny = e.y + vy * dt
+            val nz = e.z + vz * dt
+
+            var nextYaw = e.headingYaw
+            if (e.isDreadnought && !e.isPolice) {
+                val desiredYaw = atan2(dirX, dirZ)
+                var diff = desiredYaw - nextYaw
+                while (diff > PI.toFloat()) diff -= (PI * 2.0).toFloat()
+                while (diff < -PI.toFloat()) diff += (PI * 2.0).toFloat()
+                nextYaw += diff * min(1f, dt * 0.45f)
+            } else if (vx * vx + vz * vz > 0.0001f) {
+                val desiredYaw = atan2(vx, vz)
+                var diff = desiredYaw - nextYaw
+                while (diff > PI.toFloat()) diff -= (PI * 2.0).toFloat()
+                while (diff < -PI.toFloat()) diff += (PI * 2.0).toFloat()
+                nextYaw += diff * min(1f, dt * 4.5f)
+            }
+            val nextBank = e.bankRoll + (targetBank - e.bankRoll) * min(1f, dt * 4.0f)
+
+            var nextCooldown = e.aiFireCooldown - dt
+            val distKm = dist * 1.6f
+
+            if (nextJammed <= 0f) {
+                // Enemy Logistics & Repair Ship behavior
+                if (e.role == EnemyRole.LOGISTICS && nextRepCd <= 0f) {
+                    nextRepCd = 2.2f
+                    val allyIdx = ctx.entities.indices
+                        .filter { j ->
+                            j != i && ctx.entities[j].type == EntityType.PIRATE_RAT && ctx.entities[j].hull > 0f &&
+                                (ctx.entities[j].shield < ctx.entities[j].maxShield * 0.96f || ctx.entities[j].armor < ctx.entities[j].maxArmor * 0.96f) &&
+                                hypot(nx - ctx.entities[j].x, nz - ctx.entities[j].z) <= 28f
+                        }
+                        .minWithOrNull(compareBy<Int>({ if (ctx.entities[it].role == EnemyRole.COMMANDER) 0 else 1 }, { (ctx.entities[it].shield + ctx.entities[it].armor) / (ctx.entities[it].maxShield + ctx.entities[it].maxArmor).coerceAtLeast(1f) }))
+                    if (allyIdx != null) {
+                        val ally = ctx.entities[allyIdx]
+                        val repAmt = 65f + e.dps * 2.4f
+                        val sRep = min((ally.maxShield - ally.shield).coerceAtLeast(0f), repAmt * 0.6f)
+                        val aRep = min((ally.maxArmor - ally.armor).coerceAtLeast(0f), repAmt - sRep)
+                        ctx.entities[allyIdx] = ally.copy(shield = ally.shield + sRep, armor = ally.armor + aRep)
+                        val totalRep = (sRep + aRep).toInt().coerceAtLeast(1)
+                        ctx.beams.add(ActiveBeamVfx("logi_${e.id}_$tickCounter", nx, ny, nz, ally.x, ally.y, ally.z, 0.16f, 0.96f, 0.56f, 1.5f, true, 0.75f))
+                        ctx.floatingTexts.add(FloatingTextVfx(ally.x, ally.y + ally.radius + 0.6f, ally.z, "+$totalRep REP", 0.20f, 0.95f, 0.55f, 0f, 0.95f))
+                    }
+                }
+
+                // Enemy EWAR Specialist behavior
+                if (e.role == EnemyRole.EWAR && !ctx.isCloaked && !ctx.inTether && nextEwarCd <= 0f && distKm <= 34f) {
+                    nextEwarCd = 5.5f + Random.nextFloat() * 2.0f
+                    val eccmResist = if (ctx.nextPlayerEccmTimer > 0f) 0.65f else 0f
+                    if (Random.nextFloat() < eccmResist) {
+                        ctx.floatingTexts.add(FloatingTextVfx(ctx.shipX, ctx.shipY + 1.8f, ctx.shipZ, "ECCM RESIST", 0.25f, 0.95f, 0.75f, 0f, 0.95f))
+                    } else {
+                        val roll = Random.nextFloat()
+                        if (roll < 0.40f) {
+                            ctx.nextPlayerPaintedTimer = 7.0f
+                            ctx.nextPlayerPaintedStrength = 0.35f
+                            ctx.beams.add(ActiveBeamVfx("rewar_${e.id}_$tickCounter", nx, ny, nz, ctx.shipX, ctx.shipY, ctx.shipZ, 1.0f, 0.25f, 0.82f, 1.3f, true, 0.65f))
+                            ctx.floatingTexts.add(FloatingTextVfx(ctx.shipX, ctx.shipY + 1.8f, ctx.shipZ, "TARGET PAINTED!", 1.0f, 0.35f, 0.85f, 0f, 1.05f, false, true))
+                        } else if (roll < 0.80f || ctx.nextPlayerEcmImmunityTimer > 0f) {
+                            ctx.nextPlayerDisruptedTimer = 7.0f
+                            ctx.nextPlayerDisruptStrength = 0.28f
+                            ctx.beams.add(ActiveBeamVfx("rewar_${e.id}_$tickCounter", nx, ny, nz, ctx.shipX, ctx.shipY, ctx.shipZ, 0.55f, 0.35f, 1.0f, 1.3f, true, 0.65f))
+                            ctx.floatingTexts.add(FloatingTextVfx(ctx.shipX, ctx.shipY + 1.8f, ctx.shipZ, "SENSORS DISRUPTED!", 0.62f, 0.48f, 1.0f, 0f, 1.05f, false, true))
+                        } else {
+                            ctx.nextPlayerJammedTimer = 3.0f
+                            ctx.nextPlayerEcmImmunityTimer = 11.0f
+                            ctx.beams.add(ActiveBeamVfx("rewar_${e.id}_$tickCounter", nx, ny, nz, ctx.shipX, ctx.shipY, ctx.shipZ, 0.20f, 0.92f, 0.98f, 1.6f, true, 0.55f))
+                            ctx.floatingTexts.add(FloatingTextVfx(ctx.shipX, ctx.shipY + 1.8f, ctx.shipZ, "ECM JAMMED!", 0.22f, 0.95f, 1.0f, 0f, 1.15f, true, true))
+                            ctx.logs = appendLog(ctx.logs, "WARNING: ${e.name} jammed your targeting computers for 3.0s!", 0xFF38BDF8)
+                        }
+                    }
+                }
+
+                if (!ctx.isCloaked && !ctx.inTether) {
+                    if (e.scramStrength > 0 && dist <= 10.5f) {
+                        scramTotal += e.scramStrength
+                    }
+
+                    val ratRangeMult = if (nextDisrupted > 0f) (1f - e.sensorDisruptStrength) else 1f
+                    if (nextCooldown <= 0f && distKm <= e.attackRangeKm * ratRangeMult + 6f) {
+                        val interval = if (aiState == 2 && aiBurst > 0) {
+                            aiBurst--
+                            0.75f
+                        } else if (e.role == EnemyRole.SNIPER) {
+                            2.4f + Random.nextFloat() * 0.5f
+                        } else {
+                            1.35f + Random.nextFloat() * 0.5f
+                        }
+                        nextCooldown = interval
+                        val playerSig = s.activeShip.baseSignatureRadius * (if (ctx.nextPlayerPaintedTimer > 0f) (1f + ctx.nextPlayerPaintedStrength) else 1f)
+                        var enemyAcc = 1.0f
+                        if (nextDisrupted > 0f) enemyAcc *= (1f - e.sensorDisruptStrength * 0.85f)
+                        if (hasCommander) enemyAcc *= 1.12f
+                        val speedEvade = ((ctx.shipSpeed / (playerSig * 2.4f).coerceAtLeast(40f)) * (if (e.role == EnemyRole.SNIPER) 0.30f else 0.14f)).coerceIn(0f, 0.25f)
+                        enemyAcc = (enemyAcc - speedEvade).coerceIn(0.55f, 1.15f)
+
+                        val incoming = e.dps * interval * (if (hasCommander) 1.12f else 1.0f) * enemyAcc.coerceIn(0.55f, 1.12f)
+                        val fireMissile = (e.radius >= 1.25f || e.isDreadnought) && Random.nextFloat() < 0.42f
+                        if (fireMissile) {
+                            val midX = (nx + ctx.shipX) * 0.5f + (Random.nextFloat() - 0.5f) * 6f
+                            val midY = (ny + ctx.shipY) * 0.5f + 2.0f + Random.nextFloat() * 2.5f
+                            val midZ = (nz + ctx.shipZ) * 0.5f + (Random.nextFloat() - 0.5f) * 6f
+                            ctx.missiles.add(
+                                MissileVfx(
+                                    startX = nx, startY = ny, startZ = nz,
+                                    ctrlX = midX, ctrlY = midY, ctrlZ = midZ,
+                                    endX = ctx.shipX, endY = ctx.shipY, endZ = ctx.shipZ,
+                                    r = 1.0f, g = 0.42f, b = 0.18f,
+                                    flightDuration = 0.65f
+                                )
+                            )
+                        } else {
+                            val (br, bg, bb) = when (e.weaponDamageType) {
+                                DamageType.EM -> floatArrayOf(0.35f, 0.78f, 1.0f)
+                                DamageType.KINETIC -> floatArrayOf(0.95f, 0.85f, 0.40f)
+                                DamageType.EXPLOSIVE -> floatArrayOf(1.0f, 0.48f, 0.16f)
+                                else -> floatArrayOf(0.98f, 0.24f, 0.20f)
+                            }
+                            ctx.beams.add(
+                                ActiveBeamVfx(
+                                    id = "rat_${e.id}_${tickCounter}",
+                                    fromX = nx, fromY = ny, fromZ = nz,
+                                    toX = ctx.shipX, toY = ctx.shipY, toZ = ctx.shipZ,
+                                    r = br, g = bg, b = bb,
+                                    width = if (e.isDreadnought) 3.0f else 1.2f, isMining = false, ttl = 0.28f
+                                )
+                            )
+                        }
+                        if (ctx.shipSpeed > 15f && Random.nextFloat() > min(0.96f, enemyAcc + 0.22f)) {
+                            ctx.floatingTexts.add(FloatingTextVfx(ctx.shipX, ctx.shipY + 1.4f, ctx.shipZ, "EVADED", 0.55f, 0.85f, 0.95f, 0f, 0.75f))
+                        } else {
+                            val shieldMult = when (e.weaponDamageType) {
+                                DamageType.EM -> 1.15f; DamageType.THERMAL -> 1.04f; DamageType.KINETIC -> 0.92f; DamageType.EXPLOSIVE -> 0.88f
+                            }
+                            val armorMult = when (e.weaponDamageType) {
+                                DamageType.EM -> 0.88f; DamageType.THERMAL -> 1.04f; DamageType.KINETIC -> 1.12f; DamageType.EXPLOSIVE -> 1.15f
+                            }
+                            var rem = incoming
+                            if (ctx.nextShield > 0f) {
+                                val sd = rem * shieldMult
+                                val absorbed = min(ctx.nextShield, sd)
+                                ctx.nextShield -= absorbed
+                                rem = ((sd - absorbed) / shieldMult).coerceAtLeast(0f)
+                            }
+                            if (rem > 0f && ctx.nextArmor > 0f) {
+                                val ad = rem * armorMult * (1f + e.armorPenetration * 0.25f)
+                                val absorbed = min(ctx.nextArmor, ad)
+                                ctx.nextArmor -= absorbed
+                                rem = ((ad - absorbed) / armorMult).coerceAtLeast(0f)
+                            }
+                            if (rem > 0f) {
+                                ctx.nextHull -= rem
+                                if (ctx.nextHull <= 0f) {
+                                    shipDestroyed = true
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            ctx.entities[i] = e.copy(
+                x = nx, y = ny, z = nz,
+                aiState = aiState, aiTimer = aiTimer, aiStrafeDir = aiStrafeDir,
+                aiFireCooldown = nextCooldown, aiBurstRemaining = aiBurst,
+                aiVertOffset = aiVert, headingYaw = nextYaw, bankRoll = nextBank,
+                shield = nextRatShield, aiLastHpRatio = curHpRatio,
+                lastVx = vx, lastVz = vz,
+                targetPaintedTimer = nextPainted, sensorDisruptedTimer = nextDisrupted,
+                ecmJammedTimer = nextJammed, ecmImmunityTimer = nextEcmImm,
+                ewarCooldown = nextEwarCd, repairCooldown = nextRepCd
+            )
+        }
+
+        // Collapse Interdiction Warp Bubbles once all hostiles on grid are cleared
+        val anyRatsLeft = ctx.entities.any { it.type == EntityType.PIRATE_RAT }
+        if (!anyRatsLeft && ctx.entities.any { it.type == EntityType.WARP_BUBBLE }) {
+            ctx.entities.removeAll { it.type == EntityType.WARP_BUBBLE }
+            ctx.logs = appendLog(ctx.logs, "Hostiles cleared â€” Warp Disruption Bubble collapsed!", 0xFF22C55E)
+        }
+
+        // Final Boss Arena: Stationary Structure + 5-min wave spawner + massive inescapable forcefield + bubble/tackle/web
+        val bossIdx = ctx.entities.indexOfFirst { it.isFinalBossStructure }
+        var nextBossArena = s.finalBossArenaActive
+        var nextBossTimer = s.finalBossWaveTimer
+        var nextBossSpawnCd = s.finalBossSpawnCooldown
+        var nextBossWaves = s.finalBossWavesSpawned
+        var nextBossWebbed = false
+        var nextBossDefeated = s.finalBossDefeated
+        val ffRadius = s.finalBossForcefieldRadius
+
+        if (bossIdx >= 0) {
+            val boss = ctx.entities[bossIdx]
+            if (!nextBossArena) {
+                nextBossArena = true
+                nextBossTimer = 300f // Solid 5 minutes of enemy waves
+                nextBossSpawnCd = 6f
+                nextBossWaves = 0
+                ctx.logs = appendLog(ctx.logs, "FINAL BOSS ARENA LOCKED! Inescapable forcefield, bubble, tackle & web active — survive 5 min & destroy The Obsidian Sovereign!", 0xFFEF4444)
+            }
+            // Keep boss permanently stationary
+            ctx.entities[bossIdx] = boss.copy(x = s.finalBossCenterX, y = s.finalBossCenterY, z = s.finalBossCenterZ, lastVx = 0f, lastVz = 0f)
+            nextBossWebbed = true
+            // Clamp player inside massive inescapable forcefield
+            val fdx = ctx.shipX - s.finalBossCenterX
+            val fdy = ctx.shipY - s.finalBossCenterY
+            val fdz = ctx.shipZ - s.finalBossCenterZ
+            val fdist = sqrt(fdx * fdx + fdy * fdy + fdz * fdz)
+            val maxR = ffRadius - 2.0f
+            if (fdist > maxR && fdist > 0.001f) {
+                val sc = maxR / fdist
+                ctx.shipX = s.finalBossCenterX + fdx * sc
+                ctx.shipY = s.finalBossCenterY + fdy * sc
+                ctx.shipZ = s.finalBossCenterZ + fdz * sc
+            }
+            // 5-minute continuous enemy wave spawner
+            if (nextBossTimer > 0f) {
+                val prevT = nextBossTimer
+                nextBossTimer = (nextBossTimer - dt).coerceAtLeast(0f)
+                nextBossSpawnCd -= dt
+                val activeAdds = ctx.entities.count { it.type == EntityType.PIRATE_RAT && !it.isFinalBossStructure }
+                if (nextBossSpawnCd <= 0f && activeAdds < 10) {
+                    nextBossSpawnCd = 18f
+                    nextBossWaves++
+                    val waveRoles = listOf(EnemyRole.INTERCEPTOR, EnemyRole.BRAWLER, EnemyRole.EWAR, EnemyRole.LOGISTICS, EnemyRole.SNIPER)
+                    val count = minOf(4, 10 - activeAdds)
+                    val rng = Random(System.nanoTime())
+                    for (wi in 0 until count) {
+                        val ang = rng.nextFloat() * (PI * 2f).toFloat()
+                        val spR = boss.radius + 10f + rng.nextFloat() * 8f
+                        val wRole = waveRoles[(nextBossWaves + wi) % waveRoles.size]
+                        ctx.entities.add(createPirateRat("boss_wave_${nextBossWaves}_$wi", 5, boss.x + cos(ang) * spR, boss.z + sin(ang) * spR, rng, isApexBoss = false, roleOverride = wRole))
+                    }
+                    ctx.logs = appendLog(ctx.logs, "FINAL BOSS WAVE #$nextBossWaves: $count Void-Sec warships launched from The Obsidian Sovereign!", 0xFFFAAD3F)
+                }
+                if (prevT > 0f && nextBossTimer <= 0f) {
+                    ctx.logs = appendLog(ctx.logs, "5-MINUTE ASSAULT SURVIVED! Boss hangars exhausted — destroy The Obsidian Sovereign!", 0xFF22C55E)
+                }
+            }
+        } else if (nextBossArena) {
+            // Boss destroyed! Victory!
+            nextBossArena = false
+            nextBossWebbed = false
+            nextBossDefeated = true
+            ctx.credits += 250_000_000L
+            ctx.logs = appendLog(ctx.logs, "FINAL BOSS DEFEATED! The Obsidian Sovereign's forcefield collapsed! +250,000,000 CR!", 0xFFFFD700)
+        }
+
+        val inBubble = nextBossArena || (!ctx.inTether && ctx.entities.any { e ->
+            e.type == EntityType.WARP_BUBBLE && hypot(ctx.shipX - e.x, ctx.shipZ - e.z) <= e.bubbleRadius
+        })
+        val finalScram = if (nextBossArena) maxOf(scramTotal, 99) else scramTotal
+
+        val alertMsg = when {
+            nextBossArena -> {
+                val m = (nextBossTimer / 60f).toInt()
+                val sec = (nextBossTimer % 60f).toInt()
+                if (nextBossTimer > 0f) "FINAL BOSS ARENA LOCKED • BUBBLED/TACKLED/WEBBED • WAVES: %02d:%02d".format(m, sec)
+                else "FINAL BOSS ARENA LOCKED • BUBBLED/TACKLED/WEBBED • FINISH THE STRUCTURE!"
+            }
+            ctx.isCloaked && anyRatsLeft -> "GATECAMP! Cloak ${ctx.cloakSec.toInt() + 1}s â€” Crash gate or engage Surge Drive!"
+            inBubble -> "INTERDICTION BUBBLE! Burn past perimeter or crash gate!"
+            finalScram > s.playerWarpStability() -> "WARP SCRAMBLED ($finalScram vs ${s.playerWarpStability()} stab)! Destroy tackler!"
+            else -> null
+        }
+
+        if (shipDestroyed) {
+            return handlePodEscape(s, ctx.logs)
+        }
+
+        return s.copy(
+            credits = ctx.credits,
+            modules = ctx.updatedModules,
+            shipX = ctx.shipX,
+            shipY = ctx.shipY,
+            shipZ = ctx.shipZ,
+            shipYaw = ctx.shipYaw,
+            shipSpeedMs = ctx.shipSpeed,
+            shield = ctx.nextShield,
+            armor = ctx.nextArmor,
+            hull = ctx.nextHull,
+            capacitor = ctx.nextCap,
+            entities = ctx.entities,
+            beams = ctx.beams,
+            explosions = ctx.explosions,
+            floatingTexts = ctx.floatingTexts,
+            missiles = ctx.missiles,
+            cameraShakeIntensity = ctx.cameraShake,
+            npcWarpInSfxCounter = npcWarpInSfxCounter,
+            npcWarpOutSfxCounter = npcWarpOutSfxCounter,
+            oreHold = ctx.oreHold,
+            lootHold = ctx.lootHold,
+            lockedEntityIds = ctx.lockedIds,
+            selectedEntityId = ctx.selectedId,
+            conqueredSystems = ctx.conqueredSystems,
+            regionStandings = ctx.regionStandings,
+            gateCloakRemainingSec = ctx.cloakSec,
+            isInCitadelTether = ctx.inTether,
+            warpScrambleStrength = finalScram,
+            playerTargetPaintedTimer = ctx.nextPlayerPaintedTimer,
+            playerTargetPaintStrength = ctx.nextPlayerPaintedStrength,
+            playerSensorDisruptedTimer = ctx.nextPlayerDisruptedTimer,
+            playerSensorDisruptStrength = ctx.nextPlayerDisruptStrength,
+            playerEcmJammedTimer = ctx.nextPlayerJammedTimer,
+            playerEcmImmunityTimer = ctx.nextPlayerEcmImmunityTimer,
+            playerEccmActiveTimer = ctx.nextPlayerEccmTimer,
+            inWarpBubble = inBubble,
+            dangerAlertText = alertMsg,
+            finalBossArenaActive = nextBossArena,
+            finalBossWaveTimer = nextBossTimer,
+            finalBossSpawnCooldown = nextBossSpawnCd,
+            finalBossWavesSpawned = nextBossWaves,
+            finalBossWebbed = nextBossWebbed,
+            finalBossDefeated = nextBossDefeated,
+            wealth = ctx.wealth,
+            logs = ctx.logs
+        )
+    }
+
     private fun tick(dt: Float, now: Long, nowNs: Long) {
         tickCounter++
         val prev = _liveState.value
         val next = _liveState.updateAndGet { current ->
-            var s = current
-
-            // Passive timers every ~5 seconds
-            offlineCheckTimer += dt
-            if (offlineCheckTimer >= 5.0f) {
-                offlineCheckTimer = 0f
-                s = processOfflineProgress(s, isResumeFromOffline = false)
-            }
-
-            if (trophyToastTtl > 0f) {
-                trophyToastTtl -= dt
-                if (trophyToastTtl <= 0f) {
-                    val nextToast = trophyToastQueue.removeFirstOrNull()
-                    s = if (nextToast != null) {
-                        trophyToastTtl = 4.5f
-                        s.copy(trophyToastTitle = nextToast.first, trophyToastDifficulty = nextToast.second)
-                    } else {
-                        s.copy(trophyToastTitle = null)
-                    }
-                }
-            } else if (trophyToastQueue.isNotEmpty()) {
-                val nextToast = trophyToastQueue.removeFirst()
-                trophyToastTtl = 4.5f
-                s = s.copy(trophyToastTitle = nextToast.first, trophyToastDifficulty = nextToast.second)
-            }
-
-            trophyEvalTimer += dt
-            if (trophyEvalTimer >= 2.0f) {
-                trophyEvalTimer = 0f
-                s = evaluateTrophies(s)
-            }
-
-            if (gameJolt.isAuthenticated) {
-                gameJoltPingTimer += dt
-                if (gameJoltPingTimer >= 30.0f) {
-                    gameJoltPingTimer = 0f
-                    scope.launch(Dispatchers.IO) { gameJolt.pingSession() }
-                }
-                gameJoltScoreSyncTimer += dt
-                if (gameJoltScoreSyncTimer >= 60.0f) {
-                    gameJoltScoreSyncTimer = 0f
-                    syncGameJoltScores(force = false)
-                }
-            }
-
-            // Smart timed autosave: only writes & syncs every 2 minutes if progression actually changed
-            if (hasUnsavedProgress && now - lastAutoSaveMs >= 120_000L) {
-                lastAutoSaveMs = now
-                hasUnsavedProgress = false
-                s = s.copy(saveUpdatedAtMs = now)
-                saveManager.save(s)
-                scheduleCloudPush(debounceMs = 1_500L)
-            }
-
-            // Decay scan wave
-            if (s.movePingAge >= 0f) {
-                val nextPing = s.movePingAge + dt
-                s = s.copy(movePingAge = if (nextPing >= 1.25f) -1f else nextPing)
-            }
-            if (s.scanWaveProgress >= 0f) {
-                val nextScan = s.scanWaveProgress + dt * 0.42f
-                s = if (nextScan >= 1f) {
-                    revealHiddenStashes(s).copy(scanWaveProgress = -1f)
-                } else {
-                    s.copy(scanWaveProgress = nextScan)
-                }
-            }
-
-            // Decay VFX
-            val nextBeams = s.beams.mapNotNull { b ->
-                val rem = b.ttl - dt
-                if (rem <= 0f) null else b.copy(ttl = rem)
-            }
-            val nextExplosions = s.explosions.mapNotNull { ex ->
-                val age = ex.age + dt
-                if (age >= ex.maxAge) null else ex.copy(age = age)
-            }
-            val nextFloatingTexts = s.floatingTexts.mapNotNull { ft ->
-                val age = ft.age + dt
-                if (age >= ft.maxAge) null else ft.copy(age = age)
-            }
-            val impactExplosions = mutableListOf<ExplosionVfx>()
-            val nextMissiles = s.missiles.mapNotNull { ms ->
-                val age = ms.age + dt
-                val tgt = if (ms.targetEntityId != null) s.entities.firstOrNull { it.id == ms.targetEntityId } else null
-                val ex = tgt?.x ?: ms.endX
-                val ey = tgt?.y ?: ms.endY
-                val ez = tgt?.z ?: ms.endZ
-                if (age >= ms.flightDuration) {
-                    impactExplosions.add(ExplosionVfx(ex, ey, ez, 0.85f, ms.r, ms.g, ms.b, 0f, 0.34f))
-                    null
-                } else {
-                    ms.copy(endX = ex, endY = ey, endZ = ez, age = age)
-                }
-            }
-            val nextShake = (s.cameraShakeIntensity - dt * 2.8f).coerceAtLeast(0f)
-            s = s.copy(
-                beams = nextBeams,
-                explosions = if (impactExplosions.isEmpty()) nextExplosions else nextExplosions + impactExplosions,
-                floatingTexts = nextFloatingTexts,
-                missiles = nextMissiles,
-                cameraShakeIntensity = nextShake
-            )
-
-            if (s.flightMode == FlightMode.DOCKED) return@updateAndGet s
+            var s = tickTimersAndVfx(current, dt, now)
 
             // Active speed multipliers (Afterburner +75%, Microwarpdrive +220%)
             val abActive = s.modules.any { m ->
@@ -1046,90 +1942,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 }
             }
 
-            // Stage 1: ALIGNING to warp vector (disruptable by scramblers / bubbles!)
-            if (s.flightMode == FlightMode.ALIGNING) {
-                if (s.warpScrambleStrength > s.playerWarpStability() || s.inWarpBubble) {
-                    pendingWarpSite = null
-                    pendingAutoJumpAfterWarp = null
-                    pendingAutoDockOnWarp = false
-                    return@updateAndGet s.copy(
-                        flightMode = FlightMode.IDLE,
-                        alignProgress = 0f,
-                        warpTargetSiteName = null,
-                        autoDockOnArrival = false,
-                        autopilotActive = false,
-                        dangerAlertText = if (s.inWarpBubble) "WARP BLOCKED BY INTERDICTION BUBBLE!" else "WARP SCRAMBLED BY TACKLER!",
-                        logs = appendLog(s.logs, "Warp aborted! Enemy tackle/interdiction collapsed warp alignment!", 0xFFEF4444)
-                    )
-                }
-                val alignDur = s.activeShip.alignTimeSec.coerceIn(1.6f, 6.0f)
-                val nextAlign = s.alignProgress + dt / alignDur
-                val targetSpeed = maxSpeed * 0.78f
-                val nextSpd = lerp(s.shipSpeedMs, targetSpeed, dt * 2.2f)
-                val nextYaw = lerpAngle(s.shipYaw, atan2(0f - s.shipX, -20f - s.shipZ), dt * 2.5f)
-                val move = (nextSpd / 100f) * dt
-                val nx = s.shipX + sin(nextYaw) * move
-                val nz = s.shipZ + cos(nextYaw) * move
-                if (nextAlign >= 1f) {
-                    return@updateAndGet s.copy(
-                        flightMode = FlightMode.WARPING,
-                        alignProgress = 1f,
-                        warpProgress = 0f,
-                        warpCurrentSpeedAu = 0.5f,
-                        shipX = nx, shipZ = nz, shipYaw = nextYaw,
-                        shipSpeedMs = s.activeShip.warpSpeedAu * 1_000_000f * 0.25f,
-                        gateCloakRemainingSec = 0f,
-                        isInCitadelTether = false,
-                        dangerAlertText = null,
-                        beams = emptyList(),
-                        modules = s.modules.map { it.copy(active = false, cycleProgress = 0f, targetEntityId = null) }
-                    )
-                }
-                return@updateAndGet s.copy(
-                    alignProgress = nextAlign,
-                    shipX = nx, shipZ = nz, shipYaw = nextYaw,
-                    shipSpeedMs = nextSpd,
-                    gateCloakRemainingSec = 0f
-                )
-            }
-
-            // Stage 2: WARPING in-system (realistic AU distance scaling: 3.8s to 12.5s)
-            if (s.flightMode == FlightMode.WARPING) {
-                val totalAu = s.warpDistanceTotalAu.coerceAtLeast(2.0f)
-                val totalSec = ((totalAu / s.activeShip.warpSpeedAu.coerceAtLeast(2.0f)) * 2.1f + 2.4f).coerceIn(3.8f, 12.5f)
-                val nextProg = (s.warpProgress + dt / totalSec).coerceAtMost(1f)
-                val bellCurve = sin(nextProg * PI.toFloat()).coerceAtLeast(0.15f)
-                val curAuPerSec = s.activeShip.warpSpeedAu * bellCurve
-                val remAu = (totalAu * (1f - nextProg)).coerceAtLeast(0f)
-                if (nextProg >= 1f) {
-                    val dest = pendingWarpSite
-                    pendingWarpSite = null
-                    return@updateAndGet arriveAtSite(s, dest)
-                }
-                return@updateAndGet s.copy(
-                    warpProgress = nextProg,
-                    warpDistanceRemainingAu = remAu,
-                    warpCurrentSpeedAu = curAuPerSec,
-                    shipSpeedMs = curAuPerSec * 1_000_000f,
-                    isInCitadelTether = false
-                )
-            }
-
-            // Stage 3: STARGATE HYPERSPACE JUMPING (3.2s transit)
-            if (s.flightMode == FlightMode.JUMPING) {
-                val nextJump = (s.jumpProgress + dt / 3.2f).coerceAtMost(1f)
-                if (nextJump >= 1f) {
-                    val destId = pendingJumpSystemId
-                    pendingJumpSystemId = null
-                    return@updateAndGet arriveThroughStargate(s, destId)
-                }
-                return@updateAndGet s.copy(
-                    jumpProgress = nextJump,
-                    shipSpeedMs = 0f,
-                    isInCitadelTether = false
-                )
-            }
-
+            tickWarpAndTransit(s, dt, maxSpeed)?.let { return@updateAndGet it }
             // Capacitor recharge (EVE peak-recharge curve + 1.45x boost during 30s gate-entry invuln)
             val capFrac = (s.capacitor / s.maxCapacitor).coerceIn(0f, 1f)
             val invulnCapBoost = if (cloakSec > 0f) 1.45f else 1.0f
@@ -1839,728 +2652,23 @@ class GameEngine(private val saveManager: SaveStorage) {
                 modState.copy(cycleProgress = nextProg, targetEntityId = modTarget?.id)
             }
 
-            // Drones assist (attack locked/nearby rats OR mine selected/locked/nearest asteroid every 2.0s)
-            if (s.dronesDeployed && s.activeShip.droneBandwidth > 0 && !isCloaked) {
-                droneAttackTimer += dt
-                if (droneAttackTimer >= 2.0f) {
-                    droneAttackTimer = 0f
-                    val droneMult = 1f + ((s.skillLevels[SkillType.DRONE_OPS] ?: 1) - 1) * 0.10f
-                    val targetRat = entities.firstOrNull { it.id in lockedIds && (it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE) }
-                        ?: if (!s.isInCitadelTether && !isCloaked) entities.firstOrNull { it.type == EntityType.PIRATE_RAT || it.type == EntityType.WARP_BUBBLE } else null
-                    if (targetRat != null) {
-                        val dmg = 28f * s.activeShip.droneBandwidth * droneMult
-                        for (di in 0 until s.activeShip.droneBandwidth) {
-                            beams.add(
-                                ActiveBeamVfx(
-                                    id = "drone_atk_${di}_${tickCounter}",
-                                    fromX = shipX, fromY = shipY, fromZ = shipZ,
-                                    toX = targetRat.x, toY = targetRat.y, toZ = targetRat.z,
-                                    r = 0.22f, g = 0.85f, b = 0.95f, width = 1.0f, isMining = false, ttl = 0.35f
-                                )
-                            )
-                        }
-                        if ((targetRat.type == EntityType.NPC_MINER || targetRat.type == EntityType.NPC_ALLY) && attackedFriendlyIds.add(targetRat.id)) {
-                            val (nextSt, nextLogs) = recordFriendlyCrime(s.currentSystem, regionStandings, entities, logs, shipX, shipY, shipZ, killed = false)
-                            regionStandings = nextSt
-                            logs = nextLogs
-                        }
-                        val killRes = applyDamageToRat(entities, targetRat.id, dmg, explosions, lockedIds, floatingTexts, ::addShake)
-                        if (killRes != null) {
-                            if (killRes.type == EntityType.NPC_MINER || killRes.type == EntityType.NPC_ALLY) {
-                                val (nextSt, nextLogs) = recordFriendlyCrime(s.currentSystem, regionStandings, entities, logs, shipX, shipY, shipZ, killed = true)
-                                regionStandings = nextSt
-                                logs = nextLogs
-                            }
-                            if (killRes.type == EntityType.WARP_BUBBLE) {
-                                logs = appendLog(logs, "Drones destroyed ${killRes.name}! Interdiction collapsed.", 0xFF22C55E)
-                            } else {
-                                var earned = killRes.bountyCr
-                                logs = appendLog(logs, "Drones destroyed ${killRes.name}! +${formatCr(killRes.bountyCr)}", 0xFF22C55E)
-                                if (s.currentSiteId.startsWith("anom_") && entities.none { it.type == EntityType.PIRATE_RAT }) {
-                                    val siteTier = s.warpSites.firstOrNull { it.id == s.currentSiteId }?.difficultyTier ?: 2
-                                    val clearBonus = 45_000L * siteTier * siteTier
-                                    earned += clearBonus
-                                    if (siteTier >= 3) {
-                                        val drop = if (siteTier >= 4 && Random.nextFloat() < 0.45f) LootItemType.FACTION_DATACORE else LootItemType.ANCIENT_CORE
-                                        lootHold[drop] = (lootHold[drop] ?: 0) + 1
-                                        logs = appendLog(logs, "ANOMALY CLEARED! Bonus: +${formatCr(clearBonus)} + 1x ${drop.displayName}!", 0xFFFAAD3F)
-                                    } else {
-                                        logs = appendLog(logs, "ANOMALY CLEARED! Completion Bonus: +${formatCr(clearBonus)}!", 0xFFFAAD3F)
-                                    }
-                                }
-                                credits += earned
-                                wealth = wealth.copy(
-                                    lifetimeRattingCr = wealth.lifetimeRattingCr + earned,
-                                    sessionEarnedCr = wealth.sessionEarnedCr + earned,
-                                    totalRatsDestroyed = wealth.totalRatsDestroyed + 1
-                                )
-                            }
-                        }
-                    } else {
-                        val lockedRock = entities.firstOrNull { it.id in lockedIds && it.type == EntityType.ASTEROID }
-                            ?: entities.firstOrNull { it.id == s.selectedEntityId && it.type == EntityType.ASTEROID }
-                            ?: entities.filter { it.type == EntityType.ASTEROID && hypot(it.x - shipX, it.z - shipZ) <= 34f }
-                                .minByOrNull { hypot(it.x - shipX, it.z - shipZ) }
-                        if (lockedRock != null && lockedRock.oreType != null) {
-                            val usedM3 = oreHold.entries.sumOf { (o, q) -> o.volumeM3 * q } +
-                                s.moonHold.entries.sumOf { (m, q) -> m.volumeM3 * q } +
-                                lootHold.values.sum() * 2.0
-                            val freeM3 = (s.oreHoldCapacityM3() - usedM3).coerceAtLeast(0.0)
-                            val yieldM3 = 5.0 * s.activeShip.droneBandwidth * droneMult
-                            val minedUnits = (yieldM3 / lockedRock.oreType.volumeM3).toInt()
-                                .coerceAtLeast(if (freeM3 >= lockedRock.oreType.volumeM3) 1 else 0)
-                                .coerceAtMost(lockedRock.remainingUnits)
-                                .coerceAtMost((freeM3 / lockedRock.oreType.volumeM3).toInt())
-                            if (minedUnits > 0) {
-                                oreHold[lockedRock.oreType] = (oreHold[lockedRock.oreType] ?: 0) + minedUnits
-                                wealth = wealth.copy(totalOreMinedM3 = wealth.totalOreMinedM3 + minedUnits * lockedRock.oreType.volumeM3)
-                                for (di in 0 until s.activeShip.droneBandwidth) {
-                                    beams.add(
-                                        ActiveBeamVfx(
-                                            id = "drone_mine_${di}_${tickCounter}",
-                                            fromX = shipX, fromY = shipY, fromZ = shipZ,
-                                            toX = lockedRock.x, toY = lockedRock.y, toZ = lockedRock.z,
-                                            r = 0.22f, g = 0.90f, b = 1.0f, width = 0.95f, isMining = true, ttl = 0.40f
-                                        )
-                                    )
-                                }
-                                val idx = entities.indexOfFirst { it.id == lockedRock.id }
-                                if (idx >= 0) {
-                                    val rem = lockedRock.remainingUnits - minedUnits
-                                    if (rem <= 0) {
-                                        entities.removeAt(idx)
-                                        lockedIds.remove(lockedRock.id)
-                                        explosions.add(ExplosionVfx(lockedRock.x, lockedRock.y, lockedRock.z, lockedRock.radius * 1.4f, lockedRock.oreType.colorR, lockedRock.oreType.colorG, lockedRock.oreType.colorB, 0f, 0.8f))
-                                    } else {
-                                        entities[idx] = lockedRock.copy(remainingUnits = rem)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Check Safe Citadel Tether Sanctuary (covers 45km undock spawn safely)
-            val nearbyCitadel = entities.firstOrNull {
-                it.type == EntityType.STATION && hypot(it.x - shipX, it.z - shipZ) <= maxOf(55f, it.radius * 7.5f + 26f)
-            }
-            val inTether = nearbyCitadel != null
-            if (inTether && nearbyCitadel != null) {
-                nextShield = (nextShield + s.maxShield * 0.18f * dt).coerceAtMost(s.maxShield)
-                nextArmor = (nextArmor + s.maxArmor * 0.18f * dt).coerceAtMost(s.maxArmor)
-                nextCap = (nextCap + s.maxCapacitor * 0.18f * dt).coerceAtMost(s.maxCapacitor)
-                beams.removeAll { it.id == "tether" }
-                beams.add(
-                    ActiveBeamVfx(
-                        id = "tether",
-                        fromX = nearbyCitadel.x, fromY = nearbyCitadel.y, fromZ = nearbyCitadel.z,
-                        toX = shipX, toY = shipY, toZ = shipZ,
-                        r = 0.18f, g = 0.88f, b = 0.72f, width = 2.0f, isMining = true, ttl = 0.06f
-                    )
-                )
-            }
-
-            // Periodic belt pirate respawn while mining in asteroid belts so drones actively defend!
-            if (s.currentSiteId.startsWith("belt_") && s.flightMode != FlightMode.WARPING && s.flightMode != FlightMode.JUMPING) {
-                beltRatRespawnTimer += dt
-                val respawnInterval = 150f + (Random.nextFloat() * 120f)
-                if (beltRatRespawnTimer >= respawnInterval) {
-                    beltRatRespawnTimer = 0f
-                    val activeRats = entities.count { it.type == EntityType.PIRATE_RAT }
-                    val maxRats = if (s.currentSystem.security >= 0.5) 1 else 2
-                    if (activeRats < maxRats) {
-                        val spawnCount = if (maxRats > 1 && Random.nextFloat() < 0.45f) 2 else 1
-                        val tier = if (s.currentSystem.security <= 0.0) 3 else if (s.currentSystem.security <= 0.4) 2 else 1
-                        for (k in 0 until spawnCount) {
-                            if (activeRats + k >= maxRats) break
-                            val ang = Random.nextFloat() * (PI * 2f).toFloat()
-                            val dist = 14f + Random.nextFloat() * 6f
-                            val newRat = createPirateRat("belt_wave_${now}_$k", tier, shipX + cos(ang) * dist, shipZ + sin(ang) * dist, Random(now + k))
-                            entities.add(newRat)
-                            spawnWormholeVfx(explosions, newRat.x, newRat.y, newRat.z, isHostile = true, scale = newRat.radius * 3.8f)
-                            val caller = entities.firstOrNull { it.type == EntityType.NPC_MINER || it.type == EntityType.NPC_ALLY }?.name ?: "Local Patrol"
-                            val callouts = listOf(
-                                "CONTACT! Hostile ${newRat.name} just landed on grid â€” weapons hot!",
-                                "HEADS UP! ${newRat.name} just dropped out of warp right on top of us!",
-                                "RED ON GRID! ${newRat.name} just landed in the belt â€” watch your shields!",
-                                "INCOMING! ${newRat.name} warped in on grid! Engage or align out!"
-                            )
-                            logs = appendLog(logs, "[LOCAL] $caller: ${callouts[Random.nextInt(callouts.size)]}", 0xFFEF4444)
-                        }
-                    }
-                }
-            } else {
-                beltRatRespawnTimer = 0f
-            }
-
-            // Friendly Sentry Turrets assist against nearby hostile pirates (or fire on player at -5 standing unless tethered!)
-            sentryFireTimer += dt
-            if (sentryFireTimer >= 1.8f) {
-                sentryFireTimer = 0f
-                val regStanding = s.getRegionStanding()
-                val sentries = entities.filter { it.type == EntityType.SENTRY_TURRET }
-                if (sentries.isNotEmpty()) {
-                    if (regStanding <= -5 && !inTether && !isCloaked) {
-                        for (sentry in sentries) {
-                            if (hypot(sentry.x - shipX, sentry.z - shipZ) <= 55f) {
-                                beams.add(
-                                    ActiveBeamVfx(
-                                        id = "sentry_${sentry.id}_$tickCounter",
-                                        fromX = sentry.x, fromY = sentry.y, fromZ = sentry.z,
-                                        toX = shipX, toY = shipY, toZ = shipZ,
-                                        r = 1.0f, g = 0.22f, b = 0.22f, width = 1.9f, isMining = false, ttl = 0.30f
-                                    )
-                                )
-                                var remDmg = 110f
-                                if (nextShield > 0f) { val a = min(nextShield, remDmg); nextShield -= a; remDmg -= a }
-                                if (remDmg > 0f && nextArmor > 0f) { val a = min(nextArmor, remDmg); nextArmor -= a; remDmg -= a }
-                                if (remDmg > 0f) { nextHull = (nextHull - remDmg).coerceAtLeast(0f) }
-                            }
-                        }
-                    } else {
-                        val sentry = sentries.first()
-                        val hostile = entities.firstOrNull { it.type == EntityType.PIRATE_RAT && !it.isPolice }
-                        if (hostile != null) {
-                            beams.add(
-                                ActiveBeamVfx(
-                                    id = "sentry_${tickCounter}",
-                                    fromX = sentry.x, fromY = sentry.y, fromZ = sentry.z,
-                                    toX = hostile.x, toY = hostile.y, toZ = hostile.z,
-                                    r = 0.25f, g = 0.75f, b = 1.0f, width = 1.8f, isMining = false, ttl = 0.25f
-                                )
-                            )
-                            applyDamageToRat(entities, hostile.id, 110f, explosions, lockedIds)
-                        }
-                    }
-                }
-            }
-
-            // At -5 standing, every NPC miner & ally fires on the player unless tethered!
-            if (s.getRegionStanding() <= -5 && !inTether && !isCloaked && npcMinerBeamTimer <= dt) {
-                for (npc in entities) {
-                    if ((npc.type == EntityType.NPC_MINER && npc.aiState == 0) || npc.type == EntityType.NPC_ALLY) {
-                        if (hypot(npc.x - shipX, npc.z - shipZ) <= 55f) {
-                            beams.add(
-                                ActiveBeamVfx(
-                                    id = "npc_kos_${npc.id}_$tickCounter",
-                                    fromX = npc.x, fromY = npc.y, fromZ = npc.z,
-                                    toX = shipX, toY = shipY, toZ = shipZ,
-                                    r = 1.0f, g = 0.24f, b = 0.18f, width = 1.4f, isMining = false, ttl = 0.40f
-                                )
-                            )
-                            var remDmg = if (npc.type == EntityType.NPC_ALLY) 55f else 28f
-                            if (nextShield > 0f) { val a = min(nextShield, remDmg); nextShield -= a; remDmg -= a }
-                            if (remDmg > 0f && nextArmor > 0f) { val a = min(nextArmor, remDmg); nextArmor -= a; remDmg -= a }
-                            if (remDmg > 0f) { nextHull = (nextHull - remDmg).coerceAtLeast(0f) }
-                        }
-                    }
-                }
-            }
-
-            // Player solid boundary bumping (disabled only while actively in warp/jump)
-            if (s.flightMode != FlightMode.WARPING && s.flightMode != FlightMode.JUMPING && s.flightMode != FlightMode.DOCKED && !isCloaked) {
-                val playerR = if (s.activeShip.hullShapeId >= 5) 3.2f else 1.35f
-                for (e in entities) {
-                    if (e.type != EntityType.PIRATE_RAT && e.type != EntityType.NPC_MINER && e.type != EntityType.NPC_ALLY && e.type != EntityType.STATION) continue
-                    val minSep = playerR + e.radius.coerceAtLeast(0.8f) + 1.1f
-                    var dx = shipX - e.x; var dy = shipY - e.y; var dz = shipZ - e.z
-                    val d2 = dx * dx + dy * dy + dz * dz
-                    if (d2 < minSep * minSep) {
-                        var d = sqrt(d2)
-                        if (d < 0.01f) { dx = 1f; dy = 0f; dz = 0f; d = 1f }
-                        val push = minSep - d
-                        shipX += (dx / d) * push
-                        shipY += (dy / d) * push * 0.4f
-                        shipZ += (dz / d) * push
-                    }
-                }
-            }
-
-            // Outer-rim NPC miners, ambient gankers, and Allied Defense Response
-            val chatTickLogs = tickNpcMinersAndAllies(entities, beams, explosions, lockedIds, dt, shipX, shipY, shipZ)
-            for ((msg, col) in chatTickLogs) {
-                logs = appendLog(logs, msg, col)
-            }
-            if (minerUnderAttackRewardPending && entities.none { it.type == EntityType.PIRATE_RAT && it.isGanker }) {
-                minerUnderAttackRewardPending = false
-                val survivor = entities.firstOrNull { it.type == EntityType.NPC_MINER }
-                if (survivor != null) {
-                    val reward = 250_000L
-                    credits += reward
-                    wealth = wealth.copy(sessionEarnedCr = wealth.sessionEarnedCr + reward)
-                    logs = appendLog(logs, "[LOCAL] ${survivor.name}: Holy shit, you actually wasted them! Thank you! Sending ${formatCr(reward)} to your wallet!", 0xFF22C55E)
-                    hasUnsavedProgress = true
-                }
-            }
-
-            // Tactical Pirate Rats AI: Intercept (0), Flank (1), AttackRun (2), Evade (3), Kite (4)
-            var shipDestroyed = false
-            var scramTotal = 0
-            var ratIndex = 0
-            val hasCommander = entities.any { it.type == EntityType.PIRATE_RAT && it.role == EnemyRole.COMMANDER && it.ecmJammedTimer <= 0f }
-            for (i in entities.indices) {
-                val e = entities[i]
-                if (e.type != EntityType.PIRATE_RAT) continue
-                if (stationWarActive && e.isGanker) continue
-                if (e.isPolice) {
-                    val regStanding = regionStandings[s.currentSystem.region] ?: 0
-                    if (s.currentSystem.security <= 0.0 && regStanding > -5) continue
-                    if (regStanding >= 1) continue
-                    if (regStanding == 0) {
-                        if (warnedPoliceRegion != s.currentSystem.region) {
-                            warnedPoliceRegion = s.currentSystem.region
-                            logs = appendLog(logs, "[LOCAL] AEGIS Police: WARNING! Your standing in ${s.currentSystem.region} is 0. Any further infraction will be met with lethal force!", 0xFFFAAD3F)
-                        }
-                        continue
-                    }
-                    if (inTether) continue
-                    if (escalatedPoliceSiteId != s.currentSiteId) {
-                        escalatedPoliceSiteId = s.currentSiteId
-                        logs = spawnPoliceResponse(s.currentSystem, regionStandings, entities, logs, shipX, shipY, shipZ, forceImmediate = false)
-                    }
-                    // Anti-kite & anti-lure: prevent player from luring police far away or staying out of firing range
-                    val pDistToPlayer = hypot(e.x - shipX, e.z - shipZ)
-                    val pDistFromCenter = hypot(e.x, e.z)
-                    if (pDistFromCenter > 75f) {
-                        val guardTarget = entities.firstOrNull { it.type == EntityType.NPC_MINER }
-                        val gx = if (guardTarget != null) guardTarget.x + 8f else 10f
-                        val gy = guardTarget?.y ?: 0f
-                        val gz = if (guardTarget != null) guardTarget.z - 8f else -10f
-                        entities[i] = e.copy(x = gx, y = gy, z = gz)
-                        npcWarpInSfxCounter++
-                        continue
-                    } else if (pDistToPlayer > 38f && !isCloaked) {
-                        val angle = atan2(e.z - shipZ, e.x - shipX)
-                        val wx = shipX + cos(angle) * 11f
-                        val wz = shipZ + sin(angle) * 11f
-                        entities[i] = e.copy(x = wx, y = shipY, z = wz)
-                        npcWarpInSfxCounter++
-                        continue
-                    }
-                }
-                ratIndex++
-
-                val nextPainted = (e.targetPaintedTimer - dt).coerceAtLeast(0f)
-                val nextDisrupted = (e.sensorDisruptedTimer - dt).coerceAtLeast(0f)
-                val nextJammed = (e.ecmJammedTimer - dt).coerceAtLeast(0f)
-                val nextEcmImm = (e.ecmImmunityTimer - dt).coerceAtLeast(0f)
-                if (nextJammed > 0f && !e.isFinalBossStructure) {
-                    entities[i] = e.copy(
-                        targetPaintedTimer = nextPainted,
-                        sensorDisruptedTimer = nextDisrupted,
-                        ecmJammedTimer = nextJammed,
-                        ecmImmunityTimer = nextEcmImm,
-                        lastVx = 0f,
-                        lastVz = 0f
-                    )
-                    continue
-                }
-                var nextEwarCd = e.ewarCooldown - dt
-                var nextRepCd = e.repairCooldown - dt
-
-                val dx = shipX - e.x
-                val dy = shipY - e.y
-                val dz = shipZ - e.z
-                val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.1f)
-                val dirX = dx / dist
-                val dirY = dy / dist
-                val dirZ = dz / dist
-
-                val optRange = when {
-                    e.scramStrength > 0 -> 5.5f
-                    e.role == EnemyRole.INTERCEPTOR -> (e.attackRangeKm * 0.30f).coerceIn(5.0f, 8.0f)
-                    e.role == EnemyRole.SKIRMISHER -> (e.attackRangeKm * 0.48f).coerceIn(8.5f, 14f)
-                    e.role == EnemyRole.SNIPER -> (e.attackRangeKm * 0.62f).coerceIn(15f, 23f)
-                    e.role == EnemyRole.EWAR -> (e.attackRangeKm * 0.56f).coerceIn(12f, 19f)
-                    e.role == EnemyRole.LOGISTICS -> (e.attackRangeKm * 0.55f).coerceIn(12f, 18f)
-                    else -> (e.attackRangeKm * 0.42f).coerceAtLeast(6.5f)
-                }
-                val roleSpdFactor = when (e.role) {
-                    EnemyRole.INTERCEPTOR -> 1.24f
-                    EnemyRole.SKIRMISHER -> 1.08f
-                    EnemyRole.SNIPER -> 0.92f
-                    EnemyRole.LOGISTICS -> 0.95f
-                    else -> 1.0f
-                }
-                val baseSpd = e.speedMs * 0.0042f * roleSpdFactor
-
-                val maxTotalHp = (e.maxShield + e.maxArmor + e.maxHull).coerceAtLeast(1f)
-                val curHpRatio = (e.shield + e.armor + e.hull) / maxTotalHp
-
-                var aiState = e.aiState
-                var aiTimer = e.aiTimer - dt
-                var aiStrafeDir = if (e.aiStrafeDir == 0f) 1f else e.aiStrafeDir
-                var aiBurst = e.aiBurstRemaining
-                var aiVert = e.aiVertOffset
-
-                if (aiTimer <= 0f) {
-                    val distKm = dist * 1.6f
-                    aiState = when {
-                        distKm > e.attackRangeKm * 0.95f -> 0
-                        (e.role == EnemyRole.SNIPER || e.role == EnemyRole.EWAR || e.role == EnemyRole.LOGISTICS) && dist < optRange - 3.0f -> 4
-                        else -> 1
-                    }
-                    if (e.role == EnemyRole.SKIRMISHER && Random.nextFloat() < 0.45f) aiStrafeDir = -aiStrafeDir
-                    if (e.role == EnemyRole.INTERCEPTOR && dist <= optRange + 4f && Random.nextFloat() < 0.35f) {
-                        aiState = 2
-                        aiBurst = 2
-                    }
-                    aiTimer = (if (e.role == EnemyRole.INTERCEPTOR) 3.0f else 4.5f) + Random.nextFloat() * 3.0f
-                    aiVert = (Random.nextFloat() - 0.5f) * (if (e.role == EnemyRole.INTERCEPTOR) 5.0f else 3.0f)
-                }
-
-                val tanX = -dirZ * aiStrafeDir
-                val tanZ = dirX * aiStrafeDir
-
-                var vx: Float
-                var vy: Float
-                var vz: Float
-                var targetBank: Float
-                var nextRatShield = e.shield
-
-                if (e.isDreadnought && !e.isPolice) {
-                    vx = 0f; vy = 0f; vz = 0f; targetBank = 0f
-                    if (nextRatShield > 0f && nextRatShield < e.maxShield) {
-                        nextRatShield = min(e.maxShield, nextRatShield + e.maxShield * 0.012f * dt)
-                    }
-                } else if (aiState == 4) {
-                    vx = (-dirX * 0.75f + tanX * 0.50f) * baseSpd
-                    vy = (((shipY + aiVert) - e.y) * 0.14f).coerceIn(-0.35f, 0.35f) * baseSpd
-                    vz = (-dirZ * 0.75f + tanZ * 0.50f) * baseSpd
-                    targetBank = aiStrafeDir * 0.16f
-                } else if (aiState == 0) {
-                    vx = (dirX * 0.72f + tanX * 0.45f) * baseSpd
-                    vy = (dirY * 0.25f) * baseSpd
-                    vz = (dirZ * 0.72f + tanZ * 0.45f) * baseSpd
-                    targetBank = aiStrafeDir * 0.14f
-                } else {
-                    val radial = if (dist > optRange + 2.5f) 0.30f else if (dist < optRange - 2.2f) -0.45f else 0.0f
-                    val vertTarget = (shipY + aiVert) - e.y
-                    vx = (tanX * 0.85f + dirX * radial) * baseSpd
-                    vy = (vertTarget * 0.16f).coerceIn(-0.38f, 0.38f) * baseSpd
-                    vz = (tanZ * 0.85f + dirZ * radial) * baseSpd
-                    targetBank = aiStrafeDir * (if (e.role == EnemyRole.INTERCEPTOR) 0.28f else 0.18f)
-                }
-
-                val nx = e.x + vx * dt
-                val ny = e.y + vy * dt
-                val nz = e.z + vz * dt
-
-                var nextYaw = e.headingYaw
-                if (e.isDreadnought && !e.isPolice) {
-                    val desiredYaw = atan2(dirX, dirZ)
-                    var diff = desiredYaw - nextYaw
-                    while (diff > PI.toFloat()) diff -= (PI * 2.0).toFloat()
-                    while (diff < -PI.toFloat()) diff += (PI * 2.0).toFloat()
-                    nextYaw += diff * min(1f, dt * 0.45f)
-                } else if (vx * vx + vz * vz > 0.0001f) {
-                    val desiredYaw = atan2(vx, vz)
-                    var diff = desiredYaw - nextYaw
-                    while (diff > PI.toFloat()) diff -= (PI * 2.0).toFloat()
-                    while (diff < -PI.toFloat()) diff += (PI * 2.0).toFloat()
-                    nextYaw += diff * min(1f, dt * 4.5f)
-                }
-                val nextBank = e.bankRoll + (targetBank - e.bankRoll) * min(1f, dt * 4.0f)
-
-                var nextCooldown = e.aiFireCooldown - dt
-                val distKm = dist * 1.6f
-
-                if (nextJammed <= 0f) {
-                    // Enemy Logistics & Repair Ship behavior
-                    if (e.role == EnemyRole.LOGISTICS && nextRepCd <= 0f) {
-                        nextRepCd = 2.2f
-                        val allyIdx = entities.indices
-                            .filter { j ->
-                                j != i && entities[j].type == EntityType.PIRATE_RAT && entities[j].hull > 0f &&
-                                    (entities[j].shield < entities[j].maxShield * 0.96f || entities[j].armor < entities[j].maxArmor * 0.96f) &&
-                                    hypot(nx - entities[j].x, nz - entities[j].z) <= 28f
-                            }
-                            .minWithOrNull(compareBy<Int>({ if (entities[it].role == EnemyRole.COMMANDER) 0 else 1 }, { (entities[it].shield + entities[it].armor) / (entities[it].maxShield + entities[it].maxArmor).coerceAtLeast(1f) }))
-                        if (allyIdx != null) {
-                            val ally = entities[allyIdx]
-                            val repAmt = 65f + e.dps * 2.4f
-                            val sRep = min((ally.maxShield - ally.shield).coerceAtLeast(0f), repAmt * 0.6f)
-                            val aRep = min((ally.maxArmor - ally.armor).coerceAtLeast(0f), repAmt - sRep)
-                            entities[allyIdx] = ally.copy(shield = ally.shield + sRep, armor = ally.armor + aRep)
-                            val totalRep = (sRep + aRep).toInt().coerceAtLeast(1)
-                            beams.add(ActiveBeamVfx("logi_${e.id}_$tickCounter", nx, ny, nz, ally.x, ally.y, ally.z, 0.16f, 0.96f, 0.56f, 1.5f, true, 0.75f))
-                            floatingTexts.add(FloatingTextVfx(ally.x, ally.y + ally.radius + 0.6f, ally.z, "+$totalRep REP", 0.20f, 0.95f, 0.55f, 0f, 0.95f))
-                        }
-                    }
-
-                    // Enemy EWAR Specialist behavior
-                    if (e.role == EnemyRole.EWAR && !isCloaked && !inTether && nextEwarCd <= 0f && distKm <= 34f) {
-                        nextEwarCd = 5.5f + Random.nextFloat() * 2.0f
-                        val eccmResist = if (nextPlayerEccmTimer > 0f) 0.65f else 0f
-                        if (Random.nextFloat() < eccmResist) {
-                            floatingTexts.add(FloatingTextVfx(shipX, shipY + 1.8f, shipZ, "ECCM RESIST", 0.25f, 0.95f, 0.75f, 0f, 0.95f))
-                        } else {
-                            val roll = Random.nextFloat()
-                            if (roll < 0.40f) {
-                                nextPlayerPaintedTimer = 7.0f
-                                nextPlayerPaintedStrength = 0.35f
-                                beams.add(ActiveBeamVfx("rewar_${e.id}_$tickCounter", nx, ny, nz, shipX, shipY, shipZ, 1.0f, 0.25f, 0.82f, 1.3f, true, 0.65f))
-                                floatingTexts.add(FloatingTextVfx(shipX, shipY + 1.8f, shipZ, "TARGET PAINTED!", 1.0f, 0.35f, 0.85f, 0f, 1.05f, false, true))
-                            } else if (roll < 0.80f || nextPlayerEcmImmunityTimer > 0f) {
-                                nextPlayerDisruptedTimer = 7.0f
-                                nextPlayerDisruptStrength = 0.28f
-                                beams.add(ActiveBeamVfx("rewar_${e.id}_$tickCounter", nx, ny, nz, shipX, shipY, shipZ, 0.55f, 0.35f, 1.0f, 1.3f, true, 0.65f))
-                                floatingTexts.add(FloatingTextVfx(shipX, shipY + 1.8f, shipZ, "SENSORS DISRUPTED!", 0.62f, 0.48f, 1.0f, 0f, 1.05f, false, true))
-                            } else {
-                                nextPlayerJammedTimer = 3.0f
-                                nextPlayerEcmImmunityTimer = 11.0f
-                                beams.add(ActiveBeamVfx("rewar_${e.id}_$tickCounter", nx, ny, nz, shipX, shipY, shipZ, 0.20f, 0.92f, 0.98f, 1.6f, true, 0.55f))
-                                floatingTexts.add(FloatingTextVfx(shipX, shipY + 1.8f, shipZ, "ECM JAMMED!", 0.22f, 0.95f, 1.0f, 0f, 1.15f, true, true))
-                                logs = appendLog(logs, "WARNING: ${e.name} jammed your targeting computers for 3.0s!", 0xFF38BDF8)
-                            }
-                        }
-                    }
-
-                    if (!isCloaked && !inTether) {
-                        if (e.scramStrength > 0 && dist <= 10.5f) {
-                            scramTotal += e.scramStrength
-                        }
-
-                        val ratRangeMult = if (nextDisrupted > 0f) (1f - e.sensorDisruptStrength) else 1f
-                        if (nextCooldown <= 0f && distKm <= e.attackRangeKm * ratRangeMult + 6f) {
-                            val interval = if (aiState == 2 && aiBurst > 0) {
-                                aiBurst--
-                                0.75f
-                            } else if (e.role == EnemyRole.SNIPER) {
-                                2.4f + Random.nextFloat() * 0.5f
-                            } else {
-                                1.35f + Random.nextFloat() * 0.5f
-                            }
-                            nextCooldown = interval
-                            val playerSig = s.activeShip.baseSignatureRadius * (if (nextPlayerPaintedTimer > 0f) (1f + nextPlayerPaintedStrength) else 1f)
-                            var enemyAcc = 1.0f
-                            if (nextDisrupted > 0f) enemyAcc *= (1f - e.sensorDisruptStrength * 0.85f)
-                            if (hasCommander) enemyAcc *= 1.12f
-                            val speedEvade = ((shipSpeed / (playerSig * 2.4f).coerceAtLeast(40f)) * (if (e.role == EnemyRole.SNIPER) 0.30f else 0.14f)).coerceIn(0f, 0.25f)
-                            enemyAcc = (enemyAcc - speedEvade).coerceIn(0.55f, 1.15f)
-
-                            val incoming = e.dps * interval * (if (hasCommander) 1.12f else 1.0f) * enemyAcc.coerceIn(0.55f, 1.12f)
-                            val fireMissile = (e.radius >= 1.25f || e.isDreadnought) && Random.nextFloat() < 0.42f
-                            if (fireMissile) {
-                                val midX = (nx + shipX) * 0.5f + (Random.nextFloat() - 0.5f) * 6f
-                                val midY = (ny + shipY) * 0.5f + 2.0f + Random.nextFloat() * 2.5f
-                                val midZ = (nz + shipZ) * 0.5f + (Random.nextFloat() - 0.5f) * 6f
-                                missiles.add(
-                                    MissileVfx(
-                                        startX = nx, startY = ny, startZ = nz,
-                                        ctrlX = midX, ctrlY = midY, ctrlZ = midZ,
-                                        endX = shipX, endY = shipY, endZ = shipZ,
-                                        r = 1.0f, g = 0.42f, b = 0.18f,
-                                        flightDuration = 0.65f
-                                    )
-                                )
-                            } else {
-                                val (br, bg, bb) = when (e.weaponDamageType) {
-                                    DamageType.EM -> floatArrayOf(0.35f, 0.78f, 1.0f)
-                                    DamageType.KINETIC -> floatArrayOf(0.95f, 0.85f, 0.40f)
-                                    DamageType.EXPLOSIVE -> floatArrayOf(1.0f, 0.48f, 0.16f)
-                                    else -> floatArrayOf(0.98f, 0.24f, 0.20f)
-                                }
-                                beams.add(
-                                    ActiveBeamVfx(
-                                        id = "rat_${e.id}_${tickCounter}",
-                                        fromX = nx, fromY = ny, fromZ = nz,
-                                        toX = shipX, toY = shipY, toZ = shipZ,
-                                        r = br, g = bg, b = bb,
-                                        width = if (e.isDreadnought) 3.0f else 1.2f, isMining = false, ttl = 0.28f
-                                    )
-                                )
-                            }
-                            if (shipSpeed > 15f && Random.nextFloat() > min(0.96f, enemyAcc + 0.22f)) {
-                                floatingTexts.add(FloatingTextVfx(shipX, shipY + 1.4f, shipZ, "EVADED", 0.55f, 0.85f, 0.95f, 0f, 0.75f))
-                            } else {
-                                val shieldMult = when (e.weaponDamageType) {
-                                    DamageType.EM -> 1.15f; DamageType.THERMAL -> 1.04f; DamageType.KINETIC -> 0.92f; DamageType.EXPLOSIVE -> 0.88f
-                                }
-                                val armorMult = when (e.weaponDamageType) {
-                                    DamageType.EM -> 0.88f; DamageType.THERMAL -> 1.04f; DamageType.KINETIC -> 1.12f; DamageType.EXPLOSIVE -> 1.15f
-                                }
-                                var rem = incoming
-                                if (nextShield > 0f) {
-                                    val sd = rem * shieldMult
-                                    val absorbed = min(nextShield, sd)
-                                    nextShield -= absorbed
-                                    rem = ((sd - absorbed) / shieldMult).coerceAtLeast(0f)
-                                }
-                                if (rem > 0f && nextArmor > 0f) {
-                                    val ad = rem * armorMult * (1f + e.armorPenetration * 0.25f)
-                                    val absorbed = min(nextArmor, ad)
-                                    nextArmor -= absorbed
-                                    rem = ((ad - absorbed) / armorMult).coerceAtLeast(0f)
-                                }
-                                if (rem > 0f) {
-                                    nextHull -= rem
-                                    if (nextHull <= 0f) {
-                                        shipDestroyed = true
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                entities[i] = e.copy(
-                    x = nx, y = ny, z = nz,
-                    aiState = aiState, aiTimer = aiTimer, aiStrafeDir = aiStrafeDir,
-                    aiFireCooldown = nextCooldown, aiBurstRemaining = aiBurst,
-                    aiVertOffset = aiVert, headingYaw = nextYaw, bankRoll = nextBank,
-                    shield = nextRatShield, aiLastHpRatio = curHpRatio,
-                    lastVx = vx, lastVz = vz,
-                    targetPaintedTimer = nextPainted, sensorDisruptedTimer = nextDisrupted,
-                    ecmJammedTimer = nextJammed, ecmImmunityTimer = nextEcmImm,
-                    ewarCooldown = nextEwarCd, repairCooldown = nextRepCd
-                )
-            }
-
-            // Collapse Interdiction Warp Bubbles once all hostiles on grid are cleared
-            val anyRatsLeft = entities.any { it.type == EntityType.PIRATE_RAT }
-            if (!anyRatsLeft && entities.any { it.type == EntityType.WARP_BUBBLE }) {
-                entities.removeAll { it.type == EntityType.WARP_BUBBLE }
-                logs = appendLog(logs, "Hostiles cleared â€” Warp Disruption Bubble collapsed!", 0xFF22C55E)
-            }
-
-            // Final Boss Arena: Stationary Structure + 5-min wave spawner + massive inescapable forcefield + bubble/tackle/web
-            val bossIdx = entities.indexOfFirst { it.isFinalBossStructure }
-            var nextBossArena = s.finalBossArenaActive
-            var nextBossTimer = s.finalBossWaveTimer
-            var nextBossSpawnCd = s.finalBossSpawnCooldown
-            var nextBossWaves = s.finalBossWavesSpawned
-            var nextBossWebbed = false
-            var nextBossDefeated = s.finalBossDefeated
-            val ffRadius = s.finalBossForcefieldRadius
-
-            if (bossIdx >= 0) {
-                val boss = entities[bossIdx]
-                if (!nextBossArena) {
-                    nextBossArena = true
-                    nextBossTimer = 300f // Solid 5 minutes of enemy waves
-                    nextBossSpawnCd = 6f
-                    nextBossWaves = 0
-                    logs = appendLog(logs, "FINAL BOSS ARENA LOCKED! Inescapable forcefield, bubble, tackle & web active — survive 5 min & destroy The Obsidian Sovereign!", 0xFFEF4444)
-                }
-                // Keep boss permanently stationary
-                entities[bossIdx] = boss.copy(x = s.finalBossCenterX, y = s.finalBossCenterY, z = s.finalBossCenterZ, lastVx = 0f, lastVz = 0f)
-                nextBossWebbed = true
-                // Clamp player inside massive inescapable forcefield
-                val fdx = shipX - s.finalBossCenterX
-                val fdy = shipY - s.finalBossCenterY
-                val fdz = shipZ - s.finalBossCenterZ
-                val fdist = sqrt(fdx * fdx + fdy * fdy + fdz * fdz)
-                val maxR = ffRadius - 2.0f
-                if (fdist > maxR && fdist > 0.001f) {
-                    val sc = maxR / fdist
-                    shipX = s.finalBossCenterX + fdx * sc
-                    shipY = s.finalBossCenterY + fdy * sc
-                    shipZ = s.finalBossCenterZ + fdz * sc
-                }
-                // 5-minute continuous enemy wave spawner
-                if (nextBossTimer > 0f) {
-                    val prevT = nextBossTimer
-                    nextBossTimer = (nextBossTimer - dt).coerceAtLeast(0f)
-                    nextBossSpawnCd -= dt
-                    val activeAdds = entities.count { it.type == EntityType.PIRATE_RAT && !it.isFinalBossStructure }
-                    if (nextBossSpawnCd <= 0f && activeAdds < 10) {
-                        nextBossSpawnCd = 18f
-                        nextBossWaves++
-                        val waveRoles = listOf(EnemyRole.INTERCEPTOR, EnemyRole.BRAWLER, EnemyRole.EWAR, EnemyRole.LOGISTICS, EnemyRole.SNIPER)
-                        val count = minOf(4, 10 - activeAdds)
-                        val rng = Random(System.nanoTime())
-                        for (wi in 0 until count) {
-                            val ang = rng.nextFloat() * (PI * 2f).toFloat()
-                            val spR = boss.radius + 10f + rng.nextFloat() * 8f
-                            val wRole = waveRoles[(nextBossWaves + wi) % waveRoles.size]
-                            entities.add(createPirateRat("boss_wave_${nextBossWaves}_$wi", 5, boss.x + cos(ang) * spR, boss.z + sin(ang) * spR, rng, isApexBoss = false, roleOverride = wRole))
-                        }
-                        logs = appendLog(logs, "FINAL BOSS WAVE #$nextBossWaves: $count Void-Sec warships launched from The Obsidian Sovereign!", 0xFFFAAD3F)
-                    }
-                    if (prevT > 0f && nextBossTimer <= 0f) {
-                        logs = appendLog(logs, "5-MINUTE ASSAULT SURVIVED! Boss hangars exhausted — destroy The Obsidian Sovereign!", 0xFF22C55E)
-                    }
-                }
-            } else if (nextBossArena) {
-                // Boss destroyed! Victory!
-                nextBossArena = false
-                nextBossWebbed = false
-                nextBossDefeated = true
-                credits += 250_000_000L
-                logs = appendLog(logs, "FINAL BOSS DEFEATED! The Obsidian Sovereign's forcefield collapsed! +250,000,000 CR!", 0xFFFFD700)
-            }
-
-            val inBubble = nextBossArena || (!inTether && entities.any { e ->
-                e.type == EntityType.WARP_BUBBLE && hypot(shipX - e.x, shipZ - e.z) <= e.bubbleRadius
-            })
-            val finalScram = if (nextBossArena) maxOf(scramTotal, 99) else scramTotal
-
-            val alertMsg = when {
-                nextBossArena -> {
-                    val m = (nextBossTimer / 60f).toInt()
-                    val sec = (nextBossTimer % 60f).toInt()
-                    if (nextBossTimer > 0f) "FINAL BOSS ARENA LOCKED • BUBBLED/TACKLED/WEBBED • WAVES: %02d:%02d".format(m, sec)
-                    else "FINAL BOSS ARENA LOCKED • BUBBLED/TACKLED/WEBBED • FINISH THE STRUCTURE!"
-                }
-                isCloaked && anyRatsLeft -> "GATECAMP! Cloak ${cloakSec.toInt() + 1}s â€” Crash gate or engage Surge Drive!"
-                inBubble -> "INTERDICTION BUBBLE! Burn past perimeter or crash gate!"
-                finalScram > s.playerWarpStability() -> "WARP SCRAMBLED ($finalScram vs ${s.playerWarpStability()} stab)! Destroy tackler!"
-                else -> null
-            }
-
-            if (shipDestroyed) {
-                return@updateAndGet handlePodEscape(s, logs)
-            }
-
-            s.copy(
-                credits = credits,
-                modules = updatedModules,
-                shipX = shipX,
-                shipY = shipY,
-                shipZ = shipZ,
-                shipYaw = shipYaw,
-                shipSpeedMs = shipSpeed,
-                shield = nextShield,
-                armor = nextArmor,
-                hull = nextHull,
-                capacitor = nextCap,
-                entities = entities,
-                beams = beams,
-                explosions = explosions,
-                floatingTexts = floatingTexts,
-                missiles = missiles,
-                cameraShakeIntensity = cameraShake,
-                npcWarpInSfxCounter = npcWarpInSfxCounter,
-                npcWarpOutSfxCounter = npcWarpOutSfxCounter,
-                oreHold = oreHold,
-                lootHold = lootHold,
-                lockedEntityIds = lockedIds,
-                selectedEntityId = selectedId,
-                conqueredSystems = conqueredSystems,
-                regionStandings = regionStandings,
-                gateCloakRemainingSec = cloakSec,
-                isInCitadelTether = inTether,
-                warpScrambleStrength = finalScram,
-                playerTargetPaintedTimer = nextPlayerPaintedTimer,
-                playerTargetPaintStrength = nextPlayerPaintedStrength,
-                playerSensorDisruptedTimer = nextPlayerDisruptedTimer,
-                playerSensorDisruptStrength = nextPlayerDisruptStrength,
-                playerEcmJammedTimer = nextPlayerJammedTimer,
-                playerEcmImmunityTimer = nextPlayerEcmImmunityTimer,
-                playerEccmActiveTimer = nextPlayerEccmTimer,
-                inWarpBubble = inBubble,
-                dangerAlertText = alertMsg,
-                finalBossArenaActive = nextBossArena,
-                finalBossWaveTimer = nextBossTimer,
-                finalBossSpawnCooldown = nextBossSpawnCd,
-                finalBossWavesSpawned = nextBossWaves,
-                finalBossWebbed = nextBossWebbed,
-                finalBossDefeated = nextBossDefeated,
-                wealth = wealth,
-                logs = logs
+            val ctx = TickCtx(
+                entities = entities, beams = beams, explosions = explosions, floatingTexts = floatingTexts,
+                missiles = missiles, oreHold = oreHold, lootHold = lootHold, lockedIds = lockedIds,
+                logs = logs, credits = credits, wealth = wealth, conqueredSystems = conqueredSystems,
+                regionStandings = regionStandings, shipX = shipX, shipY = shipY, shipZ = shipZ,
+                shipYaw = shipYaw, shipSpeed = shipSpeed, nextCap = nextCap, nextShield = nextShield,
+                nextArmor = nextArmor, nextHull = nextHull, cameraShake = cameraShake,
+                selectedId = selectedId, cloakSec = cloakSec, isCloaked = isCloaked,
+                bastionActive = bastionActive, inTether = false, updatedModules = updatedModules,
+                nextPlayerPaintedTimer = nextPlayerPaintedTimer, nextPlayerPaintedStrength = nextPlayerPaintedStrength,
+                nextPlayerDisruptedTimer = nextPlayerDisruptedTimer, nextPlayerDisruptStrength = nextPlayerDisruptStrength,
+                nextPlayerJammedTimer = nextPlayerJammedTimer, nextPlayerEcmImmunityTimer = nextPlayerEcmImmunityTimer,
+                nextPlayerEccmTimer = nextPlayerEccmTimer, passiveMiningMult = passiveMiningMult,
+                miningSkillMult = miningSkillMult, stripSkillMult = stripSkillMult, maxSpeed = maxSpeed
             )
+            tickDronesAndWorldSystems(s, ctx, dt, now)
+            tickPirateAiAndFinalize(s, ctx, dt, now)
         }
 
         val progressChanged = next.credits != prev.credits ||
@@ -6924,13 +7032,14 @@ class GameEngine(private val saveManager: SaveStorage) {
             }
         }
 
-            // 2. Heavily tanked ganker regen & ensure ambient gankers stay on NPC miners first
-            val anyMiner = miners.firstOrNull()
+            // 2. Heavily tanked ganker regen & ensure ambient gankers stay on on-grid NPC miners first
+            val onGridMiners = miners.filter { it.aiState == 0 && abs(it.x) < 500f }
+            val anyMiner = onGridMiners.firstOrNull()
             for (i in entities.indices) {
                 val e = entities[i]
                 if (e.type == EntityType.PIRATE_RAT && e.isGanker) {
                     var nextTarget = e.npcTargetEntityId
-                    if (!nextTarget.isNullOrEmpty() && nextTarget != "DESPAWN" && entities.none { it.id == nextTarget && it.type == EntityType.NPC_MINER }) {
+                    if (!nextTarget.isNullOrEmpty() && nextTarget != "DESPAWN" && entities.none { it.id == nextTarget && it.type == EntityType.NPC_MINER && it.aiState != 3 && abs(it.x) < 500f }) {
                         nextTarget = anyMiner?.id ?: "DESPAWN"
                     }
                     entities[i] = e.copy(
@@ -6943,11 +7052,11 @@ class GameEngine(private val saveManager: SaveStorage) {
 
         // 3. Periodic ambient ganking of outer-rim NPC miners (disabled in +0.9/+1.0 starter Core-Sec, much rarer in Core-Sec)
         val sysSecurity = _state.value.currentSystem.security
-        if (sysSecurity < 0.9 && miners.isNotEmpty() && entities.none { it.type == EntityType.PIRATE_RAT && it.isGanker }) {
+        if (sysSecurity < 0.9 && onGridMiners.isNotEmpty() && entities.none { it.type == EntityType.PIRATE_RAT && it.isGanker }) {
             ambientGankTimer -= dt
             if (ambientGankTimer <= 0f) {
                 ambientGankTimer = computeAmbientGankInterval(sysSecurity)
-                val victim = miners[Random.nextInt(miners.size)]
+                val victim = onGridMiners[Random.nextInt(onGridMiners.size)]
                 spawnGankSquad(entities, explosions, victim.x, victim.y, victim.z, victim.id)
                 minerUnderAttackRewardPending = true
                 outLogs.add("[LOCAL] Vex \"Reaper\" Kane: Drop the ore, ${victim.name}, or I will fucking destroy your ship and sell the scraps!" to 0xFFEF4444)
@@ -7114,9 +7223,17 @@ class GameEngine(private val saveManager: SaveStorage) {
 
         // Wingman escort & combat support (warps in right AFTER player arrives, orbits naturally nearby!)
         if (liveState.wingmanHired && liveState.flightMode != FlightMode.DOCKED && liveState.flightMode != FlightMode.WARPING && liveState.flightMode != FlightMode.JUMPING) {
+            if (wingmanMoonScoutTimer > 0f) {
+                wingmanMoonScoutTimer -= dt
+                if (wingmanMoonScoutTimer <= 0f) {
+                    wingmanWarpDelay = 0.2f
+                    outLogs.add("[LOCAL] ${liveState.wingmanName} (Wingman): Back from moon recon — orbital grid looks clear." to 0xFF22C55E)
+                }
+            } else {
             if (wingmanLastSiteId != liveState.currentSiteId) {
                 wingmanLastSiteId = liveState.currentSiteId
                 wingmanWarpDelay = 1.6f
+                wingmanTargetRockId = null
                 entities.removeAll { it.isWingman }
             }
             val wmIdx = entities.indexOfFirst { it.isWingman }
@@ -7166,50 +7283,58 @@ class GameEngine(private val saveManager: SaveStorage) {
                     entities[wmIdx] = if (u >= 1f) wm.copy(x = wm.trafficGoalX, y = wm.trafficGoalY, z = wm.trafficGoalZ, aiState = 0, warpVisualProgress = 0f)
                     else wm.copy(x = wx, y = wy, z = wz, aiTimer = nt, warpVisualProgress = sin(u * PI.toFloat()))
                 } else {
-                val dx = shipX - wm.x; val dy = shipY - wm.y; val dz = shipZ - wm.z
-                val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
-                val orbitDist = 16f
-                val dirX = dx / dist; val dirY = dy / dist; val dirZ = dz / dist
-                val tanX = -dirZ; val tanZ = dirX
-                val radial = if (dist > orbitDist + 6f) 0.85f else if (dist < orbitDist - 4f) -0.45f else 0.0f
-                val tanWeight = if (dist <= orbitDist + 14f) 0.85f else 0.25f
-                var vx = dirX * radial + tanX * tanWeight
-                var vz = dirZ * radial + tanZ * tanWeight
-                val vLen = sqrt(vx * vx + vz * vz)
-                if (vLen > 0.01f) { vx /= vLen; vz /= vLen }
-                val spd = (wm.speedMs.coerceAtLeast(180f) / 48f) * dt
-                val nx = wm.x + vx * spd; val ny = wm.y + dirY * spd * 0.35f; val nz = wm.z + vz * spd
-                val desiredYaw = atan2(vx, vz)
-                var yawDiff = desiredYaw - wm.headingYaw
-                while (yawDiff > PI.toFloat()) yawDiff -= (PI * 2.0).toFloat()
-                while (yawDiff < -PI.toFloat()) yawDiff += (PI * 2.0).toFloat()
-                val nyaw = wm.headingYaw + yawDiff * min(1f, dt * 3.5f)
-                var cd = wm.aiFireCooldown - dt
-                if (liveState.gateCloakRemainingSec <= 0f && cd <= 0f) {
-                    val hostile = entities
-                        .filter { it.type == EntityType.PIRATE_RAT && !it.isPolice && it.hull > 0f }
-                        .minByOrNull { hypot(nx - it.x, nz - it.z) }
-                    if (hostile != null && hypot(nx - hostile.x, nz - hostile.z) <= 42f) {
-                        cd = 1.05f
-                        beams.add(
-                            ActiveBeamVfx(
-                                id = "wingman_atk_$tickCounter",
-                                fromX = nx, fromY = ny, fromZ = nz,
-                                toX = hostile.x, toY = hostile.y, toZ = hostile.z,
-                                r = 0.18f, g = 0.92f, b = 0.55f, width = 2.2f, isMining = false, ttl = 0.40f
+                    val orbitDist = when {
+                        wingmanKeepDistanceMode -> 36f
+                        wingmanFollowMode -> 10f
+                        wingmanScatterMode -> 28f
+                        else -> 18f
+                    }
+                    val dx = shipX - wm.x; val dy = shipY - wm.y; val dz = shipZ - wm.z
+                    val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
+                    val dirX = dx / dist; val dirY = dy / dist; val dirZ = dz / dist
+                    val tanX = -dirZ; val tanZ = dirX
+                    val radial = if (dist > orbitDist + 6f) 0.85f else if (dist < orbitDist - 4f) -0.45f else 0.0f
+                    val tanWeight = if (dist <= orbitDist + 14f) 0.85f else 0.25f
+                    var vx = dirX * radial + tanX * tanWeight
+                    var vz = dirZ * radial + tanZ * tanWeight
+                    val vLen = sqrt(vx * vx + vz * vz)
+                    if (vLen > 0.01f) { vx /= vLen; vz /= vLen }
+                    val spd = (wm.speedMs.coerceAtLeast(180f) / 48f) * dt
+                    val nx = wm.x + vx * spd; val ny = wm.y + dirY * spd * 0.35f; val nz = wm.z + vz * spd
+                    val desiredYaw = atan2(vx, vz)
+                    var yawDiff = desiredYaw - wm.headingYaw
+                    while (yawDiff > PI.toFloat()) yawDiff -= (PI * 2.0).toFloat()
+                    while (yawDiff < -PI.toFloat()) yawDiff += (PI * 2.0).toFloat()
+                    val nyaw = wm.headingYaw + yawDiff * min(1f, dt * 3.5f)
+                    var cd = wm.aiFireCooldown - dt
+                    if (!wingmanPassiveMode && liveState.gateCloakRemainingSec <= 0f && cd <= 0f) {
+                        val hostiles = entities.filter { it.type == EntityType.PIRATE_RAT && !it.isPolice && it.hull > 0f }
+                        val playerPrimary = liveState.selectedEntityId ?: liveState.lockedEntityIds.firstOrNull()
+                        val hostile = (if (!wingmanScatterMode && playerPrimary != null) hostiles.firstOrNull { it.id == playerPrimary } else null)
+                            ?: (if (wingmanScatterMode && playerPrimary != null) hostiles.firstOrNull { it.id != playerPrimary } else null)
+                            ?: hostiles.minByOrNull { hypot(nx - it.x, nz - it.z) }
+                        if (hostile != null && hypot(nx - hostile.x, nz - hostile.z) <= 44f) {
+                            cd = 1.05f
+                            beams.add(
+                                ActiveBeamVfx(
+                                    id = "wingman_atk_$tickCounter",
+                                    fromX = nx, fromY = ny, fromZ = nz,
+                                    toX = hostile.x, toY = hostile.y, toZ = hostile.z,
+                                    r = 0.18f, g = 0.92f, b = 0.55f, width = 2.2f, isMining = false, ttl = 0.40f
+                                )
                             )
+                            applyDamageToRat(entities, hostile.id, wmDps, explosions, lockedIds, damageType = DamageType.THERMAL, armorPen = 0.25f, hitLabel = "ALLY")
+                        }
+                    }
+                    if (wmIdx < entities.size && entities[wmIdx].isWingman) {
+                        entities[wmIdx] = wm.copy(
+                            shipShapeId = liveState.activeShip.hullShapeId,
+                            maxShield = liveState.maxShield, maxArmor = liveState.maxArmor, maxHull = liveState.maxHull,
+                            dps = wmDps, x = nx, y = ny, z = nz, headingYaw = nyaw, aiFireCooldown = cd
                         )
-                        applyDamageToRat(entities, hostile.id, wmDps, explosions, lockedIds, damageType = DamageType.THERMAL, armorPen = 0.25f, hitLabel = "ALLY")
                     }
                 }
-                if (wmIdx < entities.size && entities[wmIdx].isWingman) {
-                    entities[wmIdx] = wm.copy(
-                        shipShapeId = liveState.activeShip.hullShapeId,
-                        maxShield = liveState.maxShield, maxArmor = liveState.maxArmor, maxHull = liveState.maxHull,
-                        dps = wmDps, x = nx, y = ny, z = nz, headingYaw = nyaw, aiFireCooldown = cd
-                    )
-                }
-                }
+            }
             }
         }
         // Ship-to-ship separation so ships never pile up in one clump
@@ -7911,12 +8036,47 @@ class GameEngine(private val saveManager: SaveStorage) {
                     } else {
                         logs = appendLog(logs, "[LOCAL] Local Patrol: Scanners show your grid is clear, pilot. Call again if hostiles drop on you.", 0xFF22C55E)
                     }
-                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("follow me") || lower.contains("form up") || lower.contains("on my wing"))) {
+                } else if (s.wingmanHired && (lower.contains("whats your name") || lower.contains("what's your name") || lower.contains("what is your name") || lower.contains("your name") || lower.contains("who is this"))) {
+                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Name's ${s.wingmanName}, your contracted Wingman (Loyalty Rank ${s.wingmanLoyaltyRank}/10). Ready on your frequency.", 0xFF22C55E)
+                } else if (s.wingmanHired && (lower.contains("who are you") || lower.contains("tell me about yourself") || lower.contains("what do you do") || lower.contains("your specialty") || lower.contains("your role"))) {
+                    val roleDesc = when (s.wingmanName) {
+                        "Kaelen Voss" -> "ex-Navy gunnery specialist (+2 Gunnery & +15% Combat DPS)"
+                        "Dax Mercer" -> "deep-belt industrial prospector (+2 Mining & +18% Ore Yield)"
+                        "Sera Vance" -> "drone & shield warfare tactician (+2 Drones & +15% Shield/Tank)"
+                        else -> "Border-Sec recon & bounty hunter (+2 Navigation & +20% Bounty Payout)"
+                    }
+                    val pct = Math.round(s.wingmanCutRate * 100.0).toInt()
+                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): I'm ${s.wingmanName} — $roleDesc. I match your hull, take a $pct% run cut, and fly on your wing.", 0xFF22C55E)
+                } else if (s.wingmanHired && (lower.contains("where are you from") || lower.contains("homeworld") || lower.contains("where were you born") || lower.contains("your origin"))) {
+                    val origin = when (s.wingmanName) {
+                        "Kaelen Voss" -> "Raised on the orbital shipyards of Iron Reach in Core-Sec before going freelance."
+                        "Dax Mercer" -> "Born in the Solaris Belt mining habitats — cut my teeth cracking Veldspar before I could walk."
+                        "Sera Vance" -> "Graduated from the Aegis Orbital Defense Academy in Helios Prime, then signed on as a private escort."
+                        else -> "Grew up running recon skiffs along the Outer Border-Sec fringes. Quiet sectors make me nervous."
+                    }
+                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): $origin", 0xFF22C55E)
+                } else if (s.wingmanHired && (lower.contains("status") || lower.contains("sitrep") || lower.contains("how are you") || lower.contains("you good"))) {
+                    val mode = when {
+                        wingmanPassiveMode -> "Hold Fire"
+                        wingmanKeepDistanceMode -> "Keep Distance (36 km)"
+                        wingmanFollowMode -> "Close Formation (10 km)"
+                        wingmanScatterMode -> "Scatter / Flank"
+                        else -> "Standard Escort & Mining"
+                    }
+                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Systems green. Stance: $mode | Loyalty Rank ${s.wingmanLoyaltyRank}/10 | Runs completed: ${s.wingmanRunsCompleted}.", 0xFF22C55E)
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("come here") || lower.contains("stay close") || lower.contains("follow me") || lower.contains("form up") || lower.contains("on my wing") || lower.contains("stick with me") || lower.contains("regroup"))) {
                     wingmanFollowMode = true
+                    wingmanKeepDistanceMode = false
                     wingmanTargetRockId = null
-                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Copy — forming up on your wing!", 0xFF22C55E)
+                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Copy — closing in and holding tight on your wing!", 0xFF22C55E)
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("move away") || lower.contains("back off") || lower.contains("stay back") || lower.contains("keep distance") || lower.contains("give me space") || lower.contains("too close") || lower.contains("get back"))) {
+                    wingmanKeepDistanceMode = true
+                    wingmanFollowMode = false
+                    wingmanTargetRockId = null
+                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Roger — widening orbit to 36 km and giving you room.", 0xFF22C55E)
                 } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("other rock") || lower.contains("different rock") || lower.contains("different ore") || lower.contains("move further") || lower.contains("mine another"))) {
                     wingmanFollowMode = false
+                    wingmanKeepDistanceMode = false
                     val nextRock = entities
                         .filter { it.type == EntityType.ASTEROID && it.remainingUnits > 0 && it.id != wingmanTargetRockId && it.id != s.selectedEntityId }
                         .maxByOrNull { hypot(it.x - s.shipX, it.z - s.shipZ) }
@@ -7926,18 +8086,52 @@ class GameEngine(private val saveManager: SaveStorage) {
                     } else {
                         logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): No other rocks left on this grid.", 0xFFFAAD3F)
                     }
-                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && lower.contains("focus")) {
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("mine") || lower.contains("harvest"))) {
+                    wingmanFollowMode = false
+                    wingmanKeepDistanceMode = false
+                    val rock = entities
+                        .filter { it.type == EntityType.ASTEROID && it.remainingUnits > 0 && it.id != s.selectedEntityId }
+                        .minByOrNull { hypot(it.x - s.shipX, it.z - s.shipZ) }
+                        ?: entities.firstOrNull { it.type == EntityType.ASTEROID && it.remainingUnits > 0 }
+                    if (rock != null) {
+                        wingmanTargetRockId = rock.id
+                        logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Copy — spooling mining lasers on ${rock.name}!", 0xFF22C55E)
+                    } else {
+                        logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): No asteroids on this grid to mine.", 0xFFFAAD3F)
+                    }
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("hold fire") || lower.contains("stand down") || lower.contains("cease fire") || lower.contains("passive"))) {
+                    wingmanPassiveMode = true
+                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Weapons safed — holding fire until you say the word.", 0xFFFAAD3F)
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("focus fire") || lower.contains("focus") || lower.contains("primary") || lower.contains("on my target"))) {
                     wingmanScatterMode = false
-                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Roger â€” focusing fire on your primary target!", 0xFF22C55E)
-                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("scatter") || lower.contains("split up"))) {
+                    wingmanPassiveMode = false
+                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Roger — focusing fire on your primary target!", 0xFF22C55E)
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && ((lower.contains("kill") && !lower.contains("kill you")) || lower.contains("attack") || lower.contains("engage") || lower.contains("open fire") || lower.contains("weapons free") || lower.contains("shoot"))) {
+                    wingmanPassiveMode = false
+                    wingmanFollowMode = false
+                    val hostileCount = entities.count { it.type == EntityType.PIRATE_RAT && !it.isPolice && it.hull > 0f }
+                    logs = if (hostileCount > 0) {
+                        appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Weapons hot! Engaging $hostileCount hostile(s) on grid!", 0xFF22C55E)
+                    } else {
+                        appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Weapons free — grid is clear of hostiles right now.", 0xFFA1A1AA)
+                    }
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("spread out") || lower.contains("scatter") || lower.contains("split up") || lower.contains("flank") || lower.contains("fan out"))) {
                     wingmanScatterMode = true
-                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Copy â€” scattering to engage other hostiles!", 0xFF22C55E)
+                    wingmanFollowMode = false
+                    wingmanKeepDistanceMode = false
+                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Copy — spreading out to flank and engage secondary targets!", 0xFF22C55E)
                 } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("warp to the moon") || lower.contains("scout moon"))) {
                     entities.removeAll { it.isWingman }
                     npcWarpOutSfxCounter++
                     wingmanMoonScoutTimer = 6.0f
-                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Warping out to recon the moon â€” I'll be right back!", 0xFF38BDF8)
-                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && lower.contains("loot")) {
+                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Warping out to recon the moon — I'll be right back!", 0xFF38BDF8)
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("look around") || lower.contains("scout") || lower.contains("recon") || lower.contains("scan") || lower.contains("sweep"))) {
+                    val hostiles = entities.count { it.type == EntityType.PIRATE_RAT && !it.isPolice && it.hull > 0f }
+                    val rocks = entities.count { it.type == EntityType.ASTEROID && it.remainingUnits > 0 }
+                    val wrecks = entities.count { it.type == EntityType.WRECK }
+                    val stashes = entities.count { it.type == EntityType.STASH }
+                    logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Grid scan complete — $hostiles hostile(s), $rocks asteroid(s), $wrecks wreck(s), $stashes encrypted stash(es).", 0xFF38BDF8)
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("loot") || lower.contains("scoop") || lower.contains("salvage"))) {
                     val wrecks = entities.filter { it.type == EntityType.WRECK }
                     if (wrecks.isNotEmpty()) {
                         var totCr = 0L
@@ -7954,7 +8148,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     } else {
                         logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): No wrecks on grid to loot.", 0xFFA1A1AA)
                     }
-                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("decrypt") || lower.contains("hack") || lower.contains("crack"))) {
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("decrypt") || lower.contains("hack") || lower.contains("crack") || lower.contains("stash"))) {
                     val stashes = entities.filter { it.type == EntityType.STASH }
                     if (stashes.isNotEmpty()) {
                         var totCr = 0L
@@ -7968,6 +8162,12 @@ class GameEngine(private val saveManager: SaveStorage) {
                         return@updateAction s.copy(credits = s.credits + totCr, lootHold = nextLoot, entities = entities, logs = logs, explosions = explosions)
                     } else {
                         logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): No encrypted stashes on this grid.", 0xFFA1A1AA)
+                    }
+                } else if (s.wingmanHired && s.flightMode != FlightMode.DOCKED && (lower.contains("warp out") || lower.contains("warp off") || lower.contains("bug out") || lower.contains("evac") || lower.contains("retreat"))) {
+                    val safeSite = s.warpSites.firstOrNull { it.type == WarpSiteType.STATION } ?: s.warpSites.firstOrNull()
+                    if (safeSite != null) {
+                        logs = appendLog(logs, "[LOCAL] ${s.wingmanName} (Wingman): Copy — warping out to ${safeSite.name}!", 0xFF38BDF8)
+                        scope.launch { warpToSite(safeSite.id) }
                     }
                 } else if (profanityTokens.any { lower.contains(it) }) {
                     if (npcProvocationLevel == 0) {

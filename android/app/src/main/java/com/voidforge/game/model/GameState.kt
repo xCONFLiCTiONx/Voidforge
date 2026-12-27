@@ -321,8 +321,102 @@ data class GameSettings(
     val skillReserveCredits: Long = 1_000_000L, // Credit buffer kept before auto-training pulls funds (0..9B)
     val gameJoltUsername: String = "",
     val gameJoltToken: String = "",
-    val gameJoltPrivateKey: String = ""
-)
+    val gameJoltPrivateKey: String = "",
+    // AAA Post-Processing Pipeline Settings (Quality: 0=Off, 1=Low, 2=Medium, 3=High, 4=Ultra)
+    val postProcessQuality: Int = 2,
+    val bloomEnabled: Boolean = true,
+    val bloomIntensity: Float = 0.72f,
+    val chromaticAberrationEnabled: Boolean = true,
+    val chromaticAberrationIntensity: Float = 0.28f,
+    val vignetteEnabled: Boolean = true,
+    val vignetteIntensity: Float = 0.38f,
+    val filmGrainEnabled: Boolean = true,
+    val filmGrainIntensity: Float = 0.18f,
+    val colorGradingEnabled: Boolean = true,
+    val colorGradingPreset: Int = 0, // 0=Voidforge, 1=DeepSpace, 2=SolarAmber, 3=NeonSynth, 4=Neutral
+    val colorGradingIntensity: Float = 0.65f,
+    val ssaoEnabled: Boolean = true,
+    val ssaoIntensity: Float = 0.55f,
+    val motionBlurEnabled: Boolean = true,
+    val motionBlurIntensity: Float = 0.40f,
+    val lensFlareEnabled: Boolean = true,
+    val lensFlareIntensity: Float = 0.55f,
+    val depthOfFieldEnabled: Boolean = true,
+    val depthOfFieldIntensity: Float = 0.28f,
+    val godRaysEnabled: Boolean = true,
+    val godRaysIntensity: Float = 0.55f
+) {
+    fun withPostProcessPreset(quality: Int): GameSettings {
+        val q = quality.coerceIn(0, 4)
+        return when (q) {
+            0 -> copy(
+                postProcessQuality = 0,
+                bloomEnabled = false,
+                chromaticAberrationEnabled = false,
+                vignetteEnabled = false,
+                filmGrainEnabled = false,
+                colorGradingEnabled = false,
+                ssaoEnabled = false,
+                motionBlurEnabled = false,
+                lensFlareEnabled = false,
+                depthOfFieldEnabled = false,
+                godRaysEnabled = false
+            )
+            1 -> copy(
+                postProcessQuality = 1,
+                bloomEnabled = true, bloomIntensity = 0.55f,
+                chromaticAberrationEnabled = false,
+                vignetteEnabled = true, vignetteIntensity = 0.32f,
+                filmGrainEnabled = false,
+                colorGradingEnabled = true, colorGradingIntensity = 0.55f,
+                ssaoEnabled = false,
+                motionBlurEnabled = false,
+                lensFlareEnabled = false,
+                depthOfFieldEnabled = false,
+                godRaysEnabled = false
+            )
+            2 -> copy(
+                postProcessQuality = 2,
+                bloomEnabled = true, bloomIntensity = 0.68f,
+                chromaticAberrationEnabled = true, chromaticAberrationIntensity = 0.22f,
+                vignetteEnabled = true, vignetteIntensity = 0.35f,
+                filmGrainEnabled = true, filmGrainIntensity = 0.14f,
+                colorGradingEnabled = true, colorGradingIntensity = 0.60f,
+                ssaoEnabled = true, ssaoIntensity = 0.45f,
+                motionBlurEnabled = false,
+                lensFlareEnabled = true, lensFlareIntensity = 0.45f,
+                depthOfFieldEnabled = false,
+                godRaysEnabled = true, godRaysIntensity = 0.45f
+            )
+            3 -> copy(
+                postProcessQuality = 3,
+                bloomEnabled = true, bloomIntensity = 0.72f,
+                chromaticAberrationEnabled = true, chromaticAberrationIntensity = 0.28f,
+                vignetteEnabled = true, vignetteIntensity = 0.38f,
+                filmGrainEnabled = true, filmGrainIntensity = 0.18f,
+                colorGradingEnabled = true, colorGradingIntensity = 0.65f,
+                ssaoEnabled = true, ssaoIntensity = 0.55f,
+                motionBlurEnabled = true, motionBlurIntensity = 0.40f,
+                lensFlareEnabled = true, lensFlareIntensity = 0.55f,
+                depthOfFieldEnabled = true, depthOfFieldIntensity = 0.28f,
+                godRaysEnabled = true, godRaysIntensity = 0.55f
+            )
+            else -> copy(
+                postProcessQuality = 4,
+                bloomEnabled = true, bloomIntensity = 0.85f,
+                chromaticAberrationEnabled = true, chromaticAberrationIntensity = 0.34f,
+                vignetteEnabled = true, vignetteIntensity = 0.42f,
+                filmGrainEnabled = true, filmGrainIntensity = 0.20f,
+                colorGradingEnabled = true, colorGradingIntensity = 0.75f,
+                ssaoEnabled = true, ssaoIntensity = 0.70f,
+                motionBlurEnabled = true, motionBlurIntensity = 0.52f,
+                lensFlareEnabled = true, lensFlareIntensity = 0.72f,
+                depthOfFieldEnabled = true, depthOfFieldIntensity = 0.36f,
+                godRaysEnabled = true, godRaysIntensity = 0.72f
+            )
+        }
+    }
+}
 
 data class CombatLogEntry(
     val timestampMs: Long,

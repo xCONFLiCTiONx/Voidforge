@@ -41,11 +41,12 @@ public sealed class SpaceRenderer : IDisposable
 
     // HDR MSAA + Bloom FBOs
     private int _msaaFbo, _msaaColorRbo, _msaaDepthRbo;
-    private int _hdrFbo, _hdrColorTex;
+    private int _hdrFbo, _hdrColorTex, _hdrDepthTex;
     private readonly int[] _bloomFbo = new int[2];
     private readonly int[] _bloomTex = new int[2];
     private int _fbWidth, _fbHeight, _renderWidth, _renderHeight, _msaaSamples = 4;
     private float _renderScale = 1f;
+    private float _prevCamYaw = 0.52f, _prevCamPitch = 0.30f;
 
     // Smooth Damped Orbit Camera
     public float CamYaw { get; set; } = 0.52f;
@@ -187,11 +188,19 @@ public sealed class SpaceRenderer : IDisposable
         GL.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, _msaaSamples, RenderbufferStorage.Depth24Stencil8, renderWidth, renderHeight);
         GL.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthStencilAttachment, RenderbufferTarget.Renderbuffer, _msaaDepthRbo);
 
-        // 2. Resolved HDR Texture FBO
+        // 2. Resolved HDR Texture FBO (Color + Depth for SSAO, DoF, God Rays)
         _hdrFbo = GL.GenFramebuffer();
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, _hdrFbo);
         _hdrColorTex = CreateHdrTex(renderWidth, renderHeight);
         GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2D, _hdrColorTex, 0);
+        _hdrDepthTex = GL.GenTexture();
+        GL.BindTexture(TextureTarget.Texture2D, _hdrDepthTex);
+        GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Depth24Stencil8, renderWidth, renderHeight, 0, PixelFormat.DepthStencil, PixelType.UnsignedInt248, IntPtr.Zero);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
+        GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
+        GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthStencilAttachment, TextureTarget.Texture2D, _hdrDepthTex, 0);
 
         // 3. Half-Res Ping-Pong Bloom FBOs
         int bw = Math.Max(32, renderWidth / 2);
@@ -471,17 +480,22 @@ public sealed class SpaceRenderer : IDisposable
             RenderVfx(s, shipPos, warpFactor, hideEntitiesInHyperspace, entityOffset);
         }
 
-        // ===== PASS 2: RESOLVE MSAA -> HDR TEXTURE =====
+        // ===== PASS 2: RESOLVE MSAA -> HDR COLOR + DEPTH TEXTURES =====
         GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _msaaFbo);
         GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, _hdrFbo);
         GL.BlitFramebuffer(0, 0, _renderWidth, _renderHeight, 0, 0, _renderWidth, _renderHeight, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Linear);
+        GL.BlitFramebuffer(0, 0, _renderWidth, _renderHeight, 0, 0, _renderWidth, _renderHeight, ClearBufferMask.DepthBufferBit, BlitFramebufferFilter.Nearest);
 
         // ===== PASS 3: HDR BLOOM PYRAMID =====
         int bw = Math.Max(32, _renderWidth / 2);
         int bh = Math.Max(32, _renderHeight / 2);
         GL.Disable(EnableCap.DepthTest);
 
-        if (s.Settings.BloomEnabled)
+        var cfg = s.Settings;
+        int ppQuality = Math.Clamp(cfg.PostProcessQuality, 0, 4);
+        bool needBloomTex = ppQuality > 0 && (cfg.BloomEnabled || cfg.GodRaysEnabled || cfg.LensFlareEnabled);
+
+        if (needBloomTex)
         {
             GL.BindFramebuffer(FramebufferTarget.Framebuffer, _bloomFbo[0]);
             GL.Viewport(0, 0, bw, bh);
@@ -493,10 +507,10 @@ public sealed class SpaceRenderer : IDisposable
             GL.BindVertexArray(_emptyVao);
             GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
 
-            // 3 ping-pong Gaussian blur passes for buttery wide PC bloom
+            int blurPasses = ppQuality switch { 1 => 1, 2 => 2, 3 => 3, _ => 4 };
             GL.UseProgram(_blurProg);
             GL.Uniform1(GL.GetUniformLocation(_blurProg, "uImage"), 0);
-            for (int pass = 0; pass < 3; pass++)
+            for (int pass = 0; pass < blurPasses; pass++)
             {
                 GL.BindFramebuffer(FramebufferTarget.Framebuffer, _bloomFbo[1]);
                 GL.BindTexture(TextureTarget.Texture2D, _bloomTex[0]);
@@ -510,7 +524,27 @@ public sealed class SpaceRenderer : IDisposable
             }
         }
 
-        // ===== PASS 4: ACES FILMIC COMPOSITE TO DEFAULT FRAMEBUFFER =====
+        // Compute sun screen position & visibility for God Rays + Lens Flare
+        var sunWorld = _camPos + sunDir * 500f;
+        var sunClip = new Vector4(sunWorld, 1f) * _viewProj;
+        Vector2 sunScreenPos = new Vector2(0.5f, 0.5f);
+        float sunVisible = 0f;
+        if (sunClip.W > 0.01f)
+        {
+            float sx = (sunClip.X / sunClip.W) * 0.5f + 0.5f;
+            float sy = (sunClip.Y / sunClip.W) * 0.5f + 0.5f;
+            sunScreenPos = new Vector2(sx, sy);
+            float edgeDist = MathF.Max(MathF.Abs(sx - 0.5f), MathF.Abs(sy - 0.5f));
+            sunVisible = Math.Clamp(1.35f - edgeDist * 1.15f, 0f, 1f);
+        }
+
+        // Compute camera angular velocity & ship speed factor for Motion Blur
+        var camVel = new Vector2((CamYaw - _prevCamYaw) * 0.42f, (CamPitch - _prevCamPitch) * 0.42f);
+        _prevCamYaw = CamYaw;
+        _prevCamPitch = CamPitch;
+        float speedFactor = Math.Clamp(s.ShipSpeedMs / 1200f, 0f, 1f);
+
+        // ===== PASS 4: AAA POST-PROCESSING & ACES FILMIC COMPOSITE =====
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
         GL.Viewport(0, 0, _fbWidth, _fbHeight);
         GL.UseProgram(_compositeProg);
@@ -520,11 +554,37 @@ public sealed class SpaceRenderer : IDisposable
         GL.ActiveTexture(TextureUnit.Texture1);
         GL.BindTexture(TextureTarget.Texture2D, _bloomTex[0]);
         GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uBloomTex"), 1);
-        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uBloomIntensity"), s.Settings.BloomEnabled ? s.Settings.BloomIntensity : 0f);
+        GL.ActiveTexture(TextureUnit.Texture2);
+        GL.BindTexture(TextureTarget.Texture2D, _hdrDepthTex);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uDepthTex"), 2);
+
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uQuality"), ppQuality);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uTime"), _time);
         GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uWarpFactor"), warpFactor);
-        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uEdgeSharpening"), s.Settings.EdgeSharpening);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uEdgeSharpening"), cfg.EdgeSharpening);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uNear"), 0.25f);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uFar"), 1400f);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uFocusDist"), CamDistance);
+
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uBloomIntensity"), (ppQuality > 0 && cfg.BloomEnabled) ? cfg.BloomIntensity : 0f);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uChromaticIntensity"), (ppQuality > 0 && cfg.ChromaticAberrationEnabled) ? cfg.ChromaticAberrationIntensity : 0f);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uVignetteIntensity"), (ppQuality > 0 && cfg.VignetteEnabled) ? cfg.VignetteIntensity : 0f);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uFilmGrainIntensity"), (ppQuality > 0 && cfg.FilmGrainEnabled) ? cfg.FilmGrainIntensity : 0f);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uColorGradingIntensity"), (ppQuality > 0 && cfg.ColorGradingEnabled) ? cfg.ColorGradingIntensity : 0f);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uColorGradingPreset"), Math.Clamp(cfg.ColorGradingPreset, 0, 4));
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uSsaoIntensity"), (ppQuality > 0 && cfg.SsaoEnabled) ? cfg.SsaoIntensity : 0f);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uMotionBlurIntensity"), (ppQuality > 0 && cfg.MotionBlurEnabled) ? cfg.MotionBlurIntensity : 0f);
+        GL.Uniform2(GL.GetUniformLocation(_compositeProg, "uCamVelocity"), camVel);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uSpeedFactor"), speedFactor);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uLensFlareIntensity"), (ppQuality > 0 && cfg.LensFlareEnabled) ? cfg.LensFlareIntensity : 0f);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uDofIntensity"), (ppQuality > 0 && cfg.DepthOfFieldEnabled) ? cfg.DepthOfFieldIntensity : 0f);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uGodRaysIntensity"), (ppQuality > 0 && cfg.GodRaysEnabled) ? cfg.GodRaysIntensity : 0f);
+        GL.Uniform2(GL.GetUniformLocation(_compositeProg, "uSunScreenPos"), sunScreenPos);
+        GL.Uniform1(GL.GetUniformLocation(_compositeProg, "uSunVisible"), sunVisible);
+
         GL.BindVertexArray(_emptyVao);
         GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
+        GL.ActiveTexture(TextureUnit.Texture0);
 
         GL.Enable(EnableCap.DepthTest);
         GL.BindVertexArray(0);
@@ -1540,6 +1600,7 @@ public sealed class SpaceRenderer : IDisposable
         if (_msaaDepthRbo != 0) { GL.DeleteRenderbuffer(_msaaDepthRbo); _msaaDepthRbo = 0; }
         if (_hdrFbo != 0) { GL.DeleteFramebuffer(_hdrFbo); _hdrFbo = 0; }
         if (_hdrColorTex != 0) { GL.DeleteTexture(_hdrColorTex); _hdrColorTex = 0; }
+        if (_hdrDepthTex != 0) { GL.DeleteTexture(_hdrDepthTex); _hdrDepthTex = 0; }
         for (int i = 0; i < 2; i++)
         {
             if (_bloomFbo[i] != 0) { GL.DeleteFramebuffer(_bloomFbo[i]); _bloomFbo[i] = 0; }

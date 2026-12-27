@@ -5407,14 +5407,91 @@ public sealed class GameHud
                 s.Settings.MsaaSamples = msaa;
                 _engine.SaveSettings();
             }
-            float bloomInt = s.Settings.BloomIntensity;
-            if (ImGui.SliderFloat("Bloom Intensity", ref bloomInt, 0.1f, 1.4f)) { s.Settings.BloomIntensity = bloomInt; _engine.SaveSettings(); }
-
-            bool bloom = s.Settings.BloomEnabled;
-            if (ImGui.Checkbox("HDR Multi-Pass Bloom & ACES", ref bloom)) { s.Settings.BloomEnabled = bloom; _engine.SaveSettings(); }
-            ImGui.SameLine();
             bool autoMine = s.Settings.AutoMineNext;
             if (ImGui.Checkbox("Auto-Mine Next Rock", ref autoMine)) { s.Settings.AutoMineNext = autoMine; _engine.SaveSettings(); }
+
+            ImGui.Spacing();
+            ImGui.Separator();
+            UiTextColored(new Vector4(0.953f, 0.502f, 0.125f, 1f), "POST-PROCESSING PIPELINE (ACES + 10 FX)");
+            string[] ppPresets = { "OFF", "LOW", "MED", "HIGH", "ULTRA" };
+            for (int qi = 0; qi < ppPresets.Length; qi++)
+            {
+                if (qi > 0) ImGui.SameLine(0f, 4f * scale);
+                bool activeQ = s.Settings.PostProcessQuality == qi;
+                if (activeQ) ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.953f, 0.502f, 0.125f, 1f));
+                if (ImGui.SmallButton($"{ppPresets[qi]}##pp_q_{qi}"))
+                {
+                    s.Settings.ApplyPostProcessPreset(qi);
+                    _engine.SaveSettings();
+                }
+                if (activeQ) ImGui.PopStyleColor();
+            }
+
+            void DrawPpRow(string label, string id, ref bool enabled, ref float intensity, float minV = 0f, float maxV = 1f)
+            {
+                bool en = enabled;
+                if (ImGui.Checkbox($"##pp_en_{id}", ref en)) { enabled = en; _engine.SaveSettings(); }
+                ImGui.SameLine();
+                float val = intensity;
+                ImGui.BeginDisabled(!enabled || s.Settings.PostProcessQuality == 0);
+                if (ImGui.SliderFloat($"{label}##pp_sl_{id}", ref val, minV, maxV, "%.2f"))
+                {
+                    intensity = val;
+                    _engine.SaveSettings();
+                }
+                ImGui.EndDisabled();
+            }
+
+            bool bEn = s.Settings.BloomEnabled; float bIn = s.Settings.BloomIntensity;
+            DrawPpRow("Bloom", "bloom", ref bEn, ref bIn, 0f, 1.8f);
+            s.Settings.BloomEnabled = bEn; s.Settings.BloomIntensity = bIn;
+
+            bool caEn = s.Settings.ChromaticAberrationEnabled; float caIn = s.Settings.ChromaticAberrationIntensity;
+            DrawPpRow("Chromatic Aberration", "ca", ref caEn, ref caIn);
+            s.Settings.ChromaticAberrationEnabled = caEn; s.Settings.ChromaticAberrationIntensity = caIn;
+
+            bool vgEn = s.Settings.VignetteEnabled; float vgIn = s.Settings.VignetteIntensity;
+            DrawPpRow("Vignette", "vig", ref vgEn, ref vgIn);
+            s.Settings.VignetteEnabled = vgEn; s.Settings.VignetteIntensity = vgIn;
+
+            bool fgEn = s.Settings.FilmGrainEnabled; float fgIn = s.Settings.FilmGrainIntensity;
+            DrawPpRow("Film Grain", "grain", ref fgEn, ref fgIn);
+            s.Settings.FilmGrainEnabled = fgEn; s.Settings.FilmGrainIntensity = fgIn;
+
+            bool cgEn = s.Settings.ColorGradingEnabled; float cgIn = s.Settings.ColorGradingIntensity;
+            DrawPpRow("Color Grading", "cg", ref cgEn, ref cgIn);
+            s.Settings.ColorGradingEnabled = cgEn; s.Settings.ColorGradingIntensity = cgIn;
+
+            if (s.Settings.ColorGradingEnabled && s.Settings.PostProcessQuality > 0)
+            {
+                string[] cgNames = { "Voidforge Cinematic", "Deep Space Cold", "Solar Amber", "Neon Synth", "Neutral (ACES)" };
+                int cgPreset = Math.Clamp(s.Settings.ColorGradingPreset, 0, cgNames.Length - 1);
+                if (ImGui.Combo("Color Palette##pp_cg_preset", ref cgPreset, cgNames, cgNames.Length))
+                {
+                    s.Settings.ColorGradingPreset = cgPreset;
+                    _engine.SaveSettings();
+                }
+            }
+
+            bool ssaoEn = s.Settings.SsaoEnabled; float ssaoIn = s.Settings.SsaoIntensity;
+            DrawPpRow("SSAO (Contact Shadows)", "ssao", ref ssaoEn, ref ssaoIn);
+            s.Settings.SsaoEnabled = ssaoEn; s.Settings.SsaoIntensity = ssaoIn;
+
+            bool mbEn = s.Settings.MotionBlurEnabled; float mbIn = s.Settings.MotionBlurIntensity;
+            DrawPpRow("Motion Blur", "mb", ref mbEn, ref mbIn);
+            s.Settings.MotionBlurEnabled = mbEn; s.Settings.MotionBlurIntensity = mbIn;
+
+            bool lfEn = s.Settings.LensFlareEnabled; float lfIn = s.Settings.LensFlareIntensity;
+            DrawPpRow("Lens Flare", "lf", ref lfEn, ref lfIn);
+            s.Settings.LensFlareEnabled = lfEn; s.Settings.LensFlareIntensity = lfIn;
+
+            bool dofEn = s.Settings.DepthOfFieldEnabled; float dofIn = s.Settings.DepthOfFieldIntensity;
+            DrawPpRow("Depth of Field", "dof", ref dofEn, ref dofIn);
+            s.Settings.DepthOfFieldEnabled = dofEn; s.Settings.DepthOfFieldIntensity = dofIn;
+
+            bool grEn = s.Settings.GodRaysEnabled; float grIn = s.Settings.GodRaysIntensity;
+            DrawPpRow("God Rays", "gr", ref grEn, ref grIn);
+            s.Settings.GodRaysEnabled = grEn; s.Settings.GodRaysIntensity = grIn;
 
             ImGui.Spacing();
             ImGui.Separator();

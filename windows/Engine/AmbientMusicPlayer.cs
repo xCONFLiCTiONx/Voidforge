@@ -23,6 +23,7 @@ public sealed class AmbientMusicPlayer : IDisposable
     private AudioFileReader? _reader;
     private bool _enabled = true;
     private float _volume = 0.12f;
+    private float EffectiveVolume => Math.Clamp(_volume * 0.50f, 0f, 0.50f);
     private bool _disposed;
     private bool _manualStop;
 
@@ -75,7 +76,7 @@ public sealed class AmbientMusicPlayer : IDisposable
 
             if (_reader != null && _output != null)
             {
-                _reader.Volume = _volume;
+                _reader.Volume = EffectiveVolume;
                 if (_output.PlaybackState != PlaybackState.Playing)
                     _output.Play();
             }
@@ -128,7 +129,7 @@ public sealed class AmbientMusicPlayer : IDisposable
 
         try
         {
-            var reader = new AudioFileReader(path) { Volume = _volume };
+            var reader = new AudioFileReader(path) { Volume = EffectiveVolume };
             var output = new WaveOutEvent();
             output.PlaybackStopped += OnPlaybackStopped;
             output.Init(reader);

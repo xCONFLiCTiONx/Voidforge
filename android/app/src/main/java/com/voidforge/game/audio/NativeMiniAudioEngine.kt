@@ -176,7 +176,7 @@ class NativeMiniAudioEngine(private val context: Context) {
     private fun computeMusicGain(): Float {
         if (!musicEnabled || paused) return 0f
         val curved = rawMusicVolume.toDouble().pow(1.35).toFloat()
-        return (curved * 0.85f * duckMultiplier).coerceIn(0f, 0.85f)
+        return (curved * 0.45f * duckMultiplier).coerceIn(0f, 0.45f)
     }
 
     private fun updateMusicGain() {

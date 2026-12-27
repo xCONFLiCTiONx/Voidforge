@@ -59,6 +59,8 @@ public sealed class GameEngine
     private string? _wingmanTargetRockId;
     private bool _wingmanScatterMode;
     private bool _wingmanFollowMode;
+    private bool _wingmanKeepDistanceMode;
+    private bool _wingmanPassiveMode;
     private float _wingmanMoonScoutTimer;
     private float _wingmanMineTimer;
     private bool _dirty;
@@ -2486,7 +2488,7 @@ public sealed class GameEngine
                     {
                         rat.BubbleCooldown = 18f;
                         var tgtMiner = !string.IsNullOrEmpty(rat.NpcTargetEntityId)
-                            ? s.Entities.FirstOrDefault(e => e.Id == rat.NpcTargetEntityId && e.Type == EntityType.NpcMiner)
+                            ? s.Entities.FirstOrDefault(e => e.Id == rat.NpcTargetEntityId && e.Type == EntityType.NpcMiner && e.AiState != 3 && MathF.Abs(e.X) < 500f)
                             : null;
                         float bx = tgtMiner?.X ?? s.ShipX;
                         float by = tgtMiner?.Y ?? s.ShipY;
@@ -8260,10 +8262,10 @@ public sealed class GameEngine
             wm.MaxHull = s.MaxHull;
             wm.Dps = (float)(38.0 * s.WingmanBonusMultiplier * (1.0 + s.SkillLevels.GetValueOrDefault(SkillType.Gunnery) * 0.14));
 
-            // 1. Combat priority (respects Focus Fire vs Scatter radio command!)
+            // 1. Combat priority (respects Passive Mode and Focus Fire vs Scatter radio command!)
             var hostiles = s.Entities.Where(e => e.Type == EntityType.PirateRat && !e.IsPolice && e.Hull > 0f).ToList();
             SpaceEntity? combatTarget = null;
-            if (s.GateCloakRemainingSec <= 0f && hostiles.Count > 0)
+            if (!_wingmanPassiveMode && s.GateCloakRemainingSec <= 0f && hostiles.Count > 0)
             {
                 string? playerPrimary = s.SelectedEntityId ?? s.LockedEntityIds.FirstOrDefault();
                 if (!_wingmanScatterMode && playerPrimary != null)
@@ -8304,8 +8306,8 @@ public sealed class GameEngine
                 return;
             }
 
-            // 2. Independent Mining: pick a DIFFERENT asteroid away from the player and mine it (unless in Follow Me mode!)
-            var rocks = _wingmanFollowMode ? new List<SpaceEntity>() : s.Entities.Where(e => e.Type == EntityType.Asteroid && e.RemainingUnits > 0).ToList();
+            // 2. Independent Mining: pick a DIFFERENT asteroid away from the player and mine it (unless in Follow Me or Keep Distance mode!)
+            var rocks = (_wingmanFollowMode || _wingmanKeepDistanceMode) ? new List<SpaceEntity>() : s.Entities.Where(e => e.Type == EntityType.Asteroid && e.RemainingUnits > 0).ToList();
             if (rocks.Count > 0)
             {
                 var rock = _wingmanTargetRockId != null ? rocks.FirstOrDefault(r => r.Id == _wingmanTargetRockId) : null;
@@ -8353,9 +8355,9 @@ public sealed class GameEngine
                 return;
             }
 
-            // 3. Follow Me / Idle patrol orbit nearby
+            // 3. Follow Me / Keep Distance / Idle patrol orbit nearby
             float dist2 = Dist(wm.X, wm.Y, wm.Z, s.ShipX, s.ShipY, s.ShipZ);
-            float idleOrbit = _wingmanFollowMode ? 10f : 20f;
+            float idleOrbit = _wingmanKeepDistanceMode ? 36f : (_wingmanFollowMode ? 10f : (_wingmanScatterMode ? 28f : 20f));
             float idx = (s.ShipX - wm.X) / Math.Max(0.01f, dist2);
             float idy = (s.ShipY - wm.Y) / Math.Max(0.01f, dist2);
             float idz = (s.ShipZ - wm.Z) / Math.Max(0.01f, dist2);
@@ -8816,13 +8818,14 @@ public sealed class GameEngine
         }
 
         // 3. Periodic ambient ganking of outer-rim NPC miners (disabled in +0.9/+1.0 starter Core-Sec, much rarer in Core-Sec)
-        if (s.CurrentSystem.Security < 0.9f && miners.Count > 0 && !s.Entities.Any(e => e.Type == EntityType.PirateRat && e.IsGanker))
+        var onGridMiners = miners.Where(m => m.AiState == 0 && MathF.Abs(m.X) < 500f).ToList();
+        if (s.CurrentSystem.Security < 0.9f && onGridMiners.Count > 0 && !s.Entities.Any(e => e.Type == EntityType.PirateRat && e.IsGanker))
         {
             _ambientGankTimer -= dt;
             if (_ambientGankTimer <= 0f)
             {
                 _ambientGankTimer = ComputeAmbientGankInterval(s.CurrentSystem.Security);
-                var victim = miners[_rng.Next(miners.Count)];
+                var victim = onGridMiners[_rng.Next(onGridMiners.Count)];
                 victim.Shield = victim.MaxShield;
                 victim.Armor = victim.MaxArmor;
                 victim.Hull = victim.MaxHull;
@@ -9546,19 +9549,74 @@ public sealed class GameEngine
                     return;
                 }
 
+                // 1a. Wingman Personality & Lore Chat (works Docked or Undocked when Wingman is hired)
+                if (s.WingmanHired)
+                {
+                    if (lower.Contains("whats your name") || lower.Contains("what's your name") || lower.Contains("what is your name") || lower.Contains("your name") || lower.Contains("who is this"))
+                    {
+                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Name's {s.WingmanName}, your contracted Wingman (Loyalty Rank {s.WingmanLoyaltyRank}/10). Ready on your frequency.", 0xFF22C55E);
+                        return;
+                    }
+                    if (lower.Contains("who are you") || lower.Contains("tell me about yourself") || lower.Contains("what do you do") || lower.Contains("your specialty") || lower.Contains("your role"))
+                    {
+                        string roleDesc = s.WingmanName switch
+                        {
+                            "Kaelen Voss" => "ex-Navy gunnery specialist (+2 Gunnery & +15% Combat DPS)",
+                            "Dax Mercer" => "deep-belt industrial prospector (+2 Mining & +18% Ore Yield)",
+                            "Sera Vance" => "drone & shield warfare tactician (+2 Drones & +15% Shield/Tank)",
+                            _ => "Border-Sec recon & bounty hunter (+2 Navigation & +20% Bounty Payout)"
+                        };
+                        int pct = (int)Math.Round(s.WingmanCutRate * 100.0);
+                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): I'm {s.WingmanName} — {roleDesc}. I match your hull, take a {pct}% run cut, and fly on your wing.", 0xFF22C55E);
+                        return;
+                    }
+                    if (lower.Contains("where are you from") || lower.Contains("homeworld") || lower.Contains("where were you born") || lower.Contains("your origin"))
+                    {
+                        string origin = s.WingmanName switch
+                        {
+                            "Kaelen Voss" => "Raised on the orbital shipyards of Iron Reach in Core-Sec before going freelance.",
+                            "Dax Mercer" => "Born in the Solaris Belt mining habitats — cut my teeth cracking Veldspar before I could walk.",
+                            "Sera Vance" => "Graduated from the Aegis Orbital Defense Academy in Helios Prime, then signed on as a private escort.",
+                            _ => "Grew up running recon skiffs along the Outer Border-Sec fringes. Quiet sectors make me nervous."
+                        };
+                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): {origin}", 0xFF22C55E);
+                        return;
+                    }
+                    if (lower.Contains("status") || lower.Contains("sitrep") || lower.Contains("how are you") || lower.Contains("you good"))
+                    {
+                        string mode = _wingmanPassiveMode ? "Hold Fire"
+                            : _wingmanKeepDistanceMode ? "Keep Distance (36 km)"
+                            : _wingmanFollowMode ? "Close Formation (10 km)"
+                            : _wingmanScatterMode ? "Scatter / Flank"
+                            : "Standard Escort & Mining";
+                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Systems green. Stance: {mode} | Loyalty Rank {s.WingmanLoyaltyRank}/10 | Runs completed: {s.WingmanRunsCompleted}.", 0xFF22C55E);
+                        return;
+                    }
+                }
+
                 // 1b. Secret Wingman Radio Commands (when Wingman is hired & undocked)
                 if (s.WingmanHired && s.FlightMode != FlightMode.Docked)
                 {
-                    if (lower.Contains("follow me") || lower.Contains("form up") || lower.Contains("on my wing"))
+                    if (lower.Contains("come here") || lower.Contains("stay close") || lower.Contains("follow me") || lower.Contains("form up") || lower.Contains("on my wing") || lower.Contains("stick with me") || lower.Contains("regroup"))
                     {
                         _wingmanFollowMode = true;
+                        _wingmanKeepDistanceMode = false;
                         _wingmanTargetRockId = null;
-                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Copy — forming up on your wing!", 0xFF22C55E);
+                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Copy — closing in and holding tight on your wing!", 0xFF22C55E);
+                        return;
+                    }
+                    if (lower.Contains("move away") || lower.Contains("back off") || lower.Contains("stay back") || lower.Contains("keep distance") || lower.Contains("give me space") || lower.Contains("too close") || lower.Contains("get back"))
+                    {
+                        _wingmanKeepDistanceMode = true;
+                        _wingmanFollowMode = false;
+                        _wingmanTargetRockId = null;
+                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Roger — widening orbit to 36 km and giving you room.", 0xFF22C55E);
                         return;
                     }
                     if (lower.Contains("other rock") || lower.Contains("different rock") || lower.Contains("different ore") || lower.Contains("move further") || lower.Contains("mine another"))
                     {
                         _wingmanFollowMode = false;
+                        _wingmanKeepDistanceMode = false;
                         var nextRock = s.Entities
                             .Where(e => e.Type == EntityType.Asteroid && e.RemainingUnits > 0 && e.Id != _wingmanTargetRockId && e.Id != s.SelectedEntityId)
                             .OrderByDescending(e => Dist(e.X, e.Y, e.Z, s.ShipX, s.ShipY, s.ShipZ))
@@ -9571,19 +9629,72 @@ public sealed class GameEngine
                         else AppendLog($"[LOCAL] {s.WingmanName} (Wingman): No other rocks left on this grid.", 0xFFFAAD3F);
                         return;
                     }
-                    if (lower.Contains("focus"))
+                    if (lower.Contains("mine") || lower.Contains("harvest"))
+                    {
+                        _wingmanFollowMode = false;
+                        _wingmanKeepDistanceMode = false;
+                        var rock = s.Entities
+                            .Where(e => e.Type == EntityType.Asteroid && e.RemainingUnits > 0 && e.Id != s.SelectedEntityId)
+                            .OrderBy(e => Dist(e.X, e.Y, e.Z, s.ShipX, s.ShipY, s.ShipZ))
+                            .FirstOrDefault() ?? s.Entities.FirstOrDefault(e => e.Type == EntityType.Asteroid && e.RemainingUnits > 0);
+                        if (rock != null)
+                        {
+                            _wingmanTargetRockId = rock.Id;
+                            AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Copy — spooling mining lasers on {rock.Name}!", 0xFF22C55E);
+                        }
+                        else AppendLog($"[LOCAL] {s.WingmanName} (Wingman): No asteroids on this grid to mine.", 0xFFFAAD3F);
+                        return;
+                    }
+                    if (lower.Contains("hold fire") || lower.Contains("stand down") || lower.Contains("cease fire") || lower.Contains("passive"))
+                    {
+                        _wingmanPassiveMode = true;
+                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Weapons safed — holding fire until you say the word.", 0xFFFAAD3F);
+                        return;
+                    }
+                    if (lower.Contains("focus fire") || lower.Contains("focus") || lower.Contains("primary") || lower.Contains("on my target"))
                     {
                         _wingmanScatterMode = false;
+                        _wingmanPassiveMode = false;
                         AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Roger — focusing fire on your primary target!", 0xFF22C55E);
                         return;
                     }
-                    if (lower.Contains("scatter") || lower.Contains("split up"))
+                    if ((lower.Contains("kill") && !lower.Contains("kill you")) || lower.Contains("attack") || lower.Contains("engage") || lower.Contains("open fire") || lower.Contains("weapons free") || lower.Contains("shoot"))
                     {
-                        _wingmanScatterMode = true;
-                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Copy — scattering to engage other hostiles!", 0xFF22C55E);
+                        _wingmanPassiveMode = false;
+                        _wingmanFollowMode = false;
+                        int hostileCount = s.Entities.Count(e => e.Type == EntityType.PirateRat && !e.IsPolice && e.Hull > 0f);
+                        if (hostileCount > 0)
+                            AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Weapons hot! Engaging {hostileCount} hostile(s) on grid!", 0xFF22C55E);
+                        else
+                            AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Weapons free — grid is clear of hostiles right now.", 0xFFA1A1AA);
                         return;
                     }
-                    if (lower.Contains("loot"))
+                    if (lower.Contains("spread out") || lower.Contains("scatter") || lower.Contains("split up") || lower.Contains("flank") || lower.Contains("fan out"))
+                    {
+                        _wingmanScatterMode = true;
+                        _wingmanFollowMode = false;
+                        _wingmanKeepDistanceMode = false;
+                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Copy — spreading out to flank and engage secondary targets!", 0xFF22C55E);
+                        return;
+                    }
+                    if (lower.Contains("warp to the moon") || lower.Contains("scout moon"))
+                    {
+                        s.Entities.RemoveAll(e => e.IsWingman);
+                        s.NpcWarpOutSfxCounter++;
+                        _wingmanMoonScoutTimer = 6.0f;
+                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Warping out to recon the moon — I'll be right back!", 0xFF38BDF8);
+                        return;
+                    }
+                    if (lower.Contains("look around") || lower.Contains("scout") || lower.Contains("recon") || lower.Contains("scan") || lower.Contains("sweep"))
+                    {
+                        int hostiles = s.Entities.Count(e => e.Type == EntityType.PirateRat && !e.IsPolice && e.Hull > 0f);
+                        int rocks = s.Entities.Count(e => e.Type == EntityType.Asteroid && e.RemainingUnits > 0);
+                        int wrecks = s.Entities.Count(e => e.Type == EntityType.Wreck);
+                        int stashes = s.Entities.Count(e => e.Type == EntityType.Stash);
+                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Grid scan complete — {hostiles} hostile(s), {rocks} asteroid(s), {wrecks} wreck(s), {stashes} encrypted stash(es).", 0xFF38BDF8);
+                        return;
+                    }
+                    if (lower.Contains("loot") || lower.Contains("scoop") || lower.Contains("salvage"))
                     {
                         var wrecks = s.Entities.Where(e => e.Type == EntityType.Wreck).ToList();
                         if (wrecks.Count > 0)
@@ -9603,7 +9714,7 @@ public sealed class GameEngine
                         else AppendLog($"[LOCAL] {s.WingmanName} (Wingman): No wrecks on grid to loot.", 0xFFA1A1AA);
                         return;
                     }
-                    if (lower.Contains("decrypt") || lower.Contains("hack") || lower.Contains("crack"))
+                    if (lower.Contains("decrypt") || lower.Contains("hack") || lower.Contains("crack") || lower.Contains("stash"))
                     {
                         var stashes = s.Entities.Where(e => e.Type == EntityType.Stash).ToList();
                         if (stashes.Count > 0)
@@ -9622,20 +9733,12 @@ public sealed class GameEngine
                         else AppendLog($"[LOCAL] {s.WingmanName} (Wingman): No encrypted stashes on this grid.", 0xFFA1A1AA);
                         return;
                     }
-                    if (lower.Contains("warp to the moon") || lower.Contains("scout moon"))
-                    {
-                        s.Entities.RemoveAll(e => e.IsWingman);
-                        s.NpcWarpOutSfxCounter++;
-                        _wingmanMoonScoutTimer = 6.0f;
-                        AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Warping out to recon the moon — I'll be right back!", 0xFF38BDF8);
-                        return;
-                    }
-                    if (lower.Contains("warp off") || lower.Contains("bug out") || lower.Contains("evac"))
+                    if (lower.Contains("warp out") || lower.Contains("warp off") || lower.Contains("bug out") || lower.Contains("evac") || lower.Contains("retreat"))
                     {
                         var safeSite = s.WarpSites.FirstOrDefault(w => w.Type == WarpSiteType.Station) ?? s.WarpSites.FirstOrDefault();
                         if (safeSite != null)
                         {
-                            AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Copy — warping off to {safeSite.Name}!", 0xFF38BDF8);
+                            AppendLog($"[LOCAL] {s.WingmanName} (Wingman): Copy — warping out to {safeSite.Name}!", 0xFF38BDF8);
                             WarpToSite(safeSite.Id);
                         }
                         return;

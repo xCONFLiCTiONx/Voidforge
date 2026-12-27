@@ -101,7 +101,7 @@ class SpaceGLRenderer(
     // Offscreen HDR + Bloom FBOs
     private var sceneFbo = 0
     private var sceneTex = 0
-    private var sceneDepthRb = 0
+    private var sceneDepthTex = 0
     private var bloomFboA = 0
     private var bloomTexA = 0
     private var bloomFboB = 0
@@ -109,6 +109,8 @@ class SpaceGLRenderer(
     private var bloomW = 1
     private var bloomH = 1
     private var postProcessReady = false
+    private var prevPostCamYaw = 0.72f
+    private var prevPostCamPitch = 0.22f
 
     // Geometry
     private lateinit var quadBuffer: FloatBuffer
@@ -312,10 +314,9 @@ class SpaceGLRenderer(
     private fun releasePostProcessFbos() {
         val fbos = intArrayOf(sceneFbo, bloomFboA, bloomFboB).filter { it != 0 }.toIntArray()
         if (fbos.isNotEmpty()) GLES30.glDeleteFramebuffers(fbos.size, fbos, 0)
-        val texs = intArrayOf(sceneTex, bloomTexA, bloomTexB).filter { it != 0 }.toIntArray()
+        val texs = intArrayOf(sceneTex, sceneDepthTex, bloomTexA, bloomTexB).filter { it != 0 }.toIntArray()
         if (texs.isNotEmpty()) GLES30.glDeleteTextures(texs.size, texs, 0)
-        if (sceneDepthRb != 0) GLES30.glDeleteRenderbuffers(1, intArrayOf(sceneDepthRb), 0)
-        sceneFbo = 0; sceneTex = 0; sceneDepthRb = 0
+        sceneFbo = 0; sceneTex = 0; sceneDepthTex = 0
         bloomFboA = 0; bloomTexA = 0
         bloomFboB = 0; bloomTexB = 0
         postProcessReady = false
@@ -344,7 +345,7 @@ class SpaceGLRenderer(
 
         // Try RGBA16F scene target first for true HDR bloom; fall back cleanly to RGBA8
         val fboIds = IntArray(1)
-        val rbIds = IntArray(1)
+        val dTexIds = IntArray(1)
         var sceneOk = false
 
         val formats = listOf(
@@ -352,33 +353,36 @@ class SpaceGLRenderer(
             GLES30.GL_RGBA8 to GLES30.GL_UNSIGNED_BYTE
         )
         val depthFormats = listOf(
-            GLES30.GL_DEPTH_COMPONENT24,
-            GLES30.GL_DEPTH_COMPONENT16
+            GLES30.GL_DEPTH_COMPONENT24 to GLES30.GL_UNSIGNED_INT,
+            GLES30.GL_DEPTH_COMPONENT16 to GLES30.GL_UNSIGNED_SHORT
         )
 
         outer@ for ((colFmt, colType) in formats) {
-            for (depthFmt in depthFormats) {
+            for ((depthInternalFmt, depthType) in depthFormats) {
                 GLES30.glGenFramebuffers(1, fboIds, 0)
                 val fbo = fboIds[0]
                 val tex = createColorTexture(sceneW, sceneH, colFmt, colType)
-                GLES30.glGenRenderbuffers(1, rbIds, 0)
-                val rb = rbIds[0]
-                GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, rb)
-                GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, depthFmt, sceneW, sceneH)
+                GLES30.glGenTextures(1, dTexIds, 0)
+                val dTex = dTexIds[0]
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, dTex)
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, depthInternalFmt, sceneW, sceneH, 0, GLES30.GL_DEPTH_COMPONENT, depthType, null)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
 
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
                 GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, tex, 0)
-                GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT, GLES30.GL_RENDERBUFFER, rb)
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT, GLES30.GL_TEXTURE_2D, dTex, 0)
 
                 val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
                 if (status == GLES30.GL_FRAMEBUFFER_COMPLETE) {
-                    sceneFbo = fbo; sceneTex = tex; sceneDepthRb = rb
+                    sceneFbo = fbo; sceneTex = tex; sceneDepthTex = dTex
                     sceneOk = true
                     break@outer
                 } else {
                     GLES30.glDeleteFramebuffers(1, intArrayOf(fbo), 0)
-                    GLES30.glDeleteTextures(1, intArrayOf(tex), 0)
-                    GLES30.glDeleteRenderbuffers(1, intArrayOf(rb), 0)
+                    GLES30.glDeleteTextures(2, intArrayOf(tex, dTex), 0)
                 }
             }
         }
@@ -1668,9 +1672,15 @@ class SpaceGLRenderer(
             fx = fx, fy = fy, fz = fz
         )
 
-        // 7. HDR Bloom + ACES Filmic Composite Post-Process
+        // 7. AAA Post-Processing Pipeline (Bloom, CA, Vignette, Grain, Grading, SSAO, Motion Blur, Lens Flare, DoF, God Rays)
         if (usePost) {
-            runPostProcess(singleBlurPass = state.settings.batterySaver)
+            runPostProcess(
+                state = state,
+                timeSec = timeSec,
+                warpFactor = max(warpAmt, jumpAmt),
+                eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ,
+                sunX = sx, sunY = sy, sunZ = sz
+            )
         }
 
         // Restore default blending & depth state
@@ -1680,41 +1690,82 @@ class SpaceGLRenderer(
         GLES30.glDepthMask(true)
     }
 
-    private fun runPostProcess(singleBlurPass: Boolean) {
+    private fun runPostProcess(
+        state: GameState,
+        timeSec: Float,
+        warpFactor: Float,
+        eyeX: Float, eyeY: Float, eyeZ: Float,
+        sunX: Float, sunY: Float, sunZ: Float
+    ) {
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glDisable(GLES30.GL_BLEND)
 
-        // Pass 1: Extract bright HDR emissives into quarter-res bloomFboA
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboA)
-        GLES30.glViewport(0, 0, bloomW, bloomH)
-        GLES30.glUseProgram(bloomExtractProgram)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneTex)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(bloomExtractProgram, "uTex"), 0)
-        drawFullscreenQuad(bloomExtractProgram)
+        val cfg = state.settings
+        val ppQuality = cfg.postProcessQuality.coerceIn(0, 4)
+        val needBloomTex = ppQuality > 0 && (cfg.bloomEnabled || cfg.godRaysEnabled || cfg.lensFlareEnabled)
 
-        // Pass 2: Separable Gaussian Blur (1 wide pass in battery saver, 2 passes in full mode)
-        GLES30.glUseProgram(blurProgram)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(blurProgram, "uTex"), 0)
-        val dirLoc = GLES30.glGetUniformLocation(blurProgram, "uDir")
-        val tx = 1f / bloomW.toFloat()
-        val ty = 1f / bloomH.toFloat()
-
-        val passCount = if (singleBlurPass) 1 else 2
-        for (pass in 0 until passCount) {
-            val stepScale = if (singleBlurPass) 1.45f else if (pass == 0) 1.0f else 1.85f
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboB)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexA)
-            GLES30.glUniform2f(dirLoc, tx * stepScale, 0f)
-            drawFullscreenQuad(blurProgram)
-
+        if (needBloomTex) {
+            // Pass 1: Extract bright HDR emissives into quarter-res bloomFboA
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboA)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexB)
-            GLES30.glUniform2f(dirLoc, 0f, ty * stepScale)
-            drawFullscreenQuad(blurProgram)
+            GLES30.glViewport(0, 0, bloomW, bloomH)
+            GLES30.glUseProgram(bloomExtractProgram)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneTex)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(bloomExtractProgram, "uTex"), 0)
+            drawFullscreenQuad(bloomExtractProgram)
+
+            // Pass 2: Separable Gaussian Blur (scaled by quality & battery saver)
+            GLES30.glUseProgram(blurProgram)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(blurProgram, "uTex"), 0)
+            val dirLoc = GLES30.glGetUniformLocation(blurProgram, "uDir")
+            val tx = 1f / bloomW.toFloat()
+            val ty = 1f / bloomH.toFloat()
+
+            val passCount = when {
+                cfg.batterySaver -> 1
+                ppQuality <= 1 -> 1
+                ppQuality == 2 -> 2
+                ppQuality == 3 -> 3
+                else -> 4
+            }
+            for (pass in 0 until passCount) {
+                val stepScale = 1.0f + pass * 0.55f
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboB)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexA)
+                GLES30.glUniform2f(dirLoc, tx * stepScale, 0f)
+                drawFullscreenQuad(blurProgram)
+
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboA)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexB)
+                GLES30.glUniform2f(dirLoc, 0f, ty * stepScale)
+                drawFullscreenQuad(blurProgram)
+            }
         }
 
-        // Pass 4: Composite Scene + Bloom with ACES Filmic Tone Mapping to Screen (FBO 0)
+        // Project sun into screen space for God Rays & Lens Flare
+        val sunWorldX = eyeX + sunX * 300f
+        val sunWorldY = eyeY + sunY * 300f
+        val sunWorldZ = eyeZ + sunZ * 300f
+        val clipX = vpMatrix[0] * sunWorldX + vpMatrix[4] * sunWorldY + vpMatrix[8] * sunWorldZ + vpMatrix[12]
+        val clipY = vpMatrix[1] * sunWorldX + vpMatrix[5] * sunWorldY + vpMatrix[9] * sunWorldZ + vpMatrix[13]
+        val clipW = vpMatrix[3] * sunWorldX + vpMatrix[7] * sunWorldY + vpMatrix[11] * sunWorldZ + vpMatrix[15]
+        var sunScreenX = 0.5f
+        var sunScreenY = 0.5f
+        var sunVisible = 0f
+        if (clipW > 0.01f) {
+            sunScreenX = (clipX / clipW) * 0.5f + 0.5f
+            sunScreenY = (clipY / clipW) * 0.5f + 0.5f
+            val edgeDist = max(abs(sunScreenX - 0.5f), abs(sunScreenY - 0.5f))
+            sunVisible = (1.35f - edgeDist * 1.15f).coerceIn(0f, 1f)
+        }
+
+        val camVelX = (cameraYaw - prevPostCamYaw) * 0.42f
+        val camVelY = (cameraPitch - prevPostCamPitch) * 0.42f
+        prevPostCamYaw = cameraYaw
+        prevPostCamPitch = cameraPitch
+        val speedFactor = (state.shipSpeedMs / 1200f).coerceIn(0f, 1f)
+
+        // Pass 4: AAA Post-Processing & ACES Filmic Composite to Screen (FBO 0)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, width, height)
         GLES30.glUseProgram(compositeProgram)
@@ -1724,8 +1775,35 @@ class SpaceGLRenderer(
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexA)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(compositeProgram, "uBloom"), 1)
-        drawFullscreenQuad(compositeProgram)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneDepthTex)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(compositeProgram, "uDepth"), 2)
 
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(compositeProgram, "uQuality"), ppQuality)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uTime"), timeSec)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uWarpFactor"), warpFactor)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(compositeProgram, "uTexelSize"), 1f / sceneW.toFloat(), 1f / sceneH.toFloat())
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uNear"), 0.35f)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uFar"), 380f)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uFocusDist"), cameraDist)
+
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uBloomIntensity"), if (ppQuality > 0 && cfg.bloomEnabled) cfg.bloomIntensity else 0f)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uChromaticIntensity"), if (ppQuality > 0 && cfg.chromaticAberrationEnabled) cfg.chromaticAberrationIntensity else 0f)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uVignetteIntensity"), if (ppQuality > 0 && cfg.vignetteEnabled) cfg.vignetteIntensity else 0f)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uFilmGrainIntensity"), if (ppQuality > 0 && cfg.filmGrainEnabled) cfg.filmGrainIntensity else 0f)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uColorGradingIntensity"), if (ppQuality > 0 && cfg.colorGradingEnabled) cfg.colorGradingIntensity else 0f)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(compositeProgram, "uColorGradingPreset"), cfg.colorGradingPreset.coerceIn(0, 4))
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uSsaoIntensity"), if (ppQuality > 0 && cfg.ssaoEnabled) cfg.ssaoIntensity else 0f)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uMotionBlurIntensity"), if (ppQuality > 0 && cfg.motionBlurEnabled) cfg.motionBlurIntensity else 0f)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(compositeProgram, "uCamVelocity"), camVelX, camVelY)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uSpeedFactor"), speedFactor)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uLensFlareIntensity"), if (ppQuality > 0 && cfg.lensFlareEnabled) cfg.lensFlareIntensity else 0f)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uDofIntensity"), if (ppQuality > 0 && cfg.depthOfFieldEnabled) cfg.depthOfFieldIntensity else 0f)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uGodRaysIntensity"), if (ppQuality > 0 && cfg.godRaysEnabled) cfg.godRaysIntensity else 0f)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(compositeProgram, "uSunScreenPos"), sunScreenX, sunScreenY)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(compositeProgram, "uSunVisible"), sunVisible)
+
+        drawFullscreenQuad(compositeProgram)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
     }
 
@@ -2834,7 +2912,44 @@ class SpaceGLRenderer(
             in vec2 vUv;
             uniform sampler2D uScene;
             uniform sampler2D uBloom;
+            uniform sampler2D uDepth;
+
+            uniform int uQuality;
+            uniform float uTime;
+            uniform float uWarpFactor;
+            uniform vec2 uTexelSize;
+            uniform float uNear;
+            uniform float uFar;
+            uniform float uFocusDist;
+
+            uniform float uBloomIntensity;
+            uniform float uChromaticIntensity;
+            uniform float uVignetteIntensity;
+            uniform float uFilmGrainIntensity;
+            uniform float uColorGradingIntensity;
+            uniform int uColorGradingPreset;
+            uniform float uSsaoIntensity;
+            uniform float uMotionBlurIntensity;
+            uniform vec2 uCamVelocity;
+            uniform float uSpeedFactor;
+            uniform float uLensFlareIntensity;
+            uniform float uDofIntensity;
+            uniform float uGodRaysIntensity;
+            uniform vec2 uSunScreenPos;
+            uniform float uSunVisible;
+
             out vec4 fragColor;
+
+            float linearizeDepth(float d) {
+                float z = d * 2.0 - 1.0;
+                return (2.0 * uNear * uFar) / max(uFar + uNear - z * (uFar - uNear), 0.0001);
+            }
+
+            float hash12(vec2 p) {
+                vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+                p3 += dot(p3, p3.yzx + 33.33);
+                return fract((p3.x + p3.y) * p3.z);
+            }
 
             vec3 acesFilmic(vec3 x) {
                 float a = 2.51;
@@ -2845,21 +2960,188 @@ class SpaceGLRenderer(
                 return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
             }
 
+            vec3 applyColorGrading(vec3 col, int preset, float intensity) {
+                float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+                vec3 graded = col;
+                if (preset == 0) {
+                    vec3 shadowTint = vec3(0.84, 0.93, 1.12);
+                    vec3 highlightTint = vec3(1.10, 0.97, 0.86);
+                    graded *= mix(shadowTint, highlightTint, smoothstep(0.15, 0.85, luma));
+                    graded = mix(vec3(luma), graded, 1.12);
+                    graded = pow(max(graded, vec3(0.0)), vec3(1.04));
+                } else if (preset == 1) {
+                    vec3 shadowTint = vec3(0.76, 0.90, 1.18);
+                    vec3 highlightTint = vec3(0.95, 1.03, 1.10);
+                    graded *= mix(shadowTint, highlightTint, smoothstep(0.15, 0.85, luma));
+                    graded = mix(vec3(luma), graded, 1.08);
+                } else if (preset == 2) {
+                    vec3 shadowTint = vec3(0.96, 0.88, 0.82);
+                    vec3 highlightTint = vec3(1.18, 1.02, 0.78);
+                    graded *= mix(shadowTint, highlightTint, smoothstep(0.12, 0.82, luma));
+                    graded = mix(vec3(luma), graded, 1.14);
+                } else if (preset == 3) {
+                    vec3 shadowTint = vec3(1.06, 0.84, 1.18);
+                    vec3 highlightTint = vec3(0.86, 1.08, 1.16);
+                    graded *= mix(shadowTint, highlightTint, smoothstep(0.18, 0.85, luma));
+                    graded = mix(vec3(luma), graded, 1.22);
+                }
+                return clamp(mix(col, graded, intensity), 0.0, 1.0);
+            }
+
             void main() {
-                vec3 scene = texture(uScene, vUv).rgb;
+                vec2 center = vUv - 0.5;
+                float dist = length(center);
+                float rawDepth = texture(uDepth, vUv).r;
+                float linDepth = linearizeDepth(rawDepth);
+
+                // 1) Base scene + Chromatic Aberration
+                vec3 scene;
+                float caAmount = uChromaticIntensity * 0.0055 * smoothstep(0.10, 0.75, dist) + uWarpFactor * 0.016;
+                if (caAmount > 0.0001) {
+                    vec2 ca = center * caAmount;
+                    scene.r = texture(uScene, clamp(vUv + ca, 0.001, 0.999)).r;
+                    scene.g = texture(uScene, vUv).g;
+                    scene.b = texture(uScene, clamp(vUv - ca, 0.001, 0.999)).b;
+                } else {
+                    scene = texture(uScene, vUv).rgb;
+                }
+
+                // 2) Depth of Field
+                if (uDofIntensity > 0.001 && uQuality > 0) {
+                    float focusDist = max(uFocusDist, 2.0);
+                    float coc = clamp(abs(linDepth - focusDist) / (focusDist * 2.8 + 18.0), 0.0, 1.0);
+                    if (rawDepth > 0.9995) coc *= 0.45;
+                    float radius = coc * uDofIntensity * 5.0;
+                    if (radius > 0.35) {
+                        int taps = (uQuality >= 4) ? 12 : (uQuality == 3 ? 8 : 6);
+                        vec3 acc = scene;
+                        float wSum = 1.0;
+                        float angle = hash12(gl_FragCoord.xy) * 6.28318;
+                        for (int i = 1; i <= 12; i++) {
+                            if (i > taps) break;
+                            float r = sqrt(float(i) / float(taps)) * radius;
+                            angle += 2.3999632;
+                            vec2 off = vec2(cos(angle), sin(angle)) * uTexelSize * r;
+                            acc += texture(uScene, clamp(vUv + off, 0.001, 0.999)).rgb;
+                            wSum += 1.0;
+                        }
+                        scene = acc / wSum;
+                    }
+                }
+
+                // 3) Motion Blur
+                if (uMotionBlurIntensity > 0.001 && uQuality > 0) {
+                    vec2 radialVel = center * (uSpeedFactor * 0.012 + uWarpFactor * 0.032);
+                    vec2 vel = (uCamVelocity + radialVel) * uMotionBlurIntensity;
+                    float velLen = length(vel);
+                    if (velLen > 0.0005) {
+                        vel = vel / max(velLen, 0.0001) * min(velLen, 0.042);
+                        int samples = (uQuality >= 4) ? 8 : (uQuality == 3 ? 6 : 4);
+                        vec3 mbAcc = scene;
+                        for (int i = 1; i < 8; i++) {
+                            if (i >= samples) break;
+                            float t = (float(i) / float(samples - 1) - 0.5);
+                            mbAcc += texture(uScene, clamp(vUv + vel * t, 0.001, 0.999)).rgb;
+                        }
+                        scene = mbAcc / float(samples);
+                    }
+                }
+
+                // 4) SSAO (Contact Shadows on 3D geometry; skip skybox)
+                if (uSsaoIntensity > 0.001 && uQuality > 0 && rawDepth < 0.9994) {
+                    int taps = (uQuality >= 4) ? 12 : (uQuality == 3 ? 8 : (uQuality == 2 ? 6 : 4));
+                    float occ = 0.0;
+                    float radiusPx = clamp(200.0 / max(linDepth, 4.0), 3.0, 18.0);
+                    float rot = hash12(gl_FragCoord.xy) * 6.28318;
+                    float bias = max(0.08, linDepth * 0.015);
+                    float range = max(2.0, linDepth * 0.14);
+                    for (int i = 0; i < 12; i++) {
+                        if (i >= taps) break;
+                        float a = rot + float(i) * (6.28318 / float(taps));
+                        float r = (0.35 + 0.65 * fract(float(i) * 0.6180339)) * radiusPx;
+                        vec2 suv = clamp(vUv + vec2(cos(a), sin(a)) * uTexelSize * r, 0.001, 0.999);
+                        float sDepth = linearizeDepth(texture(uDepth, suv).r);
+                        float diff = linDepth - sDepth;
+                        if (diff > bias && diff < range) {
+                            occ += smoothstep(range, bias, diff);
+                        }
+                    }
+                    float ao = 1.0 - clamp((occ / float(taps)) * uSsaoIntensity * 1.45, 0.0, 0.78);
+                    scene *= ao;
+                }
+
+                // 5) HDR Bloom
                 vec3 bloom = texture(uBloom, vUv).rgb;
-                vec3 hdr = scene + bloom * 0.62;
+                vec3 hdr = max(scene, vec3(0.0)) + max(bloom, vec3(0.0)) * uBloomIntensity;
 
-                // Subtle edge vignette for crisp HUD contrast
-                vec2 vig = vUv - 0.5;
-                hdr *= 1.0 - dot(vig, vig) * 0.28;
+                // 6) God Rays
+                if (uGodRaysIntensity > 0.001 && uSunVisible > 0.001 && uQuality > 0) {
+                    int steps = (uQuality >= 4) ? 28 : (uQuality == 3 ? 20 : (uQuality == 2 ? 14 : 10));
+                    vec2 delta = (uSunScreenPos - vUv) * (0.90 / float(steps));
+                    vec2 rayUv = vUv;
+                    float decay = 0.93;
+                    float illum = 1.0;
+                    vec3 shaft = vec3(0.0);
+                    for (int i = 0; i < 28; i++) {
+                        if (i >= steps) break;
+                        rayUv += delta;
+                        if (rayUv.x < 0.0 || rayUv.x > 1.0 || rayUv.y < 0.0 || rayUv.y > 1.0) break;
+                        float d = texture(uDepth, rayUv).r;
+                        if (d > 0.999) {
+                            shaft += texture(uBloom, rayUv).rgb * illum;
+                        }
+                        illum *= decay;
+                    }
+                    float sunDist = length(vUv - uSunScreenPos);
+                    float falloff = exp(-sunDist * 1.35);
+                    hdr += (shaft / float(steps)) * vec3(1.0, 0.78, 0.52) * uGodRaysIntensity * uSunVisible * falloff * 1.85;
+                }
 
+                // 7) Lens Flare
+                if (uLensFlareIntensity > 0.001 && uQuality > 0) {
+                    vec3 flare = vec3(0.0);
+                    vec2 ghostVec = (vec2(0.5) - vUv) * 0.42;
+                    for (int g = 1; g <= 3; g++) {
+                        vec2 guv = vUv + ghostVec * float(g);
+                        if (guv.x > 0.0 && guv.x < 1.0 && guv.y > 0.0 && guv.y < 1.0) {
+                            float w = pow(max(0.0, 1.0 - length(guv - 0.5) * 1.6), 2.5);
+                            vec3 gs = texture(uBloom, guv).rgb;
+                            vec3 tint = (g == 1) ? vec3(0.45, 0.75, 1.0) : (g == 2 ? vec3(1.0, 0.65, 0.30) : vec3(0.70, 0.55, 1.0));
+                            flare += gs * tint * w * 0.24;
+                        }
+                    }
+                    if (uSunVisible > 0.001) {
+                        vec2 dSun = vUv - uSunScreenPos;
+                        float hStreak = exp(-abs(dSun.y) * 95.0) * exp(-abs(dSun.x) * 3.8);
+                        float halo = exp(-abs(length(vUv - (vec2(1.0) - uSunScreenPos)) - 0.16) * 28.0) * 0.35;
+                        flare += (vec3(1.0, 0.68, 0.32) * hStreak * 0.95 + vec3(0.35, 0.72, 1.0) * halo) * uSunVisible;
+                    }
+                    hdr += flare * uLensFlareIntensity;
+                }
+
+                // 8) ACES Filmic Tone Mapping + Color Grading
                 vec3 mapped = acesFilmic(hdr * 1.05);
-                // Tiny dither to eliminate dark sky banding
-                float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-                mapped += (dither - 0.5) / 255.0;
+                if (uColorGradingIntensity > 0.001 && uColorGradingPreset != 4) {
+                    mapped = applyColorGrading(mapped, uColorGradingPreset, uColorGradingIntensity);
+                }
 
-                fragColor = vec4(mapped, 1.0);
+                // 9) Vignette + Animated Film Grain
+                if (uVignetteIntensity > 0.001) {
+                    float vig = smoothstep(0.95, 0.25, dist);
+                    mapped *= mix(1.0 - uVignetteIntensity * 0.68, 1.0, vig);
+                }
+
+                if (uFilmGrainIntensity > 0.001) {
+                    float g = hash12(gl_FragCoord.xy + fract(uTime * 17.31) * 400.0) - 0.5;
+                    float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+                    float grainMask = 1.0 - smoothstep(0.65, 1.0, luma) * 0.6;
+                    mapped += g * uFilmGrainIntensity * 0.085 * grainMask;
+                } else {
+                    float dither = hash12(gl_FragCoord.xy) - 0.5;
+                    mapped += dither / 255.0;
+                }
+
+                fragColor = vec4(clamp(mapped, 0.0, 1.0), 1.0);
             }
         """
     }

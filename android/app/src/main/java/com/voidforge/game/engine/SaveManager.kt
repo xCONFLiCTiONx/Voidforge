@@ -179,6 +179,28 @@ class SaveManager(private val context: Context) : SaveStorage {
                         put("gameJoltUsername", state.settings.gameJoltUsername)
                         put("gameJoltToken", state.settings.gameJoltToken)
                         put("gameJoltPrivateKey", state.settings.gameJoltPrivateKey)
+                        put("postProcessQuality", state.settings.postProcessQuality)
+                        put("bloomEnabled", state.settings.bloomEnabled)
+                        put("bloomIntensity", state.settings.bloomIntensity.toDouble())
+                        put("chromaticAberrationEnabled", state.settings.chromaticAberrationEnabled)
+                        put("chromaticAberrationIntensity", state.settings.chromaticAberrationIntensity.toDouble())
+                        put("vignetteEnabled", state.settings.vignetteEnabled)
+                        put("vignetteIntensity", state.settings.vignetteIntensity.toDouble())
+                        put("filmGrainEnabled", state.settings.filmGrainEnabled)
+                        put("filmGrainIntensity", state.settings.filmGrainIntensity.toDouble())
+                        put("colorGradingEnabled", state.settings.colorGradingEnabled)
+                        put("colorGradingPreset", state.settings.colorGradingPreset)
+                        put("colorGradingIntensity", state.settings.colorGradingIntensity.toDouble())
+                        put("ssaoEnabled", state.settings.ssaoEnabled)
+                        put("ssaoIntensity", state.settings.ssaoIntensity.toDouble())
+                        put("motionBlurEnabled", state.settings.motionBlurEnabled)
+                        put("motionBlurIntensity", state.settings.motionBlurIntensity.toDouble())
+                        put("lensFlareEnabled", state.settings.lensFlareEnabled)
+                        put("lensFlareIntensity", state.settings.lensFlareIntensity.toDouble())
+                        put("depthOfFieldEnabled", state.settings.depthOfFieldEnabled)
+                        put("depthOfFieldIntensity", state.settings.depthOfFieldIntensity.toDouble())
+                        put("godRaysEnabled", state.settings.godRaysEnabled)
+                        put("godRaysIntensity", state.settings.godRaysIntensity.toDouble())
                     })
                 }
                 put("playerPortraitId", state.playerPortraitId)
@@ -398,7 +420,29 @@ class SaveManager(private val context: Context) : SaveStorage {
                         deviceId = sObj.optString("deviceId", ""),
                         gameJoltUsername = sObj.optString("gameJoltUsername", ""),
                         gameJoltToken = sObj.optString("gameJoltToken", ""),
-                        gameJoltPrivateKey = sObj.optString("gameJoltPrivateKey", "")
+                        gameJoltPrivateKey = sObj.optString("gameJoltPrivateKey", ""),
+                        postProcessQuality = sObj.optInt("postProcessQuality", 2).coerceIn(0, 4),
+                        bloomEnabled = sObj.optBoolean("bloomEnabled", true),
+                        bloomIntensity = sObj.optDouble("bloomIntensity", 0.72).toFloat().coerceIn(0f, 1.8f),
+                        chromaticAberrationEnabled = sObj.optBoolean("chromaticAberrationEnabled", true),
+                        chromaticAberrationIntensity = sObj.optDouble("chromaticAberrationIntensity", 0.28).toFloat().coerceIn(0f, 1f),
+                        vignetteEnabled = sObj.optBoolean("vignetteEnabled", true),
+                        vignetteIntensity = sObj.optDouble("vignetteIntensity", 0.38).toFloat().coerceIn(0f, 1f),
+                        filmGrainEnabled = sObj.optBoolean("filmGrainEnabled", true),
+                        filmGrainIntensity = sObj.optDouble("filmGrainIntensity", 0.18).toFloat().coerceIn(0f, 1f),
+                        colorGradingEnabled = sObj.optBoolean("colorGradingEnabled", true),
+                        colorGradingPreset = sObj.optInt("colorGradingPreset", 0).coerceIn(0, 4),
+                        colorGradingIntensity = sObj.optDouble("colorGradingIntensity", 0.65).toFloat().coerceIn(0f, 1f),
+                        ssaoEnabled = sObj.optBoolean("ssaoEnabled", true),
+                        ssaoIntensity = sObj.optDouble("ssaoIntensity", 0.55).toFloat().coerceIn(0f, 1f),
+                        motionBlurEnabled = sObj.optBoolean("motionBlurEnabled", true),
+                        motionBlurIntensity = sObj.optDouble("motionBlurIntensity", 0.40).toFloat().coerceIn(0f, 1f),
+                        lensFlareEnabled = sObj.optBoolean("lensFlareEnabled", true),
+                        lensFlareIntensity = sObj.optDouble("lensFlareIntensity", 0.55).toFloat().coerceIn(0f, 1f),
+                        depthOfFieldEnabled = sObj.optBoolean("depthOfFieldEnabled", true),
+                        depthOfFieldIntensity = sObj.optDouble("depthOfFieldIntensity", 0.28).toFloat().coerceIn(0f, 1f),
+                        godRaysEnabled = sObj.optBoolean("godRaysEnabled", true),
+                        godRaysIntensity = sObj.optDouble("godRaysIntensity", 0.55).toFloat().coerceIn(0f, 1f)
                     )
                 } else GameSettings()
 

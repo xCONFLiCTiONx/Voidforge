@@ -163,3 +163,47 @@ Conquer Border-Sec or Void-Sec systems at the **Sovereignty Beacon** to earn pas
 - Open **Settings (`Esc`)** for 4K display options, MSAA, Bloom, Audio, and **XSERVER Cloud Sync**.
 - Click the top green **`SAVE & SYNC PROGRESS NOW`** button to save locally and push to your self-hosted sync server immediately.
 - Clicking **"EXIT TO DESKTOP"** or closing the app automatically saves and pushes your save envelope before exiting.
+
+---
+
+## 11. Secret Messages (Wingman & Local Chat Commands)
+
+Once you hire a **Contract Wingman** (*Kaelen Voss*, *Dax Mercer*, *Sera Vance*, or *Nyla Corvus*), you can type natural messages in **Local Chat** to issue live tactical orders, ask about their background, or trigger local space events.
+
+### Wingman Movement & Positioning (Undocked)
+| Command / Phrases | What Your Wingman Does |
+| :--- | :--- |
+| `come here`, `stay close`, `follow me`, `form up`, `on my wing`, `regroup` | Closes in to tight formation (`10 km` orbit) and stays on your wing. |
+| `move away`, `back off`, `stay back`, `keep distance`, `give me space` | Widens orbit to `36 km` and gives you room. |
+| `spread out`, `scatter`, `split up`, `flank`, `fan out` | Widens orbit (`28 km`) and engages secondary hostiles instead of your primary target. |
+| `look around`, `scout`, `recon`, `scan`, `sweep` | Scans the current grid and reports exact counts of hostiles, asteroids, wrecks, and encrypted stashes. |
+| `warp to the moon`, `scout moon` | Warps off-grid for 6 seconds to recon the local moon, then warps back to your wing. |
+| `warp out`, `warp off`, `bug out`, `evac`, `retreat` | Initiates an emergency warp out to the nearest Starport / safe site. |
+
+### Wingman Combat (Undocked)
+| Command / Phrases | What Your Wingman Does |
+| :--- | :--- |
+| `focus`, `focus fire`, `primary`, `on my target` | Locks and focuses fire on your selected/locked hostile target. |
+| `kill`, `attack`, `engage`, `open fire`, `weapons free`, `shoot` | Goes weapons hot and engages hostiles on grid. |
+| `hold fire`, `stand down`, `cease fire`, `passive` | Safes weapons and holds fire until ordered to engage again. |
+
+### Wingman Mining, Looting & Hacking (Undocked)
+| Command / Phrases | What Your Wingman Does |
+| :--- | :--- |
+| `mine`, `harvest` | Spools mining lasers on an available asteroid on grid and deposits ore into your hold. |
+| `other rock`, `different rock`, `different ore`, `move further`, `mine another` | Moves further out to mine a different asteroid away from your ship. |
+| `loot`, `scoop`, `salvage` | Scoops all wrecks on grid directly into your credits, loot hold, and ore hold. |
+| `decrypt`, `hack`, `crack`, `stash` | Decrypts all encrypted stashes on grid for credits and loot. |
+
+### Wingman Personality & Lore (Docked or Undocked)
+| Command / Phrases | What Your Wingman Does |
+| :--- | :--- |
+| `whats your name`, `what's your name`, `your name`, `who is this` | Introduces themselves by name and reports their current Loyalty Rank. |
+| `who are you`, `tell me about yourself`, `what do you do`, `your specialty` | Explains their combat/mining specialty, contract cut rate, and role on your wing. |
+| `where are you from`, `homeworld`, `where were you born`, `your origin` | Shares their personal home-system backstory (unique for each Wingman). |
+| `status`, `sitrep`, `how are you`, `you good` | Reports their active tactical stance, Loyalty Rank, and completed runs. |
+
+### Other Local Space Secret Messages
+- **`help` / `sos` / `mayday` / `backup`**: Calls in an allied **Defense Fleet** to warp in and assist if hostiles are on grid.
+- **`omw` / `on my way` / `coming`**: Replies to distressed NPC miners under ganker attack.
+- **Taunting / Provoking in Local**: Talking trash in Local Chat twice provokes **Vex "Reaper" Kane** into dropping a heavily tanked Cartel Gank Squad on your grid!

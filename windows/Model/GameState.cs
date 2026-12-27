@@ -415,6 +415,95 @@ public sealed class GameSettings
     public bool VSync { get; set; } = true;
     public bool BloomEnabled { get; set; } = true;
     public float BloomIntensity { get; set; } = 0.72f;
+    // AAA Post-Processing Pipeline Settings (Quality: 0=Off, 1=Low, 2=Medium, 3=High, 4=Ultra)
+    public int PostProcessQuality { get; set; } = 3;
+    public bool ChromaticAberrationEnabled { get; set; } = true;
+    public float ChromaticAberrationIntensity { get; set; } = 0.28f;
+    public bool VignetteEnabled { get; set; } = true;
+    public float VignetteIntensity { get; set; } = 0.38f;
+    public bool FilmGrainEnabled { get; set; } = true;
+    public float FilmGrainIntensity { get; set; } = 0.18f;
+    public bool ColorGradingEnabled { get; set; } = true;
+    public int ColorGradingPreset { get; set; } = 0; // 0=Voidforge, 1=DeepSpace, 2=SolarAmber, 3=NeonSynth, 4=Neutral
+    public float ColorGradingIntensity { get; set; } = 0.65f;
+    public bool SsaoEnabled { get; set; } = true;
+    public float SsaoIntensity { get; set; } = 0.55f;
+    public bool MotionBlurEnabled { get; set; } = true;
+    public float MotionBlurIntensity { get; set; } = 0.40f;
+    public bool LensFlareEnabled { get; set; } = true;
+    public float LensFlareIntensity { get; set; } = 0.55f;
+    public bool DepthOfFieldEnabled { get; set; } = true;
+    public float DepthOfFieldIntensity { get; set; } = 0.28f;
+    public bool GodRaysEnabled { get; set; } = true;
+    public float GodRaysIntensity { get; set; } = 0.55f;
+
+    public void ApplyPostProcessPreset(int quality)
+    {
+        PostProcessQuality = Math.Clamp(quality, 0, 4);
+        switch (PostProcessQuality)
+        {
+            case 0: // Off
+                BloomEnabled = false;
+                ChromaticAberrationEnabled = false;
+                VignetteEnabled = false;
+                FilmGrainEnabled = false;
+                ColorGradingEnabled = false;
+                SsaoEnabled = false;
+                MotionBlurEnabled = false;
+                LensFlareEnabled = false;
+                DepthOfFieldEnabled = false;
+                GodRaysEnabled = false;
+                break;
+            case 1: // Low
+                BloomEnabled = true; BloomIntensity = 0.55f;
+                ChromaticAberrationEnabled = false;
+                VignetteEnabled = true; VignetteIntensity = 0.32f;
+                FilmGrainEnabled = false;
+                ColorGradingEnabled = true; ColorGradingIntensity = 0.55f;
+                SsaoEnabled = false;
+                MotionBlurEnabled = false;
+                LensFlareEnabled = false;
+                DepthOfFieldEnabled = false;
+                GodRaysEnabled = false;
+                break;
+            case 2: // Medium
+                BloomEnabled = true; BloomIntensity = 0.68f;
+                ChromaticAberrationEnabled = true; ChromaticAberrationIntensity = 0.22f;
+                VignetteEnabled = true; VignetteIntensity = 0.35f;
+                FilmGrainEnabled = true; FilmGrainIntensity = 0.14f;
+                ColorGradingEnabled = true; ColorGradingIntensity = 0.60f;
+                SsaoEnabled = true; SsaoIntensity = 0.45f;
+                MotionBlurEnabled = false;
+                LensFlareEnabled = true; LensFlareIntensity = 0.45f;
+                DepthOfFieldEnabled = false;
+                GodRaysEnabled = true; GodRaysIntensity = 0.45f;
+                break;
+            case 3: // High
+                BloomEnabled = true; BloomIntensity = 0.72f;
+                ChromaticAberrationEnabled = true; ChromaticAberrationIntensity = 0.28f;
+                VignetteEnabled = true; VignetteIntensity = 0.38f;
+                FilmGrainEnabled = true; FilmGrainIntensity = 0.18f;
+                ColorGradingEnabled = true; ColorGradingIntensity = 0.65f;
+                SsaoEnabled = true; SsaoIntensity = 0.55f;
+                MotionBlurEnabled = true; MotionBlurIntensity = 0.40f;
+                LensFlareEnabled = true; LensFlareIntensity = 0.55f;
+                DepthOfFieldEnabled = true; DepthOfFieldIntensity = 0.28f;
+                GodRaysEnabled = true; GodRaysIntensity = 0.55f;
+                break;
+            case 4: // Ultra
+                BloomEnabled = true; BloomIntensity = 0.85f;
+                ChromaticAberrationEnabled = true; ChromaticAberrationIntensity = 0.34f;
+                VignetteEnabled = true; VignetteIntensity = 0.42f;
+                FilmGrainEnabled = true; FilmGrainIntensity = 0.20f;
+                ColorGradingEnabled = true; ColorGradingIntensity = 0.75f;
+                SsaoEnabled = true; SsaoIntensity = 0.70f;
+                MotionBlurEnabled = true; MotionBlurIntensity = 0.52f;
+                LensFlareEnabled = true; LensFlareIntensity = 0.72f;
+                DepthOfFieldEnabled = true; DepthOfFieldIntensity = 0.36f;
+                GodRaysEnabled = true; GodRaysIntensity = 0.72f;
+                break;
+        }
+    }
     public int MsaaSamples { get; set; } = 4;
     public float RenderScale { get; set; } = 1.0f; // Internal 3D resolution scale; HUD remains native resolution.
     public bool AdaptivePerformance { get; set; } = true;

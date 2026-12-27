@@ -53,6 +53,7 @@
           <li><a href="#combat">8. Combat &amp; Gatecamps</a></li>
           <li><a href="#xenorift">9. Alien Space (Xenorift)</a></li>
           <li><a href="#sovereignty">10. Sovereignty &amp; Cloud Sync</a></li>
+          <li><a href="#secret-messages">11. Secret Messages</a></li>
         </ul>
       </aside>
 
@@ -271,6 +272,70 @@
             <li><strong>Base Tax</strong>: <code>180,000 Cr/hr</code> per conquered Border-Sec or Void-Sec system (earned online and offline).</li>
             <li><strong>Outpost Upgrade</strong> (<code>12M Cr</code>): <code>+270,000 Cr/hr</code> &bull; <strong>System Upgrades</strong> (<code>4M Cr</code>): <code>+120,000 Cr/hr</code> each &bull; <strong>Sector Command Skill</strong>: <code>+15%</code> per level.</li>
             <li><strong>Exit Auto-Sync</strong>: Clicking <code>EXIT TO DESKTOP</code> or closing the app synchronously saves locally and pushes your save envelope to your self-hosted sync server.</li>
+          </ul>
+        </section>
+
+        <section class="doc-section" id="secret-messages">
+          <h2>11. Secret Messages (Wingman &amp; Local Chat Commands)</h2>
+          <p>
+            Once you hire a <strong>Contract Wingman</strong> (<em>Kaelen Voss</em>, <em>Dax Mercer</em>, <em>Sera Vance</em>, or <em>Nyla Corvus</em>), you can type natural messages in <strong>Local Chat</strong> to issue live tactical orders, ask about their background, or trigger local space events.
+          </p>
+
+          <h3>Wingman Movement &amp; Positioning (Undocked)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Command / Phrases</th><th>Wingman Action</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>come here</code>, <code>stay close</code>, <code>follow me</code>, <code>form up</code>, <code>on my wing</code></td><td>Closes in to tight formation (<code>10 km</code> orbit) and stays on your wing.</td></tr>
+                <tr><td><code>move away</code>, <code>back off</code>, <code>stay back</code>, <code>keep distance</code>, <code>give me space</code></td><td>Widens orbit to <code>36 km</code> and gives you room.</td></tr>
+                <tr><td><code>spread out</code>, <code>scatter</code>, <code>split up</code>, <code>flank</code></td><td>Widens orbit (<code>28 km</code>) and engages secondary hostiles instead of your primary target.</td></tr>
+                <tr><td><code>look around</code>, <code>scout</code>, <code>recon</code>, <code>scan</code>, <code>sweep</code></td><td>Scans the current grid and reports exact counts of hostiles, asteroids, wrecks, and stashes.</td></tr>
+                <tr><td><code>warp to the moon</code>, <code>scout moon</code></td><td>Warps off-grid for 6 seconds to recon the local moon, then warps back to your wing.</td></tr>
+                <tr><td><code>warp out</code>, <code>warp off</code>, <code>bug out</code>, <code>evac</code>, <code>retreat</code></td><td>Initiates an emergency warp out to the nearest Starport or safe site.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>Wingman Combat, Mining &amp; Looting (Undocked)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Command / Phrases</th><th>Wingman Action</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>focus</code>, <code>focus fire</code>, <code>primary</code>, <code>on my target</code></td><td>Locks and focuses fire on your selected/locked hostile target.</td></tr>
+                <tr><td><code>kill</code>, <code>attack</code>, <code>engage</code>, <code>open fire</code>, <code>weapons free</code></td><td>Goes weapons hot and engages hostiles on grid.</td></tr>
+                <tr><td><code>hold fire</code>, <code>stand down</code>, <code>cease fire</code>, <code>passive</code></td><td>Safes weapons and holds fire until ordered to engage again.</td></tr>
+                <tr><td><code>mine</code>, <code>harvest</code></td><td>Spools mining lasers on an available asteroid and deposits ore into your hold.</td></tr>
+                <tr><td><code>other rock</code>, <code>different rock</code>, <code>move further</code>, <code>mine another</code></td><td>Moves further out to mine a different asteroid away from your ship.</td></tr>
+                <tr><td><code>loot</code>, <code>scoop</code>, <code>salvage</code></td><td>Scoops all wrecks on grid directly into your credits, loot hold, and ore hold.</td></tr>
+                <tr><td><code>decrypt</code>, <code>hack</code>, <code>crack</code>, <code>stash</code></td><td>Decrypts all encrypted stashes on grid for credits and loot.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>Wingman Personality &amp; Lore (Docked or Undocked)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Command / Phrases</th><th>Wingman Reply</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>whats your name</code>, <code>what's your name</code>, <code>your name</code></td><td>Introduces themselves by name and reports their current Loyalty Rank.</td></tr>
+                <tr><td><code>who are you</code>, <code>tell me about yourself</code>, <code>your specialty</code></td><td>Explains their combat/mining specialty, contract cut rate, and role on your wing.</td></tr>
+                <tr><td><code>where are you from</code>, <code>homeworld</code>, <code>your origin</code></td><td>Shares their unique home-system backstory.</td></tr>
+                <tr><td><code>status</code>, <code>sitrep</code>, <code>how are you</code>, <code>you good</code></td><td>Reports their active tactical stance, Loyalty Rank, and completed runs.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>Other Local Space Secret Messages</h3>
+          <ul>
+            <li><strong><code>help</code> / <code>sos</code> / <code>mayday</code> / <code>backup</code></strong>: Calls in an allied <strong>Defense Fleet</strong> to warp in and assist when hostiles are on grid.</li>
+            <li><strong><code>omw</code> / <code>on my way</code> / <code>coming</code></strong>: Replies to distressed NPC miners under ganker attack.</li>
+            <li><strong>Taunting / Provoking in Local</strong>: Talking trash in Local Chat twice provokes <strong>Vex &ldquo;Reaper&rdquo; Kane</strong> into dropping a heavily tanked Cartel Gank Squad on your grid.</li>
           </ul>
         </section>
       </div>
