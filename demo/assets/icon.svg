@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="voidBg" cx="50%" cy="44%" r="60%">
+      <stop offset="0%" stop-color="#1E273D"/>
+      <stop offset="52%" stop-color="#0F1422"/>
+      <stop offset="100%" stop-color="#07090F"/>
+    </radialGradient>
+    <radialGradient id="forgeAura" cx="50%" cy="54%" r="44%">
+      <stop offset="0%" stop-color="#FAAD3F" stop-opacity="0.52"/>
+      <stop offset="48%" stop-color="#F38020" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#F38020" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ringGrad" x1="12%" y1="18%" x2="88%" y2="82%">
+      <stop offset="0%" stop-color="#FFF7ED"/>
+      <stop offset="28%" stop-color="#FAAD3F"/>
+      <stop offset="68%" stop-color="#F38020"/>
+      <stop offset="100%" stop-color="#B94506"/>
+    </linearGradient>
+    <linearGradient id="wingDark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#384359"/>
+      <stop offset="100%" stop-color="#1E2534"/>
+    </linearGradient>
+    <linearGradient id="hullLight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#D8E0EE"/>
+      <stop offset="100%" stop-color="#9BA6BA"/>
+    </linearGradient>
+    <linearGradient id="hullShade" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#9BA6BA"/>
+      <stop offset="65%" stop-color="#6B768C"/>
+      <stop offset="100%" stop-color="#434C5E"/>
+    </linearGradient>
+    <linearGradient id="forgeSpine" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#FFEAD5"/>
+      <stop offset="38%" stop-color="#FAAD3F"/>
+      <stop offset="100%" stop-color="#E5680F"/>
+    </linearGradient>
+    <linearGradient id="plasmaCore" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#E0F2FE"/>
+      <stop offset="55%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="thrusterFlame" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#FFF7ED"/>
+      <stop offset="35%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Deep Space Squircle Badge -->
+  <rect x="10" y="10" width="236" height="236" rx="52" fill="url(#voidBg)" stroke="#2C354C" stroke-width="5"/>
+  <rect x="18" y="18" width="220" height="220" rx="45" fill="none" stroke="#F38020" stroke-opacity="0.45" stroke-width="2"/>
+
+  <!-- Subtle Tactical Orbital Reticle & Nebula Core -->
+  <circle cx="128" cy="130" r="82" fill="url(#forgeAura)"/>
+  <circle cx="128" cy="128" r="88" fill="none" stroke="#38BDF8" stroke-opacity="0.20" stroke-width="1.6"/>
+  <circle cx="128" cy="128" r="68" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1.2"/>
+
+  <!-- Tilted Molten Orbital Ring (Back Arc) -->
+  <ellipse cx="128" cy="136" rx="92" ry="30" transform="rotate(-20 128 136)" fill="none" stroke="#F38020" stroke-opacity="0.32" stroke-width="12"/>
+  <ellipse cx="128" cy="136" rx="92" ry="30" transform="rotate(-20 128 136)" fill="none" stroke="url(#ringGrad)" stroke-width="6.5" stroke-linecap="round"/>
+  <ellipse cx="128" cy="136" rx="92" ry="30" transform="rotate(-20 128 136)" fill="none" stroke="#FFF7ED" stroke-opacity="0.55" stroke-width="1.5"/>
+
+  <!-- Twin Plasma Thruster Plumes -->
+  <polygon points="104,168 118,168 111,214" fill="url(#thrusterFlame)"/>
+  <polygon points="138,168 152,168 145,214" fill="url(#thrusterFlame)"/>
+  <polygon points="118,164 138,164 128,224" fill="#FAAD3F" fill-opacity="0.72"/>
+
+  <!-- Swept Delta Wings & Anvil-V Armor -->
+  <polygon points="128,74 196,136 174,158 128,130 82,158 60,136" fill="url(#wingDark)" stroke="#475569" stroke-width="1.5" stroke-linejoin="round"/>
+  <!-- Orange Wingtip Accents -->
+  <polygon points="62,137 82,157 76,142" fill="#F38020"/>
+  <polygon points="194,137 174,157 180,142" fill="#F38020"/>
+
+  <!-- Forged Anvil-V Lower Chevron -->
+  <polygon points="128,194 176,138 156,134 128,164 100,134 80,138" fill="url(#forgeSpine)"/>
+
+  <!-- Sculpted Titanium Starship Prow (Lit Port / Shaded Starboard) -->
+  <polygon points="128,36 128,154 106,166 92,126" fill="url(#hullLight)"/>
+  <polygon points="128,36 164,126 150,166 128,154" fill="url(#hullShade)"/>
+
+  <!-- Cyan Plasma Reactor Canopy -->
+  <polygon points="128,62 138,88 128,96 118,88" fill="url(#plasmaCore)"/>
+  <polygon points="128,104 142,136 128,148 114,136" fill="url(#forgeSpine)"/>
+  <polygon points="128,116 135,134 128,141 121,134" fill="#FFF7ED"/>
+
+  <!-- Orbiting Beacon Moon & Star Pinpoints -->
+  <circle cx="192" cy="70" r="8" fill="#38BDF8" fill-opacity="0.28"/>
+  <circle cx="192" cy="70" r="4.8" fill="#38BDF8"/>
+  <circle cx="190.5" cy="68.5" r="1.8" fill="#FFFFFF"/>
+
+  <circle cx="54" cy="68" r="3.4" fill="#FAAD3F"/>
+  <circle cx="66" cy="192" r="2.6" fill="#E2E8F0" fill-opacity="0.85"/>
+  <circle cx="196" cy="188" r="3.0" fill="#F38020"/>
+  <circle cx="80" cy="48" r="2.0" fill="#38BDF8" fill-opacity="0.8"/>
+</svg>
