@@ -82,7 +82,7 @@ public sealed class SpaceSfxPlayer : IDisposable
                     _mixer.AddMixerInput(_warpLoopProvider);
                 }
 
-                _output = new WaveOutEvent();
+                _output = new WaveOutEvent { DesiredLatency = 60, NumberOfBuffers = 2 };
                 _output.Init(_mixer);
                 _output.Play();
             }
@@ -149,11 +149,12 @@ public sealed class SpaceSfxPlayer : IDisposable
 
             bool active = _enabled && _volume > 0.001f;
 
-            // 1. Continuous deep sub-harmonic warp tunnel drone while IN warp (smooth fade in/out)
+            // 1. Continuous deep sub-harmonic warp tunnel drone while IN warp (snappy fade in/out synced with warp)
             bool isWarpingNow = s.FlightMode is FlightMode.Warping or FlightMode.Jumping;
+            bool warpEnding = s.FlightMode == FlightMode.Warping && s.WarpProgress >= 0.94f;
             if (_warpLoopProvider != null)
             {
-                float targetWarpLoop = (active && isWarpingNow) ? _volume * 0.72f : 0f;
+                float targetWarpLoop = (active && isWarpingNow && !warpEnding) ? _volume * 0.72f : 0f;
                 _warpLoopProvider.TargetGain = targetWarpLoop;
             }
 
@@ -430,7 +431,7 @@ public sealed class SpaceSfxPlayer : IDisposable
         {
             for (int i = 0; i < count; i++)
             {
-                float coeff = TargetGain > Gain ? 0.000045f : 0.000055f;
+                float coeff = TargetGain > Gain ? 0.00035f : 0.00045f;
                 Gain += (TargetGain - Gain) * coeff;
                 buffer[offset + i] = _buf[_pos] * Gain;
                 _pos++;

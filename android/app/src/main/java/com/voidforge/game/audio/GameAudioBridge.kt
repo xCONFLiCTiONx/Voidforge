@@ -46,9 +46,10 @@ class GameAudioBridge(private val sfxMixer: NativeMiniAudioEngine) {
 
         val active = enabled && rawVol > 0.001f
 
-        // 1. Continuous deep sub-harmonic warp tunnel drone while IN warp (smooth fade in/out)
+        // 1. Continuous deep sub-harmonic warp tunnel drone while IN warp (snappy fade in/out synced with warp)
         val isWarpingNow = state.flightMode == FlightMode.WARPING || state.flightMode == FlightMode.JUMPING
-        val targetWarpLoop = if (active && isWarpingNow) 0.72f else 0f
+        val warpEnding = state.flightMode == FlightMode.WARPING && state.warpProgress >= 0.94f
+        val targetWarpLoop = if (active && isWarpingNow && !warpEnding) 0.72f else 0f
         sfxMixer.setWarpLoopGain(targetWarpLoop)
 
         if (!active) {

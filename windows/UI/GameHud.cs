@@ -125,9 +125,7 @@ public sealed class GameHud
         bool warpLocked = s.FlightMode is FlightMode.Aligning or FlightMode.Warping or FlightMode.Jumping;
 
         // 2. Top-Left System, Credits & NeoCom Bar
-        if (warpLocked) ImGui.BeginDisabled();
         DrawTopLeftBar(s, scale, width, height, fps, gpuName);
-        if (warpLocked) ImGui.EndDisabled();
 
         // 3. Top-Center Status / Warp / Danger Banner
         DrawTopCenterBanners(s, width, scale);
@@ -182,9 +180,7 @@ public sealed class GameHud
         // 5. Right-Side Tactical Overview (Space Entities & Warp Sites)
         if (s.ActiveOverlay == ActiveOverlay.None)
         {
-            if (warpLocked) ImGui.BeginDisabled();
             DrawOverviewPanel(s, width, height, scale);
-            if (warpLocked) ImGui.EndDisabled();
         }
 
         // 6. Bottom-Center Ship Wheel + Bottom-Right Module Rack
