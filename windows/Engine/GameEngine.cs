@@ -40,6 +40,11 @@ public sealed class GameEngine
         "Knock a bit off the price and we have a deal."
     };
     private float _ambientGankTimer = 210f;
+    private int _oreFieldsUntilSpyAmbush = 3; // 3 to 5 safe ore fields before spy + gank ambush
+    private int _spyAmbushPhase; // 0=idle, 1=armed, 2=spy warping in, 3=spy watching (30s), 4=spy warping out, 5=gank countdown (30s)
+    private float _spyAmbushTimer;
+    private string? _spyAmbushSiteId;
+    private bool _spyChatSent;
     private float _allyCleanupTimer;
     private float _npcMinerBeamTimer;
     private bool _minerUnderAttackRewardPending;
@@ -4337,6 +4342,24 @@ public sealed class GameEngine
             _ambientGankTimer = ComputeAmbientGankInterval(s.CurrentSystem.Security);
         }
 
+        // Reset any previous spy ambush; arm a new one only in non-high-sec ore fields every 3-5 trips
+        _spyAmbushPhase = 0;
+        _spyAmbushTimer = 0f;
+        _spyAmbushSiteId = null;
+        _spyChatSent = false;
+        if (dest.Type == WarpSiteType.AsteroidBelt && s.CurrentSystem.Security < 0.9)
+        {
+            _oreFieldsUntilSpyAmbush--;
+            if (_oreFieldsUntilSpyAmbush <= 0)
+            {
+                _oreFieldsUntilSpyAmbush = _rng.Next(3, 6);
+                _spyAmbushPhase = 1;
+                _spyAmbushTimer = 10f + (float)_rng.NextDouble() * 8f;
+                _spyAmbushSiteId = dest.Id;
+                _spyChatSent = false;
+            }
+        }
+
         if (dest.Type == WarpSiteType.Station && s.AutoDockOnArrival)
         {
             s.AutoDockOnArrival = false;
@@ -7845,30 +7868,48 @@ public sealed class GameEngine
 
     private static void AddOuterRimNpcMiners(List<SpaceEntity> list, Random r, string siteId)
     {
+        var rocks = list.Where(e => e.Type == EntityType.Asteroid).ToList();
         int minerCount = 3;
         for (int i = 0; i < minerCount; i++)
         {
-            // Place NPC miners out of the way on the outer edge of the ore/ice field (radius 42-48 km)
-            float angle = -MathF.PI * 0.65f + i * (MathF.PI * 0.65f) + ((float)r.NextDouble() - 0.5f) * 0.25f;
-            float rad = 42f + (float)r.NextDouble() * 6f;
+            float mx, my, mz, yaw;
+            if (rocks.Count > 0)
+            {
+                var rock = rocks[Math.Clamp(i * rocks.Count / minerCount, 0, rocks.Count - 1)];
+                float outAng = MathF.Atan2(rock.Z + 8f, rock.X) + ((float)r.NextDouble() - 0.5f) * 0.45f;
+                float offset = rock.Radius + 5.5f + (float)r.NextDouble() * 3.5f;
+                mx = rock.X + MathF.Cos(outAng) * offset;
+                my = rock.Y + ((float)r.NextDouble() - 0.5f) * 2.0f;
+                mz = rock.Z + MathF.Sin(outAng) * offset;
+                yaw = MathF.Atan2(rock.X - mx, rock.Z - mz);
+            }
+            else
+            {
+                float angle = -MathF.PI * 0.65f + i * (MathF.PI * 0.65f) + ((float)r.NextDouble() - 0.5f) * 0.25f;
+                float rad = 28f + (float)r.NextDouble() * 5f;
+                mx = MathF.Cos(angle) * rad;
+                my = ((float)r.NextDouble() - 0.5f) * 4f;
+                mz = MathF.Sin(angle) * rad - 8f;
+                yaw = angle + MathF.PI * 0.5f;
+            }
             list.Add(new SpaceEntity
             {
                 Id = $"npc_miner_{siteId}_{i}",
                 Name = NpcMinerNames[i % NpcMinerNames.Length],
                 Type = EntityType.NpcMiner,
-                X = MathF.Cos(angle) * rad,
-                Y = ((float)r.NextDouble() - 0.5f) * 4f,
-                Z = MathF.Sin(angle) * rad - 8f,
-                TrafficGoalX = MathF.Cos(angle) * rad,
-                TrafficGoalY = ((float)r.NextDouble() - 0.5f) * 4f,
-                TrafficGoalZ = MathF.Sin(angle) * rad - 8f,
+                X = mx,
+                Y = my,
+                Z = mz,
+                TrafficGoalX = mx,
+                TrafficGoalY = my,
+                TrafficGoalZ = mz,
                 Radius = 1.6f,
                 ShipShapeId = i % 2 == 0 ? 1 : 2,
                 Shield = 4_500f, MaxShield = 4_500f,
                 Armor = 3_800f, MaxArmor = 3_800f,
                 Hull = 3_200f, MaxHull = 3_200f,
                 SpeedMs = 95f,
-                HeadingYaw = angle + MathF.PI * 0.5f,
+                HeadingYaw = yaw,
                 AiState = 0, // 0=Mining, 3=OffGrid, 4=WarpingIn, 5=WarpingOut
                 AiTimer = 35f + i * 22f + (float)r.NextDouble() * 25f
             });
@@ -8734,6 +8775,170 @@ public sealed class GameEngine
         }
     }
 
+    private static readonly string[] SpyEncryptedTransmissions =
+    {
+        "0x7F::A9C2-E41B [CIPHER:VOID-256] :: 4B 6F 72 76 2D 39 1A :: <DECRYPTION KEY REQUIRED>",
+        "§§9X-4410::[ENC-BURST]:: Qm91bnR5LUxvY2stMDE= :: 0xE8F1A0 :: <RECIPIENT ONLY>",
+        "::SIG-LOCK:: [8C:4D:FA:09:77:B2] // 99.41.07-Δ // <ENCRYPTED TELEMETRY>",
+        "0xD4::77B1-C09E [CIPHER:NULL-RSA] :: 56 45 58 2D 47 4E 4B :: <UNREADABLE PAYLOAD>",
+        "Δ-RELAY::[SHA-VOID] 3F8A-992C-00E1-BB47 :: <PRIVATE CHANNEL — NO LOCAL KEY>"
+    };
+
+    private void TickSpyShipAmbush(GameState s, float dt)
+    {
+        if (_spyAmbushPhase == 0) return;
+
+        bool stillInOreField = s.FlightMode is not (FlightMode.Docked or FlightMode.Warping or FlightMode.Jumping)
+            && s.CurrentSiteId == _spyAmbushSiteId
+            && s.CurrentSystem.Security < 0.9;
+        if (!stillInOreField)
+        {
+            s.Entities.RemoveAll(e => e.Type == EntityType.NpcTraffic && e.GankerRole == "SPY");
+            _spyAmbushPhase = 0;
+            _spyAmbushTimer = 0f;
+            _spyAmbushSiteId = null;
+            _spyChatSent = false;
+            return;
+        }
+
+        var spy = s.Entities.FirstOrDefault(e => e.Type == EntityType.NpcTraffic && e.GankerRole == "SPY");
+
+        switch (_spyAmbushPhase)
+        {
+            case 1:
+                if (s.Entities.Any(e => e.Type == EntityType.PirateRat && e.IsGanker)) return;
+                _spyAmbushTimer -= dt;
+                if (_spyAmbushTimer <= 0f)
+                {
+                    float ang = (float)_rng.NextDouble() * MathF.PI * 2f;
+                    float watchDist = 34f + (float)_rng.NextDouble() * 8f;
+                    float gx = s.ShipX + MathF.Cos(ang) * watchDist;
+                    float gy = s.ShipY + 3.5f + ((float)_rng.NextDouble() - 0.5f) * 3f;
+                    float gz = s.ShipZ + MathF.Sin(ang) * watchDist;
+                    float sx = gx + MathF.Cos(ang) * 165f;
+                    float sy = gy + ((float)_rng.NextDouble() - 0.5f) * 14f;
+                    float sz = gz + MathF.Sin(ang) * 165f;
+                    s.NpcWarpInSfxCounter++;
+                    s.Entities.Add(new SpaceEntity
+                    {
+                        Id = $"gank_spy_{Guid.NewGuid():N}"[..15],
+                        Name = "Unidentified Recon [???]",
+                        Type = EntityType.NpcTraffic,
+                        GankerRole = "SPY",
+                        X = sx, Y = sy, Z = sz,
+                        WarpStartX = sx, WarpStartY = sy, WarpStartZ = sz,
+                        TrafficGoalX = gx, TrafficGoalY = gy, TrafficGoalZ = gz,
+                        Radius = 1.25f,
+                        ShipShapeId = 3,
+                        Shield = 8_000f, MaxShield = 8_000f,
+                        Armor = 6_000f, MaxArmor = 6_000f,
+                        Hull = 5_000f, MaxHull = 5_000f,
+                        SpeedMs = 310f,
+                        HeadingYaw = MathF.Atan2(gx - sx, gz - sz),
+                        AiState = 4, // Warping in
+                        AiTimer = 0f,
+                        WarpDuration = 2.4f,
+                        WarpVisualProgress = 0f
+                    });
+                    _spyAmbushPhase = 2;
+                }
+                break;
+
+            case 2:
+                if (spy == null) { _spyAmbushPhase = 0; return; }
+                spy.AiTimer += dt;
+                {
+                    float u = Math.Clamp(spy.AiTimer / Math.Max(0.2f, spy.WarpDuration), 0f, 1f);
+                    float inv = 1f - u;
+                    float ease = 1f - inv * inv * inv;
+                    if (u >= 1f)
+                    {
+                        spy.X = spy.TrafficGoalX; spy.Y = spy.TrafficGoalY; spy.Z = spy.TrafficGoalZ;
+                        spy.HeadingYaw = MathF.Atan2(s.ShipX - spy.X, s.ShipZ - spy.Z);
+                        spy.AiState = 0;
+                        spy.AiTimer = 0f;
+                        spy.WarpVisualProgress = 0f;
+                        _spyAmbushPhase = 3;
+                        _spyAmbushTimer = 30f;
+                        _spyChatSent = false;
+                    }
+                    else
+                    {
+                        spy.X = spy.WarpStartX + (spy.TrafficGoalX - spy.WarpStartX) * ease;
+                        spy.Y = spy.WarpStartY + (spy.TrafficGoalY - spy.WarpStartY) * ease;
+                        spy.Z = spy.WarpStartZ + (spy.TrafficGoalZ - spy.WarpStartZ) * ease;
+                        spy.WarpVisualProgress = MathF.Sin(u * MathF.PI);
+                    }
+                }
+                break;
+
+            case 3:
+                if (spy == null) { _spyAmbushPhase = 0; return; }
+                _spyAmbushTimer -= dt;
+                spy.HeadingYaw = MathF.Atan2(s.ShipX - spy.X, s.ShipZ - spy.Z);
+                spy.WarpVisualProgress = 0f;
+                if (!_spyChatSent && _spyAmbushTimer <= 20f)
+                {
+                    _spyChatSent = true;
+                    string cipher = SpyEncryptedTransmissions[_rng.Next(SpyEncryptedTransmissions.Length)];
+                    AppendLog($"[LOCAL] [ENCRYPTED // ???]: {cipher}", 0xFFC084FC);
+                }
+                if (_spyAmbushTimer <= 0f)
+                {
+                    float outAng = MathF.Atan2(spy.Z - s.ShipZ, spy.X - s.ShipX) + ((float)_rng.NextDouble() - 0.5f) * 0.4f;
+                    spy.WarpStartX = spy.X; spy.WarpStartY = spy.Y; spy.WarpStartZ = spy.Z;
+                    spy.TrafficGoalX = spy.X + MathF.Cos(outAng) * 175f;
+                    spy.TrafficGoalY = spy.Y + ((float)_rng.NextDouble() - 0.5f) * 14f;
+                    spy.TrafficGoalZ = spy.Z + MathF.Sin(outAng) * 175f;
+                    spy.HeadingYaw = MathF.Atan2(spy.TrafficGoalX - spy.X, spy.TrafficGoalZ - spy.Z);
+                    spy.AiState = 5; // Warping out
+                    spy.AiTimer = 0f;
+                    spy.WarpDuration = 2.2f;
+                    spy.WarpVisualProgress = 0f;
+                    s.NpcWarpOutSfxCounter++;
+                    _spyAmbushPhase = 4;
+                }
+                break;
+
+            case 4:
+                if (spy == null) { _spyAmbushPhase = 5; _spyAmbushTimer = 30f; return; }
+                spy.AiTimer += dt;
+                {
+                    float u = Math.Clamp(spy.AiTimer / Math.Max(0.2f, spy.WarpDuration), 0f, 1f);
+                    float ease = u * u * u;
+                    if (u >= 1f)
+                    {
+                        s.Entities.Remove(spy);
+                        _spyAmbushPhase = 5;
+                        _spyAmbushTimer = 30f;
+                    }
+                    else
+                    {
+                        spy.X = spy.WarpStartX + (spy.TrafficGoalX - spy.WarpStartX) * ease;
+                        spy.Y = spy.WarpStartY + (spy.TrafficGoalY - spy.WarpStartY) * ease;
+                        spy.Z = spy.WarpStartZ + (spy.TrafficGoalZ - spy.WarpStartZ) * ease;
+                        spy.WarpVisualProgress = MathF.Sin(u * MathF.PI);
+                    }
+                }
+                break;
+
+            case 5:
+                _spyAmbushTimer -= dt;
+                if (_spyAmbushTimer <= 0f)
+                {
+                    _spyAmbushPhase = 0;
+                    _spyAmbushSiteId = null;
+                    _spyChatSent = false;
+                    if (!s.Entities.Any(e => e.Type == EntityType.PirateRat && e.IsGanker))
+                    {
+                        SpawnGankSquad(s, s.ShipX, s.ShipY, s.ShipZ, targetEntityId: null);
+                        AppendLog("[LOCAL] Vex \"Reaper\" Kane: Thanks for the warp-in, ghost. Bubble's up—nowhere to run, miner!", 0xFFEF4444);
+                    }
+                }
+                break;
+        }
+    }
+
     private void TickNpcMinersAndAllies(GameState s, float dt)
     {
         if (s.FlightMode == FlightMode.Docked)
@@ -8837,11 +9042,25 @@ public sealed class GameEngine
                 m.AiTimer -= dt;
                 if (m.AiTimer <= 0f)
                 {
-                    float angle = (float)_rng.NextDouble() * MathF.PI * 2f;
-                    float rad = 42f + (float)_rng.NextDouble() * 6f;
-                    float gx = MathF.Cos(angle) * rad;
-                    float gy = ((float)_rng.NextDouble() - 0.5f) * 4f;
-                    float gz = MathF.Sin(angle) * rad - 8f;
+                    var rocks = s.Entities.Where(e => e.Type == EntityType.Asteroid).ToList();
+                    float angle, gx, gy, gz;
+                    if (rocks.Count > 0)
+                    {
+                        var rock = rocks[_rng.Next(rocks.Count)];
+                        angle = MathF.Atan2(rock.Z + 8f, rock.X) + ((float)_rng.NextDouble() - 0.5f) * 0.45f;
+                        float offset = rock.Radius + 5.5f + (float)_rng.NextDouble() * 3.5f;
+                        gx = rock.X + MathF.Cos(angle) * offset;
+                        gy = rock.Y + ((float)_rng.NextDouble() - 0.5f) * 2.0f;
+                        gz = rock.Z + MathF.Sin(angle) * offset;
+                    }
+                    else
+                    {
+                        angle = (float)_rng.NextDouble() * MathF.PI * 2f;
+                        float rad = 28f + (float)_rng.NextDouble() * 5f;
+                        gx = MathF.Cos(angle) * rad;
+                        gy = ((float)_rng.NextDouble() - 0.5f) * 4f;
+                        gz = MathF.Sin(angle) * rad - 8f;
+                    }
                     m.WarpStartX = MathF.Cos(angle) * 175f;
                     m.WarpStartY = gy + ((float)_rng.NextDouble() - 0.5f) * 12f;
                     m.WarpStartZ = MathF.Sin(angle) * 175f - 8f;
@@ -8912,6 +9131,9 @@ public sealed class GameEngine
                 AppendLog($"[LOCAL] {victim.Name}: MAYDAY! Anyone in local, please help me! Red gank squad just bubbled and scrammed me on the outer rim!", 0xFFFAAD3F);
             }
         }
+
+        // 3b. Ore Field Spy Ship -> 30s creepy watch + encrypted chat -> warp out -> 30s later gankers warp in & bubble
+        TickSpyShipAmbush(s, dt);
 
         // 4. Allied Response Ships hunt and destroy hostiles killing the player (with staggered reinforcement teams)
         var allies = s.Entities.Where(e => e.Type == EntityType.NpcAlly && !e.IsWingman).ToList();

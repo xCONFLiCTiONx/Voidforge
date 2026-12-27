@@ -37,6 +37,11 @@ class GameEngine(private val saveManager: SaveStorage) {
     private var ratBeamSlot = 0
     private var npcProvocationLevel = 0
     private var ambientGankTimer = 210f
+    private var oreFieldsUntilSpyAmbush = Random.nextInt(3, 6) // 3 to 5 safe ore fields before spy + gank ambush
+    private var spyAmbushPhase = 0 // 0=idle, 1=armed, 2=spy warping in, 3=spy watching (30s), 4=spy warping out, 5=gank countdown (30s)
+    private var spyAmbushTimer = 0f
+    private var spyAmbushSiteId: String? = null
+    private var spyChatSent = false
     private var allyCleanupTimer = 0f
     private var npcMinerBeamTimer = 0f
     private var npcWarpInSfxCounter = 0
@@ -3597,6 +3602,21 @@ class GameEngine(private val saveManager: SaveStorage) {
         val greeter = if (site.type == WarpSiteType.ASTEROID_BELT || site.type == WarpSiteType.ICE_FIELD) {
             entities.firstOrNull { it.type == EntityType.NPC_MINER }
         } else null
+        // Reset any previous spy ambush; arm a new one only in non-high-sec ore fields every 3-5 trips
+        spyAmbushPhase = 0
+        spyAmbushTimer = 0f
+        spyAmbushSiteId = null
+        spyChatSent = false
+        if (site.type == WarpSiteType.ASTEROID_BELT && s.currentSystem.security < 0.9) {
+            oreFieldsUntilSpyAmbush--
+            if (oreFieldsUntilSpyAmbush <= 0) {
+                oreFieldsUntilSpyAmbush = Random.nextInt(3, 6)
+                spyAmbushPhase = 1
+                spyAmbushTimer = 10f + Random.nextFloat() * 8f
+                spyAmbushSiteId = site.id
+                spyChatSent = false
+            }
+        }
         val arrivalLogs = if (greeter != null) {
             ambientGankTimer = computeAmbientGankInterval(s.currentSystem.security)
             val greetings = listOf(
@@ -6507,24 +6527,43 @@ class GameEngine(private val saveManager: SaveStorage) {
     )
 
     private fun addOuterRimNpcMiners(list: MutableList<SpaceEntity>, rng: Random, siteId: String) {
+        val rocks = list.filter { it.type == EntityType.ASTEROID }
         for (i in 0 until 3) {
-            val angle = -(PI * 0.65).toFloat() + i * (PI * 0.65).toFloat() + (rng.nextFloat() - 0.5f) * 0.25f
-            val rad = 42f + rng.nextFloat() * 6f
+            val mx: Float
+            val my: Float
+            val mz: Float
+            val yaw: Float
+            if (rocks.isNotEmpty()) {
+                val rock = rocks[(i * rocks.size / 3).coerceIn(0, rocks.size - 1)]
+                val outAng = atan2(rock.z + 4f, rock.x) + (rng.nextFloat() - 0.5f) * 0.45f
+                val offset = rock.radius + 5.5f + rng.nextFloat() * 3.5f
+                mx = rock.x + cos(outAng) * offset
+                my = rock.y + (rng.nextFloat() - 0.5f) * 1.8f
+                mz = rock.z + sin(outAng) * offset
+                yaw = atan2(rock.x - mx, rock.z - mz)
+            } else {
+                val angle = -(PI * 0.65).toFloat() + i * (PI * 0.65).toFloat() + (rng.nextFloat() - 0.5f) * 0.25f
+                val rad = 20f + rng.nextFloat() * 4f
+                mx = cos(angle) * rad
+                my = (rng.nextFloat() - 0.5f) * 3f
+                mz = sin(angle) * rad - 4f
+                yaw = angle + (PI * 0.5).toFloat()
+            }
             list.add(
                 SpaceEntity(
                     id = "npc_miner_${siteId}_$i",
                     name = npcMinerNames[i % npcMinerNames.size],
                     type = EntityType.NPC_MINER,
-                    x = cos(angle) * rad,
-                    y = (rng.nextFloat() - 0.5f) * 4f,
-                    z = sin(angle) * rad - 8f,
+                    x = mx,
+                    y = my,
+                    z = mz,
                     radius = 1.6f,
                     shipShapeId = if (i % 2 == 0) 1 else 2,
                     shield = 4_500f, maxShield = 4_500f,
                     armor = 3_800f, maxArmor = 3_800f,
                     hull = 3_200f, maxHull = 3_200f,
                     speedMs = 95f,
-                    headingYaw = angle + (PI * 0.5).toFloat()
+                    headingYaw = yaw
                 )
             )
         }
@@ -6560,61 +6599,70 @@ class GameEngine(private val saveManager: SaveStorage) {
     private fun spawnGankSquad(entities: MutableList<SpaceEntity>, explosions: MutableList<ExplosionVfx>, cx: Float, cy: Float, cz: Float, targetEntityId: String?) {
         val gid = System.currentTimeMillis().toString().takeLast(6)
         entities.add(
-            SpaceEntity(
-                id = "gank_tackler_$gid",
-                name = "Vex's Tackler",
-                type = EntityType.PIRATE_RAT,
-                isGanker = true,
-                gankerRole = "TACKLER",
-                role = EnemyRole.INTERCEPTOR,
-                npcTargetEntityId = targetEntityId,
-                x = cx + 9f, y = cy + 1.5f, z = cz - 7f,
-                radius = 1.15f, shipShapeId = 3,
-                shield = 18_000f, maxShield = 18_000f,
-                armor = 16_000f, maxArmor = 16_000f,
-                hull = 14_000f, maxHull = 14_000f,
-                dps = 75f, attackRangeKm = 26f, speedMs = 340f,
-                scramStrength = 8, bountyCr = 120_000L,
-                weaponDamageType = DamageType.THERMAL, armorPenetration = 0.22f
+            configureWarpIn(
+                SpaceEntity(
+                    id = "gank_tackler_$gid",
+                    name = "Vex's Tackler",
+                    type = EntityType.PIRATE_RAT,
+                    isGanker = true,
+                    gankerRole = "TACKLER",
+                    role = EnemyRole.INTERCEPTOR,
+                    npcTargetEntityId = targetEntityId,
+                    x = cx + 9f, y = cy + 1.5f, z = cz - 7f,
+                    radius = 1.15f, shipShapeId = 3,
+                    shield = 18_000f, maxShield = 18_000f,
+                    armor = 16_000f, maxArmor = 16_000f,
+                    hull = 14_000f, maxHull = 14_000f,
+                    dps = 75f, attackRangeKm = 26f, speedMs = 340f,
+                    scramStrength = 8, bountyCr = 120_000L,
+                    weaponDamageType = DamageType.THERMAL, armorPenetration = 0.22f
+                ),
+                cx + 9f, cy + 1.5f, cz - 7f, 1.6f
             )
         )
         entities.add(
-            SpaceEntity(
-                id = "gank_bubbler_$gid",
-                name = "Vex's Bubbler",
-                type = EntityType.PIRATE_RAT,
-                isGanker = true,
-                gankerRole = "BUBBLER",
-                role = EnemyRole.EWAR,
-                npcTargetEntityId = targetEntityId,
-                x = cx - 10f, y = cy - 1.2f, z = cz - 8f,
-                radius = 1.55f, shipShapeId = 4,
-                shield = 26_000f, maxShield = 26_000f,
-                armor = 24_000f, maxArmor = 24_000f,
-                hull = 20_000f, maxHull = 20_000f,
-                dps = 95f, attackRangeKm = 28f, speedMs = 230f,
-                scramStrength = 3, bountyCr = 180_000L,
-                bubbleCooldown = 14f,
-                weaponDamageType = DamageType.EM, armorPenetration = 0.25f
+            configureWarpIn(
+                SpaceEntity(
+                    id = "gank_bubbler_$gid",
+                    name = "Vex's Bubbler",
+                    type = EntityType.PIRATE_RAT,
+                    isGanker = true,
+                    gankerRole = "BUBBLER",
+                    role = EnemyRole.EWAR,
+                    npcTargetEntityId = targetEntityId,
+                    x = cx - 10f, y = cy - 1.2f, z = cz - 8f,
+                    radius = 1.55f, shipShapeId = 4,
+                    shield = 26_000f, maxShield = 26_000f,
+                    armor = 24_000f, maxArmor = 24_000f,
+                    hull = 20_000f, maxHull = 20_000f,
+                    dps = 95f, attackRangeKm = 28f, speedMs = 230f,
+                    scramStrength = 3, bountyCr = 180_000L,
+                    bubbleCooldown = 14f,
+                    weaponDamageType = DamageType.EM, armorPenetration = 0.25f
+                ),
+                cx - 10f, cy - 1.2f, cz - 8f, 1.9f
             )
         )
         entities.add(
-            SpaceEntity(
-                id = "gank_destroyer_$gid",
-                name = "Vex's Destroyer",
-                type = EntityType.PIRATE_RAT,
-                isGanker = true,
-                gankerRole = "DESTROYER",
-                role = EnemyRole.BRAWLER,
-                npcTargetEntityId = targetEntityId,
-                x = cx + 2f, y = cy + 2.2f, z = cz + 11f,
-                radius = 1.75f, shipShapeId = 5,
-                shield = 32_000f, maxShield = 32_000f,
-                armor = 30_000f, maxArmor = 30_000f,
-                hull = 26_000f, maxHull = 26_000f,
-                dps = 165f, attackRangeKm = 30f, speedMs = 200f,
-                scramStrength = 2, bountyCr = 250_000L,
-                weaponDamageType = DamageType.KINETIC, armorPenetration = 0.30f
+            configureWarpIn(
+                SpaceEntity(
+                    id = "gank_destroyer_$gid",
+                    name = "Vex's Destroyer",
+                    type = EntityType.PIRATE_RAT,
+                    isGanker = true,
+                    gankerRole = "DESTROYER",
+                    role = EnemyRole.BRAWLER,
+                    npcTargetEntityId = targetEntityId,
+                    x = cx + 2f, y = cy + 2.2f, z = cz + 11f,
+                    radius = 1.75f, shipShapeId = 5,
+                    shield = 32_000f, maxShield = 32_000f,
+                    armor = 30_000f, maxArmor = 30_000f,
+                    hull = 26_000f, maxHull = 26_000f,
+                    dps = 165f, attackRangeKm = 30f, speedMs = 200f,
+                    scramStrength = 2, bountyCr = 250_000L,
+                    weaponDamageType = DamageType.KINETIC, armorPenetration = 0.30f
+                ),
+                cx + 2f, cy + 2.2f, cz + 11f, 2.2f
             )
         )
         entities.add(
@@ -6907,6 +6955,186 @@ class GameEngine(private val saveManager: SaveStorage) {
         return outLogs
     }
 
+    private val spyEncryptedTransmissions = listOf(
+        "0x7F::A9C2-E41B [CIPHER:VOID-256] :: 4B 6F 72 76 2D 39 1A :: <DECRYPTION KEY REQUIRED>",
+        "§§9X-4410::[ENC-BURST]:: Qm91bnR5LUxvY2stMDE= :: 0xE8F1A0 :: <RECIPIENT ONLY>",
+        "::SIG-LOCK:: [8C:4D:FA:09:77:B2] // 99.41.07-Δ // <ENCRYPTED TELEMETRY>",
+        "0xD4::77B1-C09E [CIPHER:NULL-RSA] :: 56 45 58 2D 47 4E 4B :: <UNREADABLE PAYLOAD>",
+        "Δ-RELAY::[SHA-VOID] 3F8A-992C-00E1-BB47 :: <PRIVATE CHANNEL — NO LOCAL KEY>"
+    )
+
+    private fun tickSpyShipAmbush(
+        entities: MutableList<SpaceEntity>,
+        explosions: MutableList<ExplosionVfx>,
+        outLogs: MutableList<Pair<String, Long>>,
+        dt: Float,
+        shipX: Float,
+        shipY: Float,
+        shipZ: Float
+    ) {
+        if (spyAmbushPhase == 0) return
+        val live = _state.value
+        val stillInOreField = live.flightMode != FlightMode.DOCKED &&
+            live.flightMode != FlightMode.WARPING &&
+            live.flightMode != FlightMode.JUMPING &&
+            live.currentSiteId == spyAmbushSiteId &&
+            live.currentSystem.security < 0.9
+        if (!stillInOreField) {
+            entities.removeAll { it.type == EntityType.NPC_TRAFFIC && it.gankerRole == "SPY" }
+            spyAmbushPhase = 0
+            spyAmbushTimer = 0f
+            spyAmbushSiteId = null
+            spyChatSent = false
+            return
+        }
+
+        val spyIdx = entities.indexOfFirst { it.type == EntityType.NPC_TRAFFIC && it.gankerRole == "SPY" }
+
+        when (spyAmbushPhase) {
+            1 -> {
+                // Waiting briefly in ore field before the spy ship warps in
+                if (entities.any { it.type == EntityType.PIRATE_RAT && it.isGanker }) return
+                spyAmbushTimer -= dt
+                if (spyAmbushTimer <= 0f) {
+                    val ang = Random.nextFloat() * (PI * 2.0).toFloat()
+                    val watchDist = 34f + Random.nextFloat() * 8f
+                    val gx = shipX + cos(ang) * watchDist
+                    val gy = shipY + 3.5f + (Random.nextFloat() - 0.5f) * 3f
+                    val gz = shipZ + sin(ang) * watchDist
+                    val sx = gx + cos(ang) * 165f
+                    val sy = gy + (Random.nextFloat() - 0.5f) * 14f
+                    val sz = gz + sin(ang) * 165f
+                    npcWarpInSfxCounter++
+                    entities.add(
+                        SpaceEntity(
+                            id = "gank_spy_${System.currentTimeMillis().toString().takeLast(6)}",
+                            name = "Unidentified Recon [???]",
+                            type = EntityType.NPC_TRAFFIC,
+                            gankerRole = "SPY",
+                            x = sx, y = sy, z = sz,
+                            warpStartX = sx, warpStartY = sy, warpStartZ = sz,
+                            trafficGoalX = gx, trafficGoalY = gy, trafficGoalZ = gz,
+                            radius = 1.25f,
+                            shipShapeId = 3,
+                            shield = 8_000f, maxShield = 8_000f,
+                            armor = 6_000f, maxArmor = 6_000f,
+                            hull = 5_000f, maxHull = 5_000f,
+                            speedMs = 310f,
+                            headingYaw = atan2(gx - sx, gz - sz),
+                            aiState = 4, // Warping in
+                            aiTimer = 0f,
+                            warpDuration = 2.4f,
+                            warpVisualProgress = 0f
+                        )
+                    )
+                    spyAmbushPhase = 2
+                }
+            }
+            2 -> {
+                // Spy ship warping in
+                if (spyIdx < 0) {
+                    spyAmbushPhase = 0
+                    return
+                }
+                val spy = entities[spyIdx]
+                val nt = spy.aiTimer + dt
+                val u = (nt / spy.warpDuration.coerceAtLeast(0.2f)).coerceIn(0f, 1f)
+                val inv = 1f - u
+                val ease = 1f - inv * inv * inv
+                if (u >= 1f) {
+                    entities[spyIdx] = spy.copy(
+                        x = spy.trafficGoalX, y = spy.trafficGoalY, z = spy.trafficGoalZ,
+                        headingYaw = atan2(shipX - spy.trafficGoalX, shipZ - spy.trafficGoalZ),
+                        aiState = 0, aiTimer = 0f, warpVisualProgress = 0f
+                    )
+                    spyAmbushPhase = 3
+                    spyAmbushTimer = 30f
+                    spyChatSent = false
+                } else {
+                    entities[spyIdx] = spy.copy(
+                        x = spy.warpStartX + (spy.trafficGoalX - spy.warpStartX) * ease,
+                        y = spy.warpStartY + (spy.trafficGoalY - spy.warpStartY) * ease,
+                        z = spy.warpStartZ + (spy.trafficGoalZ - spy.warpStartZ) * ease,
+                        aiTimer = nt,
+                        warpVisualProgress = sin(u * PI.toFloat())
+                    )
+                }
+            }
+            3 -> {
+                // Spy ship silently watching the player for 30 seconds
+                if (spyIdx < 0) {
+                    spyAmbushPhase = 0
+                    return
+                }
+                val spy = entities[spyIdx]
+                spyAmbushTimer -= dt
+                val watchYaw = atan2(shipX - spy.x, shipZ - spy.z)
+                if (!spyChatSent && spyAmbushTimer <= 20f) {
+                    spyChatSent = true
+                    val cipher = spyEncryptedTransmissions[Random.nextInt(spyEncryptedTransmissions.size)]
+                    outLogs.add("[LOCAL] [ENCRYPTED // ???]: $cipher" to 0xFFC084FC)
+                }
+                if (spyAmbushTimer <= 0f) {
+                    val outAng = atan2(spy.z - shipZ, spy.x - shipX) + (Random.nextFloat() - 0.5f) * 0.4f
+                    val gx = spy.x + cos(outAng) * 175f
+                    val gy = spy.y + (Random.nextFloat() - 0.5f) * 14f
+                    val gz = spy.z + sin(outAng) * 175f
+                    npcWarpOutSfxCounter++
+                    entities[spyIdx] = spy.copy(
+                        warpStartX = spy.x, warpStartY = spy.y, warpStartZ = spy.z,
+                        trafficGoalX = gx, trafficGoalY = gy, trafficGoalZ = gz,
+                        headingYaw = atan2(gx - spy.x, gz - spy.z),
+                        aiState = 5, // Warping out
+                        aiTimer = 0f,
+                        warpDuration = 2.2f,
+                        warpVisualProgress = 0f
+                    )
+                    spyAmbushPhase = 4
+                } else {
+                    entities[spyIdx] = spy.copy(headingYaw = watchYaw, warpVisualProgress = 0f)
+                }
+            }
+            4 -> {
+                // Spy ship warping out
+                if (spyIdx < 0) {
+                    spyAmbushPhase = 5
+                    spyAmbushTimer = 30f
+                    return
+                }
+                val spy = entities[spyIdx]
+                val nt = spy.aiTimer + dt
+                val u = (nt / spy.warpDuration.coerceAtLeast(0.2f)).coerceIn(0f, 1f)
+                val ease = u * u * u
+                if (u >= 1f) {
+                    entities.removeAt(spyIdx)
+                    spyAmbushPhase = 5
+                    spyAmbushTimer = 30f
+                } else {
+                    entities[spyIdx] = spy.copy(
+                        x = spy.warpStartX + (spy.trafficGoalX - spy.warpStartX) * ease,
+                        y = spy.warpStartY + (spy.trafficGoalY - spy.warpStartY) * ease,
+                        z = spy.warpStartZ + (spy.trafficGoalZ - spy.warpStartZ) * ease,
+                        aiTimer = nt,
+                        warpVisualProgress = sin(u * PI.toFloat())
+                    )
+                }
+            }
+            5 -> {
+                // 30 seconds after spy ship warps out -> gankers warp in and bubble!
+                spyAmbushTimer -= dt
+                if (spyAmbushTimer <= 0f) {
+                    spyAmbushPhase = 0
+                    spyAmbushSiteId = null
+                    spyChatSent = false
+                    if (entities.none { it.type == EntityType.PIRATE_RAT && it.isGanker }) {
+                        spawnGankSquad(entities, explosions, shipX, shipY, shipZ, null)
+                        outLogs.add("[LOCAL] Vex \"Reaper\" Kane: Thanks for the warp-in, ghost. Bubble's up—nowhere to run, miner!" to 0xFFEF4444)
+                    }
+                }
+            }
+        }
+    }
+
     private fun tickNpcMinersAndAllies(
         entities: MutableList<SpaceEntity>,
         beams: MutableList<ActiveBeamVfx>,
@@ -6990,14 +7218,28 @@ class GameEngine(private val saveManager: SaveStorage) {
                 3 -> {
                     val nt = m.aiTimer - dt
                     if (nt <= 0f) {
-                        val angle = Random.nextFloat() * (PI * 2.0).toFloat()
-                        val rad = 42f + Random.nextFloat() * 6f
-                        val gx = cos(angle) * rad
-                        val gy = (Random.nextFloat() - 0.5f) * 4f
-                        val gz = sin(angle) * rad - 8f
+                        val rocks = entities.filter { it.type == EntityType.ASTEROID }
+                        val gx: Float
+                        val gy: Float
+                        val gz: Float
+                        val angle: Float
+                        if (rocks.isNotEmpty()) {
+                            val rock = rocks[Random.nextInt(rocks.size)]
+                            angle = atan2(rock.z + 4f, rock.x) + (Random.nextFloat() - 0.5f) * 0.45f
+                            val offset = rock.radius + 5.5f + Random.nextFloat() * 3.5f
+                            gx = rock.x + cos(angle) * offset
+                            gy = rock.y + (Random.nextFloat() - 0.5f) * 1.8f
+                            gz = rock.z + sin(angle) * offset
+                        } else {
+                            angle = Random.nextFloat() * (PI * 2.0).toFloat()
+                            val rad = 20f + Random.nextFloat() * 4f
+                            gx = cos(angle) * rad
+                            gy = (Random.nextFloat() - 0.5f) * 3f
+                            gz = sin(angle) * rad - 4f
+                        }
                         val sx = cos(angle) * 175f
                         val sy = gy + (Random.nextFloat() - 0.5f) * 12f
-                        val sz = sin(angle) * 175f - 8f
+                        val sz = sin(angle) * 175f - 4f
                         npcWarpInSfxCounter++
                         entities[i] = m.copy(
                             x = sx, y = sy, z = sz,
@@ -7065,6 +7307,9 @@ class GameEngine(private val saveManager: SaveStorage) {
                 outLogs.add("[LOCAL] ${victim.name}: MAYDAY! Anyone in local, please help me! Red gank squad just bubbled and scrammed me on the outer rim!" to 0xFFFAAD3F)
             }
         }
+
+        // 3b. Ore Field Spy Ship -> 30s creepy watch + encrypted chat -> warp out -> 30s later gankers warp in & bubble
+        tickSpyShipAmbush(entities, explosions, outLogs, dt, shipX, shipY, shipZ)
 
         // 4. Allied Response Ships & AEGIS Gate Police hunt and destroy non-police hostiles on grid
         val stationEntity = entities.firstOrNull { it.type == EntityType.STATION }

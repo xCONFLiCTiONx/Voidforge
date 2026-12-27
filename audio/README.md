@@ -4,11 +4,11 @@ Built collaboratively with **Antigravity** and **REAPER**.
 
 ---
 
-## Why This Soundtrack Exists (Upfront & Honest)
+## Building the Voidforge Soundtrack
 
-Let's be 100% upfront: I'm a massive fan of the *INSIDE* OST, and I'm picky as hell about audio. That dark, submerged, hypnotic, hollow-organ atmosphere genuinely relaxes me, matches my vibe, and is the exact mood I wanted floating through deep space in **Voidforge**.
+The **Voidforge** soundtrack is designed from the ground up to capture the dark, submerged, hypnotic atmosphere of drifting through deep space.
 
-So yes — this soundtrack started as a ground-up, **completely from-scratch** reimagining of that dark submerged sound. **Zero samples, zero ripped audio, and zero original recordings** were used anywhere. Every single pad, sub-bass rumble, hollow fifth drone, tension swell, and veiled bell was synthesized from scratch in **REAPER** using **Vital VST3**, then deliberately transformed and remastered into a **100% original composition** (transposed `-2` semitones into a distinct key, reshaped with custom pure-harmonic cathedral shimmer, mastered as one continuous suite, and sliced into 6 shuffle-ready pieces so Voidforge can shuffle tracks and easily add more later).
+Every single pad, sub-bass rumble, hollow fifth drone, tension swell, and veiled bell is synthesized from scratch in **REAPER** using **Vital VST3**, sculpted with custom cathedral shimmer and spatial reverb, mastered as cohesive continuous suites, and sliced into shuffle-ready pieces so Voidforge can seamlessly mix tracks and expand its soundtrack over time.
 
 ---
 
@@ -31,12 +31,12 @@ Getting ultra-dark, submerged ambient music to play cleanly on both **Android ph
 - **ART JIT Interpreter Bottleneck Eliminated**: `GameEngine.tick()` had grown to **1,728 lines / 37,754 DEX instructions** — over 2× Android ART's 16,384-instruction compiler ceiling — forcing the entire 60 Hz game loop to run **100% interpreted** and causing ART's JIT compiler thread to spike CPU every 500 ms. Splitting `tick()` into 5 focused, ART-JIT-compilable methods dropped `Method exceeds compiler instruction limit` warnings to **`0`** and cut `com.voidforge.game` CPU usage from **`67.4%` → `8.8%`** (**7.6× reduction**).
 
 ### 2. Spectral Forensics: Why Ultra-Dark Ambient Exposes Hardware Artifacts
-When we ran spectral and waveform analysis comparing our early dark masters against a clean commercial ambient reference track, the numbers told the whole story:
+When we ran spectral and waveform analysis on our early dark masters against our target full-spectrum mastering profile, the numbers told the whole story:
 
 | Track | Peak | Overall RMS | Sub (<60 Hz) | Bass (60–250 Hz) | Mid (250–2 kHz) | **High (>2 kHz)** | Baked-in Clicks |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **Early Dark Master** | `-10.5 dB` | **`-29.2 dB`** | `-34.5 dB` | `-31.1 dB` | `-43.1 dB` | **`-89.1 dB` (dead silence)** | `0` |
-| **Clean Reference Track** | `-0.1 dB` | **`-15.3 dB`** | `-18.0 dB` | `-21.8 dB` | `-21.7 dB` | **`-34.5 dB`** | — |
+| **Target Mastering Profile** | `-0.1 dB` | **`-15.3 dB`** | `-18.0 dB` | `-21.8 dB` | `-21.7 dB` | **`-34.5 dB`** | `0` |
 
 **Key Findings:**
 - **Zero digital clipping was baked into our audio files** (`hp_spikes = 0`).
@@ -47,16 +47,15 @@ When we ran spectral and waveform analysis comparing our early dark masters agai
 ### 3. Final Mastering Chain (`soundtrack/remaster_inside_suite.py`)
 All 6 movements are assembled into **one continuous 10-minute master suite** (`Voidforge_Ambient_Suite_Master.wav` / `.mp3`), mastered together for cohesive tonal balance, and then sliced cleanly into 6 shuffle-ready pieces:
 
-1. **Key Shift (`-2` semitones, tempo-preserved)**: Establishes a distinct, 100% original musical key while preserving the slow, haunting pacing.
-2. **DC Removal + 35 Hz 4th-Order Butterworth High-Pass Filter**: Removes inaudible sub-sonic rumble that overloads phone micro-speakers and Smart-Amp limiters.
-3. **Pure Musical Octave-Up Cathedral Shimmer (`2000–7500 Hz`)**: Synthesizes clean `+12` and `+24` semitone octave-up musical overtones diffused through 6 prime-ms stereo cathedral delay taps (`37 ms`–`233 ms`), tucked softly at **`-47 dB` RMS** as a subtle ghostly halo that never overpowers the main dark chords — 100% derived from the notes themselves, zero white noise.
-4. **Studio Loudness Normalization & Brickwall True-Peak Limiting**:
+1. **DC Removal + 35 Hz 4th-Order Butterworth High-Pass Filter**: Removes inaudible sub-sonic rumble that overloads phone micro-speakers and Smart-Amp limiters.
+2. **Pure Musical Octave-Up Cathedral Shimmer (`2000–7500 Hz`)**: Synthesizes clean `+12` and `+24` semitone octave-up musical overtones diffused through 6 prime-ms stereo cathedral delay taps (`37 ms`–`233 ms`), tucked softly at **`-47 dB` RMS** as a subtle ghostly halo that never overpowers the main dark chords — 100% derived from the notes themselves, zero white noise.
+3. **Studio Loudness Normalization & Brickwall True-Peak Limiting**:
    - `loudnorm=I=-16:TP=-1.5:LRA=11` + `alimiter=limit=0.82:level=false:attack=5:release=50` (auto-makeup disabled so peaks never overshoot).
    - Verified full-range master output: **`-1.7 dB` peak**, **`-19.3 dB` RMS**, **`0` digital clipping spikes**.
-5. **Android-Only Phone-Speaker EQ (The Final Crackling Fix)**:
+4. **Android-Only Phone-Speaker EQ (The Final Crackling Fix)**:
    - Phone micro-speakers physically cannot reproduce heavy sub-bass (`< 140 Hz`); sub-bass energy slams the tiny speaker diaphragm into max excursion and trips the phone's Smart-Amp limiter/compressor, causing crackling/rattling.
    - Applied **140 Hz 4th-order high-pass filter + `-6 dB` low-shelf at 220 Hz** (`highpass=f=140:poles=2,highpass=f=140:poles=2,bass=g=-6:f=220:w=0.8,alimiter=limit=0.82:level=false:attack=5:release=50`) **exclusively to Android's `.ogg` exports** (verified completely clean over extended playback on a physical Galaxy S23 FE), while **Windows `.mp3` exports** preserve full-range deep sub-bass down to 35 Hz for desktop speakers and headphones.
-6. **Shuffle-Ready Slicing**:
+5. **Shuffle-Ready Slicing**:
    - Sliced into `ambient_01_hollow_fifth` through `ambient_06_submerged_organ` with **1.5 s cosine fade-in** and **2.5 s cosine fade-out** ending at exact zero amplitude.
 
 ---

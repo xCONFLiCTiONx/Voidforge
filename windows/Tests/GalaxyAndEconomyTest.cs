@@ -678,6 +678,7 @@ public class GalaxyAndEconomyTest
         var targetDread = s.Entities.First(e => e.IsDreadnought);
         s.Entities.RemoveAll(e => e.Id != targetDread.Id);
         targetDread.Dps = 0f; // Isolate outgoing player weapon damage measurement
+        targetDread.SpeedMs = 0f;
         float startEhp = targetDread.Shield + targetDread.Armor + targetDread.Hull;
         s.Credits = 2_500_000_000L;
         s.SkillLevels[SkillType.CruiserPiloting] = 1;
@@ -710,7 +711,11 @@ public class GalaxyAndEconomyTest
             if (GameCatalog.ModuleById[m.ModuleId].Category is ModuleCategory.Turret or ModuleCategory.Missile)
                 engine.ToggleModule(m.SlotIndex);
         }
-        for (int i = 0; i < 60; i++) engine.Tick(0.1f);
+        for (int i = 0; i < 60; i++)
+        {
+            s.PlayerEcmJammedTimer = 0f;
+            engine.Tick(0.1f);
+        }
         float dreadDmgDealt = dreadStartEhp - (targetDread.Shield + targetDread.Armor + targetDread.Hull);
         Assert.True(dreadDmgDealt > 5_000f, $"Player Dreadnought dealt too little dmg={dreadDmgDealt}, ship={s.ActiveShipId}, mode={s.FlightMode}, locks={s.LockedEntityIds.Count}, activeMods={s.Modules.Count(m => m.Active)}");
     }

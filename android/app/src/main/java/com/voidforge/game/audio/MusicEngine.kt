@@ -23,7 +23,8 @@ import kotlin.random.Random
  * transitions, and smooth volume ramping never block the UI or OpenGL thread.
  *
  * Features:
- * - Plays `ambient_01*` first on initial launch, then shuffles all ambient tracks.
+ * - Shuffles all ambient tracks on launch (including the first track) using a bag shuffle
+ *   so no track repeats until all tracks have been played (equal play count).
  * - Avoids immediate repeats across playlist reshuffles.
  * - Gapless track transitions via ExoPlayer's native playlist pre-buffering.
  * - Smooth 60 Hz gain ramping for start/resume/pause/volume/ducking (zero clicks).
@@ -35,7 +36,6 @@ class MusicEngine(private val context: Context) {
     private val handler = Handler(thread.looper)
 
     private var player: ExoPlayer? = null
-    private var playedIntroTrack = false
     private var lastPlayedTrack: String? = null
     private var currentPlaylist: List<String> = emptyList()
     private var consecutiveErrors = 0
@@ -239,8 +239,7 @@ class MusicEngine(private val context: Context) {
     }
 
     private fun enqueueNextShuffledCycle(exo: ExoPlayer) {
-        val shuffled = buildNextPlaylist(trackPaths, playedIntroTrack, lastPlayedTrack)
-        playedIntroTrack = true
+        val shuffled = buildNextPlaylist(trackPaths, lastPlayedTrack)
         currentPlaylist = shuffled
         val items = shuffled.map { path -> MediaItem.fromUri("asset:///$path") }
         exo.setMediaItems(items, /* resetPosition = */ true)
@@ -321,28 +320,19 @@ class MusicEngine(private val context: Context) {
 
         /**
          * Pure function for playlist ordering (unit-testable):
-         * - On first cycle, places `ambient_01*` at index 0.
-         * - On subsequent cycles, guarantees index 0 != [lastPlayed] when size > 1.
+         * - Shuffles all tracks (including the startup track) so every track plays
+         *   once per cycle with equal play count and no repeats until all have played.
+         * - Guarantees index 0 != [lastPlayed] when size > 1.
          */
         internal fun buildNextPlaylist(
             tracks: List<String>,
-            playedIntro: Boolean,
             lastPlayed: String?,
             random: Random = Random.Default
         ): List<String> {
             if (tracks.isEmpty()) return emptyList()
             val list = tracks.toMutableList()
             list.shuffle(random)
-            if (!playedIntro) {
-                val introIdx = list.indexOfFirst {
-                    it.substringAfterLast('/').startsWith("ambient_01", ignoreCase = true)
-                }
-                if (introIdx > 0) {
-                    val tmp = list[0]
-                    list[0] = list[introIdx]
-                    list[introIdx] = tmp
-                }
-            } else if (list.size > 1 && lastPlayed != null && list[0] == lastPlayed) {
+            if (list.size > 1 && lastPlayed != null && list[0] == lastPlayed) {
                 val swapIdx = random.nextInt(1, list.size)
                 val tmp = list[0]
                 list[0] = list[swapIdx]

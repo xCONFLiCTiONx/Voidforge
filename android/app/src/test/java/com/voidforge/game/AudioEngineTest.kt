@@ -21,33 +21,40 @@ class AudioEngineTest {
     )
 
     @Test
-    fun playlistPlaysIntroTrackFirstOnInitialLaunch() {
+    fun playlistShufflesStartupTrackAndPlaysAllTracksEqually() {
+        val firstTracks = mutableSetOf<String>()
         for (seed in 0 until 25) {
             val playlist = MusicEngine.buildNextPlaylist(
                 tracks = sampleTracks,
-                playedIntro = false,
                 lastPlayed = null,
                 random = Random(seed)
             )
             assertEquals(sampleTracks.size, playlist.size)
-            assertEquals("audio/ambient_01_hollow_fifth.m4a", playlist.first())
             assertEquals(sampleTracks.toSet(), playlist.toSet())
+            firstTracks.add(playlist.first())
         }
+        assertTrue("Startup track should be shuffled across launches", firstTracks.size > 1)
     }
 
     @Test
     fun playlistAvoidsImmediateRepeatAcrossReshuffles() {
         var last = sampleTracks.last()
+        val playCounts = mutableMapOf<String, Int>()
         for (seed in 0 until 50) {
             val playlist = MusicEngine.buildNextPlaylist(
                 tracks = sampleTracks,
-                playedIntro = true,
                 lastPlayed = last,
                 random = Random(seed)
             )
             assertEquals(sampleTracks.size, playlist.size)
             assertNotEquals("First track of new cycle must not repeat last played track", last, playlist.first())
+            for (t in playlist) {
+                playCounts[t] = (playCounts[t] ?: 0) + 1
+            }
             last = playlist.last()
+        }
+        for (t in sampleTracks) {
+            assertEquals("Every track must have equal play count", 50, playCounts[t])
         }
     }
 
