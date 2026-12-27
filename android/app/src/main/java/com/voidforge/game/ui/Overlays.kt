@@ -427,50 +427,304 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                         onSelect = { hangarSubTab = it }
                     )
                     if (hangarSubTab == 1) {
-                        val allEntries = GalaxyMap.systems.mapNotNull { sys ->
+                        var filterSystemId by remember { mutableStateOf<String?>(null) } // null = ALL STATIONS
+                        var destSystemId by remember(state.currentSystemId) { mutableStateOf(state.currentSystemId) }
+                        var destDropdownOpen by remember { mutableStateOf(false) }
+                        var selectedItems by remember { mutableStateOf(setOf<StationItemKey>()) }
+
+                        val stationEntries = GalaxyMap.systems.mapNotNull { sys ->
                             val h = if (sys.id == state.currentSystemId) {
                                 StationHangarStorage(state.hangarOres, state.hangarMinerals, state.hangarMoonOres, state.hangarLoot)
                             } else state.stationHangars[sys.id]
                             if (h != null && !h.isEmpty()) sys to h else null
                         }
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (allEntries.isEmpty()) {
-                                item {
-                                    Text("No items stored in any Starport yet.", color = XColors.TextMuted, fontSize = 11.sp, modifier = Modifier.padding(10.dp))
+                        if (filterSystemId != null && stationEntries.none { it.first.id == filterSystemId }) {
+                            filterSystemId = null
+                        }
+
+                        data class PlacesItemRow(
+                            val key: StationItemKey,
+                            val sys: StarSystemDef,
+                            val name: String,
+                            val catTag: String,
+                            val catColor: Color,
+                            val qty: Int,
+                            val baseVal: Long,
+                            val marketVal: Long
+                        )
+
+                        val allItems = buildList {
+                            for ((sys, h) in stationEntries) {
+                                h.ores.entries.filter { it.value > 0 }.forEach { (o, q) ->
+                                    add(PlacesItemRow(
+                                        StationItemKey(sys.id, StationItemCategory.ORE, o.ordinal),
+                                        sys, o.displayName, "ORE", XColors.OrangeBright, q, o.basePrice * q,
+                                        engine.estimateStationItemSellValue(state, sys.id, StationItemCategory.ORE, o.ordinal, q)
+                                    ))
+                                }
+                                h.minerals.entries.filter { it.value > 0 }.forEach { (m, q) ->
+                                    add(PlacesItemRow(
+                                        StationItemKey(sys.id, StationItemCategory.MINERAL, m.ordinal),
+                                        sys, m.displayName, "MINERAL", XColors.Cyan, q, m.basePrice * q,
+                                        engine.estimateStationItemSellValue(state, sys.id, StationItemCategory.MINERAL, m.ordinal, q)
+                                    ))
+                                }
+                                h.moonOres.entries.filter { it.value > 0 }.forEach { (m, q) ->
+                                    add(PlacesItemRow(
+                                        StationItemKey(sys.id, StationItemCategory.MOON_ORE, m.ordinal),
+                                        sys, m.displayName, "MOON", XColors.Purple, q, m.basePrice * q,
+                                        engine.estimateStationItemSellValue(state, sys.id, StationItemCategory.MOON_ORE, m.ordinal, q)
+                                    ))
+                                }
+                                h.loot.entries.filter { it.value > 0 }.forEach { (l, q) ->
+                                    add(PlacesItemRow(
+                                        StationItemKey(sys.id, StationItemCategory.LOOT, l.ordinal),
+                                        sys, l.displayName, "LOOT", XColors.Green, q, l.basePrice * q,
+                                        engine.estimateStationItemSellValue(state, sys.id, StationItemCategory.LOOT, l.ordinal, q)
+                                    ))
                                 }
                             }
-                            items(allEntries) { (sys, h) ->
+                        }
+
+                        val validKeys = allItems.map { it.key }.toSet()
+                        val activeSelected = selectedItems.filter { it in validKeys }.toSet()
+                        val visibleItems = if (filterSystemId == null) allItems else allItems.filter { it.sys.id == filterSystemId }
+                        val destSys = GalaxyMap.systemById[destSystemId] ?: state.currentSystem
+
+                        val selectedRows = allItems.filter { it.key in activeSelected }
+                        val movableRows = selectedRows.filter { it.sys.id != destSys.id }
+                        val selectedSellTotal = selectedRows.sumOf { it.marketVal }
+                        var selectedMoveFee = 0L
+                        var selectedMoveHops = 0
+                        movableRows.groupBy { it.sys.id }.forEach { (originId, grp) ->
+                            val hops = GalaxyMap.getJumpDistance(originId, destSys.id)
+                            selectedMoveHops += hops
+                            selectedMoveFee += engine.calculateTransferFee(grp.sumOf { it.baseVal }, hops)
+                        }
+
+                        val ownsFreighter = engine.ownsFreighter(state)
+                        val freighterBlockReason = engine.getFreighterDispatchBlockReason(state)
+                        val freighterDurSec = engine.getFreighterHaulDurationMs(selectedMoveHops) / 1000L
+
+                        // 1. Active Freighter Haul Banner
+                        val activeHaul = state.activeFreighterHaul
+                        if (activeHaul != null) {
+                            val now = System.currentTimeMillis()
+                            val totalMs = maxOf(1L, activeHaul.endsAtMs - activeHaul.startedAtMs)
+                            val remMs = maxOf(0L, activeHaul.endsAtMs - now)
+                            val frac = ((now - activeHaul.startedAtMs).toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                            val toName = GalaxyMap.systemById[activeHaul.toSystemId]?.let { it.stationName ?: it.name } ?: activeHaul.toSystemId
+                            TacticalGlassSurface(cornerRadius = 9.dp, accentColor = XColors.Cyan) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        "TITAN FREIGHTER IN TRANSIT • ${activeHaul.fromLabel} -> $toName (${activeHaul.hops}j • FREE)",
+                                        color = XColors.Cyan, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        "Hauling ${activeHaul.cargo.totalUnits()} units • ETA: ${formatDuration((remMs + 999L) / 1000L)}",
+                                        color = XColors.TextMuted, fontSize = 9.sp, style = TnumStyle
+                                    )
+                                    LinearProgressIndicator(
+                                        progress = { frac },
+                                        modifier = Modifier.fillMaxWidth().height(5.dp),
+                                        color = XColors.Cyan,
+                                        trackColor = XColors.BgDark
+                                    )
+                                }
+                            }
+                        }
+
+                        // 2. Station Filter Strip (ALL STATIONS + each station)
+                        val totalAllVal = stationEntries.sumOf { it.second.estimateValue() }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                val sel = filterSystemId == null
+                                OutlinedButton(
+                                    onClick = { filterSystemId = null },
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (sel) XColors.Cyan.copy(alpha = 0.22f) else XColors.BgDark,
+                                        contentColor = if (sel) XColors.Cyan else XColors.TextMuted
+                                    ),
+                                    border = BorderStroke(1.dp, if (sel) XColors.Cyan else XColors.BorderDark),
+                                    shape = RoundedCornerShape(7.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text("ALL (${stationEntries.size}) • ${formatCr(totalAllVal)}", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, style = TnumStyle)
+                                }
+                            }
+                            items(stationEntries) { (sys, h) ->
+                                val sel = filterSystemId == sys.id
                                 val isCur = sys.id == state.currentSystemId
-                                val estVal = h.estimateValue()
-                                val fee = maxOf(1_000L, kotlin.math.ceil(estVal * 0.10).toLong())
-                                TacticalGlassSurface(cornerRadius = 9.dp, accentColor = if (isCur) XColors.Green else XColors.Cyan) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(9.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                "${sys.name.uppercase()} — ${sys.stationName ?: sys.name}" + if (isCur) " [HERE]" else "",
-                                                color = if (isCur) XColors.Green else XColors.TextPrimary,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.ExtraBold
-                                            )
-                                            Text(
-                                                "Value: ${formatCr(estVal)} • Ores ${h.ores.values.sum()} • Mins ${h.minerals.values.sum()} • Loot ${h.loot.values.sum()}",
-                                                color = XColors.TextMuted,
-                                                fontSize = 9.sp,
-                                                style = TnumStyle
-                                            )
-                                        }
-                                        if (!isCur) {
-                                            Button(
-                                                onClick = { engine.transferStationAssets(sys.id, state.currentSystemId) },
-                                                colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = XColors.BgDark),
-                                                shape = RoundedCornerShape(7.dp)
-                                            ) {
-                                                Text("MOVE HERE (${formatCr(fee)})", fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, style = TnumStyle)
+                                val j = GalaxyMap.getJumpDistance(state.currentSystemId, sys.id)
+                                val tag = if (isCur) "[HERE]" else "${j}j"
+                                val accent = if (isCur) XColors.Green else XColors.Orange
+                                OutlinedButton(
+                                    onClick = { filterSystemId = sys.id },
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (sel) accent.copy(alpha = 0.22f) else XColors.BgDark,
+                                        contentColor = if (sel) accent else XColors.TextPrimary
+                                    ),
+                                    border = BorderStroke(1.dp, if (sel) accent else XColors.BorderDark),
+                                    shape = RoundedCornerShape(7.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text("${sys.name} $tag (${formatCr(h.estimateValue())})", fontSize = 9.sp, fontWeight = FontWeight.Bold, style = TnumStyle)
+                                }
+                            }
+                        }
+
+                        // 3. Selection & Destination Controls
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = { selectedItems = activeSelected + visibleItems.map { it.key } },
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) { Text("ALL (${visibleItems.size})", fontSize = 8.5.sp, fontWeight = FontWeight.Bold) }
+
+                            OutlinedButton(
+                                onClick = { selectedItems = emptySet() },
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) { Text("CLEAR", fontSize = 8.5.sp, fontWeight = FontWeight.Bold) }
+
+                            Box {
+                                OutlinedButton(
+                                    onClick = { destDropdownOpen = true },
+                                    border = BorderStroke(1.dp, XColors.Cyan),
+                                    shape = RoundedCornerShape(6.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text("TO: ${destSys.name}", color = XColors.Cyan, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                                DropdownMenu(
+                                    expanded = destDropdownOpen,
+                                    onDismissRequest = { destDropdownOpen = false }
+                                ) {
+                                    GalaxyMap.systems.forEach { sys ->
+                                        val j = GalaxyMap.getJumpDistance(state.currentSystemId, sys.id)
+                                        val jLabel = if (sys.id == state.currentSystemId) "[HERE]" else "${j}j"
+                                        DropdownMenuItem(
+                                            text = { Text("${sys.name} $jLabel — ${sys.stationName ?: sys.name}", fontSize = 11.sp) },
+                                            onClick = {
+                                                destSystemId = sys.id
+                                                destDropdownOpen = false
                                             }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Action Buttons Row
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = {
+                                    engine.transferSelectedItems(movableRows.map { it.key }, destSys.id, useFreighter = false)
+                                    selectedItems = activeSelected - movableRows.map { it.key }.toSet()
+                                },
+                                enabled = movableRows.isNotEmpty(),
+                                colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = XColors.BgDark),
+                                shape = RoundedCornerShape(7.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    if (movableRows.isNotEmpty()) "MOVE ${movableRows.size} (${selectedMoveHops}j • ${formatCr(selectedMoveFee)})" else "COURIER MOVE",
+                                    fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, style = TnumStyle
+                                )
+                            }
+
+                            if (ownsFreighter) {
+                                Button(
+                                    onClick = {
+                                        engine.transferSelectedItems(movableRows.map { it.key }, destSys.id, useFreighter = true)
+                                        selectedItems = activeSelected - movableRows.map { it.key }.toSet()
+                                    },
+                                    enabled = movableRows.isNotEmpty() && freighterBlockReason == null,
+                                    colors = ButtonDefaults.buttonColors(containerColor = XColors.Cyan.copy(alpha = 0.25f), contentColor = XColors.Cyan),
+                                    border = BorderStroke(1.dp, if (movableRows.isNotEmpty() && freighterBlockReason == null) XColors.Cyan else XColors.BorderDark),
+                                    shape = RoundedCornerShape(7.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        if (movableRows.isNotEmpty()) "FREIGHTER (FREE • ${formatDuration(freighterDurSec)})" else "FREIGHTER (FREE)",
+                                        fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, style = TnumStyle
+                                    )
+                                }
+                            }
+
+                            Button(
+                                onClick = {
+                                    engine.sellSelectedStationItems(selectedRows.map { it.key })
+                                    selectedItems = activeSelected - selectedRows.map { it.key }.toSet()
+                                },
+                                enabled = selectedRows.isNotEmpty(),
+                                colors = ButtonDefaults.buttonColors(containerColor = XColors.Green, contentColor = XColors.BgDark),
+                                shape = RoundedCornerShape(7.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    if (selectedRows.isNotEmpty()) "SELL (+${formatCr(selectedSellTotal)})" else "SELL",
+                                    fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, style = TnumStyle
+                                )
+                            }
+                        }
+
+                        // 4. Item List
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            if (visibleItems.isEmpty()) {
+                                item {
+                                    Text("No items stored here yet.", color = XColors.TextMuted, fontSize = 11.sp, modifier = Modifier.padding(10.dp))
+                                }
+                            }
+                            items(visibleItems, key = { "${it.key.systemId}_${it.key.category}_${it.key.enumOrdinal}" }) { row ->
+                                val checked = row.key in activeSelected
+                                val isHere = row.sys.id == state.currentSystemId
+                                val hopsToDest = GalaxyMap.getJumpDistance(row.sys.id, destSys.id)
+                                val locLabel = buildString {
+                                    append(row.sys.name)
+                                    if (isHere) append(" [HERE]")
+                                    if (hopsToDest > 0) append(" • ${hopsToDest}j to ${destSys.name}")
+                                    else append(" • at dest")
+                                }
+                                TacticalGlassSurface(cornerRadius = 8.dp, accentColor = if (checked) XColors.Cyan else row.catColor.copy(alpha = 0.45f)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Checkbox(
+                                            checked = checked,
+                                            onCheckedChange = { c ->
+                                                selectedItems = if (c) activeSelected + row.key else activeSelected - row.key
+                                            },
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Text("[${row.catTag}]", color = row.catColor, fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold)
+                                                Text("${row.name} x${row.qty}", color = XColors.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                            Text(locLabel, color = XColors.TextMuted, fontSize = 8.5.sp, style = TnumStyle)
+                                        }
+                                        Button(
+                                            onClick = {
+                                                engine.sellStationItem(row.key.systemId, row.key.category, row.key.enumOrdinal, row.qty)
+                                                selectedItems = activeSelected - row.key
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = XColors.Green.copy(alpha = 0.22f), contentColor = XColors.Green),
+                                            border = BorderStroke(1.dp, XColors.Green),
+                                            shape = RoundedCornerShape(6.dp),
+                                            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("SELL +${formatCr(row.marketVal)}", fontSize = 8.sp, fontWeight = FontWeight.ExtraBold, style = TnumStyle)
                                         }
                                     }
                                 }
@@ -513,7 +767,7 @@ private fun StationOverlay(state: GameState, engine: GameEngine) {
                         }
                         val remoteVal = engine.getOtherStationsAssetValue(state)
                         if (remoteVal > 0L) {
-                            val fee = maxOf(1_000L, kotlin.math.ceil(remoteVal * 0.10).toLong())
+                            val fee = engine.getConsolidateAllFee(state)
                             Button(
                                 onClick = { engine.transferAllAssetsToCurrentStation() },
                                 colors = ButtonDefaults.buttonColors(containerColor = XColors.Cyan.copy(alpha = 0.22f), contentColor = XColors.Cyan),

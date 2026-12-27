@@ -20,6 +20,8 @@ public sealed class GameHud
     private int _fittingSlotFilter; // 0 = All, 1 = High, 2 = Mid, 3 = Low
     private int _hangarSubTab; // 0 = Local Hangar, 1 = Places (All Station Assets)
     private string? _placesTransferDestSystemId;
+    private string? _placesFilterSystemId; // null = ALL STATIONS
+    private readonly HashSet<StationItemKey> _placesSelectedItems = new();
 
     private enum LayoutDragSource { None, FittedSlot, Vault, Store }
     private LayoutDragSource _layoutDragSource = LayoutDragSource.None;
@@ -3435,35 +3437,40 @@ public sealed class GameHud
         if (string.IsNullOrWhiteSpace(_placesTransferDestSystemId) || !GalaxyMap.SystemById.ContainsKey(_placesTransferDestSystemId))
             _placesTransferDestSystemId = s.CurrentSystemId;
 
-        long remoteVal = _engine.GetOtherStationsAssetValue();
         var destSys = GalaxyMap.SystemById[_placesTransferDestSystemId];
-        UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), "GALAXY ASSET LOCATIONS (PLACES)");
-        ImGui.SameLine();
-        if (remoteVal > 0)
-        {
-            long allFee = Math.Max(1_000L, (long)Math.Ceiling(remoteVal * 0.10));
-            if (OrangeSmallButton($"CONSOLIDATE ALL TO THIS STATION (10%: {GameEngine.FormatCr(allFee)})##allhere"))
-                _engine.TransferAllAssetsToCurrentStation();
-        }
-        UiTextDisabled("Move assets between any Starports for a 10% courier fee — or board the Titan Freighter to move everything for FREE via Singularity Jump Portal.");
-
-        ImGui.SetNextItemWidth(280f * scale);
-        if (ImGui.BeginCombo("Target Destination Starport##placesDest", $"{destSys.Name} — {destSys.StationName ?? destSys.Name}"))
-        {
-            foreach (var sys in GalaxyMap.Systems)
-            {
-                bool sel = sys.Id == _placesTransferDestSystemId;
-                if (ImGui.Selectable($"{sys.Name} [{GameEngine.FormatSec(sys.Security)}] — {sys.StationName ?? sys.Name}##dst_{sys.Id}", sel))
-                    _placesTransferDestSystemId = sys.Id;
-                if (sel) ImGui.SetItemDefaultFocus();
-            }
-            ImGui.EndCombo();
-        }
-        ImGui.Separator();
-
-        ImGui.BeginChild("##PlacesListScroll");
         var dl = ImGui.GetWindowDrawList();
-        int shown = 0;
+
+        // 1. Active Freighter Haul Status Banner
+        if (s.ActiveFreighterHaul != null)
+        {
+            var job = s.ActiveFreighterHaul;
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            long totalMs = Math.Max(1L, job.EndsAtMs - job.StartedAtMs);
+            long remMs = Math.Max(0L, job.EndsAtMs - now);
+            float frac = Math.Clamp((float)(now - job.StartedAtMs) / totalMs, 0f, 1f);
+            string toName = GalaxyMap.SystemById.TryGetValue(job.ToSystemId, out var ts) ? (ts.StationName ?? ts.Name) : job.ToSystemId;
+
+            var bMin = ImGui.GetCursorScreenPos();
+            float bW = ImGui.GetContentRegionAvail().X;
+            ImGui.BeginGroup();
+            ImGui.Dummy(new Vector2(bW, 4f * scale));
+            ImGui.Indent(12f * scale);
+            UiTextColored(new Vector4(0.22f, 0.74f, 0.97f, 1f), $"TITAN FREIGHTER IN TRANSIT  •  {job.FromLabel} -> {toName}  ({job.Hops}j • FREE)");
+            UiTextDisabled($"Hauling {job.Cargo.TotalUnits():N0} units  |  ETA: {GameEngine.FormatDuration((remMs + 999L) / 1000L)}");
+            ImGui.PushStyleColor(ImGuiCol.PlotHistogram, new Vector4(0.22f, 0.74f, 0.97f, 1f));
+            ImGui.ProgressBar(frac, new Vector2(Math.Max(120f * scale, bW - 24f * scale), 10f * scale), "");
+            ImGui.PopStyleColor();
+            ImGui.Unindent(12f * scale);
+            ImGui.Dummy(new Vector2(bW, 4f * scale));
+            ImGui.EndGroup();
+            var bMax = new Vector2(bMin.X + bW, ImGui.GetItemRectMax().Y);
+            dl.AddRect(bMin, bMax, ImGui.ColorConvertFloat4ToU32(new Vector4(0.22f, 0.74f, 0.97f, 0.55f)), 7f * scale);
+            dl.AddRectFilled(bMin, new Vector2(bMin.X + 4f * scale, bMax.Y), ImGui.ColorConvertFloat4ToU32(new Vector4(0.22f, 0.74f, 0.97f, 1f)), 3f * scale);
+            ImGui.Spacing();
+        }
+
+        // Gather all non-empty stations
+        var stationEntries = new List<(StarSystemDef Sys, StationHangarStorage Hangar)>();
         foreach (var sys in GalaxyMap.Systems)
         {
             StationHangarStorage? h;
@@ -3481,50 +3488,218 @@ public sealed class GameHud
             {
                 s.StationHangars.TryGetValue(sys.Id, out h);
             }
-            if (h == null || h.IsEmpty()) continue;
-            shown++;
-
-            bool isCurrent = sys.Id == s.CurrentSystemId;
-            bool isHome = sys.Id == s.HomeCitadelSystemId;
-            long val = h.EstimateValue();
-            long fee = Math.Max(1_000L, (long)Math.Ceiling(val * 0.10));
-            int oreU = h.Ores.Values.Sum();
-            int minU = h.Minerals.Values.Sum();
-            int moonU = h.MoonOres.Values.Sum();
-            int lootU = h.Loot.Values.Sum();
-
-            var pMin = ImGui.GetCursorScreenPos();
-            float cardW = ImGui.GetContentRegionAvail().X;
-            var accent = isCurrent ? new Vector4(0.20f, 0.90f, 0.48f, 1f) : new Vector4(0.22f, 0.74f, 0.97f, 1f);
-
-            ImGui.BeginGroup();
-            ImGui.Dummy(new Vector2(cardW, 5f * scale));
-            ImGui.Indent(14f * scale);
-            UiTextColored(accent, $"{sys.Name.ToUpperInvariant()} — {sys.StationName ?? sys.Name}  {(isCurrent ? "[CURRENT]" : "")} {(isHome ? "★ HOME" : "")}");
-            UiTextDisabled($"Est. Value: {GameEngine.FormatCr(val)}   |   Ores: {oreU:N0}   •   Minerals: {minU:N0}   •   Moon: {moonU:N0}   •   Loot: {lootU:N0}");
-
-            if (!isCurrent)
-            {
-                if (OrangeSmallButton($"MOVE TO THIS STATION ({GameEngine.FormatCr(fee)})##mvhere_{sys.Id}"))
-                    _engine.TransferStationAssets(sys.Id, s.CurrentSystemId);
-                ImGui.SameLine();
-            }
-            if (_placesTransferDestSystemId != sys.Id)
-            {
-                if (ImGui.SmallButton($"MOVE TO {destSys.Name.ToUpperInvariant()} ({GameEngine.FormatCr(fee)})##mvdst_{sys.Id}"))
-                    _engine.TransferStationAssets(sys.Id, _placesTransferDestSystemId);
-            }
-            ImGui.Unindent(14f * scale);
-            ImGui.Dummy(new Vector2(cardW, 5f * scale));
-            ImGui.EndGroup();
-
-            var pMax = new Vector2(pMin.X + cardW, ImGui.GetItemRectMax().Y);
-            dl.AddRect(pMin, pMax, ImGui.ColorConvertFloat4ToU32(new Vector4(accent.X, accent.Y, accent.Z, 0.40f)), 7f * scale);
-            dl.AddRectFilled(pMin, new Vector2(pMin.X + 4f * scale, pMax.Y), ImGui.ColorConvertFloat4ToU32(accent), 3f * scale);
-            ImGui.Spacing();
+            if (h != null && !h.IsEmpty())
+                stationEntries.Add((sys, h));
         }
-        if (shown == 0)
-            UiTextDisabled("No items stored in any Starport yet. Mine ore or loot wrecks and dock to store assets!");
+
+        if (_placesFilterSystemId != null && !stationEntries.Any(e => e.Sys.Id == _placesFilterSystemId))
+            _placesFilterSystemId = null;
+
+        // Build flat list of all items across all stations (for pruning stale selections + display)
+        var allItems = new List<(StationItemKey Key, StarSystemDef Sys, string Name, string CatTag, Vector4 CatColor, int Qty, long BaseVal, long MarketVal)>();
+        foreach (var (sys, h) in stationEntries)
+        {
+            foreach (var kv in h.Ores.Where(kv => kv.Value > 0))
+            {
+                var info = ResourceCatalog.Ore(kv.Key);
+                allItems.Add((new StationItemKey(sys.Id, StationItemCategory.Ore, (int)kv.Key), sys, info.DisplayName, "ORE", new Vector4(0.95f, 0.65f, 0.20f, 1f), kv.Value, info.BasePrice * kv.Value, _engine.EstimateStationItemSellValue(s, sys.Id, StationItemCategory.Ore, (int)kv.Key, kv.Value)));
+            }
+            foreach (var kv in h.Minerals.Where(kv => kv.Value > 0))
+            {
+                var info = ResourceCatalog.Mineral(kv.Key);
+                allItems.Add((new StationItemKey(sys.Id, StationItemCategory.Mineral, (int)kv.Key), sys, info.DisplayName, "MINERAL", new Vector4(0.22f, 0.74f, 0.97f, 1f), kv.Value, info.BasePrice * kv.Value, _engine.EstimateStationItemSellValue(s, sys.Id, StationItemCategory.Mineral, (int)kv.Key, kv.Value)));
+            }
+            foreach (var kv in h.MoonOres.Where(kv => kv.Value > 0))
+            {
+                var info = ResourceCatalog.MoonOre(kv.Key);
+                allItems.Add((new StationItemKey(sys.Id, StationItemCategory.MoonOre, (int)kv.Key), sys, info.DisplayName, "MOON", new Vector4(0.75f, 0.52f, 1.0f, 1f), kv.Value, info.BasePrice * kv.Value, _engine.EstimateStationItemSellValue(s, sys.Id, StationItemCategory.MoonOre, (int)kv.Key, kv.Value)));
+            }
+            foreach (var kv in h.Loot.Where(kv => kv.Value > 0))
+            {
+                var info = ResourceCatalog.Loot(kv.Key);
+                allItems.Add((new StationItemKey(sys.Id, StationItemCategory.Loot, (int)kv.Key), sys, info.DisplayName, "LOOT", new Vector4(0.20f, 0.90f, 0.48f, 1f), kv.Value, info.BasePrice * kv.Value, _engine.EstimateStationItemSellValue(s, sys.Id, StationItemCategory.Loot, (int)kv.Key, kv.Value)));
+            }
+        }
+
+        // Prune stale selections
+        var validKeys = new HashSet<StationItemKey>(allItems.Select(x => x.Key));
+        _placesSelectedItems.RemoveWhere(k => !validKeys.Contains(k));
+
+        // 2. Station Filter Strip (ALL STATIONS + each station with items)
+        UiTextColored(new Vector4(0.169f, 0.584f, 0.910f, 1f), "STATION INVENTORY & LOGISTICS");
+        ImGui.SameLine(0f, 10f * scale);
+        UiTextDisabled("Courier cost scales with jump distance (4% + 2%/jump). Own a Titan Freighter for FREE automated hauling!");
+
+        long totalAllVal = stationEntries.Sum(e => e.Hangar.EstimateValue());
+        if (ArcadeToggleButton($"ALL STATIONS ({stationEntries.Count}) • {GameEngine.FormatCr(totalAllVal)}##flt_all", _placesFilterSystemId == null, new Vector4(0.22f, 0.74f, 0.97f, 1f), new Vector2(0f, 26f * scale)))
+            _placesFilterSystemId = null;
+
+        float availW = ImGui.GetContentRegionAvail().X;
+        foreach (var (sys, h) in stationEntries)
+        {
+            ImGui.SameLine(0f, 6f * scale);
+            if (ImGui.GetContentRegionAvail().X < 150f * scale)
+                ImGui.NewLine();
+            bool isCur = sys.Id == s.CurrentSystemId;
+            int hopsFromHere = GalaxyMap.GetJumpDistance(s.CurrentSystemId, sys.Id);
+            string tag = isCur ? "[HERE]" : $"{hopsFromHere}j";
+            var chipColor = isCur ? new Vector4(0.20f, 0.90f, 0.48f, 1f) : new Vector4(0.95f, 0.50f, 0.13f, 1f);
+            if (ArcadeToggleButton($"{sys.Name} {tag} ({GameEngine.FormatCr(h.EstimateValue())})##flt_{sys.Id}", _placesFilterSystemId == sys.Id, chipColor, new Vector2(0f, 26f * scale)))
+                _placesFilterSystemId = sys.Id;
+        }
+        ImGui.Separator();
+
+        // Filtered visible items
+        var visibleItems = _placesFilterSystemId == null
+            ? allItems
+            : allItems.Where(x => x.Sys.Id == _placesFilterSystemId).ToList();
+
+        // 3. Selection & Destination Action Bar
+        if (ImGui.SmallButton($"SELECT ALL ({visibleItems.Count})##pl_selall"))
+        {
+            foreach (var it in visibleItems) _placesSelectedItems.Add(it.Key);
+        }
+        ImGui.SameLine(0f, 6f * scale);
+        if (ImGui.SmallButton($"CLEAR ({_placesSelectedItems.Count})##pl_clear"))
+        {
+            _placesSelectedItems.Clear();
+        }
+        ImGui.SameLine(0f, 14f * scale);
+        ImGui.TextUnformatted("Move To:");
+        ImGui.SameLine(0f, 6f * scale);
+        ImGui.SetNextItemWidth(260f * scale);
+        if (ImGui.BeginCombo("##placesDest", $"{destSys.Name} — {destSys.StationName ?? destSys.Name}"))
+        {
+            foreach (var sys in GalaxyMap.Systems)
+            {
+                bool sel = sys.Id == _placesTransferDestSystemId;
+                int j = GalaxyMap.GetJumpDistance(s.CurrentSystemId, sys.Id);
+                string jLabel = sys.Id == s.CurrentSystemId ? "[HERE]" : $"{j}j";
+                if (ImGui.Selectable($"{sys.Name} {jLabel} — {sys.StationName ?? sys.Name}##dst_{sys.Id}", sel))
+                    _placesTransferDestSystemId = sys.Id;
+                if (sel) ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+
+        // Compute selected stats
+        var selectedRows = allItems.Where(x => _placesSelectedItems.Contains(x.Key)).ToList();
+        var movableRows = selectedRows.Where(x => x.Sys.Id != _placesTransferDestSystemId).ToList();
+        long selectedSellTotal = selectedRows.Sum(x => x.MarketVal);
+        long selectedMoveFee = 0L;
+        int selectedMoveHops = 0;
+        foreach (var grp in movableRows.GroupBy(x => x.Sys.Id))
+        {
+            int hops = GalaxyMap.GetJumpDistance(grp.Key, _placesTransferDestSystemId);
+            selectedMoveHops += hops;
+            selectedMoveFee += GameEngine.CalculateTransferFee(grp.Sum(x => x.BaseVal), hops);
+        }
+
+        bool ownsFreighter = GameEngine.OwnsFreighter(s);
+        bool canFreighter = GameEngine.CanDispatchFreighter(s, out string freighterReason);
+        long freighterDurSec = GameEngine.GetFreighterHaulDurationMs(selectedMoveHops) / 1000L;
+
+        // Action Buttons Row
+        ImGui.Spacing();
+        bool hasMovable = movableRows.Count > 0;
+        if (!hasMovable) ImGui.BeginDisabled();
+        if (OrangeSmallButton(hasMovable
+            ? $"COURIER MOVE {movableRows.Count} ({selectedMoveHops}j • {GameEngine.FormatCr(selectedMoveFee)})##pl_mv_courier"
+            : "COURIER MOVE (SELECT ITEMS)##pl_mv_courier"))
+        {
+            _engine.TransferSelectedItems(movableRows.Select(x => x.Key), _placesTransferDestSystemId, useFreighter: false);
+            foreach (var r in movableRows) _placesSelectedItems.Remove(r.Key);
+        }
+        if (!hasMovable) ImGui.EndDisabled();
+
+        ImGui.SameLine(0f, 8f * scale);
+        if (ownsFreighter)
+        {
+            bool enableFreighter = hasMovable && canFreighter;
+            if (!enableFreighter) ImGui.BeginDisabled();
+            string fLabel = hasMovable
+                ? $"FREIGHTER HAUL (FREE • {GameEngine.FormatDuration(freighterDurSec)})##pl_mv_freighter"
+                : "FREIGHTER HAUL (FREE)##pl_mv_freighter";
+            if (ArcadeToggleButton(fLabel, enableFreighter, new Vector4(0.22f, 0.74f, 0.97f, 1f), new Vector2(0f, 22f * scale)))
+            {
+                _engine.TransferSelectedItems(movableRows.Select(x => x.Key), _placesTransferDestSystemId, useFreighter: true);
+                foreach (var r in movableRows) _placesSelectedItems.Remove(r.Key);
+            }
+            if (!enableFreighter)
+            {
+                ImGui.EndDisabled();
+                if (!canFreighter && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                    ImGui.SetTooltip(freighterReason);
+            }
+        }
+        else
+        {
+            ImGui.BeginDisabled();
+            ImGui.SmallButton("FREIGHTER HAUL (OWN FREIGHTER FOR FREE)##pl_mv_nofreighter");
+            ImGui.EndDisabled();
+        }
+
+        ImGui.SameLine(0f, 8f * scale);
+        bool hasSelected = selectedRows.Count > 0;
+        if (!hasSelected) ImGui.BeginDisabled();
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.10f, 0.55f, 0.28f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.13f, 0.72f, 0.36f, 1f));
+        if (ImGui.SmallButton(hasSelected
+            ? $"SELL SELECTED (+{GameEngine.FormatCr(selectedSellTotal)})##pl_sell_sel"
+            : "SELL SELECTED##pl_sell_sel"))
+        {
+            _engine.SellSelectedStationItems(selectedRows.Select(x => x.Key));
+            foreach (var r in selectedRows) _placesSelectedItems.Remove(r.Key);
+        }
+        ImGui.PopStyleColor(2);
+        if (!hasSelected) ImGui.EndDisabled();
+
+        ImGui.Separator();
+
+        // 4. Item List
+        ImGui.BeginChild("##PlacesListScroll");
+        if (visibleItems.Count == 0)
+        {
+            UiTextDisabled("No items stored here. Mine ore or loot wrecks and dock to store assets!");
+        }
+        else
+        {
+            foreach (var item in visibleItems)
+            {
+                bool isChecked = _placesSelectedItems.Contains(item.Key);
+                if (ImGui.Checkbox($"##chk_{item.Key.SystemId}_{(int)item.Key.Category}_{item.Key.EnumId}", ref isChecked))
+                {
+                    if (isChecked) _placesSelectedItems.Add(item.Key);
+                    else _placesSelectedItems.Remove(item.Key);
+                }
+                ImGui.SameLine(0f, 8f * scale);
+                UiTextColored(item.CatColor, $"[{item.CatTag}]");
+                ImGui.SameLine(0f, 6f * scale);
+                ImGui.TextUnformatted($"{item.Name}  x{item.Qty:N0}");
+
+                ImGui.SameLine(0f, 12f * scale);
+                bool isHere = item.Sys.Id == s.CurrentSystemId;
+                int hopsToDest = GalaxyMap.GetJumpDistance(item.Sys.Id, _placesTransferDestSystemId);
+                string locStr = isHere
+                    ? $"@ {item.Sys.Name} [HERE]"
+                    : $"@ {item.Sys.Name}";
+                if (hopsToDest > 0)
+                    locStr += $" ({hopsToDest}j to {destSys.Name})";
+                else
+                    locStr += " (at dest)";
+                UiTextDisabled(locStr);
+
+                float rightX = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X;
+                string sellLabel = $"SELL (+{GameEngine.FormatCr(item.MarketVal)})##qsell_{item.Key.SystemId}_{(int)item.Key.Category}_{item.Key.EnumId}";
+                float btnW = ImGui.CalcTextSize($"SELL (+{GameEngine.FormatCr(item.MarketVal)})").X + 16f * scale;
+                ImGui.SameLine(Math.Max(ImGui.GetCursorPosX() + 8f * scale, rightX - btnW));
+                if (ImGui.SmallButton(sellLabel))
+                {
+                    _engine.SellStationItem(item.Key.SystemId, item.Key.Category, item.Key.EnumId, item.Qty);
+                    _placesSelectedItems.Remove(item.Key);
+                }
+            }
+        }
         ImGui.EndChild();
     }
 

@@ -893,6 +893,12 @@ public sealed class GameEngine
                 finalState.LockedEntityIds = prevState.LockedEntityIds;
                 finalState.SelectedEntityId = prevState.SelectedEntityId;
                 finalState.PendingInteractEntityId = prevState.PendingInteractEntityId;
+                if (finalState.ActiveShipId == prevState.ActiveShipId &&
+                    finalState.Modules.Count == prevState.Modules.Count &&
+                    finalState.Modules.Zip(prevState.Modules).All(p => p.First.ModuleId == p.Second.ModuleId))
+                {
+                    finalState.Modules = prevState.Modules;
+                }
             }
             finalState.ActiveOverlay = overlay == ActiveOverlay.Station && finalState.FlightMode != FlightMode.Docked
                 ? ActiveOverlay.None
@@ -957,6 +963,12 @@ public sealed class GameEngine
                 job.Completed = true;
                 jobsCompleted++;
             }
+        }
+
+        // 2b. Automated Titan Freighter haul completion
+        if (s.ActiveFreighterHaul != null && now >= s.ActiveFreighterHaul.EndsAtMs)
+        {
+            CompleteFreighterHaulInternal(s);
         }
 
         // 1b. Auto-Train Skill Plan (pulls credits only when Credits >= SkillReserveCredits + cost)
@@ -1543,8 +1555,15 @@ public sealed class GameEngine
                 s.Beams.Clear();
                 foreach (var m in s.Modules)
                 {
-                    m.Active = false;
-                    m.CycleProgress = 0f;
+                    bool keepActive = GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var md) &&
+                        md.Category is ModuleCategory.ShieldBooster or ModuleCategory.ArmorRepairer
+                            or ModuleCategory.CapBattery or ModuleCategory.AutoLoot
+                            or ModuleCategory.SectorClaimLink or ModuleCategory.EccmArray;
+                    if (!keepActive)
+                    {
+                        m.Active = false;
+                        m.CycleProgress = 0f;
+                    }
                     m.TargetEntityId = null;
                 }
             }
@@ -1772,9 +1791,18 @@ public sealed class GameEngine
             s.PlayerEcmJammedTimer = 0f;
             s.PlayerEccmActiveTimer = 0f;
             s.Beams.Clear();
+            bool isDocked = s.FlightMode == FlightMode.Docked;
             foreach (var m in s.Modules)
             {
-                if (m.Active || m.CycleProgress > 0f || m.TargetEntityId != null)
+                bool keepActive = !isDocked && GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var md) &&
+                    md.Category is ModuleCategory.ShieldBooster or ModuleCategory.ArmorRepairer
+                        or ModuleCategory.CapBattery or ModuleCategory.AutoLoot
+                        or ModuleCategory.SectorClaimLink or ModuleCategory.EccmArray;
+                if (keepActive)
+                {
+                    m.TargetEntityId = null;
+                }
+                else if (m.Active || m.CycleProgress > 0f || m.TargetEntityId != null)
                 {
                     m.Active = false;
                     m.CycleProgress = 0f;
@@ -4248,7 +4276,7 @@ public sealed class GameEngine
         foreach (var m in s.Modules)
         {
             if (GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var d) &&
-                d.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.Turret or ModuleCategory.Missile)
+                d.Category is ModuleCategory.MiningLaser or ModuleCategory.StripMiner or ModuleCategory.IceHarvesting or ModuleCategory.Turret or ModuleCategory.Missile)
                 m.Active = false;
         }
     }
@@ -4743,7 +4771,9 @@ public sealed class GameEngine
         foreach (var m in s.Modules)
         {
             if (GameCatalog.ModuleById.TryGetValue(m.ModuleId, out var def) &&
-                (def.Category is ModuleCategory.ShieldBooster or ModuleCategory.AutoLoot or ModuleCategory.SectorClaimLink))
+                (def.Category is ModuleCategory.ShieldBooster or ModuleCategory.ArmorRepairer
+                    or ModuleCategory.CapBattery or ModuleCategory.AutoLoot
+                    or ModuleCategory.SectorClaimLink or ModuleCategory.EccmArray))
             {
                 m.Active = true;
                 m.CycleProgress = 0f;
@@ -5870,6 +5900,13 @@ public sealed class GameEngine
         {
             ShowToast($"{ship.Name} is currently leased out. Recall it in Dock Trade > Leasing first.");
             AppendLog($"Cannot board {ship.Name}: ship is currently on an active lease.", 0xFFFAAD3F);
+            return;
+        }
+        if (ship.ShipClass == ShipClass.Hauler && s.ActiveFreighterHaul != null)
+        {
+            long remSec = Math.Max(1L, (s.ActiveFreighterHaul.EndsAtMs - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) / 1000L);
+            ShowToast($"{ship.Name} is hauling cargo ({FormatDuration(remSec)} left).");
+            AppendLog($"Cannot board {ship.Name}: freighter is currently in transit.", 0xFFFAAD3F);
             return;
         }
         if (shipId != "corvette_drifter" && shipId != "barge_frostbite")
@@ -7742,6 +7779,367 @@ public sealed class GameEngine
         }
     }
 
+    public static double GetCourierRateForHops(int hops)
+    {
+        if (hops <= 0) return 0.0;
+        return Math.Min(0.25, 0.04 + 0.02 * hops);
+    }
+
+    public static long CalculateTransferFee(long assetValue, int hops)
+    {
+        if (assetValue <= 0 || hops <= 0) return 0L;
+        double rate = GetCourierRateForHops(hops);
+        long minFee = 500L * hops;
+        return Math.Max(minFee, (long)Math.Ceiling(assetValue * rate));
+    }
+
+    public static long GetFreighterHaulDurationMs(int totalHops)
+    {
+        int effectiveHops = Math.Max(1, totalHops);
+        return effectiveHops * 15_000L;
+    }
+
+    public static bool OwnsFreighter(GameState s) =>
+        s.OwnedShipIds.Any(id => GameCatalog.ShipById.TryGetValue(id, out var sh) && sh.ShipClass == ShipClass.Hauler);
+
+    public static bool CanDispatchFreighter(GameState s, out string reason)
+    {
+        string? haulerId = s.OwnedShipIds.FirstOrDefault(id => GameCatalog.ShipById.TryGetValue(id, out var sh) && sh.ShipClass == ShipClass.Hauler);
+        if (haulerId == null)
+        {
+            reason = "Buy a Titan Freighter in the Shipyard for free automated hauling.";
+            return false;
+        }
+        if (s.ActiveFreighterHaul != null)
+        {
+            long remSec = Math.Max(1L, (s.ActiveFreighterHaul.EndsAtMs - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) / 1000L);
+            reason = $"Freighter in transit ({FormatDuration(remSec)} remaining).";
+            return false;
+        }
+        if (s.ActiveShipId == haulerId)
+        {
+            reason = "Switch to another ship before dispatching your Freighter remotely.";
+            return false;
+        }
+        if (s.LeasedShips.ContainsKey(haulerId))
+        {
+            reason = "Titan Freighter is currently leased out.";
+            return false;
+        }
+        reason = "";
+        return true;
+    }
+
+    private void CompleteFreighterHaulInternal(GameState s)
+    {
+        var job = s.ActiveFreighterHaul;
+        if (job == null) return;
+
+        SaveCurrentStationHangar(s);
+        if (!s.StationHangars.TryGetValue(job.ToSystemId, out var dst))
+        {
+            dst = new StationHangarStorage();
+            s.StationHangars[job.ToSystemId] = dst;
+        }
+        foreach (var o in job.Cargo.Ores) dst.Ores[o.Key] = dst.Ores.GetValueOrDefault(o.Key, 0) + o.Value;
+        foreach (var m in job.Cargo.Minerals) dst.Minerals[m.Key] = dst.Minerals.GetValueOrDefault(m.Key, 0) + m.Value;
+        foreach (var mo in job.Cargo.MoonOres) dst.MoonOres[mo.Key] = dst.MoonOres.GetValueOrDefault(mo.Key, 0) + mo.Value;
+        foreach (var l in job.Cargo.Loot) dst.Loot[l.Key] = dst.Loot.GetValueOrDefault(l.Key, 0) + l.Value;
+
+        int units = job.Cargo.TotalUnits();
+        string toName = GalaxyMap.SystemById.TryGetValue(job.ToSystemId, out var ts) ? (ts.StationName ?? ts.Name) : job.ToSystemId;
+        s.ActiveFreighterHaul = null;
+        LoadActiveStationHangar(s, s.CurrentSystemId);
+        ShowToast($"Titan Freighter delivered {units:N0} units to {toName}!");
+        AppendLog($"Titan Freighter completed free haul of {units:N0} units to {toName}.", 0xFF22C55E);
+        _dirty = true;
+    }
+
+    public double GetStationMarketMultiplier(GameState s, string systemId)
+    {
+        double baseMult = GalaxyMap.SystemById.TryGetValue(systemId, out var sys) ? sys.MarketPriceMultiplier : 1.0;
+        double sovBonus = s.ConqueredSystems.TryGetValue(systemId, out var sov) && sov.HasOutpost ? 0.10 : 0.0;
+        return baseMult + sovBonus;
+    }
+
+    public long EstimateStationItemSellValue(GameState s, string systemId, StationItemCategory category, int enumId, int qty)
+    {
+        if (qty <= 0) return 0L;
+        long basePrice = category switch
+        {
+            StationItemCategory.Ore => ResourceCatalog.Ore((OreType)enumId).BasePrice,
+            StationItemCategory.Mineral => ResourceCatalog.Mineral((MineralType)enumId).BasePrice,
+            StationItemCategory.MoonOre => ResourceCatalog.MoonOre((MoonOreType)enumId).BasePrice,
+            StationItemCategory.Loot => ResourceCatalog.Loot((LootItemType)enumId).BasePrice,
+            _ => 0L
+        };
+        return CalculateSellPayout(basePrice, qty, GetStationMarketMultiplier(s, systemId));
+    }
+
+    public void SellStationItem(string systemId, StationItemCategory category, int enumId, int quantity)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (quantity <= 0) return;
+            SaveCurrentStationHangar(s);
+            if (!s.StationHangars.TryGetValue(systemId, out var h)) return;
+
+            int available = category switch
+            {
+                StationItemCategory.Ore => h.Ores.GetValueOrDefault((OreType)enumId, 0),
+                StationItemCategory.Mineral => h.Minerals.GetValueOrDefault((MineralType)enumId, 0),
+                StationItemCategory.MoonOre => h.MoonOres.GetValueOrDefault((MoonOreType)enumId, 0),
+                StationItemCategory.Loot => h.Loot.GetValueOrDefault((LootItemType)enumId, 0),
+                _ => 0
+            };
+            int qty = Math.Min(quantity, available);
+            if (qty <= 0) return;
+
+            long payout = EstimateStationItemSellValue(s, systemId, category, enumId, qty);
+            string itemName = category switch
+            {
+                StationItemCategory.Ore => ResourceCatalog.Ore((OreType)enumId).DisplayName,
+                StationItemCategory.Mineral => ResourceCatalog.Mineral((MineralType)enumId).DisplayName,
+                StationItemCategory.MoonOre => ResourceCatalog.MoonOre((MoonOreType)enumId).DisplayName,
+                StationItemCategory.Loot => ResourceCatalog.Loot((LootItemType)enumId).DisplayName,
+                _ => "Item"
+            };
+
+            switch (category)
+            {
+                case StationItemCategory.Ore:
+                    if (available - qty <= 0) h.Ores.Remove((OreType)enumId); else h.Ores[(OreType)enumId] = available - qty;
+                    break;
+                case StationItemCategory.Mineral:
+                    if (available - qty <= 0) h.Minerals.Remove((MineralType)enumId); else h.Minerals[(MineralType)enumId] = available - qty;
+                    break;
+                case StationItemCategory.MoonOre:
+                    if (available - qty <= 0) h.MoonOres.Remove((MoonOreType)enumId); else h.MoonOres[(MoonOreType)enumId] = available - qty;
+                    break;
+                case StationItemCategory.Loot:
+                    if (available - qty <= 0) h.Loot.Remove((LootItemType)enumId); else h.Loot[(LootItemType)enumId] = available - qty;
+                    break;
+            }
+
+            s.Credits += payout;
+            s.Wealth.LifetimeMiningCr += payout;
+            s.Wealth.SessionEarnedCr += payout;
+            LoadActiveStationHangar(s, s.CurrentSystemId);
+            string stName = GalaxyMap.SystemById.TryGetValue(systemId, out var sys) ? (sys.StationName ?? sys.Name) : systemId;
+            ShowToast($"Sold {qty:N0}x {itemName} at {stName} (+{FormatCr(payout)})");
+            AppendLog($"Sold {qty:N0}x {itemName} at {stName} for {FormatCr(payout)}.", 0xFF22C55E);
+            _dirty = true;
+        }
+    }
+
+    public void SellSelectedStationItems(IEnumerable<StationItemKey> items)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            var list = items.Distinct().ToList();
+            if (list.Count == 0) return;
+            SaveCurrentStationHangar(s);
+
+            long totalPayout = 0;
+            int totalUnits = 0;
+            foreach (var key in list)
+            {
+                if (!s.StationHangars.TryGetValue(key.SystemId, out var h)) continue;
+                int qty = key.Category switch
+                {
+                    StationItemCategory.Ore => h.Ores.GetValueOrDefault((OreType)key.EnumId, 0),
+                    StationItemCategory.Mineral => h.Minerals.GetValueOrDefault((MineralType)key.EnumId, 0),
+                    StationItemCategory.MoonOre => h.MoonOres.GetValueOrDefault((MoonOreType)key.EnumId, 0),
+                    StationItemCategory.Loot => h.Loot.GetValueOrDefault((LootItemType)key.EnumId, 0),
+                    _ => 0
+                };
+                if (qty <= 0) continue;
+                totalPayout += EstimateStationItemSellValue(s, key.SystemId, key.Category, key.EnumId, qty);
+                totalUnits += qty;
+                switch (key.Category)
+                {
+                    case StationItemCategory.Ore: h.Ores.Remove((OreType)key.EnumId); break;
+                    case StationItemCategory.Mineral: h.Minerals.Remove((MineralType)key.EnumId); break;
+                    case StationItemCategory.MoonOre: h.MoonOres.Remove((MoonOreType)key.EnumId); break;
+                    case StationItemCategory.Loot: h.Loot.Remove((LootItemType)key.EnumId); break;
+                }
+            }
+            if (totalUnits <= 0) { ShowToast("No selected items available to sell."); return; }
+
+            s.Credits += totalPayout;
+            s.Wealth.LifetimeMiningCr += totalPayout;
+            s.Wealth.SessionEarnedCr += totalPayout;
+            LoadActiveStationHangar(s, s.CurrentSystemId);
+            ShowToast($"Sold {totalUnits:N0} selected units (+{FormatCr(totalPayout)})");
+            AppendLog($"Sold {totalUnits:N0} selected units across Starports for {FormatCr(totalPayout)}.", 0xFF22C55E);
+            _dirty = true;
+        }
+    }
+
+    public void TransferSelectedItems(IEnumerable<StationItemKey> items, string toSystemId, bool useFreighter)
+    {
+        lock (_lock)
+        {
+            var s = State;
+            if (!GalaxyMap.SystemById.TryGetValue(toSystemId, out var destSys)) return;
+            var list = items.Distinct().Where(k => k.SystemId != toSystemId).ToList();
+            if (list.Count == 0) { ShowToast("Select items from another station to move."); return; }
+
+            SaveCurrentStationHangar(s);
+
+            // Calculate per-origin value and hops
+            var byOrigin = list.GroupBy(k => k.SystemId).ToList();
+            long totalFee = 0;
+            int totalHops = 0;
+            int totalUnits = 0;
+
+            foreach (var grp in byOrigin)
+            {
+                if (!s.StationHangars.TryGetValue(grp.Key, out var h)) continue;
+                long grpVal = 0;
+                int grpUnits = 0;
+                foreach (var k in grp)
+                {
+                    int qty = k.Category switch
+                    {
+                        StationItemCategory.Ore => h.Ores.GetValueOrDefault((OreType)k.EnumId, 0),
+                        StationItemCategory.Mineral => h.Minerals.GetValueOrDefault((MineralType)k.EnumId, 0),
+                        StationItemCategory.MoonOre => h.MoonOres.GetValueOrDefault((MoonOreType)k.EnumId, 0),
+                        StationItemCategory.Loot => h.Loot.GetValueOrDefault((LootItemType)k.EnumId, 0),
+                        _ => 0
+                    };
+                    if (qty <= 0) continue;
+                    grpUnits += qty;
+                    grpVal += k.Category switch
+                    {
+                        StationItemCategory.Ore => ResourceCatalog.Ore((OreType)k.EnumId).BasePrice * qty,
+                        StationItemCategory.Mineral => ResourceCatalog.Mineral((MineralType)k.EnumId).BasePrice * qty,
+                        StationItemCategory.MoonOre => ResourceCatalog.MoonOre((MoonOreType)k.EnumId).BasePrice * qty,
+                        StationItemCategory.Loot => ResourceCatalog.Loot((LootItemType)k.EnumId).BasePrice * qty,
+                        _ => 0L
+                    };
+                }
+                if (grpUnits <= 0) continue;
+                int hops = GalaxyMap.GetJumpDistance(grp.Key, toSystemId);
+                totalHops += hops;
+                totalFee += CalculateTransferFee(grpVal, hops);
+                totalUnits += grpUnits;
+            }
+
+            if (totalUnits <= 0) { ShowToast("No selected items available to move."); return; }
+
+            if (useFreighter)
+            {
+                if (!CanDispatchFreighter(s, out string reason))
+                {
+                    ShowToast(reason);
+                    return;
+                }
+                var cargo = new StationHangarStorage();
+                foreach (var k in list)
+                {
+                    if (!s.StationHangars.TryGetValue(k.SystemId, out var h)) continue;
+                    switch (k.Category)
+                    {
+                        case StationItemCategory.Ore:
+                            if (h.Ores.Remove((OreType)k.EnumId, out int oq) && oq > 0)
+                                cargo.Ores[(OreType)k.EnumId] = cargo.Ores.GetValueOrDefault((OreType)k.EnumId, 0) + oq;
+                            break;
+                        case StationItemCategory.Mineral:
+                            if (h.Minerals.Remove((MineralType)k.EnumId, out int mq) && mq > 0)
+                                cargo.Minerals[(MineralType)k.EnumId] = cargo.Minerals.GetValueOrDefault((MineralType)k.EnumId, 0) + mq;
+                            break;
+                        case StationItemCategory.MoonOre:
+                            if (h.MoonOres.Remove((MoonOreType)k.EnumId, out int moq) && moq > 0)
+                                cargo.MoonOres[(MoonOreType)k.EnumId] = cargo.MoonOres.GetValueOrDefault((MoonOreType)k.EnumId, 0) + moq;
+                            break;
+                        case StationItemCategory.Loot:
+                            if (h.Loot.Remove((LootItemType)k.EnumId, out int lq) && lq > 0)
+                                cargo.Loot[(LootItemType)k.EnumId] = cargo.Loot.GetValueOrDefault((LootItemType)k.EnumId, 0) + lq;
+                            break;
+                    }
+                }
+                long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                long durMs = GetFreighterHaulDurationMs(totalHops);
+                string fromLabel = byOrigin.Count == 1 && GalaxyMap.SystemById.TryGetValue(byOrigin[0].Key, out var fs)
+                    ? (fs.StationName ?? fs.Name)
+                    : $"{byOrigin.Count} Starports";
+                s.ActiveFreighterHaul = new FreighterHaulJob
+                {
+                    FromSystemId = byOrigin.Count == 1 ? byOrigin[0].Key : "MULTI",
+                    FromLabel = fromLabel,
+                    ToSystemId = toSystemId,
+                    Hops = totalHops,
+                    StartedAtMs = now,
+                    EndsAtMs = now + durMs,
+                    Cargo = cargo
+                };
+                LoadActiveStationHangar(s, s.CurrentSystemId);
+                ShowToast($"Titan Freighter dispatched (FREE • {FormatDuration(durMs / 1000L)}) -> {destSys.StationName ?? destSys.Name}");
+                AppendLog($"Titan Freighter dispatched with {totalUnits:N0} units from {fromLabel} to {destSys.StationName ?? destSys.Name} ({totalHops}j, FREE).", 0xFF38BDF8);
+                _dirty = true;
+                return;
+            }
+
+            if (s.Credits < totalFee)
+            {
+                ShowToast($"Courier fee is {FormatCr(totalFee)} ({totalHops} jumps).");
+                return;
+            }
+            if (!s.StationHangars.TryGetValue(toSystemId, out var dst))
+            {
+                dst = new StationHangarStorage();
+                s.StationHangars[toSystemId] = dst;
+            }
+            s.Credits -= totalFee;
+            foreach (var k in list)
+            {
+                if (!s.StationHangars.TryGetValue(k.SystemId, out var h)) continue;
+                switch (k.Category)
+                {
+                    case StationItemCategory.Ore:
+                        if (h.Ores.Remove((OreType)k.EnumId, out int oq) && oq > 0)
+                            dst.Ores[(OreType)k.EnumId] = dst.Ores.GetValueOrDefault((OreType)k.EnumId, 0) + oq;
+                        break;
+                    case StationItemCategory.Mineral:
+                        if (h.Minerals.Remove((MineralType)k.EnumId, out int mq) && mq > 0)
+                            dst.Minerals[(MineralType)k.EnumId] = dst.Minerals.GetValueOrDefault((MineralType)k.EnumId, 0) + mq;
+                        break;
+                    case StationItemCategory.MoonOre:
+                        if (h.MoonOres.Remove((MoonOreType)k.EnumId, out int moq) && moq > 0)
+                            dst.MoonOres[(MoonOreType)k.EnumId] = dst.MoonOres.GetValueOrDefault((MoonOreType)k.EnumId, 0) + moq;
+                        break;
+                    case StationItemCategory.Loot:
+                        if (h.Loot.Remove((LootItemType)k.EnumId, out int lq) && lq > 0)
+                            dst.Loot[(LootItemType)k.EnumId] = dst.Loot.GetValueOrDefault((LootItemType)k.EnumId, 0) + lq;
+                        break;
+                }
+            }
+            LoadActiveStationHangar(s, s.CurrentSystemId);
+            ShowToast($"Moved {totalUnits:N0} units -> {destSys.StationName ?? destSys.Name} (-{FormatCr(totalFee)})");
+            AppendLog($"Courier transferred {totalUnits:N0} units to {destSys.StationName ?? destSys.Name} for {FormatCr(totalFee)}.", 0xFF22C55E);
+            _dirty = true;
+        }
+    }
+
+    public long GetConsolidateAllFee()
+    {
+        lock (_lock)
+        {
+            var s = State;
+            long totalFee = 0;
+            foreach (var kv in s.StationHangars)
+            {
+                if (kv.Key == s.CurrentSystemId || kv.Value.IsEmpty()) continue;
+                int hops = GalaxyMap.GetJumpDistance(kv.Key, s.CurrentSystemId);
+                totalFee += CalculateTransferFee(kv.Value.EstimateValue(), hops);
+            }
+            return totalFee;
+        }
+    }
+
     public void TransferStationAssets(string fromSystemId, string toSystemId)
     {
         lock (_lock)
@@ -7755,10 +8153,11 @@ public sealed class GameEngine
                 return;
             }
             long val = src.EstimateValue();
-            long fee = Math.Max(1_000L, (long)Math.Ceiling(val * 0.10));
+            int hops = GalaxyMap.GetJumpDistance(fromSystemId, toSystemId);
+            long fee = CalculateTransferFee(val, hops);
             if (s.Credits < fee)
             {
-                ShowToast($"Courier fee is {FormatCr(fee)} (10% of {FormatCr(val)}).");
+                ShowToast($"Courier fee is {FormatCr(fee)} ({hops} jumps).");
                 return;
             }
             if (!s.StationHangars.TryGetValue(toSystemId, out var dst))
@@ -7777,7 +8176,7 @@ public sealed class GameEngine
             string fromName = GalaxyMap.SystemById.TryGetValue(fromSystemId, out var fs) ? (fs.StationName ?? fs.Name) : fromSystemId;
             string toName = GalaxyMap.SystemById.TryGetValue(toSystemId, out var ts) ? (ts.StationName ?? ts.Name) : toSystemId;
             ShowToast($"Moved assets: {fromName} -> {toName} (-{FormatCr(fee)})");
-            AppendLog($"Courier transferred assets from {fromName} to {toName} for {FormatCr(fee)} (10% fee).", 0xFF22C55E);
+            AppendLog($"Courier transferred assets from {fromName} to {toName} ({hops}j) for {FormatCr(fee)}.", 0xFF22C55E);
             _dirty = true;
         }
     }
@@ -7788,13 +8187,17 @@ public sealed class GameEngine
         {
             var s = State;
             if (s.FlightMode != FlightMode.Docked) { ShowToast("Dock at a Starport to receive courier transfer."); return; }
-            long totalVal = 0;
+            long fee = 0;
+            bool anyRemote = false;
             foreach (var kv in s.StationHangars)
-                if (kv.Key != s.CurrentSystemId) totalVal += kv.Value.EstimateValue();
-            if (totalVal <= 0) { ShowToast("No assets stored in other Starports."); return; }
-
-            long fee = Math.Max(1_000L, (long)Math.Ceiling(totalVal * 0.10));
-            if (s.Credits < fee) { ShowToast($"Courier transfer fee is {FormatCr(fee)} (10% of {FormatCr(totalVal)})."); return; }
+            {
+                if (kv.Key == s.CurrentSystemId || kv.Value.IsEmpty()) continue;
+                anyRemote = true;
+                int hops = GalaxyMap.GetJumpDistance(kv.Key, s.CurrentSystemId);
+                fee += CalculateTransferFee(kv.Value.EstimateValue(), hops);
+            }
+            if (!anyRemote) { ShowToast("No assets stored in other Starports."); return; }
+            if (s.Credits < fee) { ShowToast($"Courier transfer fee is {FormatCr(fee)}."); return; }
 
             s.Credits -= fee;
             int stationsMoved = 0;
@@ -7810,7 +8213,7 @@ public sealed class GameEngine
             }
             SaveCurrentStationHangar(s);
             ShowToast($"Transferred assets from {stationsMoved} Starport(s) (-{FormatCr(fee)})");
-            AppendLog($"Courier transferred all remote Starport assets to {s.CurrentSystem.StationName} for {FormatCr(fee)} (10% fee).", 0xFF22C55E);
+            AppendLog($"Courier transferred all remote Starport assets to {s.CurrentSystem.StationName} for {FormatCr(fee)}.", 0xFF22C55E);
             _dirty = true;
         }
     }

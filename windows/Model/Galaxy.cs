@@ -239,6 +239,14 @@ public static class GalaxyMap
     public static readonly IReadOnlyDictionary<string, StarSystemDef> SystemById =
         Systems.ToDictionary(s => s.Id);
 
+    public static int GetJumpDistance(string startId, string targetId)
+    {
+        if (string.IsNullOrWhiteSpace(startId) || string.IsNullOrWhiteSpace(targetId) || startId == targetId)
+            return 0;
+        var route = FindRoute(startId, targetId);
+        return route.Count > 0 ? route.Count : 1;
+    }
+
     public static List<string> FindRoute(string startId, string targetId)
     {
         if (startId == targetId) return new List<string>();

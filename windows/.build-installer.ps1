@@ -31,11 +31,15 @@ if (-not $iscc) {
 $issPath = Join-Path $env:TEMP "Voidforge-installer.iss"
 $iconPath = Join-Path $ProjectRoot "Assets\icon.ico"
 
+[xml]$csproj = Get-Content (Join-Path $ProjectRoot "Voidforge.csproj")
+$appVersion = ($csproj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1)
+if (-not $appVersion) { $appVersion = "1.0.0" }
+
 $issContent = @"
 [Setup]
 AppId={{8F4E29A1-5C74-4D1B-9F0E-7C1A6D8B4E32}
 AppName=Voidforge
-AppVersion=1.0.6
+AppVersion=$appVersion
 AppPublisher=xCONFLiCTiONx
 DefaultDirName={localappdata}\xPrograms\Voidforge
 DefaultGroupName=Voidforge

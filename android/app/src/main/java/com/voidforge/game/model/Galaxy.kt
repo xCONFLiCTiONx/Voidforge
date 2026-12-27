@@ -350,6 +350,12 @@ object GalaxyMap {
 
     val systemById: Map<String, StarSystemDef> = systems.associateBy { it.id }
 
+    fun getJumpDistance(startId: String, targetId: String): Int {
+        if (startId.isBlank() || targetId.isBlank() || startId == targetId) return 0
+        val route = findRoute(startId, targetId)
+        return if (route.isNotEmpty()) route.size else 1
+    }
+
     fun findRoute(startId: String, targetId: String): List<String> {
         if (startId == targetId) return emptyList()
         val visited = mutableSetOf(startId)

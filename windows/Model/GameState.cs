@@ -746,6 +746,7 @@ public sealed class GameState
     public Dictionary<MoonOreType, int> HangarMoonOres { get; set; } = new();
     public Dictionary<LootItemType, int> HangarLoot { get; set; } = new();
     public Dictionary<string, StationHangarStorage> StationHangars { get; set; } = new();
+    public FreighterHaulJob? ActiveFreighterHaul { get; set; }
     public Dictionary<MineralType, int> MineralHold { get; set; } = new();
     [System.Text.Json.Serialization.JsonIgnore] public bool JumpPortalMapMode { get; set; }
 
@@ -1009,4 +1010,28 @@ public sealed class StationHangarStorage
         Minerals.Sum(kv => ResourceCatalog.Mineral(kv.Key).BasePrice * kv.Value) +
         MoonOres.Sum(kv => ResourceCatalog.MoonOre(kv.Key).BasePrice * kv.Value) +
         Loot.Sum(kv => ResourceCatalog.Loot(kv.Key).BasePrice * kv.Value);
+
+    public int TotalUnits() =>
+        Ores.Values.Sum() + Minerals.Values.Sum() + MoonOres.Values.Sum() + Loot.Values.Sum();
+}
+
+public enum StationItemCategory
+{
+    Ore = 0,
+    Mineral = 1,
+    MoonOre = 2,
+    Loot = 3
+}
+
+public readonly record struct StationItemKey(string SystemId, StationItemCategory Category, int EnumId);
+
+public sealed class FreighterHaulJob
+{
+    public string FromSystemId { get; set; } = "";
+    public string FromLabel { get; set; } = "";
+    public string ToSystemId { get; set; } = "";
+    public int Hops { get; set; }
+    public long StartedAtMs { get; set; }
+    public long EndsAtMs { get; set; }
+    public StationHangarStorage Cargo { get; set; } = new();
 }

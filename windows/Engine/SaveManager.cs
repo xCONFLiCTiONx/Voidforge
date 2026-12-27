@@ -119,6 +119,8 @@ public sealed class SaveManager
         public Dictionary<MineralType, int> HangarMinerals { get; set; } = new();
         public Dictionary<MoonOreType, int> HangarMoonOres { get; set; } = new();
         public Dictionary<LootItemType, int> HangarLoot { get; set; } = new();
+        public Dictionary<string, StationHangarStorage> StationHangars { get; set; } = new();
+        public FreighterHaulJob? ActiveFreighterHaul { get; set; }
         public Dictionary<SkillType, int> SkillLevels { get; set; } = new();
         public List<SkillTrainingState> ActiveTrainings { get; set; } = new();
         public List<ManufacturingJob> ManufacturingJobs { get; set; } = new();
@@ -308,6 +310,8 @@ public sealed class SaveManager
             HangarMinerals = payload.HangarMinerals ?? new(),
             HangarMoonOres = payload.HangarMoonOres ?? new(),
             HangarLoot = payload.HangarLoot ?? new(),
+            StationHangars = payload.StationHangars ?? new(),
+            ActiveFreighterHaul = payload.ActiveFreighterHaul,
             ActiveTrainings = payload.ActiveTrainings ?? new(),
             ManufacturingJobs = payload.ManufacturingJobs ?? new(),
             ScannedMoonIds = payload.ScannedMoonIds ?? new(),
@@ -400,6 +404,8 @@ public sealed class SaveManager
                 HangarMinerals = new Dictionary<MineralType, int>(s.HangarMinerals),
                 HangarMoonOres = new Dictionary<MoonOreType, int>(s.HangarMoonOres),
                 HangarLoot = new Dictionary<LootItemType, int>(s.HangarLoot),
+                StationHangars = new Dictionary<string, StationHangarStorage>(s.StationHangars),
+                ActiveFreighterHaul = s.ActiveFreighterHaul,
                 SkillLevels = new Dictionary<SkillType, int>(s.SkillLevels),
                 ActiveTrainings = new List<SkillTrainingState>(s.ActiveTrainings),
                 ManufacturingJobs = new List<ManufacturingJob>(s.ManufacturingJobs),

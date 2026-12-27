@@ -659,6 +659,7 @@ data class GameState(
     val hangarMoonOres: Map<MoonOreType, Int> = emptyMap(),
     val hangarLoot: Map<LootItemType, Int> = emptyMap(),
     val stationHangars: Map<String, StationHangarStorage> = emptyMap(),
+    val activeFreighterHaul: FreighterHaulJob? = null,
     val mineralHold: Map<MineralType, Int> = emptyMap(),
     val jumpPortalMapMode: Boolean = false,
 
@@ -927,4 +928,27 @@ data class StationHangarStorage(
         minerals.entries.sumOf { (m, q) -> m.basePrice * q } +
         moonOres.entries.sumOf { (m, q) -> m.basePrice * q } +
         loot.entries.sumOf { (l, q) -> l.basePrice * q }
+
+    fun totalUnits(): Int =
+        ores.values.sum() + minerals.values.sum() + moonOres.values.sum() + loot.values.sum()
 }
+
+enum class StationItemCategory {
+    ORE, MINERAL, MOON_ORE, LOOT
+}
+
+data class StationItemKey(
+    val systemId: String,
+    val category: StationItemCategory,
+    val enumOrdinal: Int
+)
+
+data class FreighterHaulJob(
+    val fromSystemId: String,
+    val fromLabel: String,
+    val toSystemId: String,
+    val hops: Int,
+    val startedAtMs: Long,
+    val endsAtMs: Long,
+    val cargo: StationHangarStorage = StationHangarStorage()
+)

@@ -281,6 +281,12 @@ class GameEngine(private val saveManager: SaveStorage) {
             s = s.copy(manufacturingJobs = updatedJobs, logs = logs)
         }
 
+        // 2a. Automated Titan Freighter haul completion
+        val activeHaul = s.activeFreighterHaul
+        if (activeHaul != null && now >= activeHaul.endsAtMs) {
+            s = completeFreighterHaulInternal(s)
+        }
+
         // 2b. Auto-Train Skill Plan (pulls credits only when credits >= skillReserveCredits + cost)
         if (s.settings.autoTrainSkills && s.activeTrainings.size < s.maxConcurrentSkillTrainings()) {
             val trainings = s.activeTrainings.toMutableList()
@@ -1100,7 +1106,17 @@ class GameEngine(private val saveManager: SaveStorage) {
                     isInCitadelTether = false,
                     dangerAlertText = null,
                     beams = emptyList(),
-                    modules = s.modules.map { it.copy(active = false, cycleProgress = 0f, targetEntityId = null) }
+                    modules = s.modules.map { m ->
+                        val cat = GameCatalog.moduleById[m.moduleId]?.category
+                        val keepActive = cat == ModuleCategory.SHIELD_BOOSTER ||
+                            cat == ModuleCategory.ARMOR_REPAIRER ||
+                            cat == ModuleCategory.CAP_BATTERY ||
+                            cat == ModuleCategory.AUTO_LOOT ||
+                            cat == ModuleCategory.SECTOR_CLAIM_LINK ||
+                            cat == ModuleCategory.ECCM_ARRAY
+                        if (keepActive) m.copy(targetEntityId = null)
+                        else m.copy(active = false, cycleProgress = 0f, targetEntityId = null)
+                    }
                 )
             }
             return s.copy(
@@ -3615,7 +3631,17 @@ class GameEngine(private val saveManager: SaveStorage) {
                 selectedEntityId = null,
                 gateCloakRemainingSec = 0f,
                 dangerAlertText = null,
-                modules = baseState.modules.map { it.copy(active = false, cycleProgress = 0f, targetEntityId = null) }
+                modules = baseState.modules.map { m ->
+                    val cat = GameCatalog.moduleById[m.moduleId]?.category
+                    val keepActive = cat == ModuleCategory.SHIELD_BOOSTER ||
+                        cat == ModuleCategory.ARMOR_REPAIRER ||
+                        cat == ModuleCategory.CAP_BATTERY ||
+                        cat == ModuleCategory.AUTO_LOOT ||
+                        cat == ModuleCategory.SECTOR_CLAIM_LINK ||
+                        cat == ModuleCategory.ECCM_ARRAY
+                    if (keepActive) m.copy(targetEntityId = null)
+                    else m.copy(active = false, cycleProgress = 0f, targetEntityId = null)
+                }
             )
         }
     }
@@ -3768,7 +3794,17 @@ class GameEngine(private val saveManager: SaveStorage) {
             warpScrambleStrength = 0,
             inWarpBubble = false,
             dangerAlertText = null,
-            modules = s.modules.map { it.copy(active = false, cycleProgress = 0f, targetEntityId = null) }
+            modules = s.modules.map { m ->
+                val cat = GameCatalog.moduleById[m.moduleId]?.category
+                val keepActive = cat == ModuleCategory.SHIELD_BOOSTER ||
+                    cat == ModuleCategory.ARMOR_REPAIRER ||
+                    cat == ModuleCategory.CAP_BATTERY ||
+                    cat == ModuleCategory.AUTO_LOOT ||
+                    cat == ModuleCategory.SECTOR_CLAIM_LINK ||
+                    cat == ModuleCategory.ECCM_ARRAY
+                if (keepActive) m.copy(targetEntityId = null)
+                else m.copy(active = false, cycleProgress = 0f, targetEntityId = null)
+            }
         )
     }
 
@@ -3861,7 +3897,17 @@ class GameEngine(private val saveManager: SaveStorage) {
                 lockedEntityIds = emptyList(),
                 selectedEntityId = null,
                 gateCloakRemainingSec = 0f,
-                modules = s.modules.map { it.copy(active = false, cycleProgress = 0f, targetEntityId = null) }
+                modules = s.modules.map { m ->
+                    val cat = GameCatalog.moduleById[m.moduleId]?.category
+                    val keepActive = cat == ModuleCategory.SHIELD_BOOSTER ||
+                        cat == ModuleCategory.ARMOR_REPAIRER ||
+                        cat == ModuleCategory.CAP_BATTERY ||
+                        cat == ModuleCategory.AUTO_LOOT ||
+                        cat == ModuleCategory.SECTOR_CLAIM_LINK ||
+                        cat == ModuleCategory.ECCM_ARRAY
+                    if (keepActive) m.copy(targetEntityId = null)
+                    else m.copy(active = false, cycleProgress = 0f, targetEntityId = null)
+                }
             )
         }
     }
@@ -3920,7 +3966,13 @@ class GameEngine(private val saveManager: SaveStorage) {
             val spawnZ = if (citadelEntity != null) citadelEntity.z + 28.125f else 28.125f
             val nextMods = s.modules.map { m ->
                 val cat = GameCatalog.moduleById[m.moduleId]?.category
-                if (cat == ModuleCategory.SHIELD_BOOSTER || cat == ModuleCategory.AUTO_LOOT || cat == ModuleCategory.SECTOR_CLAIM_LINK) m.copy(active = true, cycleProgress = 0f) else m
+                if (cat == ModuleCategory.SHIELD_BOOSTER ||
+                    cat == ModuleCategory.ARMOR_REPAIRER ||
+                    cat == ModuleCategory.CAP_BATTERY ||
+                    cat == ModuleCategory.AUTO_LOOT ||
+                    cat == ModuleCategory.SECTOR_CLAIM_LINK ||
+                    cat == ModuleCategory.ECCM_ARRAY
+                ) m.copy(active = true, cycleProgress = 0f) else m
             }
             s.copy(
                 flightMode = FlightMode.IDLE,
@@ -4807,6 +4859,14 @@ class GameEngine(private val saveManager: SaveStorage) {
                 logs = appendLog(s.logs, "Cannot board ${ship.name}: ship is currently on an active lease.", 0xFFFAAD3F)
             )
         }
+        val activeHaul = s.activeFreighterHaul
+        if (ship.shipClass == ShipClass.HAULER && activeHaul != null) {
+            val remSec = maxOf(1L, (activeHaul.endsAtMs - System.currentTimeMillis()) / 1000L)
+            return s.copy(
+                statusToast = "${ship.name} is hauling cargo (${formatDuration(remSec)} left).",
+                logs = appendLog(s.logs, "Cannot board ${ship.name}: freighter is currently in transit.", 0xFFFAAD3F)
+            )
+        }
         if (shipId != "corvette_drifter" && shipId != "barge_frostbite") {
             val lvl = s.skillLevels[ship.requiredPilotingSkill] ?: 0
             if (lvl < 1) {
@@ -4977,6 +5037,386 @@ class GameEngine(private val saveManager: SaveStorage) {
             .sumOf { it.value.estimateValue() }
     }
 
+    fun getCourierRateForHops(hops: Int): Double {
+        if (hops <= 0) return 0.0
+        return minOf(0.25, 0.04 + 0.02 * hops)
+    }
+
+    fun calculateTransferFee(assetValue: Long, hops: Int): Long {
+        if (assetValue <= 0L || hops <= 0) return 0L
+        val rate = getCourierRateForHops(hops)
+        val minFee = 500L * hops
+        return maxOf(minFee, kotlin.math.ceil(assetValue * rate).toLong())
+    }
+
+    fun getFreighterHaulDurationMs(totalHops: Int): Long {
+        val effectiveHops = maxOf(1, totalHops)
+        return effectiveHops * 15_000L
+    }
+
+    fun ownsFreighter(s: GameState): Boolean =
+        s.ownedShipIds.any { id -> GameCatalog.shipById[id]?.shipClass == ShipClass.HAULER }
+
+    fun getFreighterDispatchBlockReason(s: GameState): String? {
+        val haulerId = s.ownedShipIds.firstOrNull { id -> GameCatalog.shipById[id]?.shipClass == ShipClass.HAULER }
+            ?: return "Buy a Titan Freighter in the Shipyard for free automated hauling."
+        val haul = s.activeFreighterHaul
+        if (haul != null) {
+            val remSec = maxOf(1L, (haul.endsAtMs - System.currentTimeMillis()) / 1000L)
+            return "Freighter in transit (${formatDuration(remSec)} remaining)."
+        }
+        if (s.activeShipId == haulerId) {
+            return "Switch to another ship before dispatching your Freighter remotely."
+        }
+        if (s.leasedShips.containsKey(haulerId)) {
+            return "Titan Freighter is currently leased out."
+        }
+        return null
+    }
+
+    private fun completeFreighterHaulInternal(s: GameState): GameState {
+        val job = s.activeFreighterHaul ?: return s
+        val hangars = s.stationHangars.toMutableMap()
+        hangars[s.currentSystemId] = StationHangarStorage(s.hangarOres, s.hangarMinerals, s.hangarMoonOres, s.hangarLoot)
+        val dst = hangars[job.toSystemId] ?: StationHangarStorage()
+        val dOres = dst.ores.toMutableMap().apply { job.cargo.ores.forEach { (k, v) -> this[k] = (this[k] ?: 0) + v } }
+        val dMins = dst.minerals.toMutableMap().apply { job.cargo.minerals.forEach { (k, v) -> this[k] = (this[k] ?: 0) + v } }
+        val dMoons = dst.moonOres.toMutableMap().apply { job.cargo.moonOres.forEach { (k, v) -> this[k] = (this[k] ?: 0) + v } }
+        val dLoot = dst.loot.toMutableMap().apply { job.cargo.loot.forEach { (k, v) -> this[k] = (this[k] ?: 0) + v } }
+        hangars[job.toSystemId] = StationHangarStorage(dOres, dMins, dMoons, dLoot)
+
+        val activeHangar = hangars[s.currentSystemId] ?: StationHangarStorage()
+        val units = job.cargo.totalUnits()
+        val toName = GalaxyMap.systemById[job.toSystemId]?.let { it.stationName ?: it.name } ?: job.toSystemId
+        return s.copy(
+            hangarOres = activeHangar.ores,
+            hangarMinerals = activeHangar.minerals,
+            hangarMoonOres = activeHangar.moonOres,
+            hangarLoot = activeHangar.loot,
+            stationHangars = hangars,
+            activeFreighterHaul = null,
+            statusToast = "Titan Freighter delivered $units units to $toName!",
+            logs = appendLog(s.logs, "Titan Freighter completed free haul of $units units to $toName.", 0xFF22C55E)
+        )
+    }
+
+    fun getStationMarketMultiplier(s: GameState, systemId: String): Double {
+        val baseMult = GalaxyMap.systemById[systemId]?.marketPriceMultiplier ?: 1.0
+        val sovBonus = if (s.conqueredSystems[systemId]?.hasOutpost == true) 0.10 else 0.0
+        return baseMult + sovBonus
+    }
+
+    fun estimateStationItemSellValue(s: GameState, systemId: String, category: StationItemCategory, ordinal: Int, qty: Int): Long {
+        if (qty <= 0) return 0L
+        val basePrice = when (category) {
+            StationItemCategory.ORE -> OreType.entries.getOrNull(ordinal)?.basePrice ?: 0L
+            StationItemCategory.MINERAL -> MineralType.entries.getOrNull(ordinal)?.basePrice ?: 0L
+            StationItemCategory.MOON_ORE -> MoonOreType.entries.getOrNull(ordinal)?.basePrice ?: 0L
+            StationItemCategory.LOOT -> LootItemType.entries.getOrNull(ordinal)?.basePrice ?: 0L
+        }
+        return calculateSellPayout(basePrice, qty, getStationMarketMultiplier(s, systemId))
+    }
+
+    fun sellStationItem(systemId: String, category: StationItemCategory, ordinal: Int, quantity: Int) {
+        updateAndPersist { s ->
+            if (quantity <= 0) return@updateAndPersist s
+            val hangars = s.stationHangars.toMutableMap()
+            hangars[s.currentSystemId] = StationHangarStorage(s.hangarOres, s.hangarMinerals, s.hangarMoonOres, s.hangarLoot)
+            val h = hangars[systemId] ?: return@updateAndPersist s
+
+            val available = when (category) {
+                StationItemCategory.ORE -> h.ores[OreType.entries[ordinal]] ?: 0
+                StationItemCategory.MINERAL -> h.minerals[MineralType.entries[ordinal]] ?: 0
+                StationItemCategory.MOON_ORE -> h.moonOres[MoonOreType.entries[ordinal]] ?: 0
+                StationItemCategory.LOOT -> h.loot[LootItemType.entries[ordinal]] ?: 0
+            }
+            val qty = minOf(quantity, available)
+            if (qty <= 0) return@updateAndPersist s
+
+            val payout = estimateStationItemSellValue(s, systemId, category, ordinal, qty)
+            val itemName = when (category) {
+                StationItemCategory.ORE -> OreType.entries[ordinal].displayName
+                StationItemCategory.MINERAL -> MineralType.entries[ordinal].displayName
+                StationItemCategory.MOON_ORE -> MoonOreType.entries[ordinal].displayName
+                StationItemCategory.LOOT -> LootItemType.entries[ordinal].displayName
+            }
+
+            val updatedH = when (category) {
+                StationItemCategory.ORE -> {
+                    val m = h.ores.toMutableMap()
+                    val k = OreType.entries[ordinal]
+                    if (available - qty <= 0) m.remove(k) else m[k] = available - qty
+                    h.copy(ores = m)
+                }
+                StationItemCategory.MINERAL -> {
+                    val m = h.minerals.toMutableMap()
+                    val k = MineralType.entries[ordinal]
+                    if (available - qty <= 0) m.remove(k) else m[k] = available - qty
+                    h.copy(minerals = m)
+                }
+                StationItemCategory.MOON_ORE -> {
+                    val m = h.moonOres.toMutableMap()
+                    val k = MoonOreType.entries[ordinal]
+                    if (available - qty <= 0) m.remove(k) else m[k] = available - qty
+                    h.copy(moonOres = m)
+                }
+                StationItemCategory.LOOT -> {
+                    val m = h.loot.toMutableMap()
+                    val k = LootItemType.entries[ordinal]
+                    if (available - qty <= 0) m.remove(k) else m[k] = available - qty
+                    h.copy(loot = m)
+                }
+            }
+            hangars[systemId] = updatedH
+            val activeH = hangars[s.currentSystemId] ?: StationHangarStorage()
+            val stName = GalaxyMap.systemById[systemId]?.let { it.stationName ?: it.name } ?: systemId
+            s.copy(
+                credits = s.credits + payout,
+                wealth = s.wealth.copy(
+                    lifetimeMiningCr = s.wealth.lifetimeMiningCr + payout,
+                    sessionEarnedCr = s.wealth.sessionEarnedCr + payout
+                ),
+                hangarOres = activeH.ores,
+                hangarMinerals = activeH.minerals,
+                hangarMoonOres = activeH.moonOres,
+                hangarLoot = activeH.loot,
+                stationHangars = hangars,
+                statusToast = "Sold ${qty}x $itemName at $stName (+${formatCr(payout)})",
+                logs = appendLog(s.logs, "Sold ${qty}x $itemName at $stName for ${formatCr(payout)}.", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun sellSelectedStationItems(items: Collection<StationItemKey>) {
+        updateAndPersist { s ->
+            val list = items.distinct()
+            if (list.isEmpty()) return@updateAndPersist s
+            val hangars = s.stationHangars.toMutableMap()
+            hangars[s.currentSystemId] = StationHangarStorage(s.hangarOres, s.hangarMinerals, s.hangarMoonOres, s.hangarLoot)
+
+            var totalPayout = 0L
+            var totalUnits = 0
+            for (k in list) {
+                val h = hangars[k.systemId] ?: continue
+                val qty = when (k.category) {
+                    StationItemCategory.ORE -> h.ores[OreType.entries[k.enumOrdinal]] ?: 0
+                    StationItemCategory.MINERAL -> h.minerals[MineralType.entries[k.enumOrdinal]] ?: 0
+                    StationItemCategory.MOON_ORE -> h.moonOres[MoonOreType.entries[k.enumOrdinal]] ?: 0
+                    StationItemCategory.LOOT -> h.loot[LootItemType.entries[k.enumOrdinal]] ?: 0
+                }
+                if (qty <= 0) continue
+                totalPayout += estimateStationItemSellValue(s, k.systemId, k.category, k.enumOrdinal, qty)
+                totalUnits += qty
+                hangars[k.systemId] = when (k.category) {
+                    StationItemCategory.ORE -> h.copy(ores = h.ores - OreType.entries[k.enumOrdinal])
+                    StationItemCategory.MINERAL -> h.copy(minerals = h.minerals - MineralType.entries[k.enumOrdinal])
+                    StationItemCategory.MOON_ORE -> h.copy(moonOres = h.moonOres - MoonOreType.entries[k.enumOrdinal])
+                    StationItemCategory.LOOT -> h.copy(loot = h.loot - LootItemType.entries[k.enumOrdinal])
+                }
+            }
+            if (totalUnits <= 0) return@updateAndPersist s.copy(statusToast = "No selected items available to sell.")
+            val activeH = hangars[s.currentSystemId] ?: StationHangarStorage()
+            s.copy(
+                credits = s.credits + totalPayout,
+                wealth = s.wealth.copy(
+                    lifetimeMiningCr = s.wealth.lifetimeMiningCr + totalPayout,
+                    sessionEarnedCr = s.wealth.sessionEarnedCr + totalPayout
+                ),
+                hangarOres = activeH.ores,
+                hangarMinerals = activeH.minerals,
+                hangarMoonOres = activeH.moonOres,
+                hangarLoot = activeH.loot,
+                stationHangars = hangars,
+                statusToast = "Sold $totalUnits selected units (+${formatCr(totalPayout)})",
+                logs = appendLog(s.logs, "Sold $totalUnits selected units across Starports for ${formatCr(totalPayout)}.", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun transferSelectedItems(items: Collection<StationItemKey>, toSystemId: String, useFreighter: Boolean) {
+        updateAndPersist { s ->
+            val destSys = GalaxyMap.systemById[toSystemId] ?: return@updateAndPersist s
+            val list = items.distinct().filter { it.systemId != toSystemId }
+            if (list.isEmpty()) return@updateAndPersist s.copy(statusToast = "Select items from another station to move.")
+
+            val hangars = s.stationHangars.toMutableMap()
+            hangars[s.currentSystemId] = StationHangarStorage(s.hangarOres, s.hangarMinerals, s.hangarMoonOres, s.hangarLoot)
+
+            val byOrigin = list.groupBy { it.systemId }
+            var totalFee = 0L
+            var totalHops = 0
+            var totalUnits = 0
+            for ((originId, grp) in byOrigin) {
+                val h = hangars[originId] ?: continue
+                var grpVal = 0L
+                var grpUnits = 0
+                for (k in grp) {
+                    val qty = when (k.category) {
+                        StationItemCategory.ORE -> h.ores[OreType.entries[k.enumOrdinal]] ?: 0
+                        StationItemCategory.MINERAL -> h.minerals[MineralType.entries[k.enumOrdinal]] ?: 0
+                        StationItemCategory.MOON_ORE -> h.moonOres[MoonOreType.entries[k.enumOrdinal]] ?: 0
+                        StationItemCategory.LOOT -> h.loot[LootItemType.entries[k.enumOrdinal]] ?: 0
+                    }
+                    if (qty <= 0) continue
+                    grpUnits += qty
+                    grpVal += when (k.category) {
+                        StationItemCategory.ORE -> OreType.entries[k.enumOrdinal].basePrice * qty
+                        StationItemCategory.MINERAL -> MineralType.entries[k.enumOrdinal].basePrice * qty
+                        StationItemCategory.MOON_ORE -> MoonOreType.entries[k.enumOrdinal].basePrice * qty
+                        StationItemCategory.LOOT -> LootItemType.entries[k.enumOrdinal].basePrice * qty
+                    }
+                }
+                if (grpUnits <= 0) continue
+                val hops = GalaxyMap.getJumpDistance(originId, toSystemId)
+                totalHops += hops
+                totalFee += calculateTransferFee(grpVal, hops)
+                totalUnits += grpUnits
+            }
+            if (totalUnits <= 0) return@updateAndPersist s.copy(statusToast = "No selected items available to move.")
+
+            if (useFreighter) {
+                val blockReason = getFreighterDispatchBlockReason(s)
+                if (blockReason != null) return@updateAndPersist s.copy(statusToast = blockReason)
+                val cOres = mutableMapOf<OreType, Int>()
+                val cMins = mutableMapOf<MineralType, Int>()
+                val cMoons = mutableMapOf<MoonOreType, Int>()
+                val cLoot = mutableMapOf<LootItemType, Int>()
+                for (k in list) {
+                    val h = hangars[k.systemId] ?: continue
+                    when (k.category) {
+                        StationItemCategory.ORE -> {
+                            val t = OreType.entries[k.enumOrdinal]
+                            val q = h.ores[t] ?: 0
+                            if (q > 0) {
+                                cOres[t] = (cOres[t] ?: 0) + q
+                                hangars[k.systemId] = h.copy(ores = h.ores - t)
+                            }
+                        }
+                        StationItemCategory.MINERAL -> {
+                            val t = MineralType.entries[k.enumOrdinal]
+                            val q = h.minerals[t] ?: 0
+                            if (q > 0) {
+                                cMins[t] = (cMins[t] ?: 0) + q
+                                hangars[k.systemId] = h.copy(minerals = h.minerals - t)
+                            }
+                        }
+                        StationItemCategory.MOON_ORE -> {
+                            val t = MoonOreType.entries[k.enumOrdinal]
+                            val q = h.moonOres[t] ?: 0
+                            if (q > 0) {
+                                cMoons[t] = (cMoons[t] ?: 0) + q
+                                hangars[k.systemId] = h.copy(moonOres = h.moonOres - t)
+                            }
+                        }
+                        StationItemCategory.LOOT -> {
+                            val t = LootItemType.entries[k.enumOrdinal]
+                            val q = h.loot[t] ?: 0
+                            if (q > 0) {
+                                cLoot[t] = (cLoot[t] ?: 0) + q
+                                hangars[k.systemId] = h.copy(loot = h.loot - t)
+                            }
+                        }
+                    }
+                }
+                val now = System.currentTimeMillis()
+                val durMs = getFreighterHaulDurationMs(totalHops)
+                val fromLabel = if (byOrigin.size == 1) {
+                    val fid = byOrigin.keys.first()
+                    GalaxyMap.systemById[fid]?.let { it.stationName ?: it.name } ?: fid
+                } else "${byOrigin.size} Starports"
+                val job = FreighterHaulJob(
+                    fromSystemId = if (byOrigin.size == 1) byOrigin.keys.first() else "MULTI",
+                    fromLabel = fromLabel,
+                    toSystemId = toSystemId,
+                    hops = totalHops,
+                    startedAtMs = now,
+                    endsAtMs = now + durMs,
+                    cargo = StationHangarStorage(cOres, cMins, cMoons, cLoot)
+                )
+                val activeH = hangars[s.currentSystemId] ?: StationHangarStorage()
+                val toName = destSys.stationName ?: destSys.name
+                return@updateAndPersist s.copy(
+                    hangarOres = activeH.ores,
+                    hangarMinerals = activeH.minerals,
+                    hangarMoonOres = activeH.moonOres,
+                    hangarLoot = activeH.loot,
+                    stationHangars = hangars,
+                    activeFreighterHaul = job,
+                    statusToast = "Titan Freighter dispatched (FREE • ${formatDuration(durMs / 1000L)}) -> $toName",
+                    logs = appendLog(s.logs, "Titan Freighter dispatched with $totalUnits units from $fromLabel to $toName (${totalHops}j, FREE).", 0xFF38BDF8)
+                )
+            }
+
+            if (s.credits < totalFee) return@updateAndPersist s.copy(statusToast = "Courier fee is ${formatCr(totalFee)} ($totalHops jumps).")
+
+            val dst = hangars[toSystemId] ?: StationHangarStorage()
+            val dOres = dst.ores.toMutableMap()
+            val dMins = dst.minerals.toMutableMap()
+            val dMoons = dst.moonOres.toMutableMap()
+            val dLoot = dst.loot.toMutableMap()
+            for (k in list) {
+                val h = hangars[k.systemId] ?: continue
+                when (k.category) {
+                    StationItemCategory.ORE -> {
+                        val t = OreType.entries[k.enumOrdinal]
+                        val q = h.ores[t] ?: 0
+                        if (q > 0) {
+                            dOres[t] = (dOres[t] ?: 0) + q
+                            hangars[k.systemId] = h.copy(ores = h.ores - t)
+                        }
+                    }
+                    StationItemCategory.MINERAL -> {
+                        val t = MineralType.entries[k.enumOrdinal]
+                        val q = h.minerals[t] ?: 0
+                        if (q > 0) {
+                            dMins[t] = (dMins[t] ?: 0) + q
+                            hangars[k.systemId] = h.copy(minerals = h.minerals - t)
+                        }
+                    }
+                    StationItemCategory.MOON_ORE -> {
+                        val t = MoonOreType.entries[k.enumOrdinal]
+                        val q = h.moonOres[t] ?: 0
+                        if (q > 0) {
+                            dMoons[t] = (dMoons[t] ?: 0) + q
+                            hangars[k.systemId] = h.copy(moonOres = h.moonOres - t)
+                        }
+                    }
+                    StationItemCategory.LOOT -> {
+                        val t = LootItemType.entries[k.enumOrdinal]
+                        val q = h.loot[t] ?: 0
+                        if (q > 0) {
+                            dLoot[t] = (dLoot[t] ?: 0) + q
+                            hangars[k.systemId] = h.copy(loot = h.loot - t)
+                        }
+                    }
+                }
+            }
+            hangars[toSystemId] = StationHangarStorage(dOres, dMins, dMoons, dLoot)
+            val activeH = hangars[s.currentSystemId] ?: StationHangarStorage()
+            val toName = destSys.stationName ?: destSys.name
+            s.copy(
+                credits = s.credits - totalFee,
+                hangarOres = activeH.ores,
+                hangarMinerals = activeH.minerals,
+                hangarMoonOres = activeH.moonOres,
+                hangarLoot = activeH.loot,
+                stationHangars = hangars,
+                statusToast = "Moved $totalUnits units -> $toName (-${formatCr(totalFee)})",
+                logs = appendLog(s.logs, "Courier transferred $totalUnits units to $toName for ${formatCr(totalFee)}.", 0xFF22C55E)
+            )
+        }
+    }
+
+    fun getConsolidateAllFee(s: GameState = _state.value): Long {
+        var totalFee = 0L
+        for ((sysId, h) in s.stationHangars) {
+            if (sysId == s.currentSystemId || h.isEmpty()) continue
+            val hops = GalaxyMap.getJumpDistance(sysId, s.currentSystemId)
+            totalFee += calculateTransferFee(h.estimateValue(), hops)
+        }
+        return totalFee
+    }
+
     fun transferStationAssets(fromSystemId: String, toSystemId: String) {
         updateAndPersist { s ->
             if (fromSystemId == toSystemId) return@updateAndPersist s
@@ -4986,8 +5426,9 @@ class GameEngine(private val saveManager: SaveStorage) {
             if (src.isEmpty()) return@updateAndPersist s.copy(statusToast = "No assets at that Starport.")
 
             val value = src.estimateValue()
-            val fee = maxOf(1_000L, kotlin.math.ceil(value * 0.10).toLong())
-            if (s.credits < fee) return@updateAndPersist s.copy(statusToast = "Courier fee is ${formatCr(fee)} (10% of ${formatCr(value)}).")
+            val hops = GalaxyMap.getJumpDistance(fromSystemId, toSystemId)
+            val fee = calculateTransferFee(value, hops)
+            if (s.credits < fee) return@updateAndPersist s.copy(statusToast = "Courier fee is ${formatCr(fee)} ($hops jumps).")
 
             val dst = hangars[toSystemId] ?: StationHangarStorage()
             val dOres = dst.ores.toMutableMap().apply { src.ores.forEach { (k, v) -> this[k] = (this[k] ?: 0) + v } }
@@ -5008,7 +5449,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                 hangarLoot = activeHangar.loot,
                 stationHangars = hangars,
                 statusToast = "Moved assets: $fromName -> $toName (-${formatCr(fee)})",
-                logs = appendLog(s.logs, "Courier moved assets from $fromName to $toName (-${formatCr(fee)}).", 0xFF22C55E)
+                logs = appendLog(s.logs, "Courier moved assets from $fromName to $toName (${hops}j, -${formatCr(fee)}).", 0xFF22C55E)
             )
         }
     }
@@ -5016,10 +5457,10 @@ class GameEngine(private val saveManager: SaveStorage) {
     fun transferAllAssetsToCurrentStation() {
         updateAndPersist { s ->
             if (s.flightMode != FlightMode.DOCKED) return@updateAndPersist s.copy(statusToast = "Dock at a Starport to receive courier transfer.")
-            val totalVal = getOtherStationsAssetValue(s)
-            if (totalVal <= 0L) return@updateAndPersist s.copy(statusToast = "No assets stored in other Starports.")
-            val fee = maxOf(1_000L, kotlin.math.ceil(totalVal * 0.10).toLong())
-            if (s.credits < fee) return@updateAndPersist s.copy(statusToast = "Courier fee is ${formatCr(fee)} (10% of ${formatCr(totalVal)}).")
+            val fee = getConsolidateAllFee(s)
+            val hasRemote = s.stationHangars.any { (k, v) -> k != s.currentSystemId && !v.isEmpty() }
+            if (!hasRemote) return@updateAndPersist s.copy(statusToast = "No assets stored in other Starports.")
+            if (s.credits < fee) return@updateAndPersist s.copy(statusToast = "Courier fee is ${formatCr(fee)}.")
 
             val ores = s.hangarOres.toMutableMap()
             val mins = s.hangarMinerals.toMutableMap()
