@@ -121,7 +121,12 @@ window.VF_HUD = (() => {
 
       list.querySelectorAll('[data-ent]').forEach((el) => {
         const id = el.getAttribute('data-ent');
-        el.onclick = () => { E.selectEntity(id); renderOverview(); };
+        el.onclick = () => {
+          E.selectEntity(id);
+          if (!E.state.lockedIds.includes(id)) E.toggleLock(id);
+          renderOverview();
+          renderLocked();
+        };
         el.ondblclick = () => { E.engageEntity(id); };
         el.oncontextmenu = (ev) => {
           ev.preventDefault();

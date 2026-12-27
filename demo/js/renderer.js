@@ -33,6 +33,7 @@ window.VF_RENDERER = (() => {
   let tacticalRing = null;
   let skyboxMesh = null;
   let planetGroup = null;
+  let sunGroup = null;
   let starField = null;
   let warpLines = null;
   let warpAlpha = 0;
@@ -109,24 +110,30 @@ window.VF_RENDERER = (() => {
 
   function makeSkyboxTexture() {
     const c = document.createElement('canvas');
-    c.width = 1024;
-    c.height = 512;
+    c.width = 2048;
+    c.height = 1024;
     const g = c.getContext('2d');
-    const bg = g.createLinearGradient(0, 0, 0, 512);
-    bg.addColorStop(0, '#040814');
-    bg.addColorStop(0.45, '#0c1833');
-    bg.addColorStop(0.55, '#132245');
-    bg.addColorStop(1, '#040710');
+    const bg = g.createLinearGradient(0, 0, 0, 1024);
+    bg.addColorStop(0, '#02040a');
+    bg.addColorStop(0.35, '#071126');
+    bg.addColorStop(0.5, '#12264d');
+    bg.addColorStop(0.65, '#09152e');
+    bg.addColorStop(1, '#02040a');
     g.fillStyle = bg;
-    g.fillRect(0, 0, 1024, 512);
+    g.fillRect(0, 0, 2048, 1024);
 
-    // Helios Prime blue-indigo & subtle gold nebula clouds
-    for (let i = 0; i < 40; i++) {
-      const x = Math.random() * 1024;
-      const y = 110 + Math.random() * 290;
-      const r = 60 + Math.random() * 170;
-      const rad = g.createRadialGradient(x, y, 5, x, y, r);
-      const col = i % 5 === 0 ? 'rgba(243, 128, 32, 0.08)' : 'rgba(56, 130, 220, 0.14)';
+    // Rich Milky Way diagonal dust band & Helios Prime nebula clouds
+    for (let i = 0; i < 85; i++) {
+      const t = i / 85;
+      const x = t * 2048 + (Math.random() - 0.5) * 260;
+      const y = 320 + Math.sin(t * Math.PI * 2) * 160 + (Math.random() - 0.5) * 240;
+      const r = 80 + Math.random() * 220;
+      const rad = g.createRadialGradient(x, y, 4, x, y, r);
+      const pick = i % 6;
+      const col = pick === 0 ? 'rgba(243, 128, 32, 0.14)'
+                : pick === 1 ? 'rgba(56, 189, 248, 0.18)'
+                : pick === 2 ? 'rgba(139, 92, 246, 0.13)'
+                : 'rgba(37, 99, 235, 0.16)';
       rad.addColorStop(0, col);
       rad.addColorStop(1, 'rgba(0,0,0,0)');
       g.fillStyle = rad;
@@ -134,15 +141,70 @@ window.VF_RENDERER = (() => {
       g.arc(x, y, r, 0, Math.PI * 2);
       g.fill();
     }
-    // Bright sun glow on the horizon
-    const sun = g.createRadialGradient(220, 190, 4, 220, 190, 110);
-    sun.addColorStop(0, 'rgba(255, 250, 235, 0.95)');
-    sun.addColorStop(0.2, 'rgba(255, 215, 140, 0.45)');
-    sun.addColorStop(1, 'rgba(56, 130, 220, 0)');
-    g.fillStyle = sun;
-    g.beginPath();
-    g.arc(220, 190, 110, 0, Math.PI * 2);
-    g.fill();
+
+    // Crisp background stars baked into skybox
+    for (let i = 0; i < 2400; i++) {
+      const x = Math.random() * 2048;
+      const y = Math.random() * 1024;
+      const s = Math.random() < 0.85 ? 1.1 : 2.2;
+      g.fillStyle = Math.random() < 0.2 ? 'rgba(180,220,255,0.85)' : Math.random() < 0.15 ? 'rgba(255,215,165,0.85)' : 'rgba(255,255,255,0.8)';
+      g.fillRect(x, y, s, s);
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    return tex;
+  }
+
+  function makeSunFlareTexture() {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 512;
+    const g = c.getContext('2d');
+    const cx = 256, cy = 256;
+
+    // Outer blazing corona
+    const corona = g.createRadialGradient(cx, cy, 12, cx, cy, 250);
+    corona.addColorStop(0, 'rgba(255, 255, 250, 1.0)');
+    corona.addColorStop(0.14, 'rgba(255, 232, 165, 0.95)');
+    corona.addColorStop(0.32, 'rgba(255, 145, 40, 0.55)');
+    corona.addColorStop(0.65, 'rgba(220, 75, 20, 0.14)');
+    corona.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    g.fillStyle = corona;
+    g.fillRect(0, 0, 512, 512);
+
+    // Solar flare prominence rays
+    g.save();
+    g.translate(cx, cy);
+    for (let i = 0; i < 18; i++) {
+      const ang = (i / 18) * Math.PI * 2 + (Math.random() - 0.5) * 0.2;
+      const len = 135 + Math.random() * 110;
+      const w = 8 + Math.random() * 18;
+      g.save();
+      g.rotate(ang);
+      const rg = g.createLinearGradient(0, 0, len, 0);
+      rg.addColorStop(0, 'rgba(255, 240, 190, 0.75)');
+      rg.addColorStop(0.45, 'rgba(255, 130, 30, 0.35)');
+      rg.addColorStop(1, 'rgba(255, 80, 10, 0)');
+      g.fillStyle = rg;
+      g.beginPath();
+      g.moveTo(0, -w * 0.5);
+      g.lineTo(len, 0);
+      g.lineTo(0, w * 0.5);
+      g.closePath();
+      g.fill();
+      g.restore();
+    }
+    // Horizontal anamorphic lens flare streak
+    const streak = g.createLinearGradient(-256, 0, 256, 0);
+    streak.addColorStop(0, 'rgba(56,189,248,0)');
+    streak.addColorStop(0.35, 'rgba(255,210,130,0.28)');
+    streak.addColorStop(0.5, 'rgba(255,255,255,0.85)');
+    streak.addColorStop(0.65, 'rgba(255,210,130,0.28)');
+    streak.addColorStop(1, 'rgba(56,189,248,0)');
+    g.fillStyle = streak;
+    g.fillRect(-256, -6, 512, 12);
+    g.restore();
 
     return new THREE.CanvasTexture(c);
   }
@@ -397,12 +459,42 @@ window.VF_RENDERER = (() => {
     rimLight.position.set(160, -80, 180);
     scene.add(rimLight);
 
-    // Helios Prime Nebula Skybox Sphere
+    // Helios Prime Nebula Skybox Sphere + PMREM Environment Map (gives metallic ships rich reflections!)
+    const skyTex = makeSkyboxTexture();
     skyboxMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(2800, 32, 20),
-      new THREE.MeshBasicMaterial({ map: makeSkyboxTexture(), side: THREE.BackSide, depthWrite: false })
+      new THREE.SphereGeometry(2800, 36, 24),
+      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false })
     );
     scene.add(skyboxMesh);
+    try {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromEquirectangular(skyTex).texture;
+      pmrem.dispose();
+    } catch (_) {}
+
+    // Blazing Helios Sun with Animated Solar Flares & Corona Rays
+    sunGroup = new THREE.Group();
+    const sunCore = new THREE.Mesh(
+      new THREE.SphereGeometry(48, 24, 20),
+      new THREE.MeshBasicMaterial({ color: 0xfff8dc })
+    );
+    sunGroup.add(sunCore);
+    const flareMat = new THREE.SpriteMaterial({
+      map: makeSunFlareTexture(),
+      color: 0xffffff,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const flare1 = new THREE.Sprite(flareMat);
+    flare1.scale.set(520, 520, 1);
+    sunGroup.add(flare1);
+    const flare2 = new THREE.Sprite(flareMat.clone());
+    flare2.scale.set(360, 360, 1);
+    sunGroup.add(flare2);
+    sunGroup.userData.flares = [flare1, flare2];
+    sunGroup.position.set(420, 260, -980);
+    scene.add(sunGroup);
 
     // Starfield
     const starCount = 2400;
@@ -429,21 +521,26 @@ window.VF_RENDERER = (() => {
     );
     scene.add(starField);
 
-    // Ringed Gas Giant Planet (Helios Prime signature backdrop)
+    // Ringed Gas Giant Planet (Helios Prime signature backdrop with atmospheric halo)
     planetGroup = new THREE.Group();
     const planetMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(145, 36, 28),
-      new THREE.MeshStandardMaterial({ map: makePlanetTexture(), roughness: 0.85, metalness: 0.05 })
+      new THREE.SphereGeometry(155, 40, 32),
+      new THREE.MeshStandardMaterial({ map: makePlanetTexture(), roughness: 0.72, metalness: 0.08 })
     );
     planetGroup.add(planetMesh);
-    const ringMesh = new THREE.Mesh(
-      new THREE.RingGeometry(185, 290, 64),
-      new THREE.MeshBasicMaterial({ map: makeRingTexture(), side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
+    const atmoMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(164, 32, 24),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.14, side: THREE.BackSide, blending: THREE.AdditiveBlending })
     );
-    ringMesh.rotation.x = Math.PI / 2.35;
-    ringMesh.rotation.y = 0.22;
+    planetGroup.add(atmoMesh);
+    const ringMesh = new THREE.Mesh(
+      new THREE.RingGeometry(195, 315, 72),
+      new THREE.MeshBasicMaterial({ map: makeRingTexture(), side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+    );
+    ringMesh.rotation.x = Math.PI / 2.3;
+    ringMesh.rotation.y = 0.25;
     planetGroup.add(ringMesh);
-    planetGroup.position.set(-220, 210, -680);
+    planetGroup.position.set(-190, 195, -620);
     scene.add(planetGroup);
 
     // Tactical range ring around player
@@ -598,7 +695,12 @@ window.VF_RENDERER = (() => {
     if (hits.length > 0) {
       let obj = hits[0].object;
       while (obj && !obj.userData.entityId) obj = obj.parent;
-      if (obj && obj.userData.entityId) window.VF_ENGINE.selectEntity(obj.userData.entityId);
+      if (obj && obj.userData.entityId) {
+        window.VF_ENGINE.selectEntity(obj.userData.entityId);
+        if (!window.VF_ENGINE.state.lockedIds.includes(obj.userData.entityId)) {
+          window.VF_ENGINE.toggleLock(obj.userData.entityId);
+        }
+      }
     }
   }
 
@@ -780,8 +882,18 @@ window.VF_RENDERER = (() => {
     if (skyboxMesh) skyboxMesh.position.set(p.x, p.y, p.z);
     if (starField) starField.position.set(p.x, p.y, p.z);
     if (planetGroup) {
-      planetGroup.position.set(p.x - 220, p.y + 210, p.z - 680);
+      planetGroup.position.set(p.x - 190, p.y + 195, p.z - 620);
       planetGroup.rotation.y += dt * 0.008;
+    }
+    if (sunGroup) {
+      sunGroup.position.set(p.x + 420, p.y + 260, p.z - 980);
+      const fl = sunGroup.userData.flares;
+      if (fl) {
+        fl[0].material.rotation += dt * 0.08;
+        fl[1].material.rotation -= dt * 0.14;
+        const pulse = 1 + Math.sin(now * 2.4) * 0.06;
+        fl[0].scale.set(520 * pulse, 520 * pulse, 1);
+      }
     }
 
     warpAlpha += ((state.warping ? 0.78 : 0) - warpAlpha) * Math.min(1, dt * 6);
