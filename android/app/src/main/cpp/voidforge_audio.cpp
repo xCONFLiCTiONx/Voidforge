@@ -421,8 +421,8 @@ Java_com_voidforge_game_audio_NativeMiniAudioEngine_nativeSetWarpLoopGain(JNIEnv
 
     if (clamped <= 0.001f) {
         if (gWarpInit) {
-            ma_sound_set_fade_in_milliseconds(&gWarpSound, -1.0f, 0.0f, 260);
-            ma_sound_set_stop_time_in_milliseconds(&gWarpSound, ma_engine_get_time_in_milliseconds(&gEngine) + 280);
+            ma_sound_set_fade_in_milliseconds(&gWarpSound, -1.0f, 0.0f, 550);
+            ma_sound_set_stop_time_in_milliseconds(&gWarpSound, ma_engine_get_time_in_milliseconds(&gEngine) + 580);
         }
         return;
     }
@@ -448,10 +448,10 @@ Java_com_voidforge_game_audio_NativeMiniAudioEngine_nativeSetWarpLoopGain(JNIEnv
 
     ma_sound_set_stop_time_in_milliseconds(&gWarpSound, (ma_uint64)-1);
     if (!ma_sound_is_playing(&gWarpSound)) {
-        ma_sound_set_fade_in_milliseconds(&gWarpSound, 0.0f, clamped, 280);
+        ma_sound_set_fade_in_milliseconds(&gWarpSound, 0.0f, clamped, 650);
         ma_sound_start(&gWarpSound);
     } else {
-        ma_sound_set_fade_in_milliseconds(&gWarpSound, -1.0f, clamped, 240);
+        ma_sound_set_fade_in_milliseconds(&gWarpSound, -1.0f, clamped, 450);
     }
 }
 

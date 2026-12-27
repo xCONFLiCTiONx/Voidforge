@@ -9,8 +9,8 @@ namespace Voidforge.Engine;
 
 /// <summary>
 /// Distant, vacuum-attenuated space SFX engine for Windows.
-/// Mixes a subtle looping ship idle hum with one-shot weapon, explosion, and warp sounds
-/// through a single low-latency NAudio mixer.
+/// Mixes one-shot weapon, cannon, impact, explosion, missile, and warp sounds
+/// plus a smoothly faded in-warp tunnel drone through a single low-latency NAudio mixer.
 /// </summary>
 public sealed class SpaceSfxPlayer : IDisposable
 {
@@ -25,7 +25,6 @@ public sealed class SpaceSfxPlayer : IDisposable
 
     private WaveOutEvent? _output;
     private MixingSampleProvider? _mixer;
-    private LoopingBufferProvider? _idleProvider;
     private LoopingBufferProvider? _warpLoopProvider;
 
     private bool _enabled = true;
@@ -37,6 +36,8 @@ public sealed class SpaceSfxPlayer : IDisposable
     private int _prevMissileCount;
     private long _lastMissileMs;
     private long _lastExplosionMs;
+    private long _lastImpactMs;
+    private long _lastWeaponMs;
     private long _lastShipSpawnMs;
     private int _prevNpcWarpInCounter;
     private int _prevNpcWarpOutCounter;
@@ -51,10 +52,13 @@ public sealed class SpaceSfxPlayer : IDisposable
             string audioDir = Path.Combine(AppContext.BaseDirectory, "Assets", "Audio");
             string[] names =
             {
-                "sfx_ship_idle",
-                "sfx_missile",
                 "sfx_explosion_1",
                 "sfx_explosion_2",
+                "sfx_impact",
+                "sfx_laser",
+                "sfx_railgun",
+                "sfx_tachyon",
+                "sfx_missile",
                 "sfx_warp",
                 "sfx_warp_in",
                 "sfx_warp_loop"
@@ -72,11 +76,6 @@ public sealed class SpaceSfxPlayer : IDisposable
                 var format = WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, Channels);
                 _mixer = new MixingSampleProvider(format) { ReadFully = true };
 
-                if (_clips.TryGetValue("sfx_ship_idle", out var idleBuf))
-                {
-                    _idleProvider = new LoopingBufferProvider(idleBuf, format) { Gain = 0f };
-                    _mixer.AddMixerInput(_idleProvider);
-                }
                 if (_clips.TryGetValue("sfx_warp_loop", out var warpLoopBuf))
                 {
                     _warpLoopProvider = new LoopingBufferProvider(warpLoopBuf, format) { Gain = 0f };
@@ -150,14 +149,8 @@ public sealed class SpaceSfxPlayer : IDisposable
 
             bool active = _enabled && _volume > 0.001f;
 
-            // 1. Subtle distant ship idle hum in space (silent when docked)
+            // 1. Continuous deep sub-harmonic warp tunnel drone while IN warp (smooth fade in/out)
             bool isWarpingNow = s.FlightMode is FlightMode.Warping or FlightMode.Jumping;
-            if (_idleProvider != null)
-            {
-                float targetIdle = (active && s.FlightMode != FlightMode.Docked) ? _volume * 0.38f : 0f;
-                _idleProvider.TargetGain = targetIdle;
-            }
-            // 1b. Very low-toned continuous sub-bass drone while IN warp
             if (_warpLoopProvider != null)
             {
                 float targetWarpLoop = (active && isWarpingNow) ? _volume * 0.72f : 0f;
@@ -234,24 +227,28 @@ public sealed class SpaceSfxPlayer : IDisposable
                     SyncSeenShipsLocked(s);
             }
 
-            // 3. Distant vacuum explosions (only real missile/ship/asteroid explosions, not small turret hit sparks)
-            if (nowMs - _lastExplosionMs >= 180)
+            // 3. Distant vacuum explosions & weapon/missile impacts
+            for (int i = 0; i < s.Explosions.Count; i++)
             {
-                for (int i = 0; i < s.Explosions.Count; i++)
+                var ex = s.Explosions[i];
+                if (ex.Age >= 0.05f) continue;
+                if (ex.Radius >= 0.80f && nowMs - _lastExplosionMs >= 180)
                 {
-                    var ex = s.Explosions[i];
-                    if (ex.Age < 0.05f && ex.Radius >= 0.80f)
-                    {
-                        float scale = Math.Clamp(0.65f + ex.Radius * 0.06f, 0.65f, 1.15f);
-                        string clip = _rng.Next(2) == 0 ? "sfx_explosion_1" : "sfx_explosion_2";
-                        PlayOneShotLocked(clip, _volume * 0.85f * scale);
-                        _lastExplosionMs = nowMs;
-                        break;
-                    }
+                    float scale = Math.Clamp(0.65f + ex.Radius * 0.06f, 0.65f, 1.15f);
+                    string clip = _rng.Next(2) == 0 ? "sfx_explosion_1" : "sfx_explosion_2";
+                    PlayOneShotLocked(clip, _volume * 0.88f * scale);
+                    _lastExplosionMs = nowMs;
+                    break;
+                }
+                if (ex.Radius < 0.80f && nowMs - _lastImpactMs >= 110)
+                {
+                    PlayOneShotLocked("sfx_impact", _volume * 0.62f);
+                    _lastImpactMs = nowMs;
+                    break;
                 }
             }
 
-            // 4. Primary weapon / drone shots (smaller distant impacts; mining is handled as continuous background loop)
+            // 4. Primary weapons, cannons, drones & combat fire
             if (s.Beams.Count == 0)
             {
                 _seenBeamIds.Clear();
@@ -260,7 +257,61 @@ public sealed class SpaceSfxPlayer : IDisposable
             {
                 for (int i = 0; i < s.Beams.Count; i++)
                 {
-                    _seenBeamIds.Add(s.Beams[i].Id);
+                    var b = s.Beams[i];
+                    if (!_seenBeamIds.Add(b.Id)) continue;
+                    if (b.IsMining || nowMs - _lastWeaponMs < 95) continue;
+
+                    if (b.Id.StartsWith("wpn_", StringComparison.Ordinal))
+                    {
+                        string clip = "sfx_laser";
+                        float gain = 0.72f;
+                        if (int.TryParse(b.Id.AsSpan(4), out int slotIdx))
+                        {
+                            for (int m = 0; m < s.Modules.Count; m++)
+                            {
+                                if (s.Modules[m].SlotIndex == slotIdx)
+                                {
+                                    string defId = s.Modules[m].ModuleId;
+                                    if (defId.Contains("rail", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        clip = "sfx_railgun";
+                                        gain = 0.85f;
+                                    }
+                                    else if (defId.Contains("tachyon", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        clip = "sfx_tachyon";
+                                        gain = 0.94f;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                        PlayOneShotLocked(clip, _volume * gain);
+                        _lastWeaponMs = nowMs;
+                    }
+                    else if (b.Id.StartsWith("nova_", StringComparison.Ordinal))
+                    {
+                        PlayOneShotLocked("sfx_tachyon", _volume * 0.90f);
+                        _lastWeaponMs = nowMs;
+                    }
+                    else if (b.Id.StartsWith("drone_atk_", StringComparison.Ordinal) ||
+                             b.Id.StartsWith("wm_drone_atk_", StringComparison.Ordinal) ||
+                             b.Id == "wingman_atk")
+                    {
+                        PlayOneShotLocked("sfx_laser", _volume * 0.45f);
+                        _lastWeaponMs = nowMs;
+                    }
+                    else if (b.Id.StartsWith("rat_", StringComparison.Ordinal) ||
+                             b.Id.StartsWith("sentry_", StringComparison.Ordinal) ||
+                             b.Id.StartsWith("pol_", StringComparison.Ordinal) ||
+                             b.Id.StartsWith("gank_m_", StringComparison.Ordinal) ||
+                             b.Id.StartsWith("war_g_", StringComparison.Ordinal) ||
+                             b.Id.StartsWith("npc_kos_", StringComparison.Ordinal) ||
+                             b.Id == "station_def_gun")
+                    {
+                        PlayOneShotLocked("sfx_laser", _volume * 0.36f);
+                        _lastWeaponMs = nowMs;
+                    }
                 }
                 if (_seenBeamIds.Count > 256)
                     _seenBeamIds.Clear();
@@ -333,7 +384,7 @@ public sealed class SpaceSfxPlayer : IDisposable
                 _output = null;
             }
             _mixer = null;
-            _idleProvider = null;
+            _warpLoopProvider = null;
         }
     }
 
@@ -379,7 +430,8 @@ public sealed class SpaceSfxPlayer : IDisposable
         {
             for (int i = 0; i < count; i++)
             {
-                Gain += (TargetGain - Gain) * 0.0005f;
+                float coeff = TargetGain > Gain ? 0.000045f : 0.000055f;
+                Gain += (TargetGain - Gain) * coeff;
                 buffer[offset + i] = _buf[_pos] * Gain;
                 _pos++;
                 if (_pos >= _buf.Length) _pos = 0;

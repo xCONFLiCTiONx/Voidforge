@@ -29,6 +29,8 @@ class GameAudioBridge(private val sfxMixer: NativeMiniAudioEngine) {
     private var lastChatPingMs = 0L
     private var lastMissileMs = 0L
     private var lastExplosionMs = 0L
+    private var lastImpactMs = 0L
+    private var lastWeaponMs = 0L
     private var lastShipSpawnMs = 0L
     private var prevNpcWarpInCounter = 0
     private var prevNpcWarpOutCounter = 0
@@ -44,11 +46,8 @@ class GameAudioBridge(private val sfxMixer: NativeMiniAudioEngine) {
 
         val active = enabled && rawVol > 0.001f
 
-        // 1. Subtle distant ship idle hum in space (silent when docked)
+        // 1. Continuous deep sub-harmonic warp tunnel drone while IN warp (smooth fade in/out)
         val isWarpingNow = state.flightMode == FlightMode.WARPING || state.flightMode == FlightMode.JUMPING
-        val targetIdle = if (active && state.flightMode != FlightMode.DOCKED) 0.28f else 0f
-        sfxMixer.setIdleLoopGain(targetIdle)
-        // 1b. Very low-toned continuous sub-bass drone while IN warp
         val targetWarpLoop = if (active && isWarpingNow) 0.72f else 0f
         sfxMixer.setWarpLoopGain(targetWarpLoop)
 
@@ -113,29 +112,72 @@ class GameAudioBridge(private val sfxMixer: NativeMiniAudioEngine) {
             if (seenShipIds.size > 256) syncSeenShips(state)
         }
 
-        // 3. Distant vacuum explosions
-        if (nowMs - lastExplosionMs >= 160L) {
-            for (ex in state.explosions) {
-                if (ex.age < 0.05f && ex.radius >= 0.80f) {
-                    val scale = (0.65f + ex.radius * 0.05f).coerceIn(0.65f, 1.0f)
-                    val clip = if (Random.nextBoolean()) {
-                        SfxMixerEngine.CLIP_EXPLOSION_1
-                    } else {
-                        SfxMixerEngine.CLIP_EXPLOSION_2
-                    }
-                    sfxMixer.playOneShot(clip, gain = 0.80f * scale, priority = 7)
-                    lastExplosionMs = nowMs
-                    break
+        // 3. Distant vacuum explosions & weapon/missile impacts
+        for (ex in state.explosions) {
+            if (ex.age >= 0.05f) continue
+            if (ex.radius >= 0.80f && nowMs - lastExplosionMs >= 160L) {
+                val scale = (0.65f + ex.radius * 0.05f).coerceIn(0.65f, 1.0f)
+                val clip = if (Random.nextBoolean()) {
+                    SfxMixerEngine.CLIP_EXPLOSION_1
+                } else {
+                    SfxMixerEngine.CLIP_EXPLOSION_2
                 }
+                sfxMixer.playOneShot(clip, gain = 0.85f * scale, priority = 7)
+                lastExplosionMs = nowMs
+                break
+            }
+            if (ex.radius < 0.80f && nowMs - lastImpactMs >= 110L) {
+                sfxMixer.playOneShot(SfxMixerEngine.CLIP_IMPACT, gain = 0.62f, priority = 5)
+                lastImpactMs = nowMs
+                break
             }
         }
 
-        // 4. Primary weapon / drone shots tracking
+        // 4. Primary weapons, cannons, drones & combat fire
         if (state.beams.isEmpty()) {
             seenBeamIds.clear()
         } else {
             for (b in state.beams) {
-                seenBeamIds.add(b.id)
+                if (!seenBeamIds.add(b.id)) continue
+                if (b.isMining || nowMs - lastWeaponMs < 95L) continue
+
+                when {
+                    b.id.startsWith("wpn_") -> {
+                        var clip = SfxMixerEngine.CLIP_LASER
+                        var gain = 0.72f
+                        val slotIdx = b.id.substring(4).toIntOrNull()
+                        if (slotIdx != null) {
+                            val mod = state.modules.firstOrNull { it.slotIndex == slotIdx }
+                            val defId = mod?.moduleId.orEmpty()
+                            when {
+                                defId.contains("rail", ignoreCase = true) -> {
+                                    clip = SfxMixerEngine.CLIP_RAILGUN
+                                    gain = 0.85f
+                                }
+                                defId.contains("tachyon", ignoreCase = true) -> {
+                                    clip = SfxMixerEngine.CLIP_TACHYON
+                                    gain = 0.94f
+                                }
+                            }
+                        }
+                        sfxMixer.playOneShot(clip, gain = gain, priority = 6)
+                        lastWeaponMs = nowMs
+                    }
+                    b.id.startsWith("nova_") -> {
+                        sfxMixer.playOneShot(SfxMixerEngine.CLIP_TACHYON, gain = 0.90f, priority = 6)
+                        lastWeaponMs = nowMs
+                    }
+                    b.id.startsWith("drone_atk_") || b.id.startsWith("wm_drone_atk_") || b.id == "wingman_atk" -> {
+                        sfxMixer.playOneShot(SfxMixerEngine.CLIP_LASER, gain = 0.45f, priority = 4)
+                        lastWeaponMs = nowMs
+                    }
+                    b.id.startsWith("rat_") || b.id.startsWith("sentry_") || b.id.startsWith("pol_") ||
+                        b.id.startsWith("gank_m_") || b.id.startsWith("war_g_") ||
+                        b.id.startsWith("npc_kos_") || b.id == "station_def_gun" -> {
+                        sfxMixer.playOneShot(SfxMixerEngine.CLIP_LASER, gain = 0.36f, priority = 3)
+                        lastWeaponMs = nowMs
+                    }
+                }
             }
             if (seenBeamIds.size > 256) seenBeamIds.clear()
         }
