@@ -5,8 +5,12 @@
 window.VF_RENDERER = (() => {
   let container = null;
   let renderer = null;
+  let canvas2d = null;
+  let ctx2d = null;
+  let use2dFallback = false;
   let scene = null;
   let camera = null;
+  const fallbackStars = [];
 
   // Camera orbit state
   const camState = {
@@ -291,19 +295,63 @@ window.VF_RENDERER = (() => {
     return g;
   }
 
+  function tryCreateWebGLRenderer(w, h) {
+    const attempts = [
+      () => new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }),
+      () => new THREE.WebGLRenderer({ antialias: false, failIfMajorPerformanceCaveat: false }),
+      () => {
+        const c = document.createElement('canvas');
+        const gl = c.getContext('webgl2', { antialias: false }) ||
+                   c.getContext('webgl', { antialias: false }) ||
+                   c.getContext('experimental-webgl', { antialias: false });
+        if (!gl) throw new Error('No WebGL context');
+        return new THREE.WebGLRenderer({ canvas: c, context: gl, antialias: false });
+      }
+    ];
+    for (const fn of attempts) {
+      try {
+        const r = fn();
+        r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        r.setSize(w, h);
+        return r;
+      } catch (_) {}
+    }
+    return null;
+  }
+
   function init(el) {
     container = el;
-    scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x050811);
-    scene.fog = new THREE.FogExp2(0x070d1c, 0.00055);
-
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
     camera = new THREE.PerspectiveCamera(58, w / h, 0.5, 4000);
 
-    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(w, h);
+    renderer = tryCreateWebGLRenderer(w, h);
+    if (!renderer) {
+      use2dFallback = true;
+      canvas2d = document.createElement('canvas');
+      canvas2d.width = w;
+      canvas2d.height = h;
+      canvas2d.style.width = '100%';
+      canvas2d.style.height = '100%';
+      canvas2d.style.display = 'block';
+      ctx2d = canvas2d.getContext('2d');
+      container.appendChild(canvas2d);
+      for (let i = 0; i < 320; i++) {
+        fallbackStars.push({
+          x: Math.random(),
+          y: Math.random(),
+          s: 0.7 + Math.random() * 1.8,
+          a: 0.35 + Math.random() * 0.65,
+        });
+      }
+      bindInputEvents(canvas2d);
+      window.addEventListener('resize', resize);
+      return;
+    }
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x050811);
+    scene.fog = new THREE.FogExp2(0x070d1c, 0.00055);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     container.appendChild(renderer.domElement);
@@ -394,11 +442,12 @@ window.VF_RENDERER = (() => {
     scene.add(warpLines);
 
     setPlayerShip('drifter');
-    bindInputEvents();
+    bindInputEvents(renderer.domElement);
     window.addEventListener('resize', resize);
   }
 
   function setPlayerShip(style) {
+    if (use2dFallback || !scene) return;
     if (playerGroup) scene.remove(playerGroup);
     playerGroup = buildShipMesh(style);
     playerShieldMesh = new THREE.Mesh(
@@ -419,12 +468,17 @@ window.VF_RENDERER = (() => {
   }
 
   function resize() {
-    if (!container || !renderer || !camera) return;
+    if (!container || !camera) return;
     const w = Math.max(320, container.clientWidth);
     const h = Math.max(240, container.clientHeight);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setSize(w, h);
+    if (use2dFallback && canvas2d) {
+      canvas2d.width = w;
+      canvas2d.height = h;
+    } else if (renderer) {
+      renderer.setSize(w, h);
+    }
   }
 
   function resetCamera() {
@@ -433,8 +487,7 @@ window.VF_RENDERER = (() => {
     camState.targetDistance = 42;
   }
 
-  function bindInputEvents() {
-    const dom = renderer.domElement;
+  function bindInputEvents(dom) {
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
 
     dom.addEventListener('pointerdown', (e) => {
@@ -469,7 +522,22 @@ window.VF_RENDERER = (() => {
   }
 
   function pickEntityAt(clientX, clientY) {
-    if (!renderer || !camera || !window.VF_ENGINE) return;
+    if (!camera || !window.VF_ENGINE) return;
+    if (use2dFallback && canvas2d) {
+      const rect = canvas2d.getBoundingClientRect();
+      const mx = clientX - rect.left;
+      const my = clientY - rect.top;
+      let best = null, bestD = 36;
+      for (const ent of window.VF_ENGINE.state.entities) {
+        const pt = projectToScreen(ent);
+        if (!pt) continue;
+        const d = Math.hypot(pt.x - mx, pt.y - my);
+        if (d < bestD) { bestD = d; best = ent.id; }
+      }
+      if (best) window.VF_ENGINE.selectEntity(best);
+      return;
+    }
+    if (!renderer) return;
     const rect = renderer.domElement.getBoundingClientRect();
     mouseNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     mouseNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
@@ -520,6 +588,10 @@ window.VF_RENDERER = (() => {
   }
 
   function spawnBeam(from, to, colorHex, duration = 0.55) {
+    if (use2dFallback) {
+      beamMeshes.push({ from: { ...from }, to: { ...to }, colorHex, life: duration, maxLife: duration });
+      return;
+    }
     const start = new THREE.Vector3(from.x, from.y, from.z);
     const end = new THREE.Vector3(to.x, to.y, to.z);
     const dir = new THREE.Vector3().subVectors(end, start);
@@ -542,6 +614,10 @@ window.VF_RENDERER = (() => {
   }
 
   function spawnExplosion(pos, colorHex = 0xf38020, count = 28) {
+    if (use2dFallback) {
+      particleBursts.push({ pos: { ...pos }, colorHex, life: 0.75, maxLife: 0.75 });
+      return;
+    }
     const geo = new THREE.BufferGeometry();
     const positions = new Float32Array(count * 3);
     const vels = [];
@@ -565,18 +641,177 @@ window.VF_RENDERER = (() => {
   }
 
   function projectToScreen(pos) {
-    if (!camera || !renderer) return null;
+    if (!camera) return null;
     const v = new THREE.Vector3(pos.x, pos.y, pos.z).project(camera);
     if (v.z > 1) return null;
-    const w = renderer.domElement.clientWidth;
-    const h = renderer.domElement.clientHeight;
+    const dom = use2dFallback ? canvas2d : renderer?.domElement;
+    if (!dom) return null;
+    const w = dom.clientWidth || dom.width;
+    const h = dom.clientHeight || dom.height;
     return {
       x: (v.x * 0.5 + 0.5) * w,
       y: (-v.y * 0.5 + 0.5) * h,
     };
   }
 
+  function render2dFallback(state, dt) {
+    if (!ctx2d || !canvas2d) return;
+    const w = canvas2d.width, h = canvas2d.height;
+    const p = state.player;
+
+    camState.yaw += (camState.targetYaw - camState.yaw) * Math.min(1, dt * 10);
+    camState.pitch += (camState.targetPitch - camState.pitch) * Math.min(1, dt * 10);
+    camState.distance += (camState.targetDistance - camState.distance) * Math.min(1, dt * 10);
+
+    const cx = p.x + Math.cos(camState.pitch) * Math.sin(camState.yaw) * camState.distance;
+    const cy = p.y + Math.sin(camState.pitch) * camState.distance;
+    const cz = p.z + Math.cos(camState.pitch) * Math.cos(camState.yaw) * camState.distance;
+    camera.position.set(cx, cy, cz);
+    camera.lookAt(p.x, p.y, p.z);
+    camera.updateMatrixWorld();
+
+    // Deep space background
+    const grad = ctx2d.createRadialGradient(w * 0.35, h * 0.25, 40, w * 0.5, h * 0.5, Math.max(w, h));
+    grad.addColorStop(0, '#0f1c38');
+    grad.addColorStop(0.55, '#070c19');
+    grad.addColorStop(1, '#04060d');
+    ctx2d.fillStyle = grad;
+    ctx2d.fillRect(0, 0, w, h);
+
+    // Stars
+    for (const s of fallbackStars) {
+      ctx2d.fillStyle = `rgba(220,235,255,${s.a})`;
+      ctx2d.fillRect(s.x * w, s.y * h, s.s, s.s);
+    }
+
+    // Ringed planet backdrop
+    ctx2d.save();
+    const px = w * 0.36, py = h * 0.22;
+    const pGrad = ctx2d.createRadialGradient(px - 28, py - 24, 12, px, py, 78);
+    pGrad.addColorStop(0, '#d9b580');
+    pGrad.addColorStop(0.5, '#5a73a6');
+    pGrad.addColorStop(1, '#1e2942');
+    ctx2d.beginPath();
+    ctx2d.arc(px, py, 74, 0, Math.PI * 2);
+    ctx2d.fillStyle = pGrad;
+    ctx2d.fill();
+    ctx2d.strokeStyle = 'rgba(205,218,238,0.45)';
+    ctx2d.lineWidth = 10;
+    ctx2d.beginPath();
+    ctx2d.ellipse(px, py, 138, 28, -0.18, 0, Math.PI * 2);
+    ctx2d.stroke();
+    ctx2d.restore();
+
+    // Entities sorted back-to-front
+    const drawList = state.entities.map((e) => ({
+      e,
+      pt: projectToScreen(e),
+      dist: Math.hypot(e.x - cx, e.y - cy, e.z - cz),
+    })).filter((o) => o.pt).sort((a, b) => b.dist - a.dist);
+
+    for (const { e, pt, dist } of drawList) {
+      const r = Math.max(5, Math.min(48, ((e.radius || 4) * 320) / Math.max(10, dist)));
+      ctx2d.save();
+      if (e.type === 'station') {
+        ctx2d.strokeStyle = '#38bdf8';
+        ctx2d.lineWidth = 3;
+        ctx2d.beginPath();
+        ctx2d.ellipse(pt.x, pt.y, r * 1.4, r * 0.55, 0, 0, Math.PI * 2);
+        ctx2d.stroke();
+        ctx2d.fillStyle = '#334155';
+        ctx2d.fillRect(pt.x - r * 0.35, pt.y - r, r * 0.7, r * 2);
+      } else if (e.type === 'pirate') {
+        ctx2d.fillStyle = '#ef4444';
+        ctx2d.beginPath();
+        ctx2d.moveTo(pt.x, pt.y - r);
+        ctx2d.lineTo(pt.x + r * 0.85, pt.y + r * 0.7);
+        ctx2d.lineTo(pt.x - r * 0.85, pt.y + r * 0.7);
+        ctx2d.closePath();
+        ctx2d.fill();
+      } else if (e.type === 'asteroid') {
+        ctx2d.fillStyle = e.oreId === 'ice_glacier' ? '#4de0ff' : e.oreId === 'scoriam' ? '#8c5a38' : '#9a7b4f';
+        ctx2d.beginPath();
+        ctx2d.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx2d.fill();
+        ctx2d.strokeStyle = 'rgba(255,220,150,0.45)';
+        ctx2d.lineWidth = 1.5;
+        ctx2d.stroke();
+      } else {
+        ctx2d.fillStyle = e.type === 'npc_miner' ? '#22c55e' : '#94a3b8';
+        ctx2d.beginPath();
+        ctx2d.arc(pt.x, pt.y, Math.max(5, r * 0.65), 0, Math.PI * 2);
+        ctx2d.fill();
+      }
+      ctx2d.restore();
+    }
+
+    // Player ship
+    if (!state.docked) {
+      const pp = projectToScreen(p);
+      if (pp) {
+        ctx2d.save();
+        ctx2d.strokeStyle = 'rgba(56,189,248,0.25)';
+        ctx2d.lineWidth = 1.5;
+        ctx2d.beginPath();
+        ctx2d.ellipse(pp.x, pp.y, 110, 42, 0, 0, Math.PI * 2);
+        ctx2d.stroke();
+
+        ctx2d.fillStyle = '#38bdf8';
+        ctx2d.beginPath();
+        ctx2d.moveTo(pp.x, pp.y - 12);
+        ctx2d.lineTo(pp.x + 11, pp.y + 9);
+        ctx2d.lineTo(pp.x, pp.y + 5);
+        ctx2d.lineTo(pp.x - 11, pp.y + 9);
+        ctx2d.closePath();
+        ctx2d.fill();
+        ctx2d.restore();
+      }
+    }
+
+    // Beams
+    for (let i = beamMeshes.length - 1; i >= 0; i--) {
+      const b = beamMeshes[i];
+      b.life -= dt;
+      if (b.life <= 0) { beamMeshes.splice(i, 1); continue; }
+      const p1 = projectToScreen(b.from), p2 = projectToScreen(b.to);
+      if (p1 && p2) {
+        ctx2d.save();
+        ctx2d.strokeStyle = '#' + b.colorHex.toString(16).padStart(6, '0');
+        ctx2d.globalAlpha = b.life / b.maxLife;
+        ctx2d.lineWidth = 3;
+        ctx2d.beginPath();
+        ctx2d.moveTo(p1.x, p1.y);
+        ctx2d.lineTo(p2.x, p2.y);
+        ctx2d.stroke();
+        ctx2d.restore();
+      }
+    }
+
+    // Explosions
+    for (let i = particleBursts.length - 1; i >= 0; i--) {
+      const pb = particleBursts[i];
+      pb.life -= dt;
+      if (pb.life <= 0) { particleBursts.splice(i, 1); continue; }
+      const pt = projectToScreen(pb.pos);
+      if (pt) {
+        const t = 1 - pb.life / pb.maxLife;
+        ctx2d.save();
+        ctx2d.strokeStyle = '#f38020';
+        ctx2d.globalAlpha = pb.life / pb.maxLife;
+        ctx2d.lineWidth = 3;
+        ctx2d.beginPath();
+        ctx2d.arc(pt.x, pt.y, 10 + t * 42, 0, Math.PI * 2);
+        ctx2d.stroke();
+        ctx2d.restore();
+      }
+    }
+  }
+
   function render(state, dt) {
+    if (use2dFallback) {
+      render2dFallback(state, dt);
+      return;
+    }
     if (!renderer || !scene || !camera) return;
 
     // Smooth camera orbit
