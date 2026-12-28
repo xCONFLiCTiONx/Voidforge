@@ -228,7 +228,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             shipY = restoredY,
             shipZ = if (isStation && !restoredDocked) {
                 val st = entities.firstOrNull { it.type == EntityType.STATION }
-                if (st != null && hypot(restoredX - st.x, restoredZ - st.z) < 28.125f) st.z + 28.125f else restoredZ
+                if (st != null && hypot(restoredX - st.x, restoredZ - st.z) < 37.5f) st.z + 37.5f else restoredZ
             } else restoredZ,
             shipYaw = if (!warpToBeltOnFreshStart && !isStation) base.shipYaw else 0f,
             isInCitadelTether = isStation && !restoredDocked,
@@ -3578,7 +3578,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     currentSiteId = citadelSite.id,
                     currentSiteName = citadelSite.name,
                     entities = stEntities,
-                    shipX = 0f, shipY = 0f, shipZ = if (stEnt != null) stEnt.z + 28.125f else 28.125f,
+                    shipX = 0f, shipY = 0f, shipZ = if (stEnt != null) stEnt.z + 37.5f else 37.5f,
                     isInCitadelTether = true,
                     activeOverlay = ActiveOverlay.NONE
                 )
@@ -3963,7 +3963,7 @@ class GameEngine(private val saveManager: SaveStorage) {
             val citadelSite = s.warpSites.firstOrNull { it.type == WarpSiteType.STATION } ?: s.warpSites.first()
             val entities = generateEntitiesForSite(s.currentSystem, citadelSite, s.conqueredSystems[s.currentSystemId])
             val citadelEntity = entities.firstOrNull { it.type == EntityType.STATION }
-            val spawnZ = if (citadelEntity != null) citadelEntity.z + 28.125f else 28.125f
+            val spawnZ = if (citadelEntity != null) citadelEntity.z + 37.5f else 37.5f
             val nextMods = s.modules.map { m ->
                 val cat = GameCatalog.moduleById[m.moduleId]?.category
                 if (cat == ModuleCategory.SHIELD_BOOSTER ||
@@ -4076,7 +4076,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     currentSiteId = citadelSite.id,
                     currentSiteName = citadelSite.name,
                     entities = stEntities,
-                    shipX = 0f, shipY = 0f, shipZ = if (stEnt != null) stEnt.z + 28.125f else 28.125f,
+                    shipX = 0f, shipY = 0f, shipZ = if (stEnt != null) stEnt.z + 37.5f else 37.5f,
                     isInCitadelTether = true,
                     activeOverlay = ActiveOverlay.NONE
                 )
@@ -4131,7 +4131,7 @@ class GameEngine(private val saveManager: SaveStorage) {
                     currentSiteId = citadelSite.id,
                     currentSiteName = citadelSite.name,
                     entities = stEntities,
-                    shipX = 0f, shipY = 0f, shipZ = if (stEnt != null) stEnt.z + 28.125f else 28.125f,
+                    shipX = 0f, shipY = 0f, shipZ = if (stEnt != null) stEnt.z + 37.5f else 37.5f,
                     isInCitadelTether = true,
                     activeOverlay = ActiveOverlay.NONE
                 )

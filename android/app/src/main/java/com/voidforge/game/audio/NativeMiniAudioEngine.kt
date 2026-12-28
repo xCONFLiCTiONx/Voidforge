@@ -19,6 +19,12 @@ import kotlin.math.pow
 class NativeMiniAudioEngine(private val context: Context) {
 
     private val trackPaths: List<String> = MusicEngine.discoverAmbientTracks(context)
+        .filter { p ->
+            p.endsWith(".ogg", ignoreCase = true) ||
+                p.endsWith(".mp3", ignoreCase = true) ||
+                p.endsWith(".wav", ignoreCase = true) ||
+                p.endsWith(".flac", ignoreCase = true)
+        }
     private val thread = HandlerThread("VoidforgeMiniAudioCtrl", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
     private val handler = Handler(thread.looper)
     private val released = AtomicBoolean(false)
@@ -185,8 +191,7 @@ class NativeMiniAudioEngine(private val context: Context) {
 
     private fun computeMusicGain(): Float {
         if (!musicEnabled || paused) return 0f
-        val curved = rawMusicVolume.toDouble().pow(1.35).toFloat()
-        return (curved * 0.45f * duckMultiplier).coerceIn(0f, 0.45f)
+        return (rawMusicVolume * duckMultiplier).coerceIn(0f, 1.0f)
     }
 
     private fun updateMusicGain() {
@@ -209,7 +214,7 @@ class NativeMiniAudioEngine(private val context: Context) {
     private fun advanceTrack() {
         if (trackPaths.isEmpty()) return
         if (playlist.isEmpty() || playlistIndex >= playlist.size) {
-            playlist = MusicEngine.buildNextPlaylist(trackPaths, playedIntroTrack, lastPlayedTrack)
+            playlist = MusicEngine.buildNextPlaylist(trackPaths, lastPlayedTrack)
             playedIntroTrack = true
             playlistIndex = 0
         }

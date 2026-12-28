@@ -639,7 +639,7 @@ class SpaceGLRenderer(
         renderShadowPass(state, sx, sy, sz, state.flightMode == FlightMode.DOCKED, warpAmt > 0.45f || jumpAmt > 0.42f)
 
         // Re-bind scene target after shadow pass
-        if (postProcessReady) {
+        if (usePost) {
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, sceneFbo)
             GLES30.glViewport(0, 0, sceneW, sceneH)
         } else {
@@ -945,7 +945,7 @@ class SpaceGLRenderer(
                         }
                     }
                     EntityType.STATION -> {
-                        val cScale = e.radius * 0.72f
+                        val cScale = e.radius * 0.60f
                         drawPbrMesh(
                             mesh = citadelMesh,
                             x = e.x, y = e.y, z = e.z,
@@ -957,19 +957,6 @@ class SpaceGLRenderer(
                             matType = 3,
                             timeSec = timeSec
                         )
-                        // Conformal Electrical Micro-Hex Shield wrapping the Starport
-                        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
-                        GLES30.glDepthMask(false)
-                        drawFxMesh(
-                            mesh = citadelMesh,
-                            x = e.x, y = e.y, z = e.z,
-                            scaleX = cScale * 1.028f, scaleY = cScale * 1.028f, scaleZ = cScale * 1.028f,
-                            rotY = timeSec * 0.032f,
-                            r = 0.32f, g = 0.80f, b = 1.00f, alpha = 0.14f,
-                            mode = 7, timeSec = timeSec,
-                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
-                        )
-                        GLES30.glDepthMask(true)
                         drawPbrMesh(
                             mesh = citadelRingMesh,
                             x = e.x, y = e.y, z = e.z,
@@ -981,6 +968,28 @@ class SpaceGLRenderer(
                             matType = 3,
                             timeSec = timeSec
                         )
+                        // Conformal Electrical Micro-Hex Shield completely surrounding the Starport (Core + Outer Ring)
+                        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                        GLES30.glDepthMask(false)
+                        drawFxMesh(
+                            mesh = citadelMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = cScale * 1.028f, scaleY = cScale * 1.028f, scaleZ = cScale * 1.028f,
+                            rotY = timeSec * 0.032f,
+                            r = 0.32f, g = 0.80f, b = 1.00f, alpha = 0.14f,
+                            mode = 7, timeSec = timeSec,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                        )
+                        drawFxMesh(
+                            mesh = citadelRingMesh,
+                            x = e.x, y = e.y, z = e.z,
+                            scaleX = cScale * 1.028f, scaleY = cScale * 1.028f, scaleZ = cScale * 1.028f,
+                            rotY = -timeSec * 0.08f,
+                            r = 0.32f, g = 0.80f, b = 1.00f, alpha = 0.14f,
+                            mode = 7, timeSec = timeSec,
+                            eyeX = eyeX, eyeY = eyeY, eyeZ = eyeZ
+                        )
+                        GLES30.glDepthMask(true)
                     }
                     EntityType.STARGATE -> {
                         drawPbrMesh(

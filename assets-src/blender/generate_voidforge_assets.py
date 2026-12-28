@@ -310,6 +310,7 @@ def merge_bmesh(dst, src):
         ys = [v.co.y for v in src.verts]
         zs = [v.co.z for v in src.verts]
         _ACTIVE_PART_BOXES.append((Vector((min(xs), min(ys), min(zs))), Vector((max(xs), max(ys), max(zs)))))
+    src.verts.index_update()
     vert_map = {}
     for v in src.verts:
         vert_map[v.index] = dst.verts.new(v.co)
@@ -323,7 +324,7 @@ def merge_bmesh(dst, src):
             pass
 
 
-def finalize_and_export(name, bm, mats, col, display_offset=(0, 0, 0)):
+def finalize_and_export(name, bm, mats, col, display_offset=(0, 0, 0), export_vfmesh=True):
     """
     Convert bmesh (in Voidforge Y-up space) to a Blender Mesh, compute normals/UVs,
     export binary .vfmesh to Windows and Android, and place in the .blend scene.
@@ -338,48 +339,49 @@ def finalize_and_export(name, bm, mats, col, display_offset=(0, 0, 0)):
     for m in mats:
         mesh.materials.append(m)
 
-    # Compute triplanar-friendly box UVs and extract interleaved 9-float vertices
-    mesh.calc_loop_triangles()
-    verts = mesh.vertices
-    polys = mesh.polygons
+    if export_vfmesh:
+        # Compute triplanar-friendly box UVs and extract interleaved 9-float vertices
+        mesh.calc_loop_triangles()
+        verts = mesh.vertices
+        polys = mesh.polygons
 
-    # Build vertex array: pos(3), normal(3), uv(2), matId(1)
-    floats = []
-    for tri in mesh.loop_triangles:
-        poly = polys[tri.polygon_index]
-        mat_id = float(poly.material_index)
-        use_smooth = poly.use_smooth
-        fn = poly.normal
-        # Triplanar projection axis
-        ax, ay, az = abs(fn.x), abs(fn.y), abs(fn.z)
-        for v_idx in tri.vertices:
-            v = verts[v_idx]
-            p = v.co
-            n = v.normal if use_smooth else fn
-            if ay >= ax and ay >= az:
-                u, w = p.x * 0.35, p.z * 0.35
-            elif ax >= ay and ax >= az:
-                u, w = p.z * 0.35, p.y * 0.35
-            else:
-                u, w = p.x * 0.35, p.y * 0.35
-            floats.extend((p.x, p.y, p.z, n.x, n.y, n.z, u, w, mat_id))
+        # Build vertex array: pos(3), normal(3), uv(2), matId(1)
+        floats = []
+        for tri in mesh.loop_triangles:
+            poly = polys[tri.polygon_index]
+            mat_id = float(poly.material_index)
+            use_smooth = poly.use_smooth
+            fn = poly.normal
+            # Triplanar projection axis
+            ax, ay, az = abs(fn.x), abs(fn.y), abs(fn.z)
+            for v_idx in tri.vertices:
+                v = verts[v_idx]
+                p = v.co
+                n = v.normal if use_smooth else fn
+                if ay >= ax and ay >= az:
+                    u, w = p.x * 0.35, p.z * 0.35
+                elif ax >= ay and ax >= az:
+                    u, w = p.z * 0.35, p.y * 0.35
+                else:
+                    u, w = p.x * 0.35, p.y * 0.35
+                floats.extend((p.x, p.y, p.z, n.x, n.y, n.z, u, w, mat_id))
 
-    vert_count = len(floats) // 9
-    header = struct.pack("<4sI", b"VFM1", vert_count)
-    body = struct.pack(f"<{len(floats)}f", *floats)
-    payload = header + body
+        vert_count = len(floats) // 9
+        header = struct.pack("<4sI", b"VFM1", vert_count)
+        body = struct.pack(f"<{len(floats)}f", *floats)
+        payload = header + body
 
-    for out_dir in (WIN_OUT, AND_OUT):
-        out_path = os.path.join(out_dir, f"{name}.vfmesh")
-        with open(out_path, "wb") as fp:
-            fp.write(payload)
+        for out_dir in (WIN_OUT, AND_OUT):
+            out_path = os.path.join(out_dir, f"{name}.vfmesh")
+            with open(out_path, "wb") as fp:
+                fp.write(payload)
+        print(f"Exported {name}.vfmesh ({vert_count} verts, {len(payload) // 1024} KB)")
 
     obj = bpy.data.objects.new(name, mesh)
     # Place in .blend scene (convert Y-up to Blender Z-up for nice viewport preview)
     obj.rotation_euler = (math.radians(90), 0, 0)
     obj.location = display_offset
     col.objects.link(obj)
-    print(f"Exported {name}.vfmesh ({vert_count} verts, {len(payload) // 1024} KB)")
     return obj
 
 
@@ -1403,64 +1405,168 @@ def build_ship_13_cryo_barge():
 
 
 # ==============================================================================
-# 2. STATION EXTERIOR (Citadel Core + Rotating Outer Ring)
+# 2. STATION EXTERIOR (Sovereign-Class Megastructure Citadel + Orbital Ring)
+#    (Legacy station preserved below as build_citadel_*_legacy in Station_Legacy)
 # ==============================================================================
 
-def build_citadel_core():
-    """Monumental multi-tiered orbital Citadel station exterior."""
+def build_citadel_core_legacy():
+    """Legacy Citadel station exterior (kept in voidforge_assets.blend for reference)."""
     bm = bmesh.new()
-    # Central vertical core tower (multi-tier)
     bm_add_cylinder(bm, (0,  0.0, 0), 2.15, 1.95, 3.60, segs=16, rot=(math.radians(90), 0, 0), mat=MAT_PRIMARY)
     bm_add_cylinder(bm, (0,  2.8, 0), 1.65, 1.15, 2.40, segs=16, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
     bm_add_cylinder(bm, (0,  4.8, 0), 0.95, 0.35, 2.10, segs=12, rot=(math.radians(90), 0, 0), mat=MAT_PRIMARY)
-    # Upper comms spire & beacon
     bm_add_cylinder(bm, (0,  6.8, 0), 0.14, 0.05, 2.40, segs=10, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
     bm_add_sphere(bm, (0, 8.05, 0), (0.22, 0.22, 0.22), segs=12, rings=8, mat=MAT_EMISSIVE)
-    # Lower reactor cone & glowing core
     bm_add_cylinder(bm, (0, -2.8, 0), 1.25, 1.85, 2.40, segs=16, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
     bm_add_cylinder(bm, (0, -4.6, 0), 0.45, 1.05, 1.60, segs=12, rot=(math.radians(90), 0, 0), mat=MAT_PRIMARY)
     bm_add_sphere(bm, (0, -5.55, 0), (0.55, 0.45, 0.55), segs=16, rings=10, mat=MAT_ENGINE)
-
-    # Illuminated observation decks (window bands)
     for y_band, r_band in ((1.15, 2.12), (-0.95, 2.18), (2.55, 1.52)):
         bm_add_torus(bm, (0, y_band, 0), r_band, 0.11, major_segs=32, minor_segs=8, axis='Y', mat=MAT_EMISSIVE)
-
-    # 4 massive radial docking wings / hangar bays with illuminated landing guides
     for i in range(4):
         ang = (i / 4.0) * math.tau
         ca, sa = math.cos(ang), math.sin(ang)
-        # Main armored bay housing
         bm_add_box(bm, (ca * 3.15, 0.0, sa * 3.15), (2.75, 1.55, 1.75), rot=(0, -ang, 0), mat=MAT_PRIMARY, bevel=0.10)
-        # Recessed dark hangar mouth frame
         bm_add_box(bm, (ca * 4.55, 0.0, sa * 4.55), (0.25, 0.95, 1.25), rot=(0, -ang, 0), mat=MAT_DARK, bevel=0.03)
-        # Glowing hangar entrance energy field / guide lights
         bm_add_box(bm, (ca * 4.65, 0.0, sa * 4.65), (0.08, 0.72, 0.98), rot=(0, -ang, 0), mat=MAT_ENGINE)
-        # Upper & lower structural buttress struts
         bm_add_box(bm, (ca * 2.45,  1.65, sa * 2.45), (2.10, 0.34, 0.44), rot=(0, -ang, 0.42), mat=MAT_DARK, bevel=0.04)
         bm_add_box(bm, (ca * 2.45, -1.65, sa * 2.45), (2.10, 0.34, 0.44), rot=(0, -ang, -0.42), mat=MAT_DARK, bevel=0.04)
-        # Approach light beacons on bay roof
         bm_add_box(bm, (ca * 4.20, 0.84, sa * 4.20), (0.65, 0.10, 0.16), rot=(0, -ang, 0), mat=MAT_EMISSIVE)
-
     return bm
 
 
-def build_citadel_outer_ring():
-    """Massive counter-rotating outer habitat & docking ring."""
+def build_citadel_outer_ring_legacy():
+    """Legacy counter-rotating outer ring (kept in voidforge_assets.blend for reference)."""
     bm = bmesh.new()
-    # Main double armored ring
     bm_add_torus(bm, (0,  0.32, 0), 6.20, 0.36, major_segs=56, minor_segs=10, axis='Y', mat=MAT_PRIMARY)
     bm_add_torus(bm, (0, -0.32, 0), 6.20, 0.36, major_segs=56, minor_segs=10, axis='Y', mat=MAT_DARK)
     bm_add_torus(bm, (0,  0.00, 0), 6.56, 0.10, major_segs=56, minor_segs=8,  axis='Y', mat=MAT_EMISSIVE)
-
-    # 8 illuminated docking piers & habitat modules around the ring
     for i in range(8):
         ang = (i / 8.0) * math.tau
         ca, sa = math.cos(ang), math.sin(ang)
         bm_add_box(bm, (ca * 6.20, 0.0, sa * 6.20), (1.05, 1.15, 1.35), rot=(0, -ang, 0), mat=MAT_PRIMARY, bevel=0.07)
         bm_add_box(bm, (ca * 6.75, 0.0, sa * 6.75), (0.12, 0.55, 0.72), rot=(0, -ang, 0), mat=MAT_ENGINE)
         if i % 2 == 0:
-            # Structural spoke connecting toward inner hub
             bm_add_box(bm, (ca * 4.95, 0.0, sa * 4.95), (2.20, 0.28, 0.36), rot=(0, -ang, 0), mat=MAT_DARK, bevel=0.03)
+    return bm
+
+
+def build_citadel_core():
+    """Monumental Sovereign-Class Megastructure Citadel core."""
+    bm = bmesh.new()
+
+    # 1. Central Armored Octagonal Fortress Core (stepped megastructure tiers)
+    bm_add_cylinder(bm, (0,  0.00, 0), 3.45, 3.25, 4.40, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_PRIMARY)
+    bm_add_cylinder(bm, (0,  0.00, 0), 3.68, 3.68, 1.10, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    # Upper stepped command citadel tiers
+    bm_add_cylinder(bm, (0,  3.20, 0), 2.85, 2.35, 2.60, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    bm_add_cylinder(bm, (0,  5.30, 0), 2.10, 1.45, 2.20, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_PRIMARY)
+    bm_add_cylinder(bm, (0,  7.25, 0), 1.25, 0.65, 2.10, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    # Sovereign Command Crown & Observation Spire
+    bm_add_cylinder(bm, (0,  9.20, 0), 0.55, 0.18, 2.20, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_PRIMARY)
+    bm_add_cylinder(bm, (0, 11.20, 0), 0.14, 0.04, 2.40, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    bm_add_sphere(bm, (0, 12.50, 0), (0.30, 0.30, 0.30), segs=14, rings=10, mat=MAT_EMISSIVE)
+    # Crown halo antenna ring
+    bm_add_torus(bm, (0, 8.65, 0), 1.35, 0.10, major_segs=32, minor_segs=8, axis='Y', mat=MAT_DARK)
+    bm_add_torus(bm, (0, 8.65, 0), 1.45, 0.05, major_segs=32, minor_segs=6, axis='Y', mat=MAT_EMISSIVE)
+
+    # 2. Deep Ventral Fusion Reactor Keel & Containment Cage
+    bm_add_cylinder(bm, (0, -3.15, 0), 2.30, 3.05, 2.50, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    bm_add_cylinder(bm, (0, -5.20, 0), 1.35, 2.10, 2.10, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_PRIMARY)
+    bm_add_cylinder(bm, (0, -6.95, 0), 0.60, 1.20, 1.70, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+    # Exposed Glowing Cyan Fusion Core + Containment Rings
+    bm_add_sphere(bm, (0, -8.10, 0), (1.05, 0.90, 1.05), segs=20, rings=14, mat=MAT_ENGINE)
+    bm_add_torus(bm, (0, -7.75, 0), 1.35, 0.12, major_segs=32, minor_segs=8, axis='Y', mat=MAT_DARK)
+    bm_add_torus(bm, (0, -8.45, 0), 1.15, 0.10, major_segs=32, minor_segs=8, axis='Y', mat=MAT_DARK)
+
+    # 3. Illuminated Megacity Observation Decks (multi-tier glowing amber window bands)
+    for y_band, r_band, tube in (
+        ( 1.55, 3.42, 0.12),
+        ( 0.85, 3.56, 0.10),
+        (-0.85, 3.56, 0.10),
+        (-1.60, 3.42, 0.12),
+        ( 3.55, 2.68, 0.11),
+        ( 5.45, 1.88, 0.10),
+        (-3.45, 2.75, 0.10),
+    ):
+        bm_add_torus(bm, (0, y_band, 0), r_band, tube, major_segs=40, minor_segs=8, axis='Y', mat=MAT_EMISSIVE)
+
+    # 4. Four Colossal Cardinal Capital Docking Pylons / Super-Hangars
+    for i in range(4):
+        ang = (i / 4.0) * math.tau
+        ca, sa = math.cos(ang), math.sin(ang)
+        # Massive armored hangar superstructure arm
+        bm_add_box(bm, (ca * 4.55, 0.0, sa * 4.55), (4.10, 2.20, 2.65), rot=(0, -ang, 0), mat=MAT_PRIMARY, bevel=0.14)
+        # Upper & lower cantilevered flight-deck armor overhangs
+        bm_add_box(bm, (ca * 5.20,  1.32, sa * 5.20), (3.40, 0.42, 2.15), rot=(0, -ang, 0), mat=MAT_DARK, bevel=0.06)
+        bm_add_box(bm, (ca * 5.20, -1.32, sa * 5.20), (3.40, 0.42, 2.15), rot=(0, -ang, 0), mat=MAT_DARK, bevel=0.06)
+        # Recessed dark capital hangar mouth frame
+        bm_add_box(bm, (ca * 6.62, 0.0, sa * 6.62), (0.36, 1.48, 1.95), rot=(0, -ang, 0), mat=MAT_DARK, bevel=0.04)
+        # Glowing cyan hangar atmospheric containment field
+        bm_add_box(bm, (ca * 6.76, 0.0, sa * 6.76), (0.10, 1.12, 1.56), rot=(0, -ang, 0), mat=MAT_ENGINE)
+        # Illuminated amber approach guide strips on roof & floor
+        bm_add_box(bm, (ca * 6.05,  1.56, sa * 6.05), (1.35, 0.12, 0.24), rot=(0, -ang, 0), mat=MAT_EMISSIVE)
+        bm_add_box(bm, (ca * 6.05, -1.56, sa * 6.05), (1.35, 0.12, 0.24), rot=(0, -ang, 0), mat=MAT_EMISSIVE)
+        # Heavy angled structural buttress ribs tying pylon to upper & lower citadel
+        bm_add_box(bm, (ca * 3.70,  2.75, sa * 3.70), (3.45, 0.48, 0.68), rot=(0, -ang,  0.52), mat=MAT_DARK, bevel=0.05)
+        bm_add_box(bm, (ca * 3.70, -2.75, sa * 3.70), (3.45, 0.48, 0.68), rot=(0, -ang, -0.52), mat=MAT_DARK, bevel=0.05)
+        # Upper command bridge balcony jutting from tier 3
+        bm_add_box(bm, (ca * 2.55,  5.35, sa * 2.55), (1.55, 0.72, 1.05), rot=(0, -ang, 0), mat=MAT_PRIMARY, bevel=0.06)
+        bm_add_box(bm, (ca * 3.30,  5.35, sa * 3.30), (0.14, 0.34, 0.72), rot=(0, -ang, 0), mat=MAT_EMISSIVE)
+        # Ventral reactor radiator fin
+        bm_add_box(bm, (ca * 2.35, -5.80, sa * 2.35), (2.25, 2.40, 0.28), rot=(0, -ang, -0.35), mat=MAT_DARK, bevel=0.04)
+
+    # 5. Four Diagonal Armored Shield-Generator & Sensor Bastions (8-fold megastructure richness)
+    for i in range(4):
+        ang = (i / 4.0) * math.tau + math.pi * 0.25
+        ca, sa = math.cos(ang), math.sin(ang)
+        # Armored vertical bastion tower
+        bm_add_box(bm, (ca * 3.95,  0.40, sa * 3.95), (1.85, 4.60, 1.65), rot=(0, -ang, 0), mat=MAT_DARK, bevel=0.10)
+        bm_add_box(bm, (ca * 4.35,  0.40, sa * 4.35), (1.15, 3.60, 1.15), rot=(0, -ang, 0), mat=MAT_PRIMARY, bevel=0.08)
+        # Vertical glowing amber city-tower light strip
+        bm_add_box(bm, (ca * 4.95,  0.40, sa * 4.95), (0.10, 2.85, 0.24), rot=(0, -ang, 0), mat=MAT_EMISSIVE)
+        # Dorsal sensor spire atop each bastion
+        bm_add_cylinder(bm, (ca * 4.15, 3.85, sa * 4.15), 0.18, 0.06, 2.40, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+        bm_add_sphere(bm, (ca * 4.15, 5.10, sa * 4.15), (0.18, 0.18, 0.18), segs=10, rings=8, mat=MAT_ENGINE)
+
+    return bm
+
+
+def build_citadel_outer_ring():
+    """Massive tri-tiered counter-rotating orbital habitat & capital drydock ring."""
+    bm = bmesh.new()
+
+    # Main tri-tiered armored orbital ring (radius 9.20)
+    bm_add_torus(bm, (0,  0.00, 0), 9.20, 0.56, major_segs=64, minor_segs=12, axis='Y', mat=MAT_PRIMARY)
+    bm_add_torus(bm, (0,  0.66, 0), 9.20, 0.36, major_segs=64, minor_segs=10, axis='Y', mat=MAT_DARK)
+    bm_add_torus(bm, (0, -0.66, 0), 9.20, 0.36, major_segs=64, minor_segs=10, axis='Y', mat=MAT_DARK)
+    # Twin continuous glowing amber habitat window bands on outer rim
+    bm_add_torus(bm, (0,  0.26, 0), 9.74, 0.09, major_segs=64, minor_segs=8, axis='Y', mat=MAT_EMISSIVE)
+    bm_add_torus(bm, (0, -0.26, 0), 9.74, 0.09, major_segs=64, minor_segs=8, axis='Y', mat=MAT_EMISSIVE)
+    # Inner glowing cyan magnetic stabilizer track
+    bm_add_torus(bm, (0,  0.00, 0), 8.62, 0.10, major_segs=64, minor_segs=8, axis='Y', mat=MAT_ENGINE)
+
+    # 8 Monumental Ring-Mounted Modules (alternating Capital Drydocks & Defense Bastions)
+    for i in range(8):
+        ang = (i / 8.0) * math.tau
+        ca, sa = math.cos(ang), math.sin(ang)
+        if i % 2 == 0:
+            # Heavy Capital Drydock Cradle
+            bm_add_box(bm, (ca * 9.20,  0.00, sa * 9.20), (1.85, 2.25, 2.40), rot=(0, -ang, 0), mat=MAT_PRIMARY, bevel=0.10)
+            bm_add_box(bm, (ca * 9.65,  1.25, sa * 9.65), (1.50, 0.35, 1.95), rot=(0, -ang, 0), mat=MAT_DARK, bevel=0.05)
+            bm_add_box(bm, (ca * 9.65, -1.25, sa * 9.65), (1.50, 0.35, 1.95), rot=(0, -ang, 0), mat=MAT_DARK, bevel=0.05)
+            bm_add_box(bm, (ca * 10.15, 0.00, sa * 10.15), (0.14, 1.15, 1.55), rot=(0, -ang, 0), mat=MAT_ENGINE)
+            bm_add_box(bm, (ca * 9.85,  1.48, sa * 9.85), (0.85, 0.10, 0.25), rot=(0, -ang, 0), mat=MAT_EMISSIVE)
+            # Heavy structural spoke connecting inward toward docking plane
+            bm_add_box(bm, (ca * 7.65,  0.00, sa * 7.65), (2.20, 0.42, 0.54), rot=(0, -ang, 0), mat=MAT_DARK, bevel=0.04)
+        else:
+            # Tall Armored Sensor / Defense Bastion straddling the ring
+            bm_add_box(bm, (ca * 9.20,  0.00, sa * 9.20), (1.45, 3.10, 1.65), rot=(0, -ang, 0), mat=MAT_DARK, bevel=0.08)
+            bm_add_box(bm, (ca * 9.55,  0.00, sa * 9.55), (0.95, 2.35, 1.15), rot=(0, -ang, 0), mat=MAT_PRIMARY, bevel=0.06)
+            bm_add_box(bm, (ca * 10.05, 0.00, sa * 10.05), (0.10, 1.85, 0.22), rot=(0, -ang, 0), mat=MAT_EMISSIVE)
+            # Dorsal & ventral antenna spires
+            bm_add_cylinder(bm, (ca * 9.20,  2.35, sa * 9.20), 0.14, 0.05, 1.75, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+            bm_add_cylinder(bm, (ca * 9.20, -2.35, sa * 9.20), 0.05, 0.14, 1.75, segs=8, rot=(math.radians(90), 0, 0), mat=MAT_DARK)
+
     return bm
 
 
@@ -1751,6 +1857,7 @@ def main():
 
     col_ships = ensure_collection("Ships")
     col_station = ensure_collection("Station_And_Dockyard")
+    col_station_legacy = ensure_collection("Station_Legacy")
     col_ore = ensure_collection("Ore_Asteroids")
     col_anom = ensure_collection("Anomaly_Structures")
 
@@ -1783,6 +1890,8 @@ def main():
 
     finalize_and_export("citadel", build_citadel_core(), mats, col_station, display_offset=(0.0, -22.0, 0.0))
     finalize_and_export("citadel_ring", build_citadel_outer_ring(), mats, col_station, display_offset=(0.0, -22.0, 0.0))
+    finalize_and_export("citadel_legacy", build_citadel_core_legacy(), mats, col_station_legacy, display_offset=(-42.0, -22.0, 0.0), export_vfmesh=False)
+    finalize_and_export("citadel_ring_legacy", build_citadel_outer_ring_legacy(), mats, col_station_legacy, display_offset=(-42.0, -22.0, 0.0), export_vfmesh=False)
     finalize_and_export("dockyard_hangar", build_dockyard_hangar(), mats, col_station, display_offset=(28.0, -22.0, 0.0))
     finalize_and_export("stargate", build_stargate(), mats, col_station, display_offset=(-20.0, -22.0, 0.0))
 

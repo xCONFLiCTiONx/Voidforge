@@ -927,14 +927,14 @@ public sealed class SpaceRenderer : IDisposable
 
             case EntityType.Station:
             {
-                float scale = e.Radius / 2.8f;
+                float scale = e.Radius / 2.5f;
                 var coreModel = Matrix4.CreateScale(scale) * Matrix4.CreateRotationY(_time * 0.05f) * Matrix4.CreateTranslation(pos);
                 var ringModel = Matrix4.CreateScale(scale) * Matrix4.CreateRotationY(-_time * 0.14f) * Matrix4.CreateTranslation(pos);
                 DrawPbr(_citadelMesh, coreModel, new Vector3(0.38f, 0.41f, 0.47f), new Vector3(0.96f, 0.56f, 0.16f),
                     0.85f, 0.28f, false, 0f, 1f, nebulaCol, sunDir);
                 DrawPbr(_citadelRingMesh, ringModel, new Vector3(0.30f, 0.34f, 0.40f), new Vector3(0.24f, 0.82f, 1.0f),
                     0.85f, 0.30f, false, 0f, 1f, nebulaCol, sunDir);
-                // Conformal Electrical Micro-Hex Shield wrapping the Starport
+                // Conformal Electrical Micro-Hex Shield completely surrounding the Starport (Core + Outer Ring)
                 var stShieldCol = new Vector4(0.32f, 0.80f, 1.0f, 0.14f);
                 DrawFx(_citadelMesh, Matrix4.CreateScale(1.028f) * coreModel, stShieldCol, 0f, additive: false);
                 DrawFx(_citadelRingMesh, Matrix4.CreateScale(1.028f) * ringModel, stShieldCol, 0f, additive: false);
@@ -1085,7 +1085,7 @@ public sealed class SpaceRenderer : IDisposable
                 {
                     float pulse = 0.22f + 0.10f * MathF.Sin(_time * 2.4f);
                     DrawTacticalRing(new Vector3(citadel.X, citadel.Y - 1.5f, citadel.Z) + entityOffset,
-                        citadel.Radius + 46f, new Vector4(0.16f, 0.92f, 0.58f, pulse), 1.8f);
+                        citadel.Radius + 62f, new Vector4(0.16f, 0.92f, 0.58f, pulse), 1.8f);
                 }
             }
         }
