@@ -68,3 +68,11 @@ Mine asteroid belts and subzero ice fields, hunt pirate anomalies, scan hidden r
 # Android: run unit tests and build Release APK
 .\android\.build.ps1
 ```
+
+---
+
+## Play the game
+
+- **Official website:** https://voidforge.xconflictionx.cc/
+- **Game Jolt:** https://gamejolt.com/games/Voidforge/1136707
+- **Source code & releases:** https://github.com/xCONFLiCTiONx/Voidforge
