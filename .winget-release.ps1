@@ -180,17 +180,17 @@ $releaseDate = (Get-Date).ToString("yyyy-MM-dd")
 $installerUrl = "https://github.com/xCONFLiCTiONx/Voidforge/releases/download/$Version/Voidforge-Setup.exe"
 
 $versionYaml = @"
-# yaml-language-server: `$schema=https://aka.ms/winget-manifest.version.1.10.0.schema.json
+# yaml-language-server: `$schema=https://aka.ms/winget-manifest.version.1.28.0.schema.json
 
 PackageIdentifier: xCONFLiCTiONx.Voidforge
 PackageVersion: $Version
 DefaultLocale: en-US
 ManifestType: version
-ManifestVersion: 1.10.0
+ManifestVersion: 1.28.0
 "@
 
 $installerYaml = @"
-# yaml-language-server: `$schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+# yaml-language-server: `$schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 
 PackageIdentifier: xCONFLiCTiONx.Voidforge
 PackageVersion: $Version
@@ -209,11 +209,11 @@ Installers:
   InstallerUrl: $installerUrl
   InstallerSha256: $sha256
 ManifestType: installer
-ManifestVersion: 1.10.0
+ManifestVersion: 1.28.0
 "@
 
 $localeYaml = @"
-# yaml-language-server: `$schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+# yaml-language-server: `$schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 
 PackageIdentifier: xCONFLiCTiONx.Voidforge
 PackageVersion: $Version
@@ -238,7 +238,7 @@ Tags:
 - 3d
 ReleaseNotesUrl: https://github.com/xCONFLiCTiONx/Voidforge/releases/tag/$Version
 ManifestType: defaultLocale
-ManifestVersion: 1.10.0
+ManifestVersion: 1.28.0
 "@
 
 $files = @{
