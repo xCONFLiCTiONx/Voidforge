@@ -116,10 +116,12 @@ public sealed class GameEngine
                 }
             }
             ProcessOfflineProgress(State, isResumeFromOffline: true);
+            CheckReturningPlayerRewardsLocked(State);
         }
         else
         {
             CheckDailyLoginBonusLocked(State);
+            CheckReturningPlayerRewardsLocked(State);
             AppendLog("Welcome to Voidforge! Your gifted Frostbite Cryo-Barge is ready in the Helios Prime hangar.", 0xFFFAAD3F);
             AppendLog("Undock and warp to the Helios Prime Glacial Ice Field to start ice mining immediately!", 0xFF38BDF8);
         }
@@ -5108,6 +5110,7 @@ public sealed class GameEngine
         {
             State.ShowLoginScreen = false;
             CheckDailyLoginBonusLocked(State);
+            CheckReturningPlayerRewardsLocked(State);
         }
     }
 
@@ -5136,6 +5139,7 @@ public sealed class GameEngine
                 ProcessOfflineProgress(State, isResumeFromOffline: true);
             State.ShowLoginScreen = false;
             CheckDailyLoginBonusLocked(State);
+            CheckReturningPlayerRewardsLocked(State);
             _saveManager.Save(State);
             ShowToast($"Loaded pilot profile '{clean}'");
         }
@@ -5163,6 +5167,7 @@ public sealed class GameEngine
             State = HydrateShipAndSystem(baseState, warpToBeltOnFreshStart: true);
             State.ShowLoginScreen = false;
             CheckDailyLoginBonusLocked(State);
+            CheckReturningPlayerRewardsLocked(State);
             AppendLog($"Created new pilot profile '{clean}' in Helios Prime.", 0xFF38BDF8);
             _saveManager.Save(State);
             ShowToast($"Started new profile '{clean}'!");
@@ -5316,6 +5321,60 @@ public sealed class GameEngine
             ShowToast($"Claimed Day {offer.DayStreak} Login Bonus (+{FormatCr(offer.CreditsReward)})!");
             _dirty = true;
             _saveManager.Save(s);
+        }
+    }
+
+    private void CheckReturningPlayerRewardsLocked(GameState s)
+    {
+        if (!_persistToDisk) return;
+        var grants = ReturningPlayerRewards.DetectUnclaimedRewards(s.ClaimedVeteranRewardIds);
+        if (grants.Count == 0) return;
+
+        var notice = s.PendingVeteranReward ?? new ReturningPlayerRewardNotice();
+        foreach (var g in grants)
+        {
+            if (!s.ClaimedVeteranRewardIds.Add(g.SourceGameId)) continue;
+            if (!notice.SourceGameNames.Contains(g.SourceGameName))
+                notice.SourceGameNames.Add(g.SourceGameName);
+            if (g.CreditsReward > 0L)
+            {
+                s.Credits += g.CreditsReward;
+                s.Wealth.SessionEarnedCr += g.CreditsReward;
+                notice.TotalCreditsReward += g.CreditsReward;
+            }
+            foreach (var modId in g.ModuleIds)
+            {
+                if (GameCatalog.ModuleById.ContainsKey(modId))
+                {
+                    s.OwnedModuleIds.Add(modId);
+                    notice.ModuleIds.Add(modId);
+                }
+            }
+            notice.Notes.Add($"{g.SourceGameName}: {g.Note}");
+            var modSummary = g.ModuleIds
+                .Select(id => GameCatalog.ModuleById.TryGetValue(id, out var d) ? d.Name : id)
+                .ToList();
+            string rewardText = string.Join(" + ", new[]
+            {
+                modSummary.Count > 0 ? string.Join(", ", modSummary) : "",
+                g.CreditsReward > 0L ? $"+{FormatCr(g.CreditsReward)}" : ""
+            }.Where(x => !string.IsNullOrEmpty(x)));
+            AppendLog($"THANK YOU for playing {g.SourceGameName}! Returning player gift: {rewardText}.", 0xFFFAAD3F);
+        }
+
+        if (notice.SourceGameNames.Count > 0)
+        {
+            s.PendingVeteranReward = notice;
+            _dirty = true;
+            _saveManager.Save(s);
+        }
+    }
+
+    public void DismissVeteranReward()
+    {
+        lock (_lock)
+        {
+            State.PendingVeteranReward = null;
         }
     }
 

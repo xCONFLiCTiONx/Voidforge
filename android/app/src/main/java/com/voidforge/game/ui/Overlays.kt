@@ -214,6 +214,64 @@ fun OverlayHost(state: GameState, engine: GameEngine) {
         return
     }
 
+    // Returning Player Reward popup (cross-game read-only save detection)
+    val veteranReward = state.pendingVeteranReward
+    if (veteranReward != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xD805070C))
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            TacticalGlassSurface(
+                cornerRadius = 14.dp,
+                accentColor = XColors.Orange,
+                topGlowAlpha = 0.7f,
+                modifier = Modifier.fillMaxWidth(0.86f)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "★ THANK YOU, RETURNING PILOT ★",
+                        color = Color(0xFFFFD13B),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "DETECTED SAVE ON DISK: ${veteranReward.sourceGameNames.joinToString(", ").uppercase()}",
+                        color = XColors.Cyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Thank you for playing my other game(s)! Here is a small one-time thank-you gift for this Voidforge pilot profile.",
+                        color = XColors.TextPrimary,
+                        fontSize = 11.sp
+                    )
+                    veteranReward.moduleIds.forEach { modId ->
+                        val modName = GameCatalog.moduleById[modId]?.name ?: modId
+                        Text("◆ $modName -> Station Hangar (fits Frostbite Cryo-Barge)", color = XColors.Cyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (veteranReward.totalCreditsReward > 0L) {
+                        Text("★ CREDITS: +${formatCr(veteranReward.totalCreditsReward)}", color = Color(0xFFFFD13B), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    veteranReward.notes.forEach { note ->
+                        Text(note, color = XColors.TextMuted, fontSize = 10.sp)
+                    }
+                    Button(
+                        onClick = { engine.dismissVeteranReward() },
+                        modifier = Modifier.fillMaxWidth().height(42.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = XColors.Orange, contentColor = Color(0xFF0A0D14)),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("THANK YOU — CONTINUE", fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        }
+        return
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()

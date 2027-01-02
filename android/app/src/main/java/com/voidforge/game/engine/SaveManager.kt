@@ -271,6 +271,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                         })
                     }
                 })
+                put("claimedVeteranRewardIds", JSONArray(state.claimedVeteranRewardIds.toList()))
                 put("unlockedTrophyIds", JSONArray(state.unlockedTrophyIds.toList()))
             }
         }
@@ -629,6 +630,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                     loginStreakDays = root.optInt("loginStreakDays", 0),
                     leasedShips = leasedShips,
                     hiredForemen = hiredForemen,
+                    claimedVeteranRewardIds = readStringSet(root.optJSONArray("claimedVeteranRewardIds")),
                     unlockedTrophyIds = readStringSet(root.optJSONArray("unlockedTrophyIds")),
                     saveUpdatedAtMs = root.optLong("saveUpdatedAtMs", 0L),
                     syncRevision = root.optInt("syncRevision", 0)
@@ -732,6 +734,7 @@ class SaveManager(private val context: Context) : SaveStorage {
                 wealth = mergedWealth,
                 hasWonGame = a.hasWonGame || b.hasWonGame,
                 playerPortraitId = if (primary.playerPortraitId != 0) primary.playerPortraitId else if (a.playerPortraitId != 0) a.playerPortraitId else b.playerPortraitId,
+                claimedVeteranRewardIds = a.claimedVeteranRewardIds + b.claimedVeteranRewardIds,
                 unlockedTrophyIds = a.unlockedTrophyIds + b.unlockedTrophyIds,
                 saveUpdatedAtMs = maxOf(a.saveUpdatedAtMs, b.saveUpdatedAtMs, now),
                 syncRevision = maxOf(a.syncRevision, b.syncRevision),

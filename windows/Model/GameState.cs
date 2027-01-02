@@ -378,6 +378,14 @@ public sealed class LoginBonusOffer
     public string Summary { get; set; } = "";
 }
 
+public sealed class ReturningPlayerRewardNotice
+{
+    public List<string> SourceGameNames { get; set; } = new();
+    public long TotalCreditsReward { get; set; }
+    public List<string> ModuleIds { get; set; } = new();
+    public List<string> Notes { get; set; } = new();
+}
+
 public sealed class OfflineProgressSummary
 {
     public long ElapsedSeconds { get; set; }
@@ -843,6 +851,8 @@ public sealed class GameState
     public string? ReturnSystemId { get; set; }
     public string? ReturnSiteId { get; set; }
     public LoginBonusOffer? PendingLoginBonus { get; set; }
+    public HashSet<string> ClaimedVeteranRewardIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    [System.Text.Json.Serialization.JsonIgnore] public ReturningPlayerRewardNotice? PendingVeteranReward { get; set; }
     public bool ShowAlienWarningModal { get; set; }
     public bool FriendlyFireWarningAccepted { get; set; }
     public bool ShowFriendlyFireWarningModal { get; set; }

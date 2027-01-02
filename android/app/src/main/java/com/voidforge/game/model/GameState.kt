@@ -273,6 +273,13 @@ data class ManufacturingJob(
     val completed: Boolean = false
 )
 
+data class ReturningPlayerRewardNotice(
+    val sourceGameNames: List<String>,
+    val totalCreditsReward: Long,
+    val moduleIds: List<String>,
+    val notes: List<String>
+)
+
 data class OfflineProgressSummary(
     val elapsedSeconds: Long,
     val minedOreM3: Double = 0.0,
@@ -712,6 +719,8 @@ data class GameState(
     val loginStreakDays: Int = 0,
     val lastLoginBonusDate: String = "",
     val pendingLoginBonus: LoginBonusOffer? = null,
+    val claimedVeteranRewardIds: Set<String> = emptySet(),
+    val pendingVeteranReward: ReturningPlayerRewardNotice? = null,
     val autoInsureShips: Boolean = true,
     val inAlienSpace: Boolean = false,
     val anomalyWaveNumber: Int = 1,

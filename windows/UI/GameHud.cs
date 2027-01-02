@@ -223,6 +223,8 @@ public sealed class GameHud
             DrawOfflineSummaryModal(s.OfflineSummary, width, height, scale);
         if (s.PendingLoginBonus != null)
             DrawLoginBonusModal(s.PendingLoginBonus, width, height, scale);
+        else if (s.PendingVeteranReward != null)
+            DrawVeteranRewardModal(s.PendingVeteranReward, width, height, scale);
         if (s.ShowAlienWarningModal)
             DrawAlienWarningModal(width, height, scale);
         if (s.ShowFriendlyFireWarningModal)
@@ -6442,6 +6444,39 @@ public sealed class GameHud
         {
             _engine.ClaimDailyLoginBonus();
         }
+        ImGui.End();
+        ImGui.PopStyleColor(2);
+    }
+
+    private void DrawVeteranRewardModal(ReturningPlayerRewardNotice notice, int width, int height, float scale)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(0.953f, 0.502f, 0.125f, 0.95f));
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.075f, 0.082f, 0.115f, 0.97f));
+        BeginCenteredModal("★ THANK YOU, RETURNING PILOT ★", width, height, 0.50f, 0.44f);
+
+        string gamesList = string.Join(", ", notice.SourceGameNames);
+        UiTextColored(new Vector4(1.0f, 0.84f, 0.25f, 1f), $"DETECTED SAVE ON DISK: {gamesList.ToUpperInvariant()}");
+        UiTextColoredWrapped(new Vector4(0.92f, 0.94f, 0.98f, 1f),
+            "Thank you for playing my other game(s)! Here is a small one-time thank-you gift for this Voidforge pilot profile.");
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+
+        foreach (var modId in notice.ModuleIds)
+        {
+            string modName = GameCatalog.ModuleById.TryGetValue(modId, out var md) ? md.Name : modId;
+            UiTextColored(new Vector4(0.32f, 0.84f, 1.0f, 1f), $"  ◆ {modName} -> Station Hangar (fits Frostbite Cryo-Barge)");
+        }
+        if (notice.TotalCreditsReward > 0L)
+            UiTextColored(new Vector4(1.0f, 0.82f, 0.24f, 1f), $"  ★ CREDITS: +{GameEngine.FormatCr(notice.TotalCreditsReward)}");
+        ImGui.Spacing();
+        foreach (var note in notice.Notes)
+            UiTextColoredWrapped(new Vector4(0.76f, 0.80f, 0.86f, 1f), note);
+
+        ImGui.Spacing();
+        if (OrangeButton("THANK YOU — CONTINUE"))
+            _engine.DismissVeteranReward();
+
         ImGui.End();
         ImGui.PopStyleColor(2);
     }

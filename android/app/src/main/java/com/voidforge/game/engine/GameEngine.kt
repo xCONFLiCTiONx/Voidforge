@@ -130,6 +130,11 @@ class GameEngine(private val saveManager: SaveStorage) {
             s.copy(ownedShipIds = ensuredOwned, shipFittings = ensuredFittings, skillLevels = migratedSkills),
             isResumeFromOffline = (loaded != null)
         )
+        val (withVeteran, veteranGranted) = applyReturningPlayerRewards(initialState)
+        initialState = withVeteran
+        if (veteranGranted) {
+            saveManager.save(initialState)
+        }
         if (initialState.settings.syncServerUrl.isNotBlank()) {
             initialState = initialState.copy(
                 syncStatusText = "Configured (rev #${initialState.syncRevision})"
@@ -6241,6 +6246,67 @@ class GameEngine(private val saveManager: SaveStorage) {
                 logs = appendLog(s.logs, "DAILY SUPPLY CLAIMED (Day ${offer.dayStreak}): +${formatCr(offer.creditsReward)} deposited to Hangar!", 0xFF22C55E)
             )
         }
+    }
+
+    private fun applyReturningPlayerRewards(s: GameState): Pair<GameState, Boolean> {
+        val grants = ReturningPlayerRewards.detectUnclaimedRewards(s.claimedVeteranRewardIds)
+        if (grants.isEmpty()) return s to false
+
+        val nextClaimed = s.claimedVeteranRewardIds.toMutableSet()
+        val nextModules = s.ownedModuleIds.toMutableList()
+        var nextCredits = s.credits
+        var nextSessionCr = s.wealth.sessionEarnedCr
+        var nextLogs = s.logs
+
+        val names = s.pendingVeteranReward?.sourceGameNames?.toMutableList() ?: mutableListOf()
+        val grantedMods = s.pendingVeteranReward?.moduleIds?.toMutableList() ?: mutableListOf()
+        val notes = s.pendingVeteranReward?.notes?.toMutableList() ?: mutableListOf()
+        var bonusCr = s.pendingVeteranReward?.totalCreditsReward ?: 0L
+        var any = false
+
+        for (g in grants) {
+            if (!nextClaimed.add(g.sourceGameId)) continue
+            any = true
+            if (g.sourceGameName !in names) names.add(g.sourceGameName)
+            if (g.creditsReward > 0L) {
+                nextCredits += g.creditsReward
+                nextSessionCr += g.creditsReward
+                bonusCr += g.creditsReward
+            }
+            val addedNames = mutableListOf<String>()
+            for (modId in g.moduleIds) {
+                val def = GameCatalog.moduleById[modId] ?: continue
+                nextModules.add(modId)
+                grantedMods.add(modId)
+                addedNames.add(def.name)
+            }
+            notes.add("${g.sourceGameName}: ${g.note}")
+            val rewardText = buildList {
+                if (addedNames.isNotEmpty()) add(addedNames.joinToString(", "))
+                if (g.creditsReward > 0L) add("+${formatCr(g.creditsReward)}")
+            }.joinToString(" + ")
+            nextLogs = appendLog(nextLogs, "THANK YOU for playing ${g.sourceGameName}! Returning player gift: $rewardText.", 0xFFFAAD3F)
+        }
+
+        if (!any) return s to false
+        return s.copy(
+            credits = nextCredits,
+            ownedModuleIds = nextModules,
+            claimedVeteranRewardIds = nextClaimed,
+            wealth = s.wealth.copy(sessionEarnedCr = nextSessionCr),
+            pendingVeteranReward = ReturningPlayerRewardNotice(
+                sourceGameNames = names,
+                totalCreditsReward = bonusCr,
+                moduleIds = grantedMods,
+                notes = notes
+            ),
+            logs = nextLogs
+        ) to true
+    }
+
+    fun dismissVeteranReward() {
+        _liveState.updateAndGet { it.copy(pendingVeteranReward = null) }
+        _state.value = _liveState.value
     }
 
     fun setAutoTrainSkills(enabled: Boolean) {

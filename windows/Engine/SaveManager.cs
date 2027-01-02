@@ -159,6 +159,7 @@ public sealed class SaveManager
         public string LastLoginBonusDate { get; set; } = "";
         public int LoginStreakDays { get; set; }
         public int MiningTripsUntilAmbush { get; set; } = 28;
+        public HashSet<string> ClaimedVeteranRewardIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> UnlockedTrophyIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
@@ -349,6 +350,9 @@ public sealed class SaveManager
             LastLoginBonusDate = payload.LastLoginBonusDate ?? "",
             LoginStreakDays = payload.LoginStreakDays,
             MiningTripsUntilAmbush = payload.MiningTripsUntilAmbush > 0 ? payload.MiningTripsUntilAmbush : 28,
+            ClaimedVeteranRewardIds = payload.ClaimedVeteranRewardIds != null
+                ? new HashSet<string>(payload.ClaimedVeteranRewardIds, StringComparer.OrdinalIgnoreCase)
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase),
             UnlockedTrophyIds = payload.UnlockedTrophyIds != null
                 ? new HashSet<string>(payload.UnlockedTrophyIds, StringComparer.OrdinalIgnoreCase)
                 : new HashSet<string>(StringComparer.OrdinalIgnoreCase),
@@ -444,6 +448,7 @@ public sealed class SaveManager
                 LastLoginBonusDate = s.LastLoginBonusDate,
                 LoginStreakDays = s.LoginStreakDays,
                 MiningTripsUntilAmbush = s.MiningTripsUntilAmbush,
+                ClaimedVeteranRewardIds = new HashSet<string>(s.ClaimedVeteranRewardIds, StringComparer.OrdinalIgnoreCase),
                 UnlockedTrophyIds = new HashSet<string>(s.UnlockedTrophyIds, StringComparer.OrdinalIgnoreCase)
             };
 
@@ -517,6 +522,7 @@ public sealed class SaveManager
             ["completedContractsCount"] = state.CompletedContractsCount,
             ["contractStreak"] = state.ContractStreak,
             ["agentStanding"] = (double)state.AgentStanding,
+            ["claimedVeteranRewardIds"] = ToStringArray(state.ClaimedVeteranRewardIds),
             ["unlockedTrophyIds"] = ToStringArray(state.UnlockedTrophyIds)
         };
 
@@ -1037,6 +1043,7 @@ public sealed class SaveManager
                 AgentStanding = GetFloat(root["agentStanding"]),
                 LeasedShips = leasedShips,
                 HiredForemen = hiredForemen,
+                ClaimedVeteranRewardIds = new HashSet<string>(ReadStringSet(root["claimedVeteranRewardIds"]), StringComparer.OrdinalIgnoreCase),
                 UnlockedTrophyIds = new HashSet<string>(ReadStringSet(root["unlockedTrophyIds"]), StringComparer.OrdinalIgnoreCase)
             };
         }
@@ -1127,6 +1134,7 @@ public sealed class SaveManager
             WingmanGender = primary.WingmanGender,
             WingmanName = primary.WingmanName,
             WingmanPortraitId = primary.WingmanPortraitId,
+            ClaimedVeteranRewardIds = new HashSet<string>(a.ClaimedVeteranRewardIds.Union(b.ClaimedVeteranRewardIds, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase),
             UnlockedTrophyIds = new HashSet<string>(a.UnlockedTrophyIds.Union(b.UnlockedTrophyIds, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase),
             WingmanLoyaltyRank = Math.Max(a.WingmanLoyaltyRank, b.WingmanLoyaltyRank),
             WingmanRunsCompleted = Math.Max(a.WingmanRunsCompleted, b.WingmanRunsCompleted),
