@@ -1,8 +1,22 @@
 param(
     [switch]$RebuildApp,
     [switch]$Install,
-    [string]$OutputDir = $PSScriptRoot
+    [string]$OutputDir = $PSScriptRoot,
+    [switch]$Help
 )
+
+if ($Help) {
+    Write-Host @'
+Usage: .\.build-installer.ps1 [options]
+  Build Inno Setup installer for Voidforge (windows)
+
+  -RebuildApp                      Rebuild app before packaging installer
+  -Install                         Install after building
+  -OutputDir <string>              Output directory
+  -Help                            Show this help
+'@
+    return
+}
 
 Clear-Host
 

@@ -5,8 +5,25 @@ param(
     [switch]$Launch,
     [switch]$Run,
     [string]$Device,
-    [switch]$Clean
+    [switch]$Clean,
+    [switch]$Help
 )
+
+if ($Help) {
+    Write-Host @'
+Usage: .\.build.ps1 [options]
+  Build/deploy script for Voidforge (android)
+
+  -Configuration <Release|Debug>   Build configuration (default: Release)
+  -Install                         Install after building
+  -Launch                          Launch after install
+  -Run                             Install/launch after build
+  -Device <string>                 Target ADB device serial
+  -Clean                           Clean build artifacts first
+  -Help                            Show this help
+'@
+    return
+}
 
 Clear-Host
 

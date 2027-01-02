@@ -3,8 +3,23 @@ param(
     [string]$Configuration = "Release",
     [switch]$Clean,
     [switch]$Run,
-    [switch]$Windowed
+    [switch]$Windowed,
+    [switch]$Help
 )
+
+if ($Help) {
+    Write-Host @'
+Usage: .\.build.ps1 [options]
+  Build/deploy script for Voidforge (windows)
+
+  -Configuration <Release|Debug>   Build configuration (default: Release)
+  -Clean                           Clean build artifacts first
+  -Run                             Install/launch after build
+  -Windowed                        Launch in windowed mode
+  -Help                            Show this help
+'@
+    return
+}
 
 Clear-Host
 

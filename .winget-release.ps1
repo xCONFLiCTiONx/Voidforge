@@ -1,7 +1,20 @@
 param(
     [string]$Version,
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$Help
 )
+
+if ($Help) {
+    Write-Host @'
+Usage: .\.winget-release.ps1 [options]
+  Publish Winget/GitHub release for Voidforge
+
+  -Version <string>                Target version (e.g. 1.2.3)
+  -SkipBuild                       Use existing build output
+  -Help                            Show this help
+'@
+    return
+}
 
 Clear-Host
 $ErrorActionPreference = "Stop"

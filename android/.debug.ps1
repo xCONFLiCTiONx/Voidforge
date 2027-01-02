@@ -1,8 +1,22 @@
 param(
     [string]$Device,
     [switch]$NoLaunch,
-    [switch]$Clean
+    [switch]$Clean,
+    [switch]$Help
 )
+
+if ($Help) {
+    Write-Host @'
+Usage: .\.debug.ps1 [options]
+  Fast debug build & deploy for Voidforge (android)
+
+  -Device <string>                 Target ADB device serial
+  -NoLaunch                        Install without launching
+  -Clean                           Clean build artifacts first
+  -Help                            Show this help
+'@
+    return
+}
 
 Clear-Host
 
